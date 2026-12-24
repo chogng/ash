@@ -16,8 +16,9 @@ impl GitHubCredentialProvider for Credentials {
     }
 }
 struct WrongReply;
+#[async_trait::async_trait]
 impl GitHubProvider for WrongReply {
-    fn call(
+    async fn call(
         &self,
         _: Option<GitHubAuthorization>,
         _: GitHubRequest,
@@ -77,8 +78,9 @@ struct FollowUpProvider {
     repeated_page: bool,
 }
 
+#[async_trait::async_trait]
 impl GitHubProvider for FollowUpProvider {
-    fn call(
+    async fn call(
         &self,
         authorization: Option<GitHubAuthorization>,
         request: GitHubRequest,
@@ -197,8 +199,9 @@ fn agent_merge_checks_review_decisions_conflicts_and_the_captured_base() {
         conflicted: bool,
         approved: bool,
     }
+    #[async_trait::async_trait]
     impl GitHubProvider for ReviewProvider {
-        fn call(
+        async fn call(
             &self,
             _: Option<GitHubAuthorization>,
             request: GitHubRequest,

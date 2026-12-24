@@ -132,20 +132,20 @@ fn provider_usage_limit_maps_to_a_non_retryable_goal_failure_category() {
     );
 }
 
-#[test]
-fn direct_provider_failures_keep_retry_policy_and_stable_codes_through_the_turn() {
-    let auth = run_provider_failure(ProviderFailure::Auth);
+#[tokio::test]
+async fn direct_provider_failures_keep_retry_policy_and_stable_codes_through_the_turn() {
+    let auth = run_provider_failure(ProviderFailure::Auth).await;
     assert_eq!(auth, (StableTurnErrorCode::ProviderAuth, false, 1));
 
-    let invalid_response = run_provider_failure(ProviderFailure::InvalidResponse);
+    let invalid_response = run_provider_failure(ProviderFailure::InvalidResponse).await;
     assert_eq!(
         invalid_response,
         (StableTurnErrorCode::InvalidResponse, true, 2)
     );
 }
 
-#[test]
-fn provider_context_overflow_compacts_and_retries_through_the_product_boundary() {
+#[tokio::test]
+async fn provider_context_overflow_compacts_and_retries_through_the_product_boundary() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -160,6 +160,7 @@ fn provider_context_overflow_compacts_and_retries_through_the_product_boundary()
             thread_id: thread_id.clone(),
             title: "provider overflow".into(),
         })
+        .await
         .unwrap();
     let history_turn = threads
         .start_turn(
@@ -183,10 +184,12 @@ fn provider_context_overflow_compacts_and_retries_through_the_product_boundary()
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     threads
         .complete_turn(&thread_id, &history_turn, "old answer".repeat(500))
+        .await
         .unwrap();
     let turn_id = threads
         .start_turn(
@@ -210,17 +213,19 @@ fn provider_context_overflow_compacts_and_retries_through_the_product_boundary()
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let invoker = Arc::new(RecoveringOverflowProviderInvoker::default());
     let model = Arc::new(ProviderModelService::new(invoker.clone()));
     TurnExecutor::without_tools(threads.clone(), model)
         .start(&thread_id, &turn_id)
+        .await
         .unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(1);
     loop {
-        let snapshot = threads.read_thread(&thread_id).unwrap();
+        let snapshot = threads.read_thread(&thread_id).await.unwrap();
         let turn = snapshot.turns.last().unwrap();
         if turn.status == TurnStatus::Completed {
             assert_eq!(invoker.invocations.load(Ordering::Relaxed), 3);
@@ -307,7 +312,7 @@ impl ModelInvoker for FailingProviderInvoker {
     }
 }
 
-fn run_provider_failure(failure: ProviderFailure) -> (StableTurnErrorCode, bool, usize) {
+async fn run_provider_failure(failure: ProviderFailure) -> (StableTurnErrorCode, bool, usize) {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -322,6 +327,7 @@ fn run_provider_failure(failure: ProviderFailure) -> (StableTurnErrorCode, bool,
             thread_id: thread_id.clone(),
             title: "provider error".into(),
         })
+        .await
         .unwrap();
     let turn_id = threads
         .start_turn(
@@ -345,6 +351,7 @@ fn run_provider_failure(failure: ProviderFailure) -> (StableTurnErrorCode, bool,
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let invoker = Arc::new(FailingProviderInvoker {
@@ -354,11 +361,12 @@ fn run_provider_failure(failure: ProviderFailure) -> (StableTurnErrorCode, bool,
     let model = Arc::new(ProviderModelService::new(invoker.clone()));
     TurnExecutor::without_tools(threads.clone(), model)
         .start(&thread_id, &turn_id)
+        .await
         .unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(1);
     loop {
-        let snapshot = threads.read_thread(&thread_id).unwrap();
+        let snapshot = threads.read_thread(&thread_id).await.unwrap();
         let turn = snapshot.turns.last().unwrap();
         if turn.status == TurnStatus::Failed {
             let error = turn.failure.as_ref().unwrap();

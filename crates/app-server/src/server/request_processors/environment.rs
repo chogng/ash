@@ -37,14 +37,14 @@ use serde_json::Value;
 pub(super) trait EnvironmentRequestProcessorContext: Send + Sync {
     fn environment_directory(&self, id: &str) -> Option<(std::path::PathBuf, Permissions)>;
 
-    fn activate_local_dirs(
+    async fn activate_local_dirs(
         &self,
         dirs: Vec<(String, ash_file_access::Grant)>,
     ) -> Result<
         Vec<(String, std::path::PathBuf, ash_file_access::Permissions)>,
         EnvironmentRuntimeError,
     >;
-    fn add_session_dir(
+    async fn add_session_dir(
         &self,
         session_id: &ash_protocol::SessionId,
         root: std::path::PathBuf,
@@ -62,16 +62,16 @@ pub(super) trait EnvironmentRequestProcessorContext: Send + Sync {
         root: std::path::PathBuf,
         grant: Option<(ash_file_access::GrantSource, ash_file_access::Permissions)>,
     ) -> Result<ash_file_access::Grant, EnvironmentRuntimeError>;
-    fn session_folder_grant(
+    async fn session_folder_grant(
         &self,
         session_id: &ash_protocol::SessionId,
         path: &std::path::Path,
     ) -> Result<ash_file_access::Grant, RpcError>;
-    fn list_session_dirs(
+    async fn list_session_dirs(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<super::environment_runtime::SessionDirEntrySnapshotSet, EnvironmentRuntimeError>;
-    fn move_session_dir(
+    async fn move_session_dir(
         &self,
         session_id: &ash_protocol::SessionId,
         root: std::path::PathBuf,
@@ -83,7 +83,7 @@ pub(super) trait EnvironmentRequestProcessorContext: Send + Sync {
         ),
         EnvironmentRuntimeError,
     >;
-    fn remove_session_dir(
+    async fn remove_session_dir(
         &self,
         session_id: &ash_protocol::SessionId,
         root: &std::path::Path,
@@ -94,7 +94,7 @@ pub(super) trait EnvironmentRequestProcessorContext: Send + Sync {
         ),
         EnvironmentRuntimeError,
     >;
-    fn set_session_directory_grant(
+    async fn set_session_directory_grant(
         &self,
         session_id: &ash_protocol::SessionId,
         root: &std::path::Path,
@@ -122,21 +122,21 @@ impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestPro
 }
 
 impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestProcessor<'ctx, C> {
-    pub(super) fn session_dir_list(
+    pub(super) async fn session_dir_list(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         connection.require_directory_grants_host()?;
         let params: SessionDirListParams = decode(params)?;
-        let snapshot = self.context.list_session_dirs(&params.session_id)?;
+        let snapshot = self.context.list_session_dirs(&params.session_id).await?;
         result(&SessionDirListResult {
             revision: snapshot.revision,
             dirs: session_dir_dtos(snapshot.dirs),
         })
     }
 
-    pub(super) fn session_dir_add(
+    pub(super) async fn session_dir_add(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -145,9 +145,10 @@ impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestPro
         let params: SessionDirAddParams = decode(params)?;
         require_session_dir_path(&params.path)?;
         let permissions = decode_permissions(params.permissions)?;
-        let (path, mutation, snapshot) =
-            self.context
-                .add_session_dir(&params.session_id, params.path, permissions)?;
+        let (path, mutation, snapshot) = self
+            .context
+            .add_session_dir(&params.session_id, params.path, permissions)
+            .await?;
         result(&SessionDirAddResult {
             path,
             mutation: session_dir_mutation(mutation),
@@ -156,7 +157,7 @@ impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestPro
         })
     }
 
-    pub(super) fn session_dir_move(
+    pub(super) async fn session_dir_move(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -165,9 +166,10 @@ impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestPro
         let params: SessionDirMoveParams = decode(params)?;
         require_session_dir_path(&params.path)?;
         let permissions = decode_permissions(params.permissions)?;
-        let (cwd, snapshot) =
-            self.context
-                .move_session_dir(&params.session_id, params.path, permissions)?;
+        let (cwd, snapshot) = self
+            .context
+            .move_session_dir(&params.session_id, params.path, permissions)
+            .await?;
         result(&SessionDirMoveResult {
             cwd,
             revision: snapshot.revision,
@@ -175,7 +177,7 @@ impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestPro
         })
     }
 
-    pub(super) fn session_dir_remove(
+    pub(super) async fn session_dir_remove(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -185,7 +187,8 @@ impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestPro
         require_session_dir_path(&params.path)?;
         let (mutation, snapshot) = self
             .context
-            .remove_session_dir(&params.session_id, &params.path)?;
+            .remove_session_dir(&params.session_id, &params.path)
+            .await?;
         result(&SessionDirMutationResult {
             mutation: session_dir_mutation(mutation),
             revision: snapshot.revision,
@@ -193,7 +196,7 @@ impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestPro
         })
     }
 
-    pub(super) fn session_directory_grant_set(
+    pub(super) async fn session_directory_grant_set(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -202,12 +205,15 @@ impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestPro
         let params: SessionDirectoryGrantSetParams = decode(params)?;
         require_session_dir_path(&params.path)?;
         let permissions = decode_permissions(params.permissions)?;
-        let (mutation, snapshot) = self.context.set_session_directory_grant(
-            &params.session_id,
-            &params.path,
-            params.expected_revision,
-            permissions,
-        )?;
+        let (mutation, snapshot) = self
+            .context
+            .set_session_directory_grant(
+                &params.session_id,
+                &params.path,
+                params.expected_revision,
+                permissions,
+            )
+            .await?;
         result(&SessionDirMutationResult {
             mutation: session_dir_mutation(mutation),
             revision: snapshot.revision,
@@ -215,13 +221,16 @@ impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestPro
         })
     }
 
-    pub(super) fn env_dir_read(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn env_dir_read(&self, params: &Value) -> Result<Value, RpcError> {
         let params: EnvDirReadParams = decode(params)?;
         if let Some((session_id, path)) =
             super::environment_runtime::session_directory_from_workspace_id(Some(&params.dir_id))
                 .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?
         {
-            let grant = self.context.session_folder_grant(&session_id, &path)?;
+            let grant = self
+                .context
+                .session_folder_grant(&session_id, &path)
+                .await?;
             return result(&EnvDirDto {
                 id: params.dir_id,
                 path: grant.dir().canonical_path().to_path_buf(),
@@ -242,7 +251,7 @@ impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestPro
         })
     }
 
-    pub(super) fn env_dirs_set(
+    pub(super) async fn env_dirs_set(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -263,7 +272,8 @@ impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestPro
         }
         let dirs = self
             .context
-            .activate_local_dirs(dirs)?
+            .activate_local_dirs(dirs)
+            .await?
             .into_iter()
             .map(|(id, path, permissions)| EnvDirDto {
                 id,

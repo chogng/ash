@@ -7,8 +7,12 @@ use ash_protocol::AgentId;
 use ash_protocol::ThreadId;
 use std::collections::BTreeSet;
 
+#[async_trait::async_trait]
 impl AgentGraphStore for InMemoryThreadStore {
-    fn read_agent(&self, agent_id: &AgentId) -> Result<Option<AgentRecord>, AgentGraphStoreError> {
+    async fn read_agent(
+        &self,
+        agent_id: &AgentId,
+    ) -> Result<Option<AgentRecord>, AgentGraphStoreError> {
         Ok(self
             .0
             .lock()
@@ -18,7 +22,7 @@ impl AgentGraphStore for InMemoryThreadStore {
             .cloned())
     }
 
-    fn read_thread_binding(
+    async fn read_thread_binding(
         &self,
         thread_id: &ThreadId,
     ) -> Result<Option<ThreadBinding>, AgentGraphStoreError> {
@@ -31,7 +35,7 @@ impl AgentGraphStore for InMemoryThreadStore {
             .map(|record| record.binding.clone()))
     }
 
-    fn list_agent_threads(
+    async fn list_agent_threads(
         &self,
         agent_id: &AgentId,
     ) -> Result<Vec<ThreadBinding>, AgentGraphStoreError> {
@@ -46,7 +50,7 @@ impl AgentGraphStore for InMemoryThreadStore {
             .collect())
     }
 
-    fn list_spawn_children(
+    async fn list_spawn_children(
         &self,
         parent_thread_id: &ThreadId,
     ) -> Result<Vec<ThreadId>, AgentGraphStoreError> {
@@ -61,7 +65,7 @@ impl AgentGraphStore for InMemoryThreadStore {
             .collect())
     }
 
-    fn list_spawn_descendants(
+    async fn list_spawn_descendants(
         &self,
         root_thread_id: &ThreadId,
     ) -> Result<Vec<ThreadId>, AgentGraphStoreError> {

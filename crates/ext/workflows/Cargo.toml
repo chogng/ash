@@ -15,13 +15,16 @@ ash-core = { workspace = true }
 core-api = { workspace = true }
 protocol = { package = "ash-protocol", path = "../../protocol" }
 task-command-templates = { package = "ash-task-command-templates", path = "../../task-command-templates" }
-rusqlite = { workspace = true }
+ash-sqlite.workspace = true
+sqlx = { workspace = true, features = ["sqlite-bundled", "runtime-tokio"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-state = { package = "ash-state", path = "../../state" }
 
 [dev-dependencies]
+async-trait.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
+state = { package = "ash-state", path = "../../state" }
 prompts = { package = "ash-prompts", path = "../../prompts" }
 tempfile = { workspace = true }
 

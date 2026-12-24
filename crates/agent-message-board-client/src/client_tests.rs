@@ -138,16 +138,22 @@ fn remote_failures_and_cancelled_calls_do_not_read_a_local_board() {
     };
     let source = CancellationSource::new();
     assert!(
-        client
-            .register_members(&scope, &[scope.root.clone()], &source.token())
-            .unwrap_err()
-            .to_string()
-            .contains("service unavailable")
+        async_utils::block_on(client.register_members(
+            &scope,
+            &[scope.root.clone()],
+            &source.token()
+        ))
+        .unwrap_err()
+        .to_string()
+        .contains("service unavailable")
     );
     source.cancel();
     assert!(
-        client
-            .register_members(&scope, &[scope.root.clone()], &source.token())
-            .is_err()
+        async_utils::block_on(client.register_members(
+            &scope,
+            &[scope.root.clone()],
+            &source.token()
+        ))
+        .is_err()
     );
 }

@@ -106,8 +106,8 @@ fn markdown_room_rebases_concurrent_crdt_updates_and_derives_canonical_snapshot(
     assert_eq!(joined.snapshot.version, 2);
 }
 
-#[test]
-fn sqlite_markdown_rooms_persist_canonical_updates_and_enforce_viewer_role() {
+#[tokio::test]
+async fn sqlite_markdown_rooms_persist_canonical_updates_and_enforce_viewer_role() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("rooms.db");
     let owner = RoomPrincipal {
@@ -115,7 +115,7 @@ fn sqlite_markdown_rooms_persist_canonical_updates_and_enforce_viewer_role() {
         display_name: "Owner".into(),
     };
     let mut doc = Buffer::new("markdown", 12, "alpha").unwrap();
-    let rooms = SqliteRoomStore::open_at(&path).unwrap();
+    let rooms = SqliteRoomStore::open_at(&path).await.unwrap();
     let opened = rooms
         .open_as(
             &owner,
@@ -127,12 +127,15 @@ fn sqlite_markdown_rooms_persist_canonical_updates_and_enforce_viewer_role() {
                 document: state(&doc),
             },
         )
+        .await
         .unwrap();
     let invite = rooms
         .create_invite(&opened.snapshot.room_id, &owner, "Viewer", RoomRole::Viewer)
+        .await
         .unwrap();
     let viewer = rooms
         .principal_for_access_token(&opened.snapshot.room_id, &invite.access_token)
+        .await
         .unwrap()
         .unwrap();
     insert(&mut doc, "甲");
@@ -145,10 +148,10 @@ fn sqlite_markdown_rooms_persist_canonical_updates_and_enforce_viewer_role() {
         transaction: state(&doc),
         document: opened.snapshot.document,
     };
-    assert!(rooms.submit_as(&viewer, submit.clone()).is_err());
-    rooms.submit_as(&owner, submit).unwrap();
+    assert!(rooms.submit_as(&viewer, submit.clone()).await.is_err());
+    rooms.submit_as(&owner, submit).await.unwrap();
     drop(rooms);
-    let reopened = SqliteRoomStore::open_at(&path).unwrap();
+    let reopened = SqliteRoomStore::open_at(&path).await.unwrap();
     let joined = reopened
         .open_as(
             &viewer,
@@ -160,6 +163,7 @@ fn sqlite_markdown_rooms_persist_canonical_updates_and_enforce_viewer_role() {
                 document: state(&doc),
             },
         )
+        .await
         .unwrap();
     assert_eq!(read(&joined.snapshot.document).source(), doc.source());
 }
@@ -250,11 +254,11 @@ fn room_epoch_rejects_a_packet_from_another_incarnation() {
     assert!(matches!(result, RoomSubmitResult::Resync { .. }));
 }
 
-#[test]
-fn sqlite_checkpoints_replay_deltas_and_bound_leased_receipts() {
+#[tokio::test]
+async fn sqlite_checkpoints_replay_deltas_and_bound_leased_receipts() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("checkpoint.sqlite");
-    let rooms = SqliteRoomStore::open_at(&path).unwrap();
+    let rooms = SqliteRoomStore::open_at(&path).await.unwrap();
     let mut doc = Buffer::new("markdown", 17, "seed").unwrap();
     let opened = rooms
         .open(RoomOpenParams {
@@ -264,6 +268,7 @@ fn sqlite_checkpoints_replay_deltas_and_bound_leased_receipts() {
             schema_id: crate::markdown::SCHEMA.into(),
             document: state(&doc),
         })
+        .await
         .unwrap();
     let room = opened.snapshot.room_id;
     let epoch = opened.snapshot.epoch;
@@ -280,43 +285,43 @@ fn sqlite_checkpoints_replay_deltas_and_bound_leased_receipts() {
                 transaction: payload(&doc.encode_update(&vector).unwrap()),
                 document: state(&doc),
             })
+            .await
             .unwrap();
     }
     drop(rooms);
-    let db = rusqlite::Connection::open(&path).unwrap();
+    let database = ash_sqlite::Database::open(&path, ash_sqlite::SqliteDurability::Durable)
+        .await
+        .unwrap();
+    let mut connection = database.lock().await;
     assert_eq!(
-        db.query_row("SELECT COUNT(*) FROM collaboration_receipts", [], |row| row
-            .get::<_, i64>(0))
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM collaboration_receipts")
+            .fetch_one(&mut *connection)
+            .await
             .unwrap(),
         512
     );
     assert_eq!(
-        db.query_row(
-            "SELECT COUNT(*) FROM document_collaboration_updates",
-            [],
-            |row| row.get::<_, i64>(0)
-        )
-        .unwrap(),
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM document_collaboration_updates")
+            .fetch_one(&mut *connection)
+            .await
+            .unwrap(),
         512
     );
     assert_eq!(
-        db.query_row(
-            "SELECT checkpoint_version FROM document_collaboration_rooms",
-            [],
-            |row| row.get::<_, i64>(0)
-        )
-        .unwrap(),
+        sqlx::query_scalar::<_, i64>("SELECT checkpoint_version FROM document_collaboration_rooms")
+            .fetch_one(&mut *connection)
+            .await
+            .unwrap(),
         512
     );
-    let names = db
-        .prepare("SELECT name FROM pragma_table_info('document_collaboration_updates')")
-        .unwrap()
-        .query_map([], |row| row.get::<_, String>(0))
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap();
+    let names = sqlx::query_scalar::<_, String>(
+        "SELECT name FROM pragma_table_info('document_collaboration_updates')",
+    )
+    .fetch_all(&mut *connection)
+    .await
+    .unwrap();
     assert!(!names.iter().any(|name| name == "document"));
-    let rooms = SqliteRoomStore::open_at(&path).unwrap();
+    let rooms = SqliteRoomStore::open_at(&path).await.unwrap();
     let joined = rooms
         .open(RoomOpenParams {
             lease: Some(true),
@@ -325,14 +330,14 @@ fn sqlite_checkpoints_replay_deltas_and_bound_leased_receipts() {
             schema_id: crate::markdown::SCHEMA.into(),
             document: state(&doc),
         })
+        .await
         .unwrap();
     assert_eq!(read(&joined.snapshot.document).source(), doc.source());
     assert_eq!(joined.snapshot.epoch, epoch);
-    db.execute(
-        "UPDATE collaboration_clients SET expires=0 WHERE client_id='a'",
-        [],
-    )
-    .unwrap();
+    sqlx::query("UPDATE collaboration_clients SET expires=0 WHERE client_id='a'")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
     assert!(
         rooms
             .status_as(
@@ -342,6 +347,7 @@ fn sqlite_checkpoints_replay_deltas_and_bound_leased_receipts() {
                     client_id: "a".into()
                 }
             )
+            .await
             .unwrap_err()
             .contains("leaseExpired")
     );

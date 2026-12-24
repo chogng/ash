@@ -20,9 +20,10 @@ fn phased_response(phase: Option<MessagePhase>, text: &str) -> ModelResponse {
     }
 }
 
-fn decisions(threads: &ThreadController, thread: &ThreadId) -> Vec<TurnLoopDecision> {
+async fn decisions(threads: &ThreadController, thread: &ThreadId) -> Vec<TurnLoopDecision> {
     threads
         .thread_updates_after(thread, 0)
+        .await
         .unwrap()
         .into_iter()
         .filter_map(|update| match update.update {
@@ -34,18 +35,19 @@ fn decisions(threads: &ThreadController, thread: &ThreadId) -> Vec<TurnLoopDecis
         .collect()
 }
 
-#[test]
-fn nonterminal_phase_continues_once_and_preserves_phase_in_context_and_replay() {
+#[tokio::test]
+async fn nonterminal_phase_continues_once_and_preserves_phase_in_context_and_replay() {
     for phase in [MessagePhase::Commentary, MessagePhase::PartialAnswer] {
         let store = Arc::new(InMemoryThreadStore::default());
         let (threads, thread, turn) =
-            started_turn_with_store(ash_protocol::ToolMode::Direct, store.clone());
+            started_turn_with_store(ash_protocol::ToolMode::Direct, store.clone()).await;
         let model = Arc::new(ScriptedModel::new([
             Ok(phased_response(Some(phase.clone()), "working")),
             Ok(phased_response(Some(MessagePhase::FinalAnswer), "done")),
         ]));
         TurnExecutor::without_tools(threads.clone(), model.clone())
             .execute(&thread, &turn, &CancellationSource::new().token())
+            .await
             .unwrap();
         let requests = model.requests();
         assert_eq!(requests.len(), 2);
@@ -58,6 +60,7 @@ fn nonterminal_phase_continues_once_and_preserves_phase_in_context_and_replay() 
         );
         assert_eq!(
             decisions(&threads, &thread)
+                .await
                 .iter()
                 .map(|decision| (&decision.action, &decision.reason))
                 .collect::<Vec<_>>(),
@@ -71,6 +74,7 @@ fn nonterminal_phase_continues_once_and_preserves_phase_in_context_and_replay() 
         );
         let replay = ThreadController::with_store(store)
             .read_thread(&thread)
+            .await
             .unwrap();
         assert_eq!(replay.turns[0].nonterminal_continuations, 1);
         assert_eq!(replay.turns[0].status, TurnStatus::Completed);
@@ -80,11 +84,11 @@ fn nonterminal_phase_continues_once_and_preserves_phase_in_context_and_replay() 
     }
 }
 
-#[test]
-fn repeated_nonterminal_messages_fail_with_retained_content_and_a_durable_limit() {
+#[tokio::test]
+async fn repeated_nonterminal_messages_fail_with_retained_content_and_a_durable_limit() {
     let store = Arc::new(InMemoryThreadStore::default());
     let (threads, thread, turn) =
-        started_turn_with_store(ash_protocol::ToolMode::Direct, store.clone());
+        started_turn_with_store(ash_protocol::ToolMode::Direct, store.clone()).await;
     let model = Arc::new(ScriptedModel::new([
         Ok(phased_response(Some(MessagePhase::Commentary), "working")),
         Ok(phased_response(
@@ -92,28 +96,28 @@ fn repeated_nonterminal_messages_fail_with_retained_content_and_a_durable_limit(
             "still working",
         )),
     ]));
-    let result = TurnExecutor::without_tools(threads.clone(), model.clone()).execute(
-        &thread,
-        &turn,
-        &CancellationSource::new().token(),
-    );
+    let result = TurnExecutor::without_tools(threads.clone(), model.clone())
+        .execute(&thread, &turn, &CancellationSource::new().token())
+        .await;
     assert!(result.is_err());
     assert_eq!(model.requests().len(), 2);
     let replay = ThreadController::with_store(store)
         .read_thread(&thread)
+        .await
         .unwrap();
     assert_eq!(replay.turns[0].nonterminal_continuations, 1);
     assert_eq!(replay.turns[0].status, TurnStatus::Failed);
     assert!(
         matches!(replay.items.last(), Some(ThreadItem::AgentMessage { text, .. }) if text == "still working")
     );
-    let decisions = decisions(&threads, &thread);
+    let decisions = decisions(&threads, &thread).await;
     assert_eq!(
         decisions.last().unwrap().reason,
         TurnLoopReason::ContinuationLimit
     );
-    let trace =
-        ash_rollout_trace::capture_session_trace(threads.as_ref(), &replay.session_id).unwrap();
+    let trace = ash_rollout_trace::capture_session_trace(threads.as_ref(), &replay.session_id)
+        .await
+        .unwrap();
     let events = &trace.threads[0].events;
     assert!(matches!(
         events.last().unwrap().event,
@@ -133,9 +137,9 @@ fn repeated_nonterminal_messages_fail_with_retained_content_and_a_durable_limit(
     );
 }
 
-#[test]
-fn tools_take_precedence_over_a_final_answer_label() {
-    let (threads, thread, turn) = started_turn();
+#[tokio::test]
+async fn tools_take_precedence_over_a_final_answer_label() {
+    let (threads, thread, turn) = started_turn().await;
     let mut response = phased_response(Some(MessagePhase::FinalAnswer), "tool result follows");
     response.output.push(ResponseItem::ToolCall(ToolCall {
         id: ToolCallId::new("weather-call").unwrap(),
@@ -153,8 +157,9 @@ fn tools_take_precedence_over_a_final_answer_label() {
         Arc::new(SandboxActionPolicyService),
     )
     .execute(&thread, &turn, &CancellationSource::new().token())
+    .await
     .unwrap();
-    let decisions = decisions(&threads, &thread);
+    let decisions = decisions(&threads, &thread).await;
     assert_eq!(decisions[0].action, TurnLoopAction::ExecuteTools);
     assert_eq!(
         decisions[0].message_phases,
@@ -167,30 +172,31 @@ fn tools_take_precedence_over_a_final_answer_label() {
     );
 }
 
-#[test]
-fn missing_and_unknown_phases_complete_without_fabricating_a_final_answer() {
+#[tokio::test]
+async fn missing_and_unknown_phases_complete_without_fabricating_a_final_answer() {
     for phase in [None, Some(MessagePhase::Other("future_phase".into()))] {
-        let (threads, thread, turn) = started_turn();
+        let (threads, thread, turn) = started_turn().await;
         let model = Arc::new(ScriptedModel::new([Ok(phased_response(
             phase.clone(),
             "done",
         ))]));
         TurnExecutor::without_tools(threads.clone(), model.clone())
             .execute(&thread, &turn, &CancellationSource::new().token())
+            .await
             .unwrap();
         assert_eq!(model.requests().len(), 1);
         assert_eq!(
-            decisions(&threads, &thread)[0].reason,
+            decisions(&threads, &thread).await[0].reason,
             TurnLoopReason::CompatibleCompletion
         );
         assert!(
-            matches!(threads.read_thread(&thread).unwrap().items.last(), Some(ThreadItem::AgentMessage { phase: saved, .. }) if saved == &phase)
+            matches!(threads.read_thread(&thread).await.unwrap().items.last(), Some(ThreadItem::AgentMessage { phase: saved, .. }) if saved == &phase)
         );
     }
 }
 
-#[test]
-fn invalid_stops_retain_text_fail_and_never_execute_tools() {
+#[tokio::test]
+async fn invalid_stops_retain_text_fail_and_never_execute_tools() {
     for (stop, reason) in [
         (StopReason::MaxOutputTokens, TurnLoopReason::TruncatedOutput),
         (
@@ -203,7 +209,7 @@ fn invalid_stops_retain_text_fail_and_never_execute_tools() {
             if stop == StopReason::Refusal && !include_tool {
                 continue;
             }
-            let (threads, thread, turn) = started_turn();
+            let (threads, thread, turn) = started_turn().await;
             let mut response = phased_response(Some(MessagePhase::FinalAnswer), "incomplete");
             response.stop_reason = stop.clone();
             if include_tool {
@@ -220,22 +226,23 @@ fn invalid_stops_retain_text_fail_and_never_execute_tools() {
                 Arc::new(WeatherTool),
                 Arc::new(SandboxActionPolicyService),
             )
-            .execute(&thread, &turn, &CancellationSource::new().token());
+            .execute(&thread, &turn, &CancellationSource::new().token())
+            .await;
             assert!(result.is_err());
             assert_eq!(model.requests().len(), 1);
-            let snapshot = threads.read_thread(&thread).unwrap();
+            let snapshot = threads.read_thread(&thread).await.unwrap();
             assert_eq!(snapshot.turns[0].status, TurnStatus::Failed);
             assert!(!snapshot.items.iter().any(|item| matches!(
                 item,
                 ThreadItem::ToolCall { .. } | ThreadItem::ToolResult { .. }
             )));
-            assert_eq!(decisions(&threads, &thread)[0].reason, reason);
+            assert_eq!(decisions(&threads, &thread).await[0].reason, reason);
         }
     }
 }
 
-#[test]
-fn tool_stop_without_a_call_fails_and_explicit_refusal_completes() {
+#[tokio::test]
+async fn tool_stop_without_a_call_fails_and_explicit_refusal_completes() {
     for (stop, action, reason) in [
         (
             StopReason::ToolUse,
@@ -248,19 +255,20 @@ fn tool_stop_without_a_call_fails_and_explicit_refusal_completes() {
             TurnLoopReason::Refusal,
         ),
     ] {
-        let (threads, thread, turn) = started_turn();
+        let (threads, thread, turn) = started_turn().await;
         let mut response = text_response("cannot comply");
         response.stop_reason = stop;
         let result = TurnExecutor::without_tools(
             threads.clone(),
             Arc::new(ScriptedModel::new([Ok(response)])),
         )
-        .execute(&thread, &turn, &CancellationSource::new().token());
+        .execute(&thread, &turn, &CancellationSource::new().token())
+        .await;
         assert_eq!(result.is_ok(), action == TurnLoopAction::Complete);
         assert_eq!(
             (
-                &decisions(&threads, &thread)[0].action,
-                &decisions(&threads, &thread)[0].reason
+                &decisions(&threads, &thread).await[0].action,
+                &decisions(&threads, &thread).await[0].reason
             ),
             (&action, &reason)
         );
@@ -282,14 +290,14 @@ impl ModelService for CancelBeforeCommitModel {
         _: &ModelRequest,
         _: &CancellationToken,
     ) -> Result<ModelResponse, CoreError> {
-        self.threads.interrupt_turn(
+        ash_async_utils::block_on(self.threads.interrupt_turn(
             &self.thread,
             crate::InterruptTurnRequest {
                 command_id: CommandId::new("cancel-before-commit").unwrap(),
                 expected_sequence: SequenceExpectation::Any,
                 turn_id: self.turn.clone(),
             },
-        )?;
+        ))?;
         Ok(phased_response(
             Some(MessagePhase::FinalAnswer),
             "stale answer",
@@ -297,9 +305,9 @@ impl ModelService for CancelBeforeCommitModel {
     }
 }
 
-#[test]
-fn cancellation_accepted_before_response_commit_cannot_complete_or_fail_the_turn() {
-    let (threads, thread, turn) = started_turn();
+#[tokio::test]
+async fn cancellation_accepted_before_response_commit_cannot_complete_or_fail_the_turn() {
+    let (threads, thread, turn) = started_turn().await;
     let result = TurnExecutor::without_tools(
         threads.clone(),
         Arc::new(CancelBeforeCommitModel {
@@ -308,13 +316,14 @@ fn cancellation_accepted_before_response_commit_cannot_complete_or_fail_the_turn
             turn: turn.clone(),
         }),
     )
-    .execute(&thread, &turn, &CancellationSource::new().token());
+    .execute(&thread, &turn, &CancellationSource::new().token())
+    .await;
     assert!(
         matches!(&result, Err(CoreError::Cancelled(_))),
         "{:?}",
         result.as_ref().err()
     );
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     assert_eq!(snapshot.turns[0].status, TurnStatus::Interrupted);
     assert!(
         !snapshot
@@ -322,7 +331,7 @@ fn cancellation_accepted_before_response_commit_cannot_complete_or_fail_the_turn
             .iter()
             .any(|item| matches!(item, ThreadItem::AgentMessage { .. }))
     );
-    assert!(decisions(&threads, &thread).is_empty());
+    assert!(decisions(&threads, &thread).await.is_empty());
 }
 
 impl ModelService for MessageStreamModel {
@@ -359,9 +368,9 @@ impl ModelService for MessageStreamModel {
     }
 }
 
-#[test]
-fn streamed_messages_keep_separate_ids_order_and_late_phase_in_history_and_trace() {
-    let (threads, thread, turn) = started_turn();
+#[tokio::test]
+async fn streamed_messages_keep_separate_ids_order_and_late_phase_in_history_and_trace() {
+    let (threads, thread, turn) = started_turn().await;
     let response = ModelResponse {
         output: vec![
             ResponseItem::Message(AssistantMessage {
@@ -385,8 +394,9 @@ fn streamed_messages_keep_separate_ids_order_and_late_phase_in_history_and_trace
     TurnExecutor::without_tools(threads.clone(), Arc::new(MessageStreamModel(response)))
         .with_thread_updates(updates.clone())
         .execute(&thread, &turn, &CancellationSource::new().token())
+        .await
         .unwrap();
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     let messages = snapshot
         .items
         .iter()
@@ -430,7 +440,7 @@ fn streamed_messages_keep_separate_ids_order_and_late_phase_in_history_and_trace
         ]
     );
     assert_eq!(
-        decisions(&threads, &thread)[0].message_phases,
+        decisions(&threads, &thread).await[0].message_phases,
         [
             Some(MessagePhase::Commentary),
             Some(MessagePhase::FinalAnswer)

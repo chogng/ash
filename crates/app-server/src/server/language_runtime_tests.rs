@@ -27,7 +27,7 @@ async fn connection_guard_can_be_used_by_synchronous_adapters_inside_an_async_ho
     let shared = std::sync::Mutex::new(AppServerLanguageRuntime::new(Arc::new(
         UpdateBroker::default(),
     )));
-    let guard = super::LanguageRuntimeGuard::new(shared.lock().unwrap(), 1);
+    let guard = super::LanguageRuntimeGuard::acquire(shared.lock().unwrap(), 1).await;
     assert!(
         shared.try_lock().is_ok(),
         "the profile registry is released before connection-local work"
@@ -936,45 +936,45 @@ fn rust_workspace_settings_merge_profile_options_before_initialization_and_stay_
 }
 
 #[cfg(unix)]
-#[test]
-fn replaced_configuration_snapshot_cannot_adopt_the_new_source_version() {
-    assert_pending_configuration_change(PendingConfigurationChange::Replace);
+#[tokio::test]
+async fn replaced_configuration_snapshot_cannot_adopt_the_new_source_version() {
+    assert_pending_configuration_change(PendingConfigurationChange::Replace).await;
 }
 
 #[cfg(unix)]
-#[test]
-fn disabled_configuration_snapshot_cannot_adopt_the_new_source_version() {
-    assert_pending_configuration_change(PendingConfigurationChange::Disable);
+#[tokio::test]
+async fn disabled_configuration_snapshot_cannot_adopt_the_new_source_version() {
+    assert_pending_configuration_change(PendingConfigurationChange::Disable).await;
 }
 
 #[cfg(unix)]
-#[test]
-fn repeated_configuration_updates_do_not_reauthorize_a_waiting_request() {
-    assert_pending_configuration_change(PendingConfigurationChange::ReplaceTwice);
+#[tokio::test]
+async fn repeated_configuration_updates_do_not_reauthorize_a_waiting_request() {
+    assert_pending_configuration_change(PendingConfigurationChange::ReplaceTwice).await;
 }
 
 #[cfg(unix)]
-#[test]
-fn connection_cancellation_fences_a_waiting_configuration_snapshot() {
-    assert_pending_configuration_change(PendingConfigurationChange::CloseConnection);
+#[tokio::test]
+async fn connection_cancellation_fences_a_waiting_configuration_snapshot() {
+    assert_pending_configuration_change(PendingConfigurationChange::CloseConnection).await;
 }
 
 #[cfg(unix)]
-#[test]
-fn global_disablement_fences_a_waiting_configuration_snapshot() {
-    assert_pending_configuration_change(PendingConfigurationChange::DisableProfile);
+#[tokio::test]
+async fn global_disablement_fences_a_waiting_configuration_snapshot() {
+    assert_pending_configuration_change(PendingConfigurationChange::DisableProfile).await;
 }
 
 #[cfg(unix)]
-#[test]
-fn directory_revocation_fences_a_waiting_configuration_snapshot() {
-    assert_pending_configuration_change(PendingConfigurationChange::RevokeDirectory);
+#[tokio::test]
+async fn directory_revocation_fences_a_waiting_configuration_snapshot() {
+    assert_pending_configuration_change(PendingConfigurationChange::RevokeDirectory).await;
 }
 
 #[cfg(unix)]
-#[test]
-fn an_unrelated_source_update_preserves_a_waiting_configuration_snapshot() {
-    assert_pending_configuration_change(PendingConfigurationChange::Unrelated);
+#[tokio::test]
+async fn an_unrelated_source_update_preserves_a_waiting_configuration_snapshot() {
+    assert_pending_configuration_change(PendingConfigurationChange::Unrelated).await;
 }
 
 #[cfg(unix)]
@@ -990,7 +990,7 @@ enum PendingConfigurationChange {
 }
 
 #[cfg(unix)]
-fn assert_pending_configuration_change(change: PendingConfigurationChange) {
+async fn assert_pending_configuration_change(change: PendingConfigurationChange) {
     let root = tempfile::tempdir().unwrap();
     let script = root.path().join("server.sh");
     fs::write(&script, super::regression_tests::SERVER).unwrap();
@@ -1023,20 +1023,21 @@ fn assert_pending_configuration_change(change: PendingConfigurationChange) {
     // Hold only this connection while a request captures A under the profile lock. The
     // channel and subsequent profile-lock acquisition prove the request has released the
     // registry before B is published; releasing the connection then resumes that request.
-    let occupied = super::LanguageRuntimeGuard::new(shared.lock().unwrap(), 1);
+    let occupied = super::LanguageRuntimeGuard::acquire(shared.lock().unwrap(), 1).await;
     let pending = Arc::clone(&shared);
-    let (captured, waiting) = std::sync::mpsc::channel();
+    let (captured, waiting) = tokio::sync::oneshot::channel();
     let request_configuration = configuration.clone();
-    let request = std::thread::spawn(move || {
-        let runtime = pending.lock().unwrap();
-        captured.send(()).unwrap();
-        (
-            super::LanguageRuntimeGuard::new(runtime, 1),
-            request_configuration,
-        )
+    let request = tokio::spawn(async move {
+        let acquire = {
+            let runtime = pending.lock().unwrap();
+            captured.send(()).unwrap();
+            super::LanguageRuntimeGuard::acquire(runtime, 1)
+        };
+        (acquire.await, request_configuration)
     });
-    waiting
-        .recv_timeout(std::time::Duration::from_secs(5))
+    tokio::time::timeout(std::time::Duration::from_secs(5), waiting)
+        .await
+        .unwrap()
         .unwrap();
     let mut updated = configuration.clone();
     match change {
@@ -1081,7 +1082,7 @@ fn assert_pending_configuration_change(change: PendingConfigurationChange) {
         shared.lock().unwrap().reconcile_configuration(&updated);
     }
     drop(occupied);
-    let (mut guard, configuration) = request.join().unwrap();
+    let (mut guard, configuration) = request.await.unwrap();
     let revision = ash_lsp_manager::LanguageDocumentRevision::new(1);
     let synchronized = guard.synchronize_document(
         root.path(),

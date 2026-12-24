@@ -9,8 +9,10 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+async-trait = { workspace = true }
+blocking = { workspace = true }
 agent-message-board = { workspace = true }
-async-utils = { package = "ash-async-utils", path = "../async-utils" }
+async-utils = { package = "ash-async-utils", path = "../async-utils", features = ["wait"] }
 http-client = { package = "ash-http-client", path = "../http-client" }
 extension-api = { package = "ash-extension-api", path = "../ext/extension-api" }
 protocol = { package = "ash-protocol", path = "../protocol" }

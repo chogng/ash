@@ -8,8 +8,8 @@ use serde_json::Value;
 use serde_json::json;
 use std::sync::Arc;
 
-#[test]
-fn project_memory_from_message_keeps_verified_source_and_user_ownership() {
+#[tokio::test]
+async fn project_memory_from_message_keeps_verified_source_and_user_ownership() {
     use ash_protocol::CommandId;
     use ash_protocol::ProjectId;
     use ash_protocol::ThreadItem;
@@ -62,7 +62,12 @@ fn project_memory_from_message_keeps_verified_source_and_user_ownership() {
     );
     let thread_id = created["result"]["value"]["threadId"].as_str().unwrap();
     let thread = ash_protocol::ThreadId::new(thread_id).unwrap();
-    let sequence = server.threads().read_thread(&thread).unwrap().sequence;
+    let sequence = server
+        .threads()
+        .read_thread(&thread)
+        .await
+        .unwrap()
+        .sequence;
     let started = call(
         "session/request",
         json!({
@@ -73,7 +78,7 @@ fn project_memory_from_message_keeps_verified_source_and_user_ownership() {
         }),
     );
     assert!(started.get("result").is_some(), "{started}");
-    let snapshot = server.threads().read_thread(&thread).unwrap();
+    let snapshot = server.threads().read_thread(&thread).await.unwrap();
     let (turn, item) = snapshot
         .items
         .iter()
@@ -247,8 +252,8 @@ fn chat_project_memory_requires_the_agents_profile_connection() {
     );
 }
 
-#[test]
-fn memory_requests_forward_cancellation_and_only_notify_committed_writes() {
+#[tokio::test]
+async fn memory_requests_forward_cancellation_and_only_notify_committed_writes() {
     for revision in [0, 1] {
         let root = tempfile::tempdir().unwrap();
         let server = AppServer::new(
@@ -271,30 +276,33 @@ fn memory_requests_forward_cancellation_and_only_notify_committed_writes() {
         let notifications = server.connection_notifications(&host);
         // Enter the real dispatcher directly: handle_json's initial cancellation check must not
         // mask a missing token in the Memory handler or domain call.
-        let mut dispatch = |method: &str, params: Value, cancellation: &CancellationToken| {
+        let mut dispatch = async |method: &str, params: Value, cancellation: &CancellationToken| {
             let mut request = serde_json::from_value(
                 json!({"jsonrpc":"2.0","id":2,"method":method,"params":params}),
             )
             .unwrap();
-            server.dispatch(&mut host, &mut request, cancellation, None)
+            Box::pin(server.dispatch_request(&mut host, &mut request, cancellation, None)).await
         };
         let active = CancellationSource::new();
         let seed = json!({"commandId":"seed","memoryId":"decision","scope":{"type":"profile"},"title":"Decision","body":"Original fact"});
         if revision == 1 {
-            dispatch("memory/add", seed.clone(), &active.token()).unwrap();
+            dispatch("memory/add", seed.clone(), &active.token())
+                .await
+                .unwrap();
             assert_eq!(notifications.drain().len(), 1);
         }
         let service = server.memories.as_ref().unwrap();
-        let snapshot = || {
+        let snapshot = async || {
             service
                 .list(memories::ListMemoriesRequest {
                     scope: memories::MemoryScope::Profile,
                     cursor: None,
                     limit: 10,
                 })
+                .await
                 .unwrap()
         };
-        let before = snapshot();
+        let before = snapshot().await;
         let (method, params) = if revision == 0 {
             ("memory/add", seed)
         } else {
@@ -305,10 +313,12 @@ fn memory_requests_forward_cancellation_and_only_notify_committed_writes() {
         };
         let cancelled = CancellationSource::new();
         cancelled.cancel();
-        let error = dispatch(method, params.clone(), &cancelled.token()).unwrap_err();
+        let error = dispatch(method, params.clone(), &cancelled.token())
+            .await
+            .unwrap_err();
         assert_eq!(error.code, -32800);
         assert_eq!(error.message, super::AppServerErrorName::RequestCancelled);
-        assert_eq!(snapshot(), before);
+        assert_eq!(snapshot().await, before);
         assert!(notifications.drain().is_empty());
         if revision == 1 {
             assert_eq!(
@@ -317,16 +327,19 @@ fn memory_requests_forward_cancellation_and_only_notify_committed_writes() {
                         scope: memories::MemoryScope::Profile,
                         memory_id: memories::MemoryId::new("decision").unwrap(),
                     })
+                    .await
                     .unwrap()
                     .body,
                 "Original fact"
             );
         }
-        let saved = dispatch(method, params.clone(), &active.token()).unwrap();
+        let saved = dispatch(method, params.clone(), &active.token())
+            .await
+            .unwrap();
         assert_eq!(saved["disposition"], "committed");
         assert_eq!(saved["memory"]["revision"], revision + 1);
         assert_eq!(notifications.drain().len(), 1);
-        let replay = dispatch(method, params, &active.token()).unwrap();
+        let replay = dispatch(method, params, &active.token()).await.unwrap();
         assert_eq!(replay["disposition"], "replayed");
         assert!(notifications.drain().is_empty());
     }

@@ -35,8 +35,9 @@ impl GitHubCredentialProvider for Credentials {
 #[derive(Default)]
 struct Provider(Mutex<Vec<GitHubRequest>>);
 
+#[async_trait::async_trait]
 impl GitHubProvider for Provider {
-    fn call(
+    async fn call(
         &self,
         authorization: Option<GitHubAuthorization>,
         request: GitHubRequest,
@@ -282,13 +283,13 @@ fn check_details_uses_the_exact_account_and_pr_head_and_bounds_output() {
         .unwrap()
     };
     assert!(matches!(
-        tool.invoke(args("old-account"), &cancellation.token()),
+        ash_async_utils::block_on(tool.invoke(args("old-account"), &cancellation.token())),
         Err(github::Error::AuthenticationRequired)
     ));
     assert!(provider.0.lock().unwrap().is_empty());
-    let output = tool
-        .invoke(args("active-account"), &cancellation.token())
-        .unwrap();
+    let output =
+        ash_async_utils::block_on(tool.invoke(args("active-account"), &cancellation.token()))
+            .unwrap();
     assert_eq!(output["account_id"], "active-account");
     assert_eq!(output["head_sha"], HEAD_SHA);
     assert_eq!(output["next_page"], 2);
@@ -375,6 +376,7 @@ struct IssueProvider {
     disabled: std::sync::atomic::AtomicBool,
 }
 
+#[async_trait::async_trait]
 impl GitHubProvider for IssueProvider {
     fn check_available(&self) -> github::Result<()> {
         if self.disabled.load(std::sync::atomic::Ordering::Acquire) {
@@ -383,7 +385,7 @@ impl GitHubProvider for IssueProvider {
         Ok(())
     }
 
-    fn call(
+    async fn call(
         &self,
         grant: Option<GitHubAuthorization>,
         request: GitHubRequest,
@@ -425,7 +427,7 @@ fn github_issue_reads_bind_mutations_to_the_account_and_never_replay_uncertain_w
             credentials: Arc::new(Credentials),
             provider: provider.clone(),
         };
-        tool.invoke(operation.parse(input)?, &source.token())
+        ash_async_utils::block_on(tool.invoke(operation.parse(input)?, &source.token()))
     };
     let read = json!({"owner":"ash","repository":"app","number":12,"account_id":null});
     let result = invoke(Operation::Issue, &read).unwrap();

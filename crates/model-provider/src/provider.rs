@@ -37,7 +37,7 @@ use ash_context_engine::ContextTokenMeasurementCapability;
 use ash_context_engine::ContextTokenMeasurementOutcome;
 use ash_glm::GlmApiTarget;
 use ash_glm::GlmOAuth;
-use ash_http_client::UreqHttpClient;
+use ash_http_client::ReqwestHttpClient;
 use ash_kimi::KimiCli;
 use ash_kimi::KimiDesktop;
 use ash_kimi::KimiOAuth;
@@ -113,9 +113,9 @@ enum ProviderTarget {
     Glm(Arc<GlmOAuth>),
 }
 
-enum ResolvedProviderTarget<'a> {
+enum ResolvedProviderTarget {
     ChatGptPlan(ResolvedApiTarget),
-    Fixed(&'a ResolvedApiTarget),
+    Fixed(ResolvedApiTarget),
     ChatGpt(ChatGptApiTarget),
     Xai(supergrok::SuperGrokApiTarget),
     Kimi(ResolvedApiTarget),
@@ -124,7 +124,7 @@ enum ResolvedProviderTarget<'a> {
     Glm(GlmApiTarget),
 }
 
-impl ResolvedProviderTarget<'_> {
+impl ResolvedProviderTarget {
     fn api_target(&self) -> &ResolvedApiTarget {
         match self {
             Self::ChatGptPlan(target) => target,
@@ -139,7 +139,7 @@ impl ResolvedProviderTarget<'_> {
     fn into_api_target(self) -> ResolvedApiTarget {
         match self {
             Self::ChatGptPlan(target) => target,
-            Self::Fixed(target) => target.clone(),
+            Self::Fixed(target) => target,
             Self::Kimi(target) | Self::KimiDesktop(target) | Self::KimiCli(target) => target,
             Self::Glm(target) => target.target,
             Self::ChatGpt(target) => target.into_api_target(),
@@ -209,11 +209,31 @@ impl ProviderTarget {
         }
     }
 
+    async fn resolve_for_model_async(
+        &self,
+        model_id: &ModelId,
+        cancellation: &CancellationToken,
+    ) -> Result<ResolvedProviderTarget, ModelProviderError> {
+        match self {
+            Self::Fixed(_) => self.resolve(),
+            Self::ChatGpt(auth) => auth
+                .api_target_async()
+                .await
+                .map(ResolvedProviderTarget::ChatGpt)
+                .map_err(|error| ModelProviderError::Credential(error.to_string())),
+            _ => {
+                let provider = self.clone();
+                let id = model_id.clone();
+                let token = cancellation.clone();
+                credential_task(move || provider.resolve_for_model(&id, &token)).await
+            }
+        }
+    }
     fn resolve_for_model(
         &self,
         model_id: &ModelId,
         cancellation: &CancellationToken,
-    ) -> Result<ResolvedProviderTarget<'_>, ModelProviderError> {
+    ) -> Result<ResolvedProviderTarget, ModelProviderError> {
         match self {
             Self::Glm(auth) => auth
                 .model_api_target(model_id.as_str(), cancellation)
@@ -229,13 +249,13 @@ impl ProviderTarget {
         }
     }
 
-    fn resolve(&self) -> Result<ResolvedProviderTarget<'_>, ModelProviderError> {
+    fn resolve(&self) -> Result<ResolvedProviderTarget, ModelProviderError> {
         match self {
             Self::ChatGptPlan(auth) => auth
                 .api_target()
                 .map(ResolvedProviderTarget::ChatGptPlan)
                 .map_err(|error| ModelProviderError::Credential(error.to_string())),
-            Self::Fixed(target) => Ok(ResolvedProviderTarget::Fixed(target)),
+            Self::Fixed(target) => Ok(ResolvedProviderTarget::Fixed(target.clone())),
             Self::Kimi(auth) => auth
                 .api_target()
                 .map(ResolvedProviderTarget::Kimi)
@@ -263,24 +283,31 @@ impl ProviderTarget {
         }
     }
 
-    fn recover_unauthorized(
+    async fn recover_unauthorized(
         &self,
-        rejected: &ResolvedProviderTarget<'_>,
-    ) -> Result<Option<ResolvedProviderTarget<'static>>, ModelProviderError> {
+        rejected: &ResolvedProviderTarget,
+    ) -> Result<Option<ResolvedProviderTarget>, ModelProviderError> {
         match (self, rejected) {
-            (Self::Xai(auth), ResolvedProviderTarget::Xai(rejected)) => auth
-                .recover_unauthorized(rejected)
-                .map(|target| target.map(ResolvedProviderTarget::Xai))
-                .map_err(|error| ModelProviderError::Credential(error.to_string())),
+            (Self::Xai(auth), ResolvedProviderTarget::Xai(rejected)) => {
+                let auth = auth.clone();
+                let rejected = rejected.clone();
+                credential_task(move || {
+                    auth.recover_unauthorized(&rejected)
+                        .map(|target| target.map(ResolvedProviderTarget::Xai))
+                        .map_err(|error| ModelProviderError::Credential(error.to_string()))
+                })
+                .await
+            }
             (Self::ChatGpt(auth), ResolvedProviderTarget::ChatGpt(rejected)) => auth
-                .recover_unauthorized(rejected)
+                .recover_unauthorized_async(rejected)
+                .await
                 .map(|target| target.map(ResolvedProviderTarget::ChatGpt))
                 .map_err(|error| ModelProviderError::Credential(error.to_string())),
             _ => Ok(None),
         }
     }
 
-    fn note_rejected(&self, target: &ResolvedProviderTarget<'_>) {
+    fn note_rejected(&self, target: &ResolvedProviderTarget) {
         if let (Self::Xai(auth), ResolvedProviderTarget::Xai(target)) = (self, target) {
             auth.note_rejected(target);
         }
@@ -329,6 +356,17 @@ impl<'a> AttemptClient<'a> {
 }
 
 impl OperationClient for AttemptClient<'_> {
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ClientRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut dyn OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            self.observe(self.client.execute_async(request, cancellation, sink).await)
+        })
+    }
+
     fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
         self.observe(self.client.execute(request))
     }
@@ -701,31 +739,47 @@ impl Provider {
         cancellation: &CancellationToken,
         sink: &mut dyn ModelEventSink,
     ) -> Result<ModelResponse, ModelProviderError> {
+        ash_async_utils::block_on(self.execute_model_async(model, request, cancellation, sink))
+    }
+
+    async fn execute_model_async(
+        &self,
+        model: &Model,
+        request: &ModelRequest,
+        cancellation: &CancellationToken,
+        sink: &mut dyn ModelEventSink,
+    ) -> Result<ModelResponse, ModelProviderError> {
         let diagnostic = DiagnosticClient::new(
             self.client.clone(),
             self.diagnostics.clone(),
             ResponseOperation::Model,
         );
-        let result = (|| {
+        let result = async {
             // Catalog metadata is frozen; credentials remain revocable for every invocation.
-            self.ensure_account()?;
+            self.ensure_account_async().await?;
             let request = self.prepare_request(model, request)?;
             check_cancellation(cancellation)?;
-            let target = self.target.resolve_for_model(&model.id, cancellation)?;
+            let target = self
+                .target
+                .resolve_for_model_async(&model.id, cancellation)
+                .await?;
+            check_cancellation(cancellation)?;
             target.ensure_account(&self.account_identity)?;
             let attempt_client = AttemptClient::new(&diagnostic);
             let mut attempt = AttemptEvents {
                 sink,
                 emitted: false,
             };
-            let response = self.execute_attempt(
-                &target,
-                model,
-                &request,
-                &attempt_client,
-                cancellation,
-                &mut attempt,
-            );
+            let response = self
+                .execute_attempt(
+                    &target,
+                    model,
+                    &request,
+                    &attempt_client,
+                    cancellation,
+                    &mut attempt,
+                )
+                .await;
             if matches!(
                 response,
                 Err(ModelProviderError::AuthFailed(_)
@@ -734,7 +788,7 @@ impl Provider {
                 && attempt_client.was_unauthorized()
             {
                 check_cancellation(cancellation)?;
-                let recovered = self.target.recover_unauthorized(&target);
+                let recovered = self.target.recover_unauthorized(&target).await;
                 diagnostic.recovery(match &recovered {
                     Ok(Some(_)) => AuthRecovery::CredentialsRecovered,
                     Ok(None) => AuthRecovery::Unavailable,
@@ -743,14 +797,16 @@ impl Provider {
                 if let Some(renewed) = recovered? {
                     renewed.ensure_account(&self.account_identity)?;
                     let retry_client = AttemptClient::new(&diagnostic);
-                    let response = self.execute_attempt(
-                        &renewed,
-                        model,
-                        &request,
-                        &retry_client,
-                        cancellation,
-                        &mut attempt,
-                    );
+                    let response = self
+                        .execute_attempt(
+                            &renewed,
+                            model,
+                            &request,
+                            &retry_client,
+                            cancellation,
+                            &mut attempt,
+                        )
+                        .await;
                     if matches!(
                         response,
                         Err(ModelProviderError::AuthFailed(_)
@@ -766,14 +822,15 @@ impl Provider {
             }
             check_cancellation(cancellation)?;
             response
-        })();
+        }
+        .await;
         diagnostic.finish(&result);
         result
     }
 
-    fn execute_attempt(
+    async fn execute_attempt(
         &self,
-        target: &ResolvedProviderTarget<'_>,
+        target: &ResolvedProviderTarget,
         model: &Model,
         request: &ModelRequest,
         client: &dyn OperationClient,
@@ -832,18 +889,22 @@ impl Provider {
             },
         };
         let mut response = match self.definition.output_transport {
-            ModelOutputTransport::NativeStreaming => stream_endpoint(
-                endpoint,
-                target,
-                model,
-                &request,
-                options,
-                client,
-                cancellation,
-                sink,
-            ),
+            ModelOutputTransport::NativeStreaming => {
+                stream_endpoint(
+                    endpoint,
+                    target,
+                    model,
+                    &request,
+                    options,
+                    client,
+                    cancellation,
+                    sink,
+                )
+                .await
+            }
             ModelOutputTransport::Unary => endpoint
-                .complete_with_options(target, model, &request, options, client, cancellation)
+                .complete_with_options_async(target, model, &request, options, client, cancellation)
+                .await
                 .map_err(Into::into),
         }?;
         for item in &mut response.output {
@@ -881,25 +942,33 @@ impl Provider {
         cancellation: &CancellationToken,
     ) -> Result<ContextTokenMeasurementOutcome, ModelProviderError> {
         let model = self.resolve_model(model_id)?;
-        self.measure_model_with_cancellation(&model, request, cancellation)
+        ash_async_utils::block_on(self.measure_model_with_cancellation(
+            &model,
+            request,
+            cancellation,
+        ))
     }
 
-    fn measure_model_with_cancellation(
+    async fn measure_model_with_cancellation(
         &self,
         model: &Model,
         request: &ModelRequest,
         cancellation: &CancellationToken,
     ) -> Result<ContextTokenMeasurementOutcome, ModelProviderError> {
-        self.ensure_account()?;
+        self.ensure_account_async().await?;
         let request = self.prepare_request(model, request)?;
         check_cancellation(cancellation)?;
         let target = match &self.remote_measurement {
             RemoteMeasurement::Enabled(target) => target.clone(),
             RemoteMeasurement::Authenticated(auth) => {
-                let target = ResolvedProviderTarget::Glm(
-                    auth.input_token_count_target()
-                        .map_err(|error| ModelProviderError::Credential(error.to_string()))?,
-                );
+                let target = ResolvedProviderTarget::Glm({
+                    let auth = auth.clone();
+                    credential_task(move || {
+                        auth.input_token_count_target()
+                            .map_err(|error| ModelProviderError::Credential(error.to_string()))
+                    })
+                    .await?
+                });
                 target.ensure_account(&self.account_identity)?;
                 target.into_api_target()
             }
@@ -910,13 +979,16 @@ impl Provider {
             self.diagnostics.clone(),
             ResponseOperation::InputTokenCount,
         );
-        let result = self.adapter.measure_input(
-            &target,
-            self.upstream_model(model),
-            &request,
-            &diagnostic,
-            cancellation,
-        );
+        let result = self
+            .adapter
+            .measure_input(
+                &target,
+                self.upstream_model(model),
+                &request,
+                &diagnostic,
+                cancellation,
+            )
+            .await;
         diagnostic.finish(&result);
         check_cancellation(cancellation)?;
         match result {
@@ -928,6 +1000,13 @@ impl Provider {
         }
     }
 
+    async fn ensure_account_async(&self) -> Result<(), ModelProviderError> {
+        if matches!(self.target, ProviderTarget::Fixed(_)) {
+            return self.ensure_account();
+        }
+        let provider = self.clone();
+        credential_task(move || provider.ensure_account()).await
+    }
     fn ensure_account(&self) -> Result<(), ModelProviderError> {
         if self.target.identity()? != self.account_identity {
             return Err(ModelProviderError::Credential(
@@ -1337,6 +1416,14 @@ impl ModelProviderRuntime {
         api_key: Option<Vec<u8>>,
         model: Option<&str>,
     ) -> Result<Option<Vec<String>>, ModelProviderError> {
+        ash_async_utils::block_on(self.probe_connection_async(config, api_key, model))
+    }
+    pub async fn probe_connection_async(
+        &self,
+        config: &ModelProviderConfig,
+        api_key: Option<Vec<u8>>,
+        model: Option<&str>,
+    ) -> Result<Option<Vec<String>>, ModelProviderError> {
         // Use the real subscription adapter and account, including provider-specific authentication.
         if let Some(id) = model
             && api_key.is_none()
@@ -1344,23 +1431,31 @@ impl ModelProviderRuntime {
         {
             let id = ModelId::new(id)
                 .map_err(|error| ModelProviderError::InvalidRequest(error.to_string()))?;
-            let provider = self.instantiate(config)?;
-            let info = match self.catalog_binding(config)? {
-                Some(binding) => provider
-                    .models
-                    .resolve(binding.scope(), &id, &ModelRequirements::agent())
-                    .map(|entry| entry.entry().info().clone())
-                    .map_err(model_resolution_error)?,
-                None => provider.resolve_model(&id)?,
-            };
+            let runtime = self.clone();
+            let config = config.clone();
+            let (provider, info) = credential_task(move || {
+                let provider = runtime.instantiate(&config)?;
+                let info = match runtime.catalog_binding(&config)? {
+                    Some(binding) => provider
+                        .models
+                        .resolve(binding.scope(), &id, &ModelRequirements::agent())
+                        .map(|entry| entry.entry().info().clone())
+                        .map_err(model_resolution_error)?,
+                    None => provider.resolve_model(&id)?,
+                };
+                Ok((provider, info))
+            })
+            .await?;
             let mut request = ModelRequest::text("Reply with OK.");
             request.max_output_tokens = Some(1024);
-            provider.execute_model_with_cancellation(
-                &info,
-                &request,
-                &CancellationSource::new().token(),
-                &mut DiscardModelEvents,
-            )?;
+            provider
+                .execute_model_async(
+                    &info,
+                    &request,
+                    &CancellationSource::new().token(),
+                    &mut DiscardModelEvents,
+                )
+                .await?;
             return Ok(None);
         }
         let diagnostic = DiagnosticClient::new(
@@ -1368,7 +1463,7 @@ impl ModelProviderRuntime {
             self.diagnostics.clone(),
             ResponseOperation::ConnectionProbe,
         );
-        let result = (|| {
+        let result = async {
             let runtime = self.with_configs([config])?;
             let normalized = runtime.configs.normalize(config)?;
             let definition = runtime
@@ -1389,12 +1484,16 @@ impl ModelProviderRuntime {
                 }
                 None => runtime.credentials.clone(),
             };
-            let authentication = credentials
-                .as_ref()
-                .map(|credentials| credentials.request_authentication(&config.connection))
-                .transpose()
-                .map_err(|error| ModelProviderError::Credential(error.to_string()))?
-                .unwrap_or_default();
+            let connection = config.connection.clone();
+            let authentication = credential_task(move || {
+                credentials
+                    .as_ref()
+                    .map(|credentials| credentials.request_authentication(&connection))
+                    .transpose()
+                    .map_err(|error| ModelProviderError::Credential(error.to_string()))
+            })
+            .await?
+            .unwrap_or_default();
             let target = authentication
                 .into_target(normalized.base_url.clone())
                 .with_headers(adapter.fixed_headers())?;
@@ -1407,23 +1506,31 @@ impl ModelProviderRuntime {
                 let endpoint = adapter.endpoint();
                 let model = normalized.upstream_model(model);
                 match definition.output_transport {
-                    ModelOutputTransport::NativeStreaming => stream_endpoint(
-                        endpoint,
-                        &target,
-                        model,
-                        &request,
-                        ApiRequestOptions::default(),
-                        &diagnostic,
-                        &cancellation.token(),
-                        &mut DiscardModelEvents,
-                    )?,
-                    ModelOutputTransport::Unary => endpoint.complete_with_client_and_cancellation(
-                        &target,
-                        model,
-                        &request,
-                        &diagnostic,
-                        &cancellation.token(),
-                    )?,
+                    ModelOutputTransport::NativeStreaming => {
+                        stream_endpoint(
+                            endpoint,
+                            &target,
+                            model,
+                            &request,
+                            ApiRequestOptions::default(),
+                            &diagnostic,
+                            &cancellation.token(),
+                            &mut DiscardModelEvents,
+                        )
+                        .await?
+                    }
+                    ModelOutputTransport::Unary => {
+                        endpoint
+                            .complete_with_options_async(
+                                &target,
+                                model,
+                                &request,
+                                ApiRequestOptions::default(),
+                                &diagnostic,
+                                &cancellation.token(),
+                            )
+                            .await?
+                    }
                 };
                 return Ok(None);
             }
@@ -1447,7 +1554,8 @@ impl ModelProviderRuntime {
                 )
                 .map_err(|error| ModelProviderError::InvalidRequest(error.to_string()))?;
             let response = diagnostic
-                .execute_with_cancellation(&request, &cancellation.token())
+                .execute_async(&request, &cancellation.token(), None)
+                .await
                 .map_err(|error| ModelProviderError::Unavailable(error.to_string()))?;
             if !(200..300).contains(&response.status()) {
                 return Err(ash_api::ApiError::HttpStatus(response.status()).into());
@@ -1475,7 +1583,8 @@ impl ModelProviderRuntime {
                 }
             }
             Ok(Some(models))
-        })();
+        }
+        .await;
         diagnostic.finish(&result);
         result
     }
@@ -1896,7 +2005,10 @@ fn model_resolution_error(error: ModelsManagerError) -> ModelProviderError {
 }
 
 fn production_client() -> Result<Arc<dyn OperationClient>, ClientError> {
-    let transport = UreqHttpClient::new()?;
+    let network = ash_http_client::OutboundNetworkSnapshot::new(
+        ash_http_client::HttpClientConfig::default(),
+    )?;
+    let transport = ReqwestHttpClient::with_network(network)?;
     Ok(Arc::new(AshClient::new(Arc::new(transport))))
 }
 
@@ -1981,7 +2093,7 @@ pub struct ModelRuntimeRequest {
 /// Implementations must preserve event order and should return an error when
 /// cancellation or downstream lifecycle prevents more output from being
 /// accepted.
-pub trait ModelEventSink {
+pub trait ModelEventSink: Send {
     fn emit(&mut self, event: ModelStreamEvent) -> Result<(), ModelProviderError>;
 }
 
@@ -1999,6 +2111,8 @@ impl ModelRuntimeRequest {
         self
     }
 }
+pub type ModelFuture<'a> =
+    std::pin::Pin<Box<dyn Future<Output = Result<ModelResponse, ModelProviderError>> + Send + 'a>>;
 
 /// Invokes one immutable provider/model selection with a canonical request.
 ///
@@ -2006,6 +2120,23 @@ impl ModelRuntimeRequest {
 /// state or mutable product configuration; a newly resolved invoker is used when configuration
 /// changes should affect a later invocation.
 pub trait ModelInvoker: Send + Sync {
+    fn supports_async(&self) -> bool {
+        false
+    }
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut dyn ModelEventSink>,
+    ) -> ModelFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => self.stream_with_cancellation(request, cancellation, sink),
+                None => self.invoke_with_cancellation(request, cancellation),
+            }
+        })
+    }
+
     /// Returns image limits belonging to this immutable provider/model selection.
     fn image_input_policy(&self) -> PromptImageDetailLimits {
         PromptImageDetailLimits::default()
@@ -2044,6 +2175,13 @@ pub trait ModelInvoker: Send + Sync {
         Ok(ContextTokenMeasurementOutcome::Unavailable)
     }
 
+    fn measure_input_async<'a>(
+        &'a self,
+        request: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+    ) -> MeasurementFuture<'a> {
+        Box::pin(async move { self.measure_input_with_cancellation(request, cancellation) })
+    }
     /// Returns the final result of the same invocation used for incremental output.
     /// Explicitly unary runtimes override this method and reject stream requests.
     fn invoke_with_cancellation(
@@ -2118,6 +2256,33 @@ struct RegisteredModelInvoker {
 }
 
 impl ModelInvoker for RegisteredModelInvoker {
+    fn supports_async(&self) -> bool {
+        true
+    }
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut dyn ModelEventSink>,
+    ) -> ModelFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() && self.output_transport() == ModelOutputTransport::Unary {
+                return Err(ModelProviderError::Unavailable(
+                    "the configured model endpoint does not support streaming".into(),
+                ));
+            }
+            let mut discard = DiscardModelEvents;
+            self.provider
+                .execute_model_async(
+                    &self.model,
+                    request,
+                    cancellation,
+                    sink.unwrap_or(&mut discard),
+                )
+                .await
+        })
+    }
+
     fn image_input_policy(&self) -> PromptImageDetailLimits {
         self.provider.adapter.image_input_policy(&self.model)
     }
@@ -2164,8 +2329,17 @@ impl ModelInvoker for RegisteredModelInvoker {
         request: &ModelRequest,
         cancellation: &CancellationToken,
     ) -> Result<ContextTokenMeasurementOutcome, ModelProviderError> {
-        self.provider
-            .measure_model_with_cancellation(&self.model, request, cancellation)
+        ash_async_utils::block_on(self.measure_input_async(request, cancellation))
+    }
+    fn measure_input_async<'a>(
+        &'a self,
+        request: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+    ) -> MeasurementFuture<'a> {
+        Box::pin(
+            self.provider
+                .measure_model_with_cancellation(&self.model, request, cancellation),
+        )
     }
 }
 
@@ -2257,7 +2431,7 @@ impl ModelEventSink for DiscardModelEvents {
     }
 }
 
-fn stream_endpoint(
+async fn stream_endpoint(
     endpoint: ApiEndpoint,
     target: &ash_client::ResolvedApiTarget,
     model: &str,
@@ -2271,15 +2445,17 @@ fn stream_endpoint(
         inner: sink,
         failure: None,
     };
-    let response = endpoint.stream_with_options(
-        target,
-        model,
-        request,
-        options,
-        client,
-        cancellation,
-        &mut sink,
-    );
+    let response = endpoint
+        .stream_with_options_async(
+            target,
+            model,
+            request,
+            options,
+            client,
+            cancellation,
+            &mut sink,
+        )
+        .await;
     if let Some(error) = sink.failure {
         return Err(error);
     }
@@ -2326,4 +2502,21 @@ fn connection_acceleration_options(
         });
     }
     Ok(options)
+}
+
+pub type MeasurementFuture<'a> = std::pin::Pin<
+    Box<
+        dyn Future<Output = Result<ContextTokenMeasurementOutcome, ModelProviderError>> + Send + 'a,
+    >,
+>;
+
+async fn credential_task<T: Send + 'static>(
+    task: impl FnOnce() -> Result<T, ModelProviderError> + Send + 'static,
+) -> Result<T, ModelProviderError> {
+    if tokio::runtime::Handle::try_current().is_err() {
+        return task();
+    }
+    tokio::task::spawn_blocking(task)
+        .await
+        .map_err(|_| ModelProviderError::Credential("credential task stopped".into()))?
 }

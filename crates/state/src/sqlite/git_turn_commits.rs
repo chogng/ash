@@ -11,26 +11,27 @@ use git_turn_changes::TurnCommitSource;
 use git_turn_changes::TurnCommitState;
 use git_turn_changes::TurnCommitStore;
 use git_turn_changes::TurnPublication;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::Transaction;
-use rusqlite::TransactionBehavior;
-use rusqlite::params;
 use sha2::Digest;
 use sha2::Sha256;
+use sqlx::Connection;
+use sqlx::Row;
 
-pub(super) fn create_schema(transaction: &Transaction<'_>) -> Result<(), String> {
-    transaction
-        .execute_batch(include_str!(
-            "../../migrations/event-store/legacy/0011_turn_commits.sql"
-        ))
-        .map_err(sql_error)?;
+pub(super) async fn create_schema(transaction: &mut sqlx::SqliteConnection) -> Result<(), String> {
+    sqlx::raw_sql(include_str!(
+        "../../migrations/event-store/legacy/0011_turn_commits.sql"
+    ))
+    .execute(&mut *transaction)
+    .await
+    .map(|_| ())
+    .map_err(sql_error)?;
     let records = {
-        let mut statement = transaction
-            .prepare("SELECT record_json FROM turn_change_sets ORDER BY rowid")
-            .map_err(sql_error)?;
-        statement
-            .query_map([], |row| row.get::<_, String>(0))
+        sqlx::query("SELECT record_json FROM turn_change_sets ORDER BY rowid")
+            .fetch_all(&mut *transaction)
+            .await
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+            })
             .map_err(sql_error)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(sql_error)?
@@ -115,35 +116,34 @@ pub(super) fn create_schema(transaction: &Transaction<'_>) -> Result<(), String>
                 state,
                 revision: 1,
             };
-            insert_commit(transaction, &commit).map_err(sql_error)?;
+            insert_commit(transaction, &commit)
+                .await
+                .map_err(sql_error)?;
         }
         record.commit_state = CommitState::Idle;
-        transaction
-            .execute(
-                "UPDATE turn_change_sets SET record_json = ?1 WHERE change_set_id = ?2",
-                params![
-                    serde_json::to_string(&record).map_err(sql_error)?,
-                    record.change_set_id.as_str()
-                ],
-            )
+        sqlx::query("UPDATE turn_change_sets SET record_json = ?1 WHERE change_set_id = ?2")
+            .bind(serde_json::to_string(&record).map_err(sql_error)?)
+            .bind(record.change_set_id.as_str())
+            .execute(&mut *transaction)
+            .await
             .map_err(sql_error)?;
     }
     Ok(())
 }
 
-pub(super) fn list_commits(
-    connection: &Connection,
+pub(super) async fn list_commits(
+    connection: &mut sqlx::SqliteConnection,
     thread_id: &ThreadId,
 ) -> Result<Vec<TurnCommitRecord>, TurnChangeStoreError> {
-    let mut statement = connection.prepare("SELECT commit_id, revision, record_json FROM turn_commits WHERE thread_id = ?1 ORDER BY rowid").map_err(storage)?;
-    statement
-        .query_map([thread_id.as_str()], |row| {
+    sqlx::query(
+        "SELECT commit_id, revision, record_json FROM turn_commits WHERE thread_id = ?1 ORDER BY rowid",
+    ).bind(thread_id.as_str()).fetch_all(&mut *connection).await.map(|rows|rows.into_iter().map(|row:sqlx::sqlite::SqliteRow| -> sqlx::Result<_>  {
             Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, String>(2)?,
+                row.try_get::<String,_>(0)?,
+                row.try_get::<i64,_>(1)?,
+                row.try_get::<String,_>(2)?,
             ))
-        })
+        }))
         .map_err(storage)?
         .map(|row| {
             let (id, revision, json) = row.map_err(storage)?;
@@ -164,43 +164,44 @@ fn decode_commit(
     Ok(record)
 }
 
-fn load_commit(
-    connection: &Connection,
+async fn load_commit(
+    connection: &mut sqlx::SqliteConnection,
     id: &str,
 ) -> Result<TurnCommitRecord, TurnChangeStoreError> {
-    let row = connection
-        .query_row(
-            "SELECT revision, record_json FROM turn_commits WHERE commit_id = ?1",
-            [id],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
-        )
-        .optional()
+    let row = sqlx::query("SELECT revision, record_json FROM turn_commits WHERE commit_id = ?1")
+        .bind(&id)
+        .try_map(|row: sqlx::sqlite::SqliteRow| {
+            Ok((row.try_get::<i64, _>(0)?, row.try_get::<String, _>(1)?))
+        })
+        .fetch_optional(&mut *connection)
+        .await
         .map_err(storage)?
         .ok_or_else(|| TurnChangeStoreError::NotFound(id.into()))?;
     decode_commit(id, row.0, &row.1)
 }
 
-fn insert_commit(
-    connection: &Connection,
+async fn insert_commit(
+    connection: &mut sqlx::SqliteConnection,
     record: &TurnCommitRecord,
 ) -> Result<(), TurnChangeStoreError> {
-    connection.execute("INSERT INTO turn_commits (commit_id, thread_id, revision, record_json) VALUES (?1, ?2, ?3, ?4)", params![record.commit_id, record.thread_id.as_str(), to_sql_integer(record.revision).map_err(storage)?, serde_json::to_string(record).map_err(storage)?]).map_err(storage)?;
+    sqlx::query(
+        "INSERT INTO turn_commits (commit_id, thread_id, revision, record_json) VALUES (?1, ?2, ?3, ?4)",
+    ).bind(&record.commit_id).bind(record.thread_id.as_str()).bind(to_sql_integer(record.revision).map_err(storage)?).bind(serde_json::to_string(record).map_err(storage)?).execute(&mut *connection).await.map_err(storage)?;
     Ok(())
 }
 
-fn replayed(
-    transaction: &Transaction<'_>,
+async fn replayed(
+    transaction: &mut sqlx::SqliteConnection,
     id: &str,
     fingerprint: &str,
 ) -> Result<bool, TurnChangeStoreError> {
-    let previous = transaction
-        .query_row(
-            "SELECT fingerprint FROM turn_change_commands WHERE command_id = ?1",
-            [id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .map_err(storage)?;
+    let previous =
+        sqlx::query("SELECT fingerprint FROM turn_change_commands WHERE command_id = ?1")
+            .bind(&id)
+            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(storage)?;
     match previous {
         Some(previous) if previous == fingerprint => Ok(true),
         Some(_) => Err(TurnChangeStoreError::CommandConflict(id.into())),
@@ -208,141 +209,153 @@ fn replayed(
     }
 }
 
-fn receipt(
-    transaction: &Transaction<'_>,
+async fn receipt(
+    transaction: &mut sqlx::SqliteConnection,
     id: &str,
     fingerprint: &str,
     response: &str,
 ) -> Result<(), TurnChangeStoreError> {
-    transaction.execute("INSERT INTO turn_change_commands (command_id, fingerprint, response_json) VALUES (?1, ?2, ?3)", params![id, fingerprint, response]).map_err(storage)?;
+    sqlx::query(
+        "INSERT INTO turn_change_commands (command_id, fingerprint, response_json) VALUES (?1, ?2, ?3)",
+    ).bind(&id).bind(&fingerprint).bind(&response).execute(&mut *transaction).await.map_err(storage)?;
     Ok(())
 }
 
-fn install_commit(
-    transaction: &Transaction<'_>,
+async fn install_commit(
+    transaction: &mut sqlx::SqliteConnection,
     expected: u64,
     record: &TurnCommitRecord,
 ) -> Result<Vec<TurnChangeSet>, TurnChangeStoreError> {
-    let updated = transaction.execute("UPDATE turn_commits SET revision = ?1, record_json = ?2 WHERE commit_id = ?3 AND revision = ?4", params![to_sql_integer(record.revision).map_err(storage)?, serde_json::to_string(record).map_err(storage)?, record.commit_id, to_sql_integer(expected).map_err(storage)?]).map_err(storage)?;
+    let updated = sqlx::query(
+        "UPDATE turn_commits SET revision = ?1, record_json = ?2 WHERE commit_id = ?3 AND revision = ?4",
+    ).bind(to_sql_integer(record.revision).map_err(storage)?).bind(serde_json::to_string(record).map_err(storage)?).bind(&record.commit_id).bind(to_sql_integer(expected).map_err(storage)?).execute(&mut *transaction).await.map(|result| result.rows_affected()).map_err(storage)?;
     if updated != 1 {
         return Err(TurnChangeStoreError::RevisionConflict {
             expected,
-            actual: load_commit(transaction, &record.commit_id)?.revision,
+            actual: load_commit(transaction, &record.commit_id).await?.revision,
         });
     }
-    let commits = list_commits(transaction, &record.thread_id)?;
+    let commits = list_commits(transaction, &record.thread_id).await?;
     let mut updates = Vec::new();
     for source in &record.sources {
-        let json = transaction
-            .query_row(
-                "SELECT record_json FROM turn_change_sets WHERE change_set_id = ?1",
-                [source.change_set_id.as_str()],
-                |row| row.get::<_, String>(0),
-            )
+        let json = sqlx::query("SELECT record_json FROM turn_change_sets WHERE change_set_id = ?1")
+            .bind(source.change_set_id.as_str())
+            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+            .fetch_one(&mut *transaction)
+            .await
             .map_err(storage)?;
         let mut capture: TurnChangeSet = serde_json::from_str(&json).map_err(storage)?;
         capture.revision = capture
             .revision
             .checked_add(1)
             .ok_or_else(|| storage("Turn revision overflow"))?;
-        transaction.execute("UPDATE turn_change_sets SET revision = ?1, record_json = ?2 WHERE change_set_id = ?3", params![to_sql_integer(capture.revision).map_err(storage)?, serde_json::to_string(&capture).map_err(storage)?, capture.change_set_id.as_str()]).map_err(storage)?;
+        sqlx::query(
+            "UPDATE turn_change_sets SET revision = ?1, record_json = ?2 WHERE change_set_id = ?3",
+        )
+        .bind(to_sql_integer(capture.revision).map_err(storage)?)
+        .bind(serde_json::to_string(&capture).map_err(storage)?)
+        .bind(capture.change_set_id.as_str())
+        .execute(&mut *transaction)
+        .await
+        .map_err(storage)?;
         git_turn_changes::derive_commit_progress(&mut capture, &commits);
         updates.push(capture);
     }
     Ok(updates)
 }
 
+#[async_trait::async_trait]
 impl TurnCommitStore for SqliteTurnChangeStore {
-    fn list_commits(
+    async fn list_commits(
         &self,
         thread_id: &ThreadId,
     ) -> Result<Vec<TurnCommitRecord>, TurnChangeStoreError> {
-        list_commits(&*self.connection()?, thread_id)
+        list_commits(&mut *self.connection.lock().await, thread_id).await
     }
-    fn load_commit(&self, commit_id: &str) -> Result<TurnCommitRecord, TurnChangeStoreError> {
-        load_commit(&*self.connection()?, commit_id)
+    async fn load_commit(&self, commit_id: &str) -> Result<TurnCommitRecord, TurnChangeStoreError> {
+        load_commit(&mut *self.connection.lock().await, commit_id).await
     }
-    fn save_preview(
+    async fn save_preview(
         &self,
         record: &TurnCommitRecord,
         command_id: &str,
         fingerprint: &str,
         response: &str,
     ) -> Result<(), TurnChangeStoreError> {
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage)?;
-        if replayed(&transaction, command_id, fingerprint)? {
+        if replayed(&mut transaction, command_id, fingerprint).await? {
             return Ok(());
         }
         if record.state != TurnCommitState::Preview || record.revision != 1 {
             return Err(storage("new commit must be a preview"));
         }
-        insert_commit(&transaction, record)?;
-        receipt(&transaction, command_id, fingerprint, response)?;
-        transaction.commit().map_err(storage)
+        insert_commit(&mut transaction, record).await?;
+        receipt(&mut transaction, command_id, fingerprint, response).await?;
+        transaction.commit().await.map_err(storage)
     }
-    fn queue_publication(
+    async fn queue_publication(
         &self,
         commit_id: &str,
         command_id: &str,
         fingerprint: &str,
         response: &str,
     ) -> Result<Vec<TurnChangeSet>, TurnChangeStoreError> {
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage)?;
-        if replayed(&transaction, command_id, fingerprint)? {
+        if replayed(&mut transaction, command_id, fingerprint).await? {
             return Ok(Vec::new());
         }
-        let record = load_commit(&transaction, commit_id)?;
+        let record = load_commit(&mut transaction, commit_id).await?;
         if matches!(record.state, TurnCommitState::Recovering { .. }) {
             // The existing record already reserves the selection. Only record the retry command;
             // the worker will recheck the current state under the repository operation lock.
-            receipt(&transaction, command_id, fingerprint, response)?;
-            transaction.commit().map_err(storage)?;
+            receipt(&mut transaction, command_id, fingerprint, response).await?;
+            transaction.commit().await.map_err(storage)?;
             return Ok(Vec::new());
         }
-        let captures = record
-            .sources
-            .iter()
-            .map(|source| {
-                let json = transaction
-                    .query_row(
-                        "SELECT record_json FROM turn_change_sets WHERE change_set_id = ?1",
-                        [source.change_set_id.as_str()],
-                        |row| row.get::<_, String>(0),
-                    )
+        let mut captures = Vec::with_capacity(record.sources.len());
+        for source in &record.sources {
+            let json =
+                sqlx::query("SELECT record_json FROM turn_change_sets WHERE change_set_id = ?1")
+                    .bind(source.change_set_id.as_str())
+                    .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+                    .fetch_one(&mut *transaction)
+                    .await
                     .map_err(storage)?;
-                serde_json::from_str::<TurnChangeSet>(&json).map_err(storage)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+            captures.push(serde_json::from_str::<TurnChangeSet>(&json).map_err(storage)?);
+        }
         let expected = record.revision;
         let record = git_turn_changes::queued_publication(
             &record,
             &captures,
-            &list_commits(&transaction, &record.thread_id)?,
+            &list_commits(&mut transaction, &record.thread_id).await?,
         )?;
-        let updates = install_commit(&transaction, expected, &record)?;
-        receipt(&transaction, command_id, fingerprint, response)?;
-        transaction.commit().map_err(storage)?;
+        let updates = install_commit(&mut transaction, expected, &record).await?;
+        receipt(&mut transaction, command_id, fingerprint, response).await?;
+        transaction.commit().await.map_err(storage)?;
         Ok(updates)
     }
-    fn update_publication(
+    async fn update_publication(
         &self,
         expected_revision: u64,
         record: &TurnCommitRecord,
     ) -> Result<Vec<TurnChangeSet>, TurnChangeStoreError> {
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage)?;
-        let current = load_commit(&transaction, &record.commit_id)?;
+        let current = load_commit(&mut transaction, &record.commit_id).await?;
         git_turn_changes::validate_publication_update(&current, expected_revision, record)?;
-        let updates = install_commit(&transaction, expected_revision, record)?;
-        transaction.commit().map_err(storage)?;
+        let updates = install_commit(&mut transaction, expected_revision, record).await?;
+        transaction.commit().await.map_err(storage)?;
         Ok(updates)
     }
 }

@@ -26,16 +26,17 @@ fn temporary_root() -> std::path::PathBuf {
     ))
 }
 
-#[test]
-fn trace_groups_thread_streams_by_session_id() {
+#[tokio::test]
+async fn trace_groups_thread_streams_by_session_id() {
     let root = temporary_root();
     let state = StateRuntime::open(&root).unwrap();
-    let repository = LocalStateRepository::open(&state).unwrap();
+    let repository = LocalStateRepository::open(&state).await.unwrap();
     let session_id = SessionId::new("session_1").expect("test ID is non-empty");
     let thread_id = ThreadId::new("thread_1").expect("test ID is non-empty");
     let thread_store = repository.thread_store();
     repository
         .recover_threads()
+        .await
         .unwrap()
         .create_thread(CreateThreadRequest {
             execution_target: None,
@@ -46,9 +47,12 @@ fn trace_groups_thread_streams_by_session_id() {
             thread_id: thread_id.clone(),
             title: "Primary branch".into(),
         })
+        .await
         .unwrap();
 
-    let trace = capture_session_trace(thread_store.as_ref(), &session_id).unwrap();
+    let trace = capture_session_trace(thread_store.as_ref(), &session_id)
+        .await
+        .unwrap();
 
     assert_eq!(trace.format_version, ROLLOUT_TRACE_FORMAT_VERSION);
     assert_eq!(trace.threads[0].events[0].sequence, 1);
@@ -59,12 +63,12 @@ fn trace_groups_thread_streams_by_session_id() {
     fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn trace_contains_the_complete_nested_history_prefix_closure() {
+#[tokio::test]
+async fn trace_contains_the_complete_nested_history_prefix_closure() {
     let root = temporary_root();
     let state = StateRuntime::open(&root).unwrap();
-    let repository = LocalStateRepository::open(&state).unwrap();
-    let threads = repository.recover_threads().unwrap();
+    let repository = LocalStateRepository::open(&state).await.unwrap();
+    let threads = repository.recover_threads().await.unwrap();
     let first = threads
         .start_thread(
             &ash_core::NoThreadWorktreeBinder,
@@ -79,6 +83,7 @@ fn trace_contains_the_complete_nested_history_prefix_closure() {
                 title: "root".into(),
             },
         )
+        .await
         .unwrap();
     let mut source = first.thread_id.clone();
     for id in ["first-fork", "second-fork"] {
@@ -91,11 +96,13 @@ fn trace_contains_the_complete_nested_history_prefix_closure() {
                     title: id.into(),
                 },
             )
+            .await
             .unwrap()
             .thread_id;
     }
-    let trace =
-        capture_session_trace(repository.thread_store().as_ref(), &first.session_id).unwrap();
+    let trace = capture_session_trace(repository.thread_store().as_ref(), &first.session_id)
+        .await
+        .unwrap();
     assert_eq!(trace.history_prefixes.len(), 2);
     let retained = trace
         .history_prefixes
@@ -127,6 +134,7 @@ fn trace_contains_the_complete_nested_history_prefix_closure() {
             &after,
             1,
         )
+        .await
         .unwrap();
         event_count += page
             .trace
@@ -153,6 +161,7 @@ fn trace_contains_the_complete_nested_history_prefix_closure() {
         &after,
         1,
     )
+    .await
     .unwrap();
     assert!(unchanged.trace.overview.is_none());
     assert_eq!(retained_pages, retained);

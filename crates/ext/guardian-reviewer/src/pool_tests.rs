@@ -10,6 +10,7 @@ use protocol::ActionProvenance;
 use protocol::ActionSource;
 use protocol::CapabilitySet;
 use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 fn request() -> ActionReviewRequest {
     ActionReviewRequest::new(
         ResolvedAction::new(
@@ -60,11 +61,22 @@ fn asynchronous_reviews_retry_only_transient_failures_and_keep_request_identity(
     let pool = ReviewerPool::new(TransientModel(calls.clone()));
     let cancellation = CancellationSource::new();
     let request = request();
+    let path = ash_utils_critical_path::CriticalPath::new(Instant::now());
+    let review = path.start_review();
     let assessment = pool
-        .submit(request.clone(), &cancellation.token())
+        .submit_observed(
+            request.clone(),
+            &cancellation.token(),
+            Some(review.execution()),
+        )
         .unwrap()
         .wait()
         .unwrap();
+    drop(review);
+    let durations = path.finish(None).unwrap().durations;
+    let overhead = durations.auto_review_overhead.unwrap();
+    assert!(overhead >= Duration::from_millis(20));
+    assert!(overhead < durations.auto_review);
     assert_eq!(assessment.action_digest(), request.action().digest());
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
@@ -84,10 +96,17 @@ fn review_deadline_cancels_the_provider_and_releases_capacity_without_waiting_fo
     std::thread::sleep(Duration::from_millis(60));
     assert!(task.wait().is_err());
     assert_eq!(running.load(Ordering::SeqCst), 0);
-    assert_eq!(pool.active.load(Ordering::SeqCst), 0);
+    assert_eq!(pool.capacity.available_permits(), pool.limits.concurrent);
     let task = pool.submit(request(), &source.token()).unwrap();
     drop(task);
-    assert_eq!(pool.active.load(Ordering::SeqCst), 0);
+    assert!(matches!(
+        async_utils::block_on(async_utils::wait_until(
+            pool.capacity.acquire(),
+            Instant::now() + Duration::from_secs(2),
+            &source.token()
+        )),
+        Ok(WaitOutcome::Ready(Ok(_)))
+    ));
 }
 
 struct RateLimitedModel {
@@ -141,7 +160,7 @@ fn rate_limit_guidance_holds_back_other_reviews_of_the_same_model() {
         "independent assessments are not cached or deduplicated"
     );
     assert!(calls[1..].iter().all(|started| *started >= retry_at));
-    assert_eq!(pool.active.load(Ordering::SeqCst), 0);
+    assert_eq!(pool.capacity.available_permits(), pool.limits.concurrent);
 }
 
 #[test]
@@ -166,7 +185,7 @@ fn absent_rate_limit_guidance_respects_the_review_deadline_and_expired_guidance_
             calls.lock().unwrap().len(),
             if retry_at.is_some() { 2 } else { 1 }
         );
-        assert_eq!(pool.active.load(Ordering::SeqCst), 0);
+        assert_eq!(pool.capacity.available_permits(), pool.limits.concurrent);
     }
 }
 
@@ -269,4 +288,53 @@ fn completed_async_review_is_measured_before_the_consumer_waits() {
             .iter()
             .any(|s| s.name == "ash.guardian.review.error")
     );
+}
+
+struct PendingModel(Arc<AtomicUsize>);
+
+impl ReviewModel for PendingModel {
+    fn complete(
+        &self,
+        _: &ReviewModelRequest,
+        _: &CancellationToken,
+    ) -> Result<String, ReviewModelError> {
+        panic!("native transport should be selected")
+    }
+
+    fn complete_async<'a>(
+        &'a self,
+        _: &'a ReviewModelRequest,
+        _: &'a CancellationToken,
+    ) -> Option<crate::ReviewFuture<'a>> {
+        Some(Box::pin(async move {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            std::future::pending().await
+        }))
+    }
+}
+
+#[test]
+fn deadline_drops_a_suspended_native_review_and_returns_its_permit() {
+    let started = Arc::new(AtomicUsize::new(0));
+    let pool = ReviewerPool::with_limits(
+        PendingModel(started.clone()),
+        ReviewLimits {
+            concurrent: 1,
+            timeout: Duration::from_millis(150),
+        },
+    )
+    .unwrap();
+    let source = CancellationSource::new();
+    let task = pool.submit(request(), &source.token()).unwrap();
+    let outcome = async_utils::block_on(async_utils::wait_until(
+        task.wait_async(),
+        Instant::now() + Duration::from_secs(3),
+        &source.token(),
+    ));
+    assert!(matches!(
+        outcome,
+        Ok(WaitOutcome::Ready(Err(AutoReviewError::TimedOut)))
+    ));
+    assert_eq!(started.load(Ordering::SeqCst), 1);
+    assert_eq!(pool.capacity.available_permits(), 1);
 }

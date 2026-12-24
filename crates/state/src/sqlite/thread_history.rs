@@ -11,12 +11,9 @@ use ash_thread_store::ThreadHistoryPage;
 use ash_thread_store::ThreadHistoryWindow;
 use ash_thread_store::ThreadStoreError;
 use ash_thread_store::ThreadTranscriptMetadata;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::Transaction;
-use rusqlite::params;
 use serde::Deserialize;
 use serde::Serialize;
+use sqlx::Row;
 use std::collections::BTreeMap;
 
 #[derive(Serialize, Deserialize)]
@@ -43,7 +40,7 @@ fn error(value: impl std::fmt::Display) -> ThreadStoreError {
 const MIGRATOR: Migrator<'_> = Migrator::new(
     "thread-history-index",
     &[
-        Migration::legacy_baseline(2, upgrade_to_v2),
+        Migration::baseline(2, |tx, v| Box::pin(upgrade_to_v2(tx, v))),
         Migration::sql(
             3,
             include_str!("../../migrations/thread-history-index/0003_message_search.sql"),
@@ -51,49 +48,68 @@ const MIGRATOR: Migrator<'_> = Migrator::new(
     ],
 );
 
-pub(super) fn create_schema(connection: &mut Connection) -> Result<(), ThreadStoreError> {
-    MIGRATOR.run(connection).map_err(ThreadStoreError::Storage)
+pub(super) async fn create_schema(
+    connection: &mut sqlx::SqliteConnection,
+) -> Result<(), ThreadStoreError> {
+    MIGRATOR
+        .run_async(connection)
+        .await
+        .map_err(ThreadStoreError::Storage)
 }
 
-fn upgrade_to_v2(transaction: &Transaction<'_>, version: Option<u32>) -> Result<(), String> {
+async fn upgrade_to_v2(
+    transaction: &mut sqlx::SqliteConnection,
+    version: Option<u32>,
+) -> Result<(), String> {
     if version == Some(1) {
-        transaction
-            .execute_batch(include_str!(
-                "../../migrations/thread-history-index/0002_reset_whole_turn_cache.sql"
-            ))
-            .map_err(sql_error)?;
-    }
-    transaction
-        .execute_batch(include_str!(
-            "../../migrations/thread-history-index/0002_item_index.sql"
+        sqlx::raw_sql(include_str!(
+            "../../migrations/thread-history-index/0002_reset_whole_turn_cache.sql"
         ))
-        .map_err(sql_error)
+        .execute(&mut *transaction)
+        .await
+        .map(|_| ())
+        .map_err(sql_error)?;
+    }
+    sqlx::raw_sql(include_str!(
+        "../../migrations/thread-history-index/0002_item_index.sql"
+    ))
+    .execute(&mut *transaction)
+    .await
+    .map(|_| ())
+    .map_err(sql_error)
 }
 
-pub(super) fn sequence(
-    connection: &Connection,
+pub(super) async fn sequence(
+    connection: &mut sqlx::SqliteConnection,
     thread_id: &ThreadId,
 ) -> Result<Option<u64>, ThreadStoreError> {
-    connection
-        .query_row(
-            "SELECT sequence FROM thread_history_index WHERE thread_id = ?1",
-            [thread_id.as_str()],
-            |row| row.get::<_, i64>(0),
-        )
-        .optional()
+    sqlx::query("SELECT sequence FROM thread_history_index WHERE thread_id = ?1")
+        .bind(thread_id.as_str())
+        .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<i64, _>(0))
+        .fetch_optional(&mut *connection)
+        .await
         .map_err(error)?
         .map(|sequence| from_sql_integer(sequence).map_err(error))
         .transpose()
 }
 
-pub(super) fn write(
-    connection: &Connection,
+pub(super) async fn write(
+    connection: &mut sqlx::SqliteConnection,
     index: &ThreadHistoryIndexUpdate,
     expected: u64,
 ) -> Result<(), ThreadStoreError> {
     let thread_id = &index.thread.thread_id;
     if index.mode == ThreadHistoryIndexMode::Update
-        && sequence(connection, thread_id)? != Some(expected)
+        && sqlx::query_scalar::<_, i64>(
+            "SELECT sequence FROM thread_history_index WHERE thread_id = ?1",
+        )
+        .bind(thread_id.as_str())
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(error)?
+        .map(|seq| from_sql_integer(seq).map_err(error))
+        .transpose()?
+            != Some(expected)
     {
         return Err(error("Thread history index update has no matching base"));
     }
@@ -105,29 +121,36 @@ pub(super) fn write(
         voice_transcripts: Some(index.voice_transcripts.clone()),
     };
     let json = serde_json::to_string(&header).map_err(error)?;
-    connection.execute(
-        "INSERT INTO thread_history_index(thread_id, sequence, header_json, header_digest) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT(thread_id) DO UPDATE SET sequence=excluded.sequence, header_json=excluded.header_json, header_digest=excluded.header_digest",
-        params![thread_id.as_str(), to_sql_integer(index.thread.sequence).map_err(error)?, json,
-            ContentDigest::sha256(json.as_bytes()).as_str()]).map_err(error)?;
+    sqlx::query(
+        "INSERT INTO thread_history_index(thread_id, sequence, header_json,
+            header_digest) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(thread_id) DO UPDATE SET sequence=excluded.sequence,
+            header_json=excluded.header_json, header_digest=excluded.header_digest",
+    )
+    .bind(thread_id.as_str())
+    .bind(to_sql_integer(index.thread.sequence).map_err(error)?)
+    .bind(&json)
+    .bind(ContentDigest::sha256(json.as_bytes()).as_str())
+    .execute(&mut *connection)
+    .await
+    .map_err(error)?;
     if index.mode == ThreadHistoryIndexMode::Replace {
-        connection
-            .execute(
-                "DELETE FROM thread_history_turns WHERE thread_id = ?1",
-                [thread_id.as_str()],
-            )
+        sqlx::query("DELETE FROM thread_history_turns WHERE thread_id = ?1")
+            .bind(thread_id.as_str())
+            .execute(&mut *connection)
+            .await
             .map_err(error)?;
     }
     for entry in &index.turns {
-        let old_count = connection
-            .query_row(
-                "SELECT item_count FROM thread_history_turns WHERE thread_id = ?1 AND turn_id = ?2",
-                params![thread_id.as_str(), entry.turn.turn_id.as_str()],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()
-            .map_err(error)?
-            .unwrap_or(0);
+        let old_count = sqlx::query_scalar::<_, i64>(
+            "SELECT item_count FROM thread_history_turns WHERE thread_id = ?1 AND turn_id = ?2",
+        )
+        .bind(thread_id.as_str())
+        .bind(entry.turn.turn_id.as_str())
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(error)?
+        .unwrap_or(0);
         let old_count = usize::try_from(old_count).map_err(error)?;
         if old_count > entry.turn.items.len() {
             return Err(error("Thread history items are not append-only"));
@@ -137,27 +160,53 @@ pub(super) fn write(
             message_times: entry.message_times.clone(),
         })
         .map_err(error)?;
-        connection.execute(
-            "INSERT INTO thread_history_turns(thread_id, turn_id, ordinal, turn_json, turn_digest, item_count) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(thread_id, turn_id) DO UPDATE SET ordinal=excluded.ordinal, turn_json=excluded.turn_json, turn_digest=excluded.turn_digest, item_count=excluded.item_count",
-            params![thread_id.as_str(), entry.turn.turn_id.as_str(), i64::try_from(entry.ordinal).map_err(error)?, json,
-                ContentDigest::sha256(json.as_bytes()).as_str(), i64::try_from(entry.turn.items.len()).map_err(error)?]).map_err(error)?;
+        sqlx::query(
+            "INSERT INTO thread_history_turns(thread_id, turn_id, ordinal, turn_json,
+                turn_digest, item_count) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(thread_id, turn_id) DO UPDATE SET ordinal=excluded.ordinal,
+                turn_json=excluded.turn_json, turn_digest=excluded.turn_digest,
+                item_count=excluded.item_count",
+        )
+        .bind(thread_id.as_str())
+        .bind(entry.turn.turn_id.as_str())
+        .bind(i64::try_from(entry.ordinal).map_err(error)?)
+        .bind(&json)
+        .bind(ContentDigest::sha256(json.as_bytes()).as_str())
+        .bind(i64::try_from(entry.turn.items.len()).map_err(error)?)
+        .execute(&mut *connection)
+        .await
+        .map_err(error)?;
         // Completed items are immutable. Metadata changes and new items never rewrite old bodies.
         for (ordinal, item) in entry.turn.items.iter().enumerate().skip(old_count) {
             let json = serde_json::to_string(item).map_err(error)?;
-            connection.execute("INSERT INTO thread_history_items(thread_id, turn_id, ordinal, item_json, item_digest) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![thread_id.as_str(), entry.turn.turn_id.as_str(), i64::try_from(ordinal).map_err(error)?, json,
-                    ContentDigest::sha256(json.as_bytes()).as_str()]).map_err(error)?;
+            sqlx::query(
+                "INSERT INTO thread_history_items(thread_id, turn_id, ordinal, item_json,
+                    item_digest) VALUES (?1, ?2, ?3, ?4, ?5)",
+            )
+            .bind(thread_id.as_str())
+            .bind(entry.turn.turn_id.as_str())
+            .bind(i64::try_from(ordinal).map_err(error)?)
+            .bind(&json)
+            .bind(ContentDigest::sha256(json.as_bytes()).as_str())
+            .execute(&mut *connection)
+            .await
+            .map_err(error)?;
             if let ash_protocol::ThreadItem::UserMessage { text, .. } = item {
-                connection.execute(
-                    "INSERT INTO session_search_keys(thread_id, turn_id, ordinal) VALUES (?1, ?2, ?3)",
-                    params![thread_id.as_str(), entry.turn.turn_id.as_str(), i64::try_from(ordinal).map_err(error)?],
-                ).map_err(error)?;
-                connection
-                    .execute(
-                        "INSERT INTO session_message_search(rowid, body) VALUES (?1, ?2)",
-                        params![connection.last_insert_rowid(), text],
-                    )
+                let key = sqlx::query(
+                    "INSERT INTO session_search_keys(thread_id, turn_id, ordinal)
+                     VALUES (?1, ?2, ?3)",
+                )
+                .bind(thread_id.as_str())
+                .bind(entry.turn.turn_id.as_str())
+                .bind(i64::try_from(ordinal).map_err(error)?)
+                .execute(&mut *connection)
+                .await
+                .map_err(error)?;
+                sqlx::query("INSERT INTO session_message_search(rowid, body) VALUES (?1, ?2)")
+                    .bind(key.last_insert_rowid())
+                    .bind(text)
+                    .execute(&mut *connection)
+                    .await
                     .map_err(error)?;
             }
         }
@@ -165,15 +214,14 @@ pub(super) fn write(
     Ok(())
 }
 
-fn read_header(
-    connection: &Connection,
+async fn read_header(
+    connection: &mut sqlx::SqliteConnection,
     thread_id: &ThreadId,
 ) -> Result<Option<Header>, ThreadStoreError> {
-    let row = connection.query_row(
+    let row = sqlx::query(
         "SELECT cache.sequence, cache.header_json, cache.header_digest, streams.current_sequence
          FROM thread_history_index AS cache JOIN thread_streams AS streams USING(thread_id) WHERE thread_id = ?1",
-        [thread_id.as_str()], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, i64>(3)?)))
-        .optional().map_err(error)?;
+    ).bind(thread_id.as_str()).try_map(|row:sqlx::sqlite::SqliteRow| Ok((row.try_get::<i64,_>(0)?, row.try_get::<String,_>(1)?, row.try_get::<String,_>(2)?, row.try_get::<i64,_>(3)?))).fetch_optional(&mut *connection).await.map_err(error)?;
     let Some((sequence, json, digest, current)) = row else {
         return Ok(None);
     };
@@ -192,24 +240,22 @@ fn read_header(
     Ok(Some(header))
 }
 
-pub(super) fn read_item(
-    connection: &Connection,
+pub(super) async fn read_item(
+    connection: &mut sqlx::SqliteConnection,
     session_id: &ash_protocol::SessionId,
     thread_id: &ThreadId,
     turn_id: &ash_protocol::TurnId,
     ordinal: u32,
 ) -> Result<Option<Option<ash_protocol::ThreadItem>>, ThreadStoreError> {
-    let Some(header) = read_header(connection, thread_id)? else {
+    let Some(header) = read_header(connection, thread_id).await? else {
         return Ok(None);
     };
     if header.thread.session_id != *session_id {
         return Ok(Some(None));
     }
-    let row = connection.query_row(
+    let row = sqlx::query(
         "SELECT item_json, item_digest FROM thread_history_items WHERE thread_id = ?1 AND turn_id = ?2 AND ordinal = ?3",
-        params![thread_id.as_str(), turn_id.as_str(), ordinal],
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-    ).optional().map_err(error)?;
+    ).bind(thread_id.as_str()).bind(turn_id.as_str()).bind(&ordinal).try_map(|row:sqlx::sqlite::SqliteRow| Ok((row.try_get::<String,_>(0)?, row.try_get::<String,_>(1)?))).fetch_optional(&mut *connection).await.map_err(error)?;
     let Some((json, digest)) = row else {
         return Ok(Some(None));
     };
@@ -222,12 +268,12 @@ pub(super) fn read_item(
     Ok(Some(Some(item)))
 }
 
-pub(super) fn read(
-    connection: &Connection,
+pub(super) async fn read(
+    connection: &mut sqlx::SqliteConnection,
     thread_id: &ThreadId,
     window: &ThreadHistoryWindow,
 ) -> Result<Option<ThreadHistoryPage>, ThreadStoreError> {
-    let Some(mut header) = read_header(connection, thread_id)? else {
+    let Some(mut header) = read_header(connection, thread_id).await? else {
         return Ok(None);
     };
     let (end, limit) = match window {
@@ -238,8 +284,15 @@ pub(super) fn read(
             turn_id,
             turn_limit,
         } => {
-            let ordinal = connection.query_row("SELECT ordinal FROM thread_history_turns WHERE thread_id = ?1 AND turn_id = ?2",
-                params![thread_id.as_str(), turn_id.as_str()], |row| row.get::<_, i64>(0)).optional().map_err(error)?;
+            let ordinal = sqlx::query(
+                "SELECT ordinal FROM thread_history_turns WHERE thread_id = ?1 AND turn_id = ?2",
+            )
+            .bind(thread_id.as_str())
+            .bind(turn_id.as_str())
+            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<i64, _>(0))
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(error)?;
             let Some(ordinal) = ordinal else {
                 // Only the canonical history can distinguish an unknown Turn from a missing index row.
                 return Ok(None);
@@ -254,30 +307,29 @@ pub(super) fn read(
         return Ok(None);
     }
     let start = end.saturating_sub(limit);
-    let mut statement = connection
-        .prepare(
-            "SELECT ordinal, turn_id, turn_json, turn_digest, item_count FROM thread_history_turns
+
+    let rows = sqlx::query(
+        "SELECT ordinal, turn_id, turn_json, turn_digest, item_count FROM thread_history_turns
          WHERE thread_id = ?1 AND ordinal >= ?2 AND ordinal < ?3 ORDER BY ordinal",
-        )
-        .map_err(error)?;
-    let rows = statement
-        .query_map(
-            params![
-                thread_id.as_str(),
-                i64::try_from(start).map_err(error)?,
-                i64::try_from(end).map_err(error)?
-            ],
-            |row| {
+    )
+    .bind(thread_id.as_str())
+    .bind(i64::try_from(start).map_err(error)?)
+    .bind(i64::try_from(end).map_err(error)?)
+    .fetch_all(&mut *connection)
+    .await
+    .map(|rows| {
+        rows.into_iter()
+            .map(|row: sqlx::sqlite::SqliteRow| -> sqlx::Result<_> {
                 Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, i64>(4)?,
+                    row.try_get::<i64, _>(0)?,
+                    row.try_get::<String, _>(1)?,
+                    row.try_get::<String, _>(2)?,
+                    row.try_get::<String, _>(3)?,
+                    row.try_get::<i64, _>(4)?,
                 ))
-            },
-        )
-        .map_err(error)?;
+            })
+    })
+    .map_err(error)?;
     let mut transcript =
         header
             .voice_transcripts
@@ -311,15 +363,16 @@ pub(super) fn read(
         {
             return Ok(None);
         }
-        let mut items = connection.prepare("SELECT ordinal, item_json, item_digest FROM thread_history_items WHERE thread_id = ?1 AND turn_id = ?2 ORDER BY ordinal").map_err(error)?;
-        let rows = items
-            .query_map(params![thread_id.as_str(), turn_id], |row| {
+
+        let rows = sqlx::query(
+            "SELECT ordinal, item_json, item_digest FROM thread_history_items WHERE thread_id = ?1 AND turn_id = ?2 ORDER BY ordinal",
+        ).bind(thread_id.as_str()).bind(&turn_id).fetch_all(&mut *connection).await.map(|rows|rows.into_iter().map(|row:sqlx::sqlite::SqliteRow| -> sqlx::Result<_>  {
                 Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
+                    row.try_get::<i64,_>(0)?,
+                    row.try_get::<String,_>(1)?,
+                    row.try_get::<String,_>(2)?,
                 ))
-            })
+            }))
             .map_err(error)?;
         for row in rows {
             let (ordinal, json, digest) = row.map_err(error)?;

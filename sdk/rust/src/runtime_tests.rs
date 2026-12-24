@@ -501,3 +501,20 @@ fn malformed_input_and_changed_process_identity_end_the_runtime() {
         .is_err()
     );
 }
+
+#[test]
+fn async_cancellation_observes_early_signals_and_deadlines() {
+    let token =
+        crate::CancellationToken::new(1_900_000_000_000, RequestContext::new(1, 2, 3)).unwrap();
+    let pending = token.cancelled();
+    token.cancel(crate::CancelReason::Caller);
+    assert_eq!(
+        async_io::block_on(pending).code,
+        crate::HostErrorCode::Cancelled
+    );
+    let expired = crate::CancellationToken::new(1, RequestContext::new(1, 2, 3)).unwrap();
+    assert_eq!(
+        async_io::block_on(expired.cancelled()).code,
+        crate::HostErrorCode::DeadlineExceeded
+    );
+}

@@ -40,7 +40,7 @@ const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const IDLE_TIMEOUT_ENV: &str = "ASH_LOCAL_APP_SERVER_IDLE_TIMEOUT_MILLIS";
 const STOP_GRACE_TIMEOUT: Duration = Duration::from_secs(5);
 
-pub(crate) fn run(
+pub(crate) async fn run(
     profile_root: PathBuf,
     product_services: Option<PathBuf>,
     adapters: crate::HostAdapters,
@@ -54,16 +54,19 @@ pub(crate) fn run(
     let _trace = ash_app_server_daemon::startup_trace::StartupTrace::enter(startup_trace);
     let startup = ash_app_server_daemon::startup_trace::StartupTrace::span("managed-startup");
     let history_open = ash_app_server_daemon::startup_trace::StartupTrace::span("managed-history");
-    let history = ash_state::SqliteThreadStore::open(profile_root.join("state.sqlite3"))
-        .map_err(|error| error.to_string())?;
+    let receiver = async {
+        ash_state::SqliteThreadStore::open(profile_root.join("state.sqlite3"))
+            .await?
+            .history_receiver()
+            .await
+    }
+    .await
+    .map_err(|error| error.to_string())?;
     drop(history_open);
     let profile_open = ash_app_server_daemon::startup_trace::StartupTrace::span("managed-profile");
     // Once ownership transfers, this host is execution-only. Opening the profile services
     // would replay old Turns and restart automation against history owned by the receiver.
-    let registry = match history
-        .history_receiver()
-        .map_err(|error| error.to_string())?
-    {
+    let registry = match receiver {
         Some(_) => None,
         None => Some(Arc::new(ProfileAppServerRegistry::open_with_terminal_host(
             ConnectionOptions::new(
@@ -77,7 +80,7 @@ pub(crate) fn run(
             build_info,
         )?)),
     };
-    drop(history);
+
     drop(profile_open);
     let idle_timeout = configured_idle_timeout()?;
     let connection_contract = match &registry {
@@ -238,7 +241,7 @@ pub(crate) fn run(
                     .as_ref()
                     .is_none_or(|registry| registry.active_terminal_count() == 0)
                 && !execution.needs_host()?
-                && !profile_needs_host(&registry)?
+                && !profile_needs_host(&registry).await?
             {
                 let idle_since = idle_since.get_or_insert_with(Instant::now);
                 if idle_since.elapsed() >= idle_timeout {
@@ -320,10 +323,12 @@ fn read_workbench_hello(
     Ok(WorkbenchFirstFrame::Replay(first))
 }
 
-fn profile_needs_host(registry: &Option<Arc<ProfileAppServerRegistry>>) -> Result<bool, String> {
+async fn profile_needs_host(
+    registry: &Option<Arc<ProfileAppServerRegistry>>,
+) -> Result<bool, String> {
     match registry {
         Some(registry) => Ok(registry.automation_needs_host()?
-            || registry.queue_needs_host()?
+            || registry.queue_needs_host().await?
             || registry.symphony_needs_host()?),
         None => Ok(false),
     }

@@ -47,17 +47,19 @@ impl ExtensionItemStore {
     }
 }
 impl ItemContributor for ExtensionItemStore {
-    fn contribute(&self, context: ThreadContext<'_>) -> Result<Vec<ExtensionItem>, ExtensionError> {
-        let data = self
-            .state
-            .get_or_insert::<ThreadItems>(ExtensionScope::Thread(
-                context.session_id.clone(),
-                context.thread_id.clone(),
-            ))?;
-        let items = data
-            .0
-            .lock()
-            .map_err(|_| ExtensionError::new("extension items lock poisoned"))?;
-        Ok(items.iter().cloned().collect())
+    fn contribute<'a>(&'a self, context: ThreadContext<'a>) -> crate::ItemFuture<'a> {
+        Box::pin(async move {
+            let data = self
+                .state
+                .get_or_insert::<ThreadItems>(ExtensionScope::Thread(
+                    context.session_id.clone(),
+                    context.thread_id.clone(),
+                ))?;
+            let items = data
+                .0
+                .lock()
+                .map_err(|_| ExtensionError::new("extension items lock poisoned"))?;
+            Ok(items.iter().cloned().collect())
+        })
     }
 }

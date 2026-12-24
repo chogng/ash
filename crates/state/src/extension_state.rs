@@ -1,15 +1,11 @@
 use crate::SqliteDurability;
-use crate::open_sqlite_database;
 use ash_sqlite::Migration;
 use ash_sqlite::Migrator;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::TransactionBehavior;
-use rusqlite::params;
 use serde_json::Value;
+use sqlx::Connection;
+use sqlx::Row;
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Mutex;
 
 const MIGRATOR: Migrator<'_> = Migrator::new(
     "extension_state",
@@ -50,30 +46,36 @@ impl std::error::Error for ExtensionStateError {}
 /// Profile-local state shared across extension instances, windows and backend processes.
 /// SQLite is authoritative; the store does not retain a second copy of namespace values.
 pub struct SqliteExtensionStateStore {
-    connection: Mutex<Connection>,
+    connection: ash_sqlite::Database,
 }
 
 impl SqliteExtensionStateStore {
-    pub fn open(path: &Path) -> Result<Self, ExtensionStateError> {
-        let mut connection = open_sqlite_database(path, SqliteDurability::Durable)
+    pub async fn open(path: &Path) -> Result<Self, ExtensionStateError> {
+        let db = ash_sqlite::Database::open(path, SqliteDurability::Durable)
+            .await
             .map_err(ExtensionStateError::Storage)?;
+        let mut connection = db.lock().await;
         MIGRATOR
-            .run(&mut connection)
+            .run_async(&mut connection)
+            .await
             .map_err(ExtensionStateError::Storage)?;
-        Ok(Self {
-            connection: Mutex::new(connection),
-        })
+        drop(connection);
+        Ok(Self { connection: db })
     }
 
-    pub fn get(&self, namespace: &str, key: &str) -> Result<Option<Value>, ExtensionStateError> {
+    pub async fn get(
+        &self,
+        namespace: &str,
+        key: &str,
+    ) -> Result<Option<Value>, ExtensionStateError> {
         validate_address(namespace, key)?;
-        let connection = self.connection.lock().map_err(storage)?;
-        Ok(read(&connection, namespace)?.remove(key))
+        let mut connection = self.connection.lock().await;
+        Ok(read(&mut connection, namespace).await?.remove(key))
     }
 
     /// Update one key in the latest namespace under a write transaction. None deletes;
     /// Some(Null) stores JSON null. Check admission after the lock and before commit.
-    pub fn update(
+    pub async fn update(
         &self,
         namespace: &str,
         key: &str,
@@ -84,14 +86,15 @@ impl SqliteExtensionStateStore {
         if let Some(value) = value {
             validate_value(value, 0)?;
         }
-        let mut connection = self.connection.lock().map_err(storage)?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage)?;
         if !admitted() {
             return Err(ExtensionStateError::Retired);
         }
-        let mut values = read(&transaction, namespace)?;
+        let mut values = read(&mut transaction, namespace).await?;
         match value {
             Some(value) => {
                 values.insert(key.into(), value.clone());
@@ -104,27 +107,28 @@ impl SqliteExtensionStateStore {
         if values.len() > MAX_KEYS || json.len() > MAX_BYTES {
             return Err(ExtensionStateError::QuotaExceeded);
         }
-        transaction.execute("INSERT INTO extension_state VALUES (?1, ?2) ON CONFLICT(namespace) DO UPDATE SET values_json=excluded.values_json", params![namespace, json]).map_err(storage)?;
+        sqlx::query(
+                "INSERT INTO extension_state VALUES (?1, ?2) ON CONFLICT(namespace) DO UPDATE SET values_json=excluded.values_json",
+            ).bind(&namespace).bind(&json).execute(&mut *transaction).await.map_err(storage)?;
         if !admitted() {
             return Err(ExtensionStateError::Retired);
         }
-        transaction.commit().map_err(storage)?;
+        transaction.commit().await.map_err(storage)?;
         Ok(())
     }
 }
 
-fn read(
-    connection: &Connection,
+async fn read(
+    connection: &mut sqlx::SqliteConnection,
     namespace: &str,
 ) -> Result<BTreeMap<String, Value>, ExtensionStateError> {
-    let json: Option<String> = connection
-        .query_row(
-            "SELECT values_json FROM extension_state WHERE namespace=?1",
-            [namespace],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(storage)?;
+    let json: Option<String> =
+        sqlx::query("SELECT values_json FROM extension_state WHERE namespace=?1")
+            .bind(&namespace)
+            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(storage)?;
     let Some(json) = json else {
         return Ok(BTreeMap::new());
     };

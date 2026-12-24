@@ -36,7 +36,7 @@ impl ToolSearchEmbeddingRuntime {
         }
     }
 
-    pub(super) fn search(
+    pub(super) async fn search(
         &self,
         query: &ToolSearchQuery,
         excluded: &[ToolName],
@@ -45,7 +45,8 @@ impl ToolSearchEmbeddingRuntime {
         let query_request = EmbeddingRequest::new(vec![query.text().to_owned()])?;
         let query_response = self
             .invoker
-            .embed_with_cancellation(&query_request, cancellation)?;
+            .embed_async(&query_request, cancellation)
+            .await?;
         let [query_vector] = query_response.vectors() else {
             return Err(SemanticModelError::InvalidResponse(
                 "embedding model must return one query vector".into(),
@@ -66,7 +67,9 @@ impl ToolSearchEmbeddingRuntime {
                 .collect::<Vec<_>>()
         };
         // Network calls must not hold the cache lock or block another Turn's cancellation.
-        let embedded = self.embed_documents(&missing, query_vector.values(), cancellation)?;
+        let embedded = self
+            .embed_documents(&missing, query_vector.values(), cancellation)
+            .await?;
         check_cancellation(cancellation)?;
         let mut documents = self
             .documents
@@ -95,7 +98,7 @@ impl ToolSearchEmbeddingRuntime {
             .search_hybrid_excluding(query, &semantic_ranking, excluded))
     }
 
-    fn embed_documents(
+    async fn embed_documents(
         &self,
         documents: &[&ash_tools::ToolSearchDocument],
         query_vector: &[f32],
@@ -109,9 +112,7 @@ impl ToolSearchEmbeddingRuntime {
                     .map(|document| document.text().to_owned())
                     .collect(),
             )?;
-            let response = self
-                .invoker
-                .embed_with_cancellation(&request, cancellation)?;
+            let response = self.invoker.embed_async(&request, cancellation).await?;
             check_cancellation(cancellation)?;
             if response.vectors().len() != chunk.len() {
                 return Err(SemanticModelError::InvalidResponse(format!(

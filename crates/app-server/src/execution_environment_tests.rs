@@ -45,8 +45,8 @@ impl ModelService for EnvironmentModel {
     }
 }
 
-#[test]
-fn execution_environment_turn_waits_for_approval_and_persists_a_large_remote_write() {
+#[tokio::test]
+async fn execution_environment_turn_waits_for_approval_and_persists_a_large_remote_write() {
     let root = tempfile::tempdir().unwrap();
     let environment = Arc::new(
         exec_server::LocalEnvironment::open(
@@ -78,7 +78,7 @@ fn execution_environment_turn_waits_for_approval_and_persists_a_large_remote_wri
                 "prepare must not write before approval"
             );
         },
-    );
+    ).await;
     assert_eq!(
         std::fs::read_to_string(root.path().join("result.txt")).unwrap(),
         content
@@ -88,7 +88,7 @@ fn execution_environment_turn_waits_for_approval_and_persists_a_large_remote_wri
     )));
 }
 
-fn run_environment_turn(
+async fn run_environment_turn(
     remote: exec_server::ExecClient,
     operation: serde_json::Value,
     before_approval: impl FnOnce(),
@@ -141,7 +141,11 @@ fn run_environment_turn(
                 offered_approvals.push(frame["params"]["interaction"]["requestId"].clone());
             }
         }
-        let snapshot = server.threads().read_thread(&protocol_thread_id).unwrap();
+        let snapshot = server
+            .threads()
+            .read_thread(&protocol_thread_id)
+            .await
+            .unwrap();
         if let Some(interaction) = snapshot.turns[0].pending_interaction.as_ref()
             && offered_approvals
                 .iter()
@@ -167,16 +171,17 @@ fn run_environment_turn(
         }),
     );
     assert!(resolved.get("error").is_none(), "{resolved}");
-    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     server
         .threads()
         .read_thread(&protocol_thread_id)
+        .await
         .unwrap()
         .items
 }
 
-#[test]
-fn execution_environment_offline_is_reported_in_context_and_tool_result() {
+#[tokio::test]
+async fn execution_environment_offline_is_reported_in_context_and_tool_result() {
     let root = tempfile::tempdir().unwrap();
     let environment = Arc::new(
         exec_server::LocalEnvironment::open(
@@ -208,34 +213,35 @@ fn execution_environment_offline_is_reported_in_context_and_tool_result() {
         remote,
         serde_json::json!({"type":"read", "path":"result.txt"}),
         || {},
-    );
+    )
+    .await;
     assert!(items.iter().any(|item| matches!(item,
         ash_protocol::ThreadItem::ToolResult { text, is_error: true, .. } if text.contains("Execution environment env") && text.contains(" is offline.")
     )));
 }
 
-#[test]
+#[tokio::test]
 #[cfg(unix)]
-fn execution_environment_recovers_a_lost_start_response_without_reexecution() {
-    recover_command_response(LostResponse::Start);
+async fn execution_environment_recovers_a_lost_start_response_without_reexecution() {
+    recover_command_response(LostResponse::Start).await;
 }
 
-#[test]
+#[tokio::test]
 #[cfg(unix)]
-fn execution_environment_recovers_a_lost_read_response_without_losing_output() {
-    recover_command_response(LostResponse::Read);
+async fn execution_environment_recovers_a_lost_read_response_without_losing_output() {
+    recover_command_response(LostResponse::Read).await;
 }
 
-#[test]
+#[tokio::test]
 #[cfg(unix)]
-fn execution_environment_observes_a_lost_file_commit_without_republishing() {
-    recover_command_response(LostResponse::FileCommit);
+async fn execution_environment_observes_a_lost_file_commit_without_republishing() {
+    recover_command_response(LostResponse::FileCommit).await;
 }
 
-#[test]
+#[tokio::test]
 #[cfg(unix)]
-fn execution_environment_reports_an_interrupted_upload_as_not_published() {
-    recover_command_response(LostResponse::FileChunk);
+async fn execution_environment_reports_an_interrupted_upload_as_not_published() {
+    recover_command_response(LostResponse::FileChunk).await;
 }
 
 #[cfg(unix)]
@@ -248,7 +254,7 @@ enum LostResponse {
 }
 
 #[cfg(unix)]
-fn recover_command_response(lost: LostResponse) {
+async fn recover_command_response(lost: LostResponse) {
     use exec_server_protocol::Request;
     use exec_server_protocol::Response;
     use std::io::BufRead;
@@ -359,7 +365,8 @@ fn recover_command_response(lost: LostResponse) {
     };
     let items = run_environment_turn(remote, operation, || {
         assert!(!root.path().join("count").exists())
-    });
+    })
+    .await;
     if matches!(lost, LostResponse::FileChunk) {
         assert_eq!(
             peer.join().unwrap(),

@@ -491,9 +491,18 @@ fn production_review_adapter_exports_reported_usage_and_only_real_stream_ttft() 
         let mut builder = extension_api::ExtensionRegistryBuilder::new();
         crate::install(&mut builder, model);
         let registry = builder.build();
+        let path = ash_utils_critical_path::CriticalPath::new(std::time::Instant::now());
+        let review = path.start_review();
         registry
-            .review(&review_request(), &CancellationSource::new().token())
+            .review(
+                &review_request(),
+                &CancellationSource::new().token(),
+                Some(review.execution()),
+            )
             .unwrap();
+        drop(review);
+        let durations = path.finish(None).unwrap().durations;
+        assert!(durations.auto_review_overhead.unwrap() < durations.auto_review);
         let snapshot = metrics.snapshot();
         assert!(snapshot.iter().any(|s| s.name == "ash.guardian.review"
             && s.tags["status"] == "denied"
@@ -522,4 +531,42 @@ fn production_review_adapter_exports_reported_usage_and_only_real_stream_ttft() 
                 .contains("private")
         );
     }
+}
+
+#[test]
+fn native_review_awaits_the_selected_transport_without_entering_the_sync_adapter() {
+    struct Native;
+    impl ModelInvoker for Native {
+        fn supports_async(&self) -> bool {
+            true
+        }
+        fn output_transport(&self) -> protocol::ModelOutputTransport {
+            protocol::ModelOutputTransport::NativeStreaming
+        }
+        fn stream_with_cancellation(
+            &self,
+            _: &ModelRequest,
+            _: &CancellationToken,
+            _: &mut dyn model_provider::ModelEventSink,
+        ) -> Result<ModelResponse, ModelProviderError> {
+            panic!("unexpected synchronous transport")
+        }
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ModelRequest,
+            _: &'a CancellationToken,
+            sink: Option<&'a mut dyn model_provider::ModelEventSink>,
+        ) -> model_provider::ModelFuture<'a> {
+            Box::pin(async move {
+                assert!(sink.is_some());
+                Err(ModelProviderError::AuthFailed("native rejection".into()))
+            })
+        }
+    }
+    let model = ProviderReviewModel::new(model_ref("openai", "review"), Arc::new(Native));
+    let classifier = LlmActionClassifier::new(model);
+    let result = async_utils::block_on(
+        classifier.classify_async(&review_request(), &CancellationSource::new().token()),
+    );
+    assert!(matches!(result, Err(AutoReviewError::Model(_))));
 }

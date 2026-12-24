@@ -162,7 +162,7 @@ pub(super) trait LanguageRequestProcessorContext: Send + Sync {
         &self,
         dir_id: Option<&str>,
     ) -> Result<std::sync::Arc<dyn ash_file_system::FileSystem>, super::RpcError>;
-    fn language_dir_root_for(
+    async fn language_dir_root_for(
         &self,
         dir_id: Option<&str>,
         session_directory: Option<
@@ -213,7 +213,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         }
     }
 
-    fn runtime(
+    async fn runtime(
         &self,
     ) -> Result<
         (
@@ -245,7 +245,8 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
                 language_error(AppServerErrorName::LanguageServiceUnavailable)
             })?;
         Ok((
-            super::language_runtime::LanguageRuntimeGuard::new(runtime, self.connection_id),
+            super::language_runtime::LanguageRuntimeGuard::acquire(runtime, self.connection_id)
+                .await,
             configuration,
         ))
     }
@@ -271,7 +272,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         result(&LanguageCancelResult { status })
     }
 
-    pub(super) fn language_servers(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn language_servers(&self, params: &Value) -> Result<Value, RpcError> {
         let params: LanguageServersParams = decode(params)?;
         if let Some(settings) = &params.settings
             && (settings.len() > 128
@@ -282,8 +283,9 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         }
         let dir = self
             .context
-            .language_dir_root_for(params.dir_id.as_deref(), params.session_directory.as_ref())?;
-        let (mut runtime, snapshot) = self.runtime()?;
+            .language_dir_root_for(params.dir_id.as_deref(), params.session_directory.as_ref())
+            .await?;
+        let (mut runtime, snapshot) = self.runtime().await?;
         if !runtime.directory_enabled(dir.canonical_path(), &snapshot.values.language_servers) {
             return result(&LanguageServersResult {
                 servers: Vec::new(),
@@ -322,7 +324,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         result(&LanguageServersResult { servers })
     }
 
-    pub(super) fn language_server_control(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn language_server_control(&self, params: &Value) -> Result<Value, RpcError> {
         let params: LanguageServerControlParams = decode(params)?;
         if params
             .server_id
@@ -333,8 +335,9 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         }
         let dir = self
             .context
-            .language_dir_root_for(params.dir_id.as_deref(), params.session_directory.as_ref())?;
-        let (mut runtime, snapshot) = self.runtime()?;
+            .language_dir_root_for(params.dir_id.as_deref(), params.session_directory.as_ref())
+            .await?;
+        let (mut runtime, snapshot) = self.runtime().await?;
         if !runtime.directory_enabled(dir.canonical_path(), &snapshot.values.language_servers) {
             return result(&());
         }
@@ -397,30 +400,35 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         result(&())
     }
 
-    pub(super) fn language_synchronize(
+    pub(super) async fn language_synchronize(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguageSynchronizeParams = decode(params)?;
-        let dir = self.context.language_dir_root_for(
-            params.document.dir_id.as_deref(),
-            params.document.session_directory.as_ref(),
-        )?;
+        let dir = self
+            .context
+            .language_dir_root_for(
+                params.document.dir_id.as_deref(),
+                params.document.session_directory.as_ref(),
+            )
+            .await?;
         let source_path = dir
             .resolve_existing(&params.document.path)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
-        let _runtime = self.prepare_document_runtime_for(
-            &dir,
-            &source_path,
-            &params.document,
-            cancellation,
-            super::language_runtime::LanguageDocumentPurpose::Synchronization,
-        )?;
+        let _runtime = self
+            .prepare_document_runtime_for(
+                &dir,
+                &source_path,
+                &params.document,
+                cancellation,
+                super::language_runtime::LanguageDocumentPurpose::Synchronization,
+            )
+            .await?;
         result(&())
     }
 
-    pub(super) fn language_save(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn language_save(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::language::LanguageSaveParams =
             decode(params)?;
         if params.text.len() > MAX_LANGUAGE_TARGET_BYTES {
@@ -428,18 +436,20 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         }
         let dir = self
             .context
-            .language_dir_root_for(params.dir_id.as_deref(), params.session_directory.as_ref())?;
+            .language_dir_root_for(params.dir_id.as_deref(), params.session_directory.as_ref())
+            .await?;
         let path = dir
             .resolve_existing(&params.path)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
-        self.runtime()?
+        self.runtime()
+            .await?
             .0
             .save_document(dir.canonical_path(), &path, params.text)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         result(&())
     }
 
-    pub(super) fn language_close(
+    pub(super) async fn language_close(
         &self,
         params: &Value,
         _cancellation: &CancellationToken,
@@ -447,33 +457,39 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         let params: LanguageCloseParams = decode(params)?;
         let dir = self
             .context
-            .language_dir_root_for(params.dir_id.as_deref(), params.session_directory.as_ref())?;
+            .language_dir_root_for(params.dir_id.as_deref(), params.session_directory.as_ref())
+            .await?;
         let source_path = dir
             .resolve_for_write(&params.path)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
-        self.runtime()?
+        self.runtime()
+            .await?
             .0
             .close_document(dir.canonical_path(), &source_path)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         result(&())
     }
 
-    pub(super) fn language_document_diagnostics(
+    pub(super) async fn language_document_diagnostics(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguageDocumentDiagnosticsParams = decode_language_operation(params)?;
-        let dir = self.context.language_dir_root_for(
-            params.document.dir_id.as_deref(),
-            params.document.session_directory.as_ref(),
-        )?;
+        let dir = self
+            .context
+            .language_dir_root_for(
+                params.document.dir_id.as_deref(),
+                params.document.session_directory.as_ref(),
+            )
+            .await?;
         let source_path = dir
             .resolve_existing(&params.document.path)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let revision = LanguageDocumentRevision::new(params.document.revision);
-        let runtime =
-            self.prepare_document_runtime(&dir, &source_path, &params.document, cancellation)?;
+        let runtime = self
+            .prepare_document_runtime(&dir, &source_path, &params.document, cancellation)
+            .await?;
         let request_id = runtime
             .manager()
             .ok_or_else(|| language_error(AppServerErrorName::LanguageServiceUnavailable))?
@@ -507,7 +523,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         })
     }
 
-    pub(super) fn language_directory_diagnostics(
+    pub(super) async fn language_directory_diagnostics(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
@@ -515,9 +531,10 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         let params: LanguageDirectoryDiagnosticsParams = decode_language_operation(params)?;
         let dir = self
             .context
-            .language_dir_root_for(params.dir_id.as_deref(), params.session_directory.as_ref())?;
+            .language_dir_root_for(params.dir_id.as_deref(), params.session_directory.as_ref())
+            .await?;
         let language_id = ash_language::canonical_language_id(&params.language_id);
-        let (mut runtime, _) = self.runtime()?;
+        let (mut runtime, _) = self.runtime().await?;
         let Some(request_id) = runtime
             .request_workspace_diagnostics(dir.canonical_path(), language_id)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?
@@ -588,7 +605,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         })
     }
 
-    fn prepare_position_request(
+    async fn prepare_position_request(
         &self,
         document: &ash_app_server_protocol::protocol::language::LanguageDocumentDto,
         position: LanguagePositionDto,
@@ -603,21 +620,26 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         ),
         RpcError,
     > {
-        let dir = self.context.language_dir_root_for(
-            document.dir_id.as_deref(),
-            document.session_directory.as_ref(),
-        )?;
+        let dir = self
+            .context
+            .language_dir_root_for(
+                document.dir_id.as_deref(),
+                document.session_directory.as_ref(),
+            )
+            .await?;
         let source_path = dir
             .resolve_existing(&document.path)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let revision = LanguageDocumentRevision::new(document.revision);
         let position = utf8_position(&document.text, position)
             .ok_or_else(|| language_error(AppServerErrorName::LanguageRequestFailed))?;
-        let runtime = self.prepare_document_runtime(&dir, &source_path, document, cancellation)?;
+        let runtime = self
+            .prepare_document_runtime(&dir, &source_path, document, cancellation)
+            .await?;
         Ok((dir, source_path, revision, position, runtime))
     }
 
-    pub(super) fn prepare_document_runtime(
+    pub(super) async fn prepare_document_runtime(
         &self,
         dir: &ash_file_access::Dir,
         source_path: &Path,
@@ -631,9 +653,10 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             cancellation,
             super::language_runtime::LanguageDocumentPurpose::SemanticRequest,
         )
+        .await
     }
 
-    fn prepare_document_runtime_for(
+    async fn prepare_document_runtime_for(
         &self,
         dir: &ash_file_access::Dir,
         source_path: &Path,
@@ -652,7 +675,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             &document.text,
         )
         .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
-        let (mut runtime, snapshot) = self.runtime()?;
+        let (mut runtime, snapshot) = self.runtime().await?;
         runtime
             .synchronize_document(
                 dir.canonical_path(),
@@ -667,14 +690,15 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         Ok(runtime)
     }
 
-    pub(super) fn language_hover(
+    pub(super) async fn language_hover(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguageHoverParams = decode_language_operation(params)?;
-        let (_, source_path, revision, position, runtime) =
-            self.prepare_position_request(&params.document, params.position, cancellation)?;
+        let (_, source_path, revision, position, runtime) = self
+            .prepare_position_request(&params.document, params.position, cancellation)
+            .await?;
         let service = runtime
             .manager()
             .ok_or_else(|| language_error(AppServerErrorName::LanguageServiceUnavailable))?;
@@ -710,22 +734,26 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         })
     }
 
-    pub(super) fn language_resolve_completion(
+    pub(super) async fn language_resolve_completion(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguageResolveCompletionParams = decode_language_operation(params)?;
-        let dir = self.context.language_dir_root_for(
-            params.document.dir_id.as_deref(),
-            params.document.session_directory.as_ref(),
-        )?;
+        let dir = self
+            .context
+            .language_dir_root_for(
+                params.document.dir_id.as_deref(),
+                params.document.session_directory.as_ref(),
+            )
+            .await?;
         let source_path = dir
             .resolve_existing(&params.document.path)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let revision = LanguageDocumentRevision::new(params.document.revision);
-        let runtime =
-            self.prepare_document_runtime(&dir, &source_path, &params.document, cancellation)?;
+        let runtime = self
+            .prepare_document_runtime(&dir, &source_path, &params.document, cancellation)
+            .await?;
         let request_id = runtime
             .manager()
             .ok_or_else(|| language_error(AppServerErrorName::LanguageServiceUnavailable))?
@@ -745,22 +773,26 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         })
     }
 
-    pub(super) fn language_execute_command(
+    pub(super) async fn language_execute_command(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguageExecuteCommandParams = decode(params)?;
-        let dir = self.context.language_dir_root_for(
-            params.document.dir_id.as_deref(),
-            params.document.session_directory.as_ref(),
-        )?;
+        let dir = self
+            .context
+            .language_dir_root_for(
+                params.document.dir_id.as_deref(),
+                params.document.session_directory.as_ref(),
+            )
+            .await?;
         let source_path = dir
             .resolve_existing(&params.document.path)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let revision = LanguageDocumentRevision::new(params.document.revision);
-        let runtime =
-            self.prepare_document_runtime(&dir, &source_path, &params.document, cancellation)?;
+        let runtime = self
+            .prepare_document_runtime(&dir, &source_path, &params.document, cancellation)
+            .await?;
         let request_id = runtime
             .manager()
             .ok_or_else(|| language_error(AppServerErrorName::LanguageServiceUnavailable))?
@@ -783,14 +815,15 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         }
     }
 
-    pub(super) fn language_completions(
+    pub(super) async fn language_completions(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguageCompletionsParams = decode_language_operation(params)?;
-        let (_, source_path, revision, position, runtime) =
-            self.prepare_position_request(&params.document, params.position, cancellation)?;
+        let (_, source_path, revision, position, runtime) = self
+            .prepare_position_request(&params.document, params.position, cancellation)
+            .await?;
         let trigger = completion_trigger(params.trigger_kind, params.trigger_character.as_deref())?;
         let service = runtime
             .manager()
@@ -826,7 +859,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         })
     }
 
-    pub(super) fn language_document_formatting(
+    pub(super) async fn language_document_formatting(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
@@ -838,9 +871,10 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             params.options,
             cancellation,
         )
+        .await
     }
 
-    pub(super) fn language_range_formatting(
+    pub(super) async fn language_range_formatting(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
@@ -855,9 +889,10 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             params.options,
             cancellation,
         )
+        .await
     }
 
-    pub(super) fn language_on_type_formatting(
+    pub(super) async fn language_on_type_formatting(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
@@ -877,24 +912,30 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             params.options,
             cancellation,
         )
+        .await
     }
 
-    fn language_formatting(
+    async fn language_formatting(
         &self,
         document: &ash_app_server_protocol::protocol::language::LanguageDocumentDto,
         request: FormattingRequest,
         options: LanguageFormattingOptionsDto,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
-        let dir = self.context.language_dir_root_for(
-            document.dir_id.as_deref(),
-            document.session_directory.as_ref(),
-        )?;
+        let dir = self
+            .context
+            .language_dir_root_for(
+                document.dir_id.as_deref(),
+                document.session_directory.as_ref(),
+            )
+            .await?;
         let source_path = dir
             .resolve_existing(&document.path)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let revision = LanguageDocumentRevision::new(document.revision);
-        let runtime = self.prepare_document_runtime(&dir, &source_path, document, cancellation)?;
+        let runtime = self
+            .prepare_document_runtime(&dir, &source_path, document, cancellation)
+            .await?;
         let service = runtime
             .manager()
             .ok_or_else(|| language_error(AppServerErrorName::LanguageServiceUnavailable))?;
@@ -947,14 +988,15 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         })
     }
 
-    pub(super) fn language_signature_help(
+    pub(super) async fn language_signature_help(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguageSignatureHelpParams = decode_language_operation(params)?;
-        let (_, source_path, revision, position, runtime) =
-            self.prepare_position_request(&params.document, params.position, cancellation)?;
+        let (_, source_path, revision, position, runtime) = self
+            .prepare_position_request(&params.document, params.position, cancellation)
+            .await?;
         let trigger = match (params.trigger_kind, params.trigger_character) {
             (LanguageSignatureHelpTriggerKindDto::Invoke, None) => {
                 LanguageSignatureHelpTrigger::Invoked
@@ -1019,16 +1061,19 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         })
     }
 
-    pub(super) fn language_inlay_hints(
+    pub(super) async fn language_inlay_hints(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguageInlayHintsParams = decode_language_operation(params)?;
-        let dir = self.context.language_dir_root_for(
-            params.document.dir_id.as_deref(),
-            params.document.session_directory.as_ref(),
-        )?;
+        let dir = self
+            .context
+            .language_dir_root_for(
+                params.document.dir_id.as_deref(),
+                params.document.session_directory.as_ref(),
+            )
+            .await?;
         let source_path = dir
             .resolve_existing(&params.document.path)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
@@ -1036,8 +1081,9 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         let range = utf8_byte_range(&params.document.text, params.range)
             .map(LanguageTextRange::new)
             .ok_or_else(|| language_error(AppServerErrorName::LanguageRequestFailed))?;
-        let runtime =
-            self.prepare_document_runtime(&dir, &source_path, &params.document, cancellation)?;
+        let runtime = self
+            .prepare_document_runtime(&dir, &source_path, &params.document, cancellation)
+            .await?;
         let service = runtime
             .manager()
             .ok_or_else(|| language_error(AppServerErrorName::LanguageServiceUnavailable))?;
@@ -1085,14 +1131,15 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         })
     }
 
-    pub(super) fn language_linked_editing_ranges(
+    pub(super) async fn language_linked_editing_ranges(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguageLinkedEditingRangesParams = decode_language_operation(params)?;
-        let (_, source_path, revision, position, runtime) =
-            self.prepare_position_request(&params.document, params.position, cancellation)?;
+        let (_, source_path, revision, position, runtime) = self
+            .prepare_position_request(&params.document, params.position, cancellation)
+            .await?;
         let service = runtime
             .manager()
             .ok_or_else(|| language_error(AppServerErrorName::LanguageServiceUnavailable))?;
@@ -1125,22 +1172,26 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         })
     }
 
-    pub(super) fn language_semantic_tokens(
+    pub(super) async fn language_semantic_tokens(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguageSemanticTokensParams = decode_language_operation(params)?;
-        let dir = self.context.language_dir_root_for(
-            params.document.dir_id.as_deref(),
-            params.document.session_directory.as_ref(),
-        )?;
+        let dir = self
+            .context
+            .language_dir_root_for(
+                params.document.dir_id.as_deref(),
+                params.document.session_directory.as_ref(),
+            )
+            .await?;
         let source_path = dir
             .resolve_existing(&params.document.path)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let revision = LanguageDocumentRevision::new(params.document.revision);
-        let runtime =
-            self.prepare_document_runtime(&dir, &source_path, &params.document, cancellation)?;
+        let runtime = self
+            .prepare_document_runtime(&dir, &source_path, &params.document, cancellation)
+            .await?;
         let service = runtime
             .manager()
             .ok_or_else(|| language_error(AppServerErrorName::LanguageServiceUnavailable))?;
@@ -1174,16 +1225,19 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         })
     }
 
-    pub(super) fn language_locations(
+    pub(super) async fn language_locations(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguageLocationsParams = decode_language_operation(params)?;
-        let dir = self.context.language_dir_root_for(
-            params.document.dir_id.as_deref(),
-            params.document.session_directory.as_ref(),
-        )?;
+        let dir = self
+            .context
+            .language_dir_root_for(
+                params.document.dir_id.as_deref(),
+                params.document.session_directory.as_ref(),
+            )
+            .await?;
         let source_path = dir
             .resolve_existing(&params.document.path)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
@@ -1197,7 +1251,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             &params.document.text,
         )
         .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
-        let (mut runtime, snapshot) = self.runtime()?;
+        let (mut runtime, snapshot) = self.runtime().await?;
         runtime
             .synchronize_document(
                 dir.canonical_path(),
@@ -1269,16 +1323,19 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         })
     }
 
-    pub(super) fn language_hierarchy(
+    pub(super) async fn language_hierarchy(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguageHierarchyParams = decode_language_operation(params)?;
-        let dir = self.context.language_dir_root_for(
-            params.document.dir_id.as_deref(),
-            params.document.session_directory.as_ref(),
-        )?;
+        let dir = self
+            .context
+            .language_dir_root_for(
+                params.document.dir_id.as_deref(),
+                params.document.session_directory.as_ref(),
+            )
+            .await?;
         let source_path = dir
             .resolve_existing(&params.document.path)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
@@ -1301,7 +1358,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             .item
             .map(|item| hierarchy_item_from_dto(&dir, item))
             .transpose()?;
-        let (mut runtime, snapshot) = self.runtime()?;
+        let (mut runtime, snapshot) = self.runtime().await?;
         runtime
             .synchronize_document(
                 dir.canonical_path(),
@@ -1369,7 +1426,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         })
     }
 
-    pub(super) fn language_directory_symbols(
+    pub(super) async fn language_directory_symbols(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
@@ -1377,9 +1434,10 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         let params: LanguageDirectorySymbolsParams = decode_language_operation(params)?;
         let dir = self
             .context
-            .language_dir_root_for(params.dir_id.as_deref(), params.session_directory.as_ref())?;
+            .language_dir_root_for(params.dir_id.as_deref(), params.session_directory.as_ref())
+            .await?;
         let language_id = ash_language::canonical_language_id(&params.language_id);
-        let (mut runtime, snapshot) = self.runtime()?;
+        let (mut runtime, snapshot) = self.runtime().await?;
         let service = runtime
             .ensure(
                 dir.canonical_path(),
@@ -1422,14 +1480,15 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         result(&LanguageDirectorySymbolsResult { symbols })
     }
 
-    pub(super) fn language_prepare_rename(
+    pub(super) async fn language_prepare_rename(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguagePrepareRenameParams = decode_language_operation(params)?;
-        let (dir, source_path, revision, position, runtime) =
-            self.prepare_position_request(&params.document, params.position, cancellation)?;
+        let (dir, source_path, revision, position, runtime) = self
+            .prepare_position_request(&params.document, params.position, cancellation)
+            .await?;
         let service = runtime
             .manager()
             .ok_or_else(|| language_error(AppServerErrorName::LanguageServiceUnavailable))?;
@@ -1459,14 +1518,15 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         result(&LanguagePrepareRenameResult { preparation })
     }
 
-    pub(super) fn language_rename(
+    pub(super) async fn language_rename(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguageRenameParams = decode_language_operation(params)?;
-        let (dir, source_path, revision, position, runtime) =
-            self.prepare_position_request(&params.document, params.position, cancellation)?;
+        let (dir, source_path, revision, position, runtime) = self
+            .prepare_position_request(&params.document, params.position, cancellation)
+            .await?;
         let service = runtime
             .manager()
             .ok_or_else(|| language_error(AppServerErrorName::LanguageServiceUnavailable))?;
@@ -1493,22 +1553,26 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         )?)
     }
 
-    pub(super) fn language_code_actions(
+    pub(super) async fn language_code_actions(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguageCodeActionsParams = decode_language_operation(params)?;
-        let dir = self.context.language_dir_root_for(
-            params.document.dir_id.as_deref(),
-            params.document.session_directory.as_ref(),
-        )?;
+        let dir = self
+            .context
+            .language_dir_root_for(
+                params.document.dir_id.as_deref(),
+                params.document.session_directory.as_ref(),
+            )
+            .await?;
         let source_path = dir
             .resolve_existing(&params.document.path)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let revision = LanguageDocumentRevision::new(params.document.revision);
-        let runtime =
-            self.prepare_document_runtime(&dir, &source_path, &params.document, cancellation)?;
+        let runtime = self
+            .prepare_document_runtime(&dir, &source_path, &params.document, cancellation)
+            .await?;
         let diagnostics = params
             .diagnostics
             .into_iter()
@@ -1574,22 +1638,26 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         })
     }
 
-    pub(super) fn language_resolve_code_action(
+    pub(super) async fn language_resolve_code_action(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguageResolveCodeActionParams = decode_language_operation(params)?;
-        let dir = self.context.language_dir_root_for(
-            params.document.dir_id.as_deref(),
-            params.document.session_directory.as_ref(),
-        )?;
+        let dir = self
+            .context
+            .language_dir_root_for(
+                params.document.dir_id.as_deref(),
+                params.document.session_directory.as_ref(),
+            )
+            .await?;
         let source_path = dir
             .resolve_existing(&params.document.path)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let revision = LanguageDocumentRevision::new(params.document.revision);
-        let runtime =
-            self.prepare_document_runtime(&dir, &source_path, &params.document, cancellation)?;
+        let runtime = self
+            .prepare_document_runtime(&dir, &source_path, &params.document, cancellation)
+            .await?;
         let service = runtime
             .manager()
             .ok_or_else(|| language_error(AppServerErrorName::LanguageServiceUnavailable))?;

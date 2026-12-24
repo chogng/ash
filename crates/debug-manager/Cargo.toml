@@ -9,13 +9,14 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+ash-async-utils = { workspace = true, features = ["wait"] }
 ash-debug-contract.workspace = true
 ash-debug-adapter.workspace = true
 ash-debug-client.workspace = true
 ash-file-access.workspace = true
 serde_json.workspace = true
-ash-state.workspace = true
-rusqlite.workspace = true
+ash-sqlite.workspace = true
+sqlx = { workspace = true, features = ["sqlite-bundled", "runtime-tokio"] }
 sha2.workspace = true
 url.workspace = true
 thiserror.workspace = true

@@ -70,8 +70,8 @@ use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 use unicode_width::UnicodeWidthStr;
 
-#[test]
-fn input_history_search_and_cancel_preserve_the_composer() {
+#[tokio::test]
+async fn input_history_search_and_cancel_preserve_the_composer() {
     use message_history::MessageHistory;
     use message_history::MessageHistoryKind as InputKind;
     use message_history::MessageHistoryRetention as Retention;
@@ -83,6 +83,7 @@ fn input_history_search_and_cancel_preserve_the_composer() {
     let root = tempfile::tempdir().unwrap();
     let store = Arc::new(
         state::SqliteMessageHistory::open(&root.path().join("state.sqlite3"), Retention::default())
+            .await
             .unwrap(),
     );
     store
@@ -92,6 +93,7 @@ fn input_history_search_and_cancel_preserve_the_composer() {
             thread_id: None,
             scope: None,
         })
+        .await
         .unwrap();
     let (notify, wake) = mpsc::channel();
     let client = MessageHistory::with_waker(store, move || {

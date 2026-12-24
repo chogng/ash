@@ -647,7 +647,10 @@ fn spawn_stdout_reader(
                     break;
                 };
                 let invalid = response.is_err();
-                if matches!(sender.try_send(response), Err(mpsc::TrySendError::Full(_))) {
+                if matches!(
+                    sender.try_send(response),
+                    Err(tokio::sync::mpsc::error::TrySendError::Full(_))
+                ) {
                     fail(PendingFailure::Protocol(
                         "response queue exceeded or abandoned".into(),
                     ));

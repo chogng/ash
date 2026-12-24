@@ -1,6 +1,8 @@
 //! Host-selected, process-local observations of one Turn. Matching borrows the
 //! source data. Only an accepted publication or dispatch spends its watch.
 
+use ash_direct_tool_timing::DirectToolTimings;
+pub use ash_direct_tool_timing::ToolTimingGuard;
 use ash_protocol::ItemId;
 use ash_protocol::StreamInstanceId;
 use ash_protocol::ThreadId;
@@ -95,9 +97,11 @@ impl MilestoneWatches {
         kind: TurnKind,
     ) -> TurnMilestones {
         let watch = matches!(kind, TurnKind::Coding | TurnKind::Review);
+        let path = CriticalPath::new(Instant::now());
         TurnMilestones {
             watches: Arc::clone(self),
-            path: CriticalPath::new(Instant::now()),
+            tools: Arc::new(DirectToolTimings::new(path.clone())),
+            path,
             thread_id: thread_id.clone(),
             turn_id: turn_id.clone(),
             text_pending: AtomicBool::new(watch),
@@ -114,12 +118,23 @@ pub struct TurnMilestones {
     turn_id: TurnId,
     text_pending: AtomicBool,
     tool_pending: AtomicBool,
-    interaction: Mutex<Option<WorkGuard>>,
+    tools: Arc<DirectToolTimings>,
+    interaction: Mutex<Option<Interaction>>,
+}
+
+struct Interaction {
+    // End the interval before releasing the last owner of its branch.
+    wait: WorkGuard,
+    _owner: Option<Arc<ToolTimingGuard>>,
 }
 
 impl TurnMilestones {
     pub fn path(&self) -> &CriticalPath {
         &self.path
+    }
+
+    pub fn start_direct_call(&self) -> Arc<ToolTimingGuard> {
+        self.tools.start_direct_call()
     }
 
     /// The durable turn has at most one pending interaction. Its guard can outlive
@@ -137,10 +152,13 @@ impl TurnMilestones {
             | ash_protocol::AgentRequest::ToolResultReview { .. } => Work::UserWait,
         };
         let path = branch.unwrap_or(&self.path);
-        *self.interaction() = Some(path.measure(work));
+        *self.interaction() = Some(Interaction {
+            wait: path.measure(work),
+            _owner: self.tools.owner(path),
+        });
     }
 
-    fn interaction(&self) -> std::sync::MutexGuard<'_, Option<WorkGuard>> {
+    fn interaction(&self) -> std::sync::MutexGuard<'_, Option<Interaction>> {
         self.interaction
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -153,7 +171,8 @@ impl TurnMilestones {
     /// Seal before releasing tools. A late stream event cannot publish a new prefix.
     pub fn finish(&self) -> Option<Snapshot> {
         let pending = self.interaction().take();
-        self.path.finish(pending.as_ref())
+        self.tools
+            .finish(pending.as_ref().map(|interaction| &interaction.wait))
     }
 
     pub fn match_assistant_text(
@@ -211,9 +230,18 @@ pub struct MatchedMilestone<'a> {
 
 impl MatchedMilestone<'_> {
     pub fn record(self) {
+        let turn = self.turn;
+        self.publish(|| turn.path.snapshot());
+    }
+
+    pub fn record_direct(self, call: &ToolTimingGuard) {
+        self.publish(|| call.snapshot());
+    }
+
+    fn publish(self, snapshot: impl FnOnce() -> Option<Snapshot>) {
         // The latch elects a single publisher. No data is shared through it.
         if self.pending.swap(false, Ordering::Relaxed)
-            && let Some(snapshot) = self.turn.path.snapshot()
+            && let Some(snapshot) = snapshot()
         {
             (self.turn.watches.observer)(MilestoneObservation {
                 thread_id: self.turn.thread_id.clone(),

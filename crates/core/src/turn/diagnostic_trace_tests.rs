@@ -3,7 +3,7 @@ use ash_rollout_trace::DiagnosticEventKind;
 use ash_rollout_trace::RecordingStatus;
 use ash_rollout_trace::TraceRecorder;
 
-fn recorded_turn(
+async fn recorded_turn(
     root: PathBuf,
 ) -> (
     Arc<ThreadController>,
@@ -11,7 +11,7 @@ fn recorded_turn(
     TurnId,
     ash_rollout_trace::TraceReader,
 ) {
-    let (threads, thread, turn) = started_turn();
+    let (threads, thread, turn) = started_turn().await;
     let recorder = Arc::new(TraceRecorder::new(Some(root)));
     let threads = Arc::try_unwrap(threads)
         .ok()
@@ -22,10 +22,10 @@ fn recorded_turn(
     (threads, thread, turn, trace)
 }
 
-#[test]
-fn diagnostic_trace_records_each_failed_retry_and_actual_semantic_requests() {
+#[tokio::test]
+async fn diagnostic_trace_records_each_failed_retry_and_actual_semantic_requests() {
     let root = tempfile::tempdir().unwrap();
-    let (threads, thread, turn, trace) = recorded_turn(root.path().into());
+    let (threads, thread, turn, trace) = recorded_turn(root.path().into()).await;
     let model = Arc::new(ScriptedModel::new([
         Err(CoreError::ModelTransient {
             failure: ash_protocol::StableTurnError::connection_failed(),
@@ -36,9 +36,13 @@ fn diagnostic_trace_records_each_failed_retry_and_actual_semantic_requests() {
     ]));
     TurnExecutor::without_tools(threads.clone(), model.clone())
         .execute(&thread, &turn, &CancellationSource::new().token())
+        .await
         .unwrap();
-    let session = threads.read_thread(&thread).unwrap().session_id;
-    let page = trace.read_trace_diagnostics(&session, 0, 500).unwrap();
+    let session = threads.read_thread(&thread).await.unwrap().session_id;
+    let page = trace
+        .read_trace_diagnostics(&session, 0, 500)
+        .await
+        .unwrap();
     let events = &page.diagnostics.events;
     assert_eq!(events.len(), 10);
     let events = events
@@ -69,6 +73,7 @@ fn diagnostic_trace_records_each_failed_retry_and_actual_semantic_requests() {
                     capture,
                     &group[1].event.payload().unwrap().payload_id
                 )
+                .await
                 .unwrap(),
             serde_json::to_value(request).unwrap()
         );
@@ -96,6 +101,7 @@ fn diagnostic_trace_records_each_failed_retry_and_actual_semantic_requests() {
     assert_eq!(
         threads
             .read_thread(&thread)
+            .await
             .unwrap()
             .turns
             .last()
@@ -134,24 +140,26 @@ impl ModelService for CancelledPartialModel {
     }
 }
 
-#[test]
-fn diagnostic_trace_retains_partial_output_before_cancellation_rejects_the_stream() {
+#[tokio::test]
+async fn diagnostic_trace_retains_partial_output_before_cancellation_rejects_the_stream() {
     let root = tempfile::tempdir().unwrap();
-    let (threads, thread, turn, trace) = recorded_turn(root.path().into());
+    let (threads, thread, turn, trace) = recorded_turn(root.path().into()).await;
     let cancellation = CancellationSource::new();
     let result = TurnExecutor::without_tools(
         threads.clone(),
         Arc::new(CancelledPartialModel(cancellation.clone())),
     )
-    .execute(&thread, &turn, &cancellation.token());
+    .execute(&thread, &turn, &cancellation.token())
+    .await;
     assert!(matches!(result, Err(CoreError::Cancelled(_))));
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     assert_eq!(
         snapshot.turns.last().unwrap().status,
         TurnStatus::Interrupted
     );
     let page = trace
         .read_trace_diagnostics(&snapshot.session_id, 0, 500)
+        .await
         .unwrap();
     let DiagnosticEventKind::ModelAttemptCancelled {
         partial_output: Some(reference),
@@ -167,34 +175,37 @@ fn diagnostic_trace_retains_partial_output_before_cancellation_rejects_the_strea
                 page.diagnostics.capture_id.as_ref().unwrap(),
                 &reference.payload_id
             )
+            .await
             .unwrap(),
         json!({ "text": "received text rejected by cancelled consumer", "reasoning": "received reasoning", "messages": [], "truncated": false })
     );
 }
 
-#[test]
-fn diagnostic_trace_storage_failure_cannot_change_a_successful_turn() {
+#[tokio::test]
+async fn diagnostic_trace_storage_failure_cannot_change_a_successful_turn() {
     let root = tempfile::tempdir().unwrap();
     let blocked = root.path().join("not-a-directory");
     std::fs::write(&blocked, "file").unwrap();
-    let (threads, thread, turn, trace) = recorded_turn(blocked);
+    let (threads, thread, turn, trace) = recorded_turn(blocked).await;
     let result = TurnExecutor::without_tools(
         threads.clone(),
         Arc::new(ScriptedModel::new([Ok(text_response("answer"))])),
     )
-    .execute(&thread, &turn, &CancellationSource::new().token());
+    .execute(&thread, &turn, &CancellationSource::new().token())
+    .await;
     assert!(matches!(result, Ok(TurnExecutionOutcome::Completed(_))));
-    let session = threads.read_thread(&thread).unwrap().session_id;
+    let session = threads.read_thread(&thread).await.unwrap().session_id;
     assert_eq!(
         trace
             .read_trace_diagnostics(&session, 0, 500)
+            .await
             .unwrap()
             .diagnostics
             .recording_status,
         RecordingStatus::Unavailable
     );
     assert!(
-        !trace.read_session_trace(&session).unwrap().threads[0]
+        !trace.read_session_trace(&session).await.unwrap().threads[0]
             .events
             .is_empty()
     );
@@ -248,12 +259,13 @@ impl ToolService for ConsultationTool {
     }
 }
 
-#[test]
-fn diagnostic_trace_records_advisor_consultation_through_the_real_turn_mailbox() {
+#[tokio::test]
+async fn diagnostic_trace_records_advisor_consultation_through_the_real_turn_mailbox() {
     let root = tempfile::tempdir().unwrap();
-    let (threads, thread, initial, trace) = recorded_turn(root.path().into());
+    let (threads, thread, initial, trace) = recorded_turn(root.path().into()).await;
     threads
         .complete_turn(&thread, &initial, "ready".into())
+        .await
         .unwrap();
     let advisory_model = ash_protocol::ModelRef::new(
         ash_protocol::ProviderId::new("fixture").unwrap(),
@@ -281,6 +293,7 @@ fn diagnostic_trace_records_advisor_consultation_through_the_real_turn_mailbox()
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let model = Arc::new(ScriptedModel::new([
@@ -306,9 +319,9 @@ fn diagnostic_trace_records_advisor_consultation_through_the_real_turn_mailbox()
         }),
         Arc::new(SandboxActionPolicyService),
     );
-    executor.start(&thread, &turn).unwrap();
-    wait_for_turn_status(&threads, &thread, &turn, TurnStatus::Completed);
-    let snapshot = threads.read_thread(&thread).unwrap();
+    executor.start(&thread, &turn).await.unwrap();
+    wait_for_turn_status(&threads, &thread, &turn, TurnStatus::Completed).await;
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     assert_eq!(snapshot.usage.model_invocations, 3);
     assert!(snapshot.items.iter().any(|item| matches!(item, ThreadItem::ToolResult { text, is_error: false, .. } if text == "reviewed")));
     let requests = model.requests();
@@ -317,6 +330,7 @@ fn diagnostic_trace_records_advisor_consultation_through_the_real_turn_mailbox()
     assert!(request_contains(&requests[1], "Does this answer the task?"));
     let page = trace
         .read_trace_diagnostics(&snapshot.session_id, 0, 500)
+        .await
         .unwrap();
     let purposes = page
         .diagnostics
@@ -336,7 +350,10 @@ fn diagnostic_trace_records_advisor_consultation_through_the_real_turn_mailbox()
         ]
     );
     assert_eq!(page.diagnostics.events.len(), 12);
-    let history = trace.read_session_trace(&snapshot.session_id).unwrap();
+    let history = trace
+        .read_session_trace(&snapshot.session_id)
+        .await
+        .unwrap();
     let accounting = history
         .threads
         .iter()
@@ -374,6 +391,7 @@ fn diagnostic_trace_records_advisor_consultation_through_the_real_turn_mailbox()
                     .unwrap()
                     .payload_id,
             )
+            .await
             .unwrap(),
         serde_json::to_value(&requests[1]).unwrap()
     );

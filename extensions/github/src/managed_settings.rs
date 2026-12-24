@@ -1,6 +1,7 @@
 use crate::Error;
 use crate::GitHub;
 use crate::Result;
+use ash_async_utils::FutureCancellationExt;
 use ash_http_client::HttpMethod;
 use github::GitHubAuthorization;
 use github::ManagedSettingsFailure;
@@ -9,8 +10,9 @@ use github::ManagedSettingsRefresh;
 use github::ManagedSettingsSnapshot;
 use serde_json::Value;
 use std::sync::Arc;
-use std::sync::Condvar;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 use std::time::SystemTime;
@@ -24,26 +26,23 @@ pub(crate) struct ManagedSettingsStore {
 
 #[derive(Default)]
 struct Entry {
-    state: Mutex<EntryState>,
-    changed: Condvar,
+    state: Arc<async_lock::Mutex<EntryState>>,
+    generation: AtomicU64,
 }
 
 #[derive(Default)]
 struct EntryState {
-    refreshing: bool,
-    // A cancelled owner publishes nothing: explicit waiters must then start their own attempt.
-    generation: u64,
     snapshot: Option<ManagedSettingsSnapshot>,
     refreshed_at: Option<Instant>,
 }
 
 impl ManagedSettingsStore {
-    pub(crate) fn read(
+    pub(crate) async fn read(
         &self,
         client: &GitHub,
         mode: ManagedSettingsReadMode,
     ) -> Result<ManagedSettingsSnapshot> {
-        client.validate_authorization().map_err(Error::from)?;
+        client.validate_authorization().await.map_err(Error::from)?;
         client.cancellation.check().map_err(|_| Error::Cancelled)?;
         let entry = {
             let mut entries = self.entries.lock().map_err(|_| unavailable())?;
@@ -68,49 +67,35 @@ impl ManagedSettingsStore {
                 entry
             }
         };
-        let mut state = entry.state.lock().map_err(|_| unavailable())?;
-        let generation = state.generation;
-        let mut joined = false;
-        while state.refreshing {
-            joined = true;
-            state = entry
-                .changed
-                .wait_timeout(state, Duration::from_millis(20))
-                .map_err(|_| unavailable())?
-                .0;
-            drop(state);
-            client.cancellation.check().map_err(|_| Error::Cancelled)?;
-            client.validate_authorization().map_err(Error::from)?;
-            state = entry.state.lock().map_err(|_| unavailable())?;
-        }
+        // A cancelled owner drops the lock without publishing a new generation.
+        let generation = entry.generation.load(Ordering::Acquire);
+        let mut state = entry
+            .state
+            .lock_arc()
+            .with_cancellation(client.cancellation.clone())
+            .await
+            .map_err(|_| Error::Cancelled)?;
         if let Some(snapshot) = &state.snapshot {
             let reusable = matches!(snapshot.refresh, ManagedSettingsRefresh::Failed { .. })
                 || state
                     .refreshed_at
                     .is_some_and(|at| at.elapsed() < Duration::from_secs(60));
-            if joined && generation != state.generation
+            if generation != entry.generation.load(Ordering::Acquire)
                 || mode == ManagedSettingsReadMode::Automatic && reusable
             {
                 let snapshot = snapshot.clone();
                 drop(state);
-                client.validate_authorization().map_err(Error::from)?;
+                client.validate_authorization().await.map_err(Error::from)?;
                 client.cancellation.check().map_err(|_| Error::Cancelled)?;
                 return Ok(snapshot);
             }
         }
-        state.refreshing = true;
         let previous = state.snapshot.clone();
-        drop(state);
-
-        let result = (|| {
+        let result = async {
             let last_attempt_at = now()?;
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_time()
-                .build()
-                .map_err(|_| unavailable())?;
-            let result = runtime.block_on(client.managed_settings());
+            let result = client.managed_settings().await;
             client.cancellation.check().map_err(|_| Error::Cancelled)?;
-            client.validate_authorization().map_err(Error::from)?;
+            client.validate_authorization().await.map_err(Error::from)?;
             match result {
                 Ok(settings) => Ok(ManagedSettingsSnapshot {
                     settings,
@@ -162,15 +147,13 @@ impl ManagedSettingsStore {
                     })
                 }
             }
-        })();
-        let mut state = entry.state.lock().map_err(|_| unavailable())?;
-        state.refreshing = false;
+        }
+        .await;
         if let Ok(snapshot) = &result {
             state.snapshot = Some(snapshot.clone());
             state.refreshed_at = Some(Instant::now());
-            state.generation += 1;
+            entry.generation.fetch_add(1, Ordering::Release);
         }
-        entry.changed.notify_all();
         result
     }
 }

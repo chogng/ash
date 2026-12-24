@@ -75,13 +75,25 @@ pub struct AppToolContext {
 }
 
 /// Product composition delegates to existing business owners or the caller's exact UI connection.
+pub type AppToolFuture<'a> =
+    std::pin::Pin<Box<dyn Future<Output = Result<Value, CoreError>> + Send + 'a>>;
+
 pub trait AppToolHost: Send + Sync {
     fn execute(
         &self,
         operation: AppToolOperation,
         context: &AppToolContext,
         cancellation: &CancellationToken,
-    ) -> Result<Value, CoreError>;
+    ) -> Result<Value, CoreError> {
+        ash_async_utils::block_on(self.execute_async(operation, context, cancellation))
+    }
+
+    fn execute_async<'a>(
+        &'a self,
+        operation: AppToolOperation,
+        context: &'a AppToolContext,
+        cancellation: &'a CancellationToken,
+    ) -> AppToolFuture<'a>;
 }
 
 /// The Task owner freezes this recipe before command authority is reviewed.
@@ -310,6 +322,61 @@ pub struct AppToolService {
 }
 
 impl AppToolService {
+    async fn execute_admitted(
+        &self,
+        call: &ToolCall,
+        authorization: &ToolAuthorization,
+        cancellation: &CancellationToken,
+        facts: &ToolExecutionFacts,
+    ) -> Result<ToolExecutionOutput, CoreError> {
+        cancellation
+            .check()
+            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+        let identity = facts.execution_identity().ok_or_else(|| {
+            CoreError::Execution("application tools require a durable caller identity".into())
+        })?;
+        let context = AppToolContext {
+            session_id: identity.session_id().clone(),
+            thread_id: identity.thread_id().clone(),
+            turn_id: identity.turn_id().clone(),
+            call_id: call.id.clone(),
+        };
+        if requires_review(call.name.as_str())
+            && matches!(
+                authorization,
+                ToolAuthorization::Sandboxed(_)
+                    | ToolAuthorization::UnsandboxedGrant { .. }
+                    | ToolAuthorization::ExecPolicyGranted(_)
+            )
+        {
+            let message = match call.name.as_str() {
+                "tasks_run" => "workspace tasks require reviewed execution authority",
+                "create_model_comparison" => {
+                    "model comparisons require reviewed execution authority"
+                }
+                _ => "extension development requires reviewed execution authority",
+            };
+            return Err(CoreError::Policy(message.into()));
+        }
+        let operation = Self::operation(call)?;
+        let needs_instructions = matches!(
+            operation,
+            AppToolOperation::CreateArtifact { .. }
+                | AppToolOperation::ReadBoundArtifact {}
+                | AppToolOperation::ReadBoundData { .. }
+        );
+        let mut result = self
+            .host
+            .execute_async(operation, &context, cancellation)
+            .await?;
+        if needs_instructions {
+            artifacts::add_instructions(&mut result)?;
+        }
+        serde_json::to_string(&result)
+            .map(ToolExecutionOutput::Success)
+            .map_err(|error| CoreError::Execution(error.to_string()))
+    }
+
     pub fn new(host: Arc<dyn AppToolHost>) -> Self {
         Self { host }
     }
@@ -709,49 +776,19 @@ impl ToolService for AppToolService {
         cancellation: &CancellationToken,
         facts: &ToolExecutionFacts,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        let identity = facts.execution_identity().ok_or_else(|| {
-            CoreError::Execution("application tools require a durable caller identity".into())
-        })?;
-        let context = AppToolContext {
-            session_id: identity.session_id().clone(),
-            thread_id: identity.thread_id().clone(),
-            turn_id: identity.turn_id().clone(),
-            call_id: call.id.clone(),
-        };
-        if requires_review(call.name.as_str())
-            && matches!(
-                authorization,
-                ToolAuthorization::Sandboxed(_)
-                    | ToolAuthorization::UnsandboxedGrant { .. }
-                    | ToolAuthorization::ExecPolicyGranted(_)
-            )
-        {
-            let message = match call.name.as_str() {
-                "tasks_run" => "workspace tasks require reviewed execution authority",
-                "create_model_comparison" => {
-                    "model comparisons require reviewed execution authority"
-                }
-                _ => "extension development requires reviewed execution authority",
-            };
-            return Err(CoreError::Policy(message.into()));
-        }
-        let operation = Self::operation(call)?;
-        let needs_instructions = matches!(
-            operation,
-            AppToolOperation::CreateArtifact { .. }
-                | AppToolOperation::ReadBoundArtifact {}
-                | AppToolOperation::ReadBoundData { .. }
-        );
-        let mut result = self.host.execute(operation, &context, cancellation)?;
-        if needs_instructions {
-            artifacts::add_instructions(&mut result)?;
-        }
-        serde_json::to_string(&result)
-            .map(ToolExecutionOutput::Success)
-            .map_err(|error| CoreError::Execution(error.to_string()))
+        ash_async_utils::block_on(self.execute_admitted(call, authorization, cancellation, facts))
+    }
+
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        authorization: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        facts: &'a ToolExecutionFacts,
+        _interactions: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        _sink: &'a mut dyn ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(self.execute_admitted(call, authorization, cancellation, facts))
     }
 
     fn execute_streaming_with_facts(

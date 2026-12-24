@@ -54,7 +54,7 @@ impl Environment {
         }
     }
 
-    pub fn read(&self, auth: &Authorization) -> Result<EnvironmentProfile, EnvironmentError> {
+    pub async fn read(&self, auth: &Authorization) -> Result<EnvironmentProfile, EnvironmentError> {
         auth.execute(
             auth.subject(),
             auth.dir(),
@@ -62,14 +62,15 @@ impl Environment {
             || (),
         )
         .map_err(|error| EnvironmentError::Source(error.to_string()))?;
-        let mut profile = self.store.read(auth.dir().id().as_str())?;
+        let mut profile = self.store.read(auth.dir().id().as_str()).await?;
         if profile.revision > 0 {
             // Preparation opts this project into bounded source following. Refreshing raw facts
             // cannot promote them to user statements, even if a source now claims authorization.
             let observations = scan::review_entries(auth, &profile.entries)?;
-            profile =
-                self.store
-                    .refresh(auth.dir().id().as_str(), profile.revision, &observations)?;
+            profile = self
+                .store
+                .refresh(auth.dir().id().as_str(), profile.revision, &observations)
+                .await?;
         } else {
             profile.observations = scan::review_entries(auth, &[])?;
         }
@@ -79,7 +80,7 @@ impl Environment {
         Ok(profile)
     }
 
-    pub fn scan(
+    pub async fn scan(
         &self,
         auth: &Authorization,
         id: String,
@@ -88,7 +89,7 @@ impl Environment {
     ) -> Result<EnvironmentDraft, EnvironmentError> {
         validate_id(&id)?;
         scan::check(token)?;
-        let profile = self.read(auth)?;
+        let profile = self.read(auth).await?;
         let mut entries = profile.entries;
         for entry in scan::project_entries(auth, token)?
             .into_iter()
@@ -244,7 +245,7 @@ impl Environment {
         Ok(())
     }
 
-    pub fn save(
+    pub async fn save(
         &self,
         auth: &Authorization,
         command_id: &str,
@@ -281,10 +282,14 @@ impl Environment {
         let request = serde_json::to_vec(&(expected_revision, draft_id, inputs))
             .map_err(|error| EnvironmentError::Invalid(error.to_string()))?;
         let request_digest = scan::digest(&request);
-        if let Some(receipt) = self.store.receipt(project, command_id, &request_digest)? {
+        if let Some(receipt) = self
+            .store
+            .receipt(project, command_id, &request_digest)
+            .await?
+        {
             return Ok(receipt);
         }
-        let current = self.read(auth)?;
+        let current = self.read(auth).await?;
         let mut known = current.entries;
         known.extend(current.observations);
         if let Some(id) = draft_id {
@@ -338,17 +343,20 @@ impl Environment {
             });
         }
         let observations = scan::review_entries(auth, &entries)?;
-        let saved = self.store.save(
-            project,
-            command_id,
-            &request_digest,
-            expected_revision,
-            &EnvironmentProfile {
-                revision: expected_revision,
-                entries,
-                observations,
-            },
-        )?;
+        let saved = self
+            .store
+            .save(
+                project,
+                command_id,
+                &request_digest,
+                expected_revision,
+                &EnvironmentProfile {
+                    revision: expected_revision,
+                    entries,
+                    observations,
+                },
+            )
+            .await?;
         let mut drafts = self
             .drafts
             .lock()
@@ -364,12 +372,12 @@ impl Environment {
 
     /// Revalidate relevant sources at every assessment. Old target descriptions are excluded,
     /// rather than silently transferred to a newly observed endpoint or replacement directory.
-    pub fn evidence(
+    pub async fn evidence(
         &self,
         auth: &Authorization,
         request: &ActionReviewRequest,
     ) -> Result<Vec<ReviewEvidence>, EnvironmentError> {
-        let profile = self.read(auth)?;
+        let profile = self.read(auth).await?;
         let action = serde_json::to_string(request.action())
             .map_err(|error| EnvironmentError::Invalid(error.to_string()))?
             .to_ascii_lowercase();

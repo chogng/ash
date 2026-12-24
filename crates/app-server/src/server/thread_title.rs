@@ -29,7 +29,7 @@ impl AppServer {
             };
             let cancellation = ash_async_utils::CancellationSource::new();
             let token = cancellation.token();
-            let mut worker = tokio::task::spawn_blocking(move || {
+            let mut worker = tokio::spawn(async move {
                 let _slot = slot;
                 let snapshot = config.read_snapshot().ok()?;
                 let selected = LightweightTask::ThreadTitle.resolve(
@@ -38,7 +38,9 @@ impl AppServer {
                     model.as_ref(),
                     &request.conversation_model,
                 )?;
-                if let Err(error) = request.generate(&threads, &selected, updates.as_ref(), &token)
+                if let Err(error) = request
+                    .generate(&threads, &selected, updates.as_ref(), &token)
+                    .await
                 {
                     log::debug!("thread title generation failed: {error}");
                 }

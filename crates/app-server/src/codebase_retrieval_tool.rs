@@ -39,6 +39,7 @@ struct SearchCodeArguments {
 }
 
 /// Agent-facing read-only tool backed by Ash's canonical codebase-retrieval coordinator.
+#[derive(Clone)]
 pub(crate) struct CodebaseRetrievalTool {
     authorization: Authorization,
     retrieval: CodebaseRetrievalService,
@@ -116,13 +117,13 @@ impl CodebaseRetrievalTool {
             .map_err(|error| CoreError::Policy(error.to_string()))
     }
 
-    fn service(&self) -> Result<CodebaseRetrievalService, CoreError> {
-        let cloud = self.cloud.as_ref().filter(|cloud| {
-            !matches!(
-                cloud.status(),
-                Ok(status) if status.deployment_mode == CodebaseDeploymentMode::LocalOnly
-            )
-        });
+    async fn service(&self) -> Result<CodebaseRetrievalService, CoreError> {
+        let cloud = match self.cloud.as_ref() {
+            Some(cloud) if !matches!(cloud.status().await,Ok(status) if status.deployment_mode == CodebaseDeploymentMode::LocalOnly) => {
+                Some(cloud)
+            }
+            _ => None,
+        };
         let service = match (&self.semantic, cloud) {
             (_, Some(cloud)) => self
                 .retrieval
@@ -145,6 +146,10 @@ impl CodebaseRetrievalTool {
 }
 
 impl ToolService for CodebaseRetrievalTool {
+    fn supports_parallel(&self, _: &ToolCall) -> bool {
+        true
+    }
+
     fn tool_set(&self, _: &ash_protocol::ToolName) -> Option<&'static str> {
         Some("core.search")
     }
@@ -187,7 +192,28 @@ impl ToolService for CodebaseRetrievalTool {
         ))
     }
 
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ash_protocol::ToolCall,
+        authorization: &'a ash_core::ToolAuthorization,
+        cancellation: &'a ash_async_utils::CancellationToken,
+        _facts: &'a ash_core::ToolExecutionFacts,
+        _interactions: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        _sink: &'a mut dyn ash_core::ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(self.search(call, authorization, cancellation))
+    }
     fn execute(
+        &self,
+        call: &ToolCall,
+        authorization: &ToolAuthorization,
+        cancellation: &CancellationToken,
+    ) -> Result<ToolExecutionOutput, CoreError> {
+        ash_async_utils::block_on(self.search(call, authorization, cancellation))
+    }
+}
+impl CodebaseRetrievalTool {
+    async fn search(
         &self,
         call: &ToolCall,
         authorization: &ToolAuthorization,
@@ -211,8 +237,10 @@ impl ToolService for CodebaseRetrievalTool {
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
         let result = self
-            .service()?
+            .service()
+            .await?
             .retrieve_with_cancellation(&self.query(call)?, cancellation)
+            .await
             .map_err(|error| match error {
                 ash_codebase::CodebaseRetrievalError::Cancelled(reason) => {
                     CoreError::Cancelled(reason)

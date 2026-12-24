@@ -198,6 +198,9 @@ impl ContextAssembler {
                             .unwrap_or_else(|| vec![ContentPart::Text(text.clone())]),
                         is_error: *is_error,
                     }));
+                    if tool_names.is_empty() {
+                        order_completed_results(&mut input);
+                    }
                 }
                 ThreadItem::Reasoning { state, .. } => {
                     active_user_turn = None;
@@ -431,6 +434,34 @@ fn append_thread_hint(input: &mut Vec<InputItem>, plan: &ContextPlan) {
         content: vec![ContentPart::Text(text.clone())],
         is_error: false,
     }));
+}
+
+// An approval can finish after later siblings. Keep the journal chronological
+// and restore call order only within the corresponding model result group.
+fn order_completed_results(input: &mut [InputItem]) {
+    let Some(index) = input
+        .iter()
+        .rposition(|item| !matches!(item, InputItem::ToolResult(_)))
+    else {
+        return;
+    };
+    let (prefix, results) = input.split_at_mut(index + 1);
+    let Some(InputItem::Message(message)) = prefix.last() else {
+        return;
+    };
+    if results.len() < 2 || results.len() != message.tool_calls.len() {
+        return;
+    }
+    let ranks = message
+        .tool_calls
+        .iter()
+        .enumerate()
+        .map(|(i, call)| (&call.id, i))
+        .collect::<BTreeMap<_, _>>();
+    results.sort_by_key(|item| match item {
+        InputItem::ToolResult(result) => ranks.get(&result.call_id).copied().unwrap_or(usize::MAX),
+        _ => unreachable!(),
+    });
 }
 
 fn append_tool_call(input: &mut Vec<InputItem>, call: ToolCall) {

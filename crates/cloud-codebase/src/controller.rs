@@ -1,7 +1,7 @@
+use async_lock::Mutex;
 use std::collections::BTreeSet;
 use std::path::Component;
 use std::sync::Arc;
-use std::sync::Mutex;
 
 use ash_codebase::Codebase;
 use ash_codebase::CodebaseEnhancement;
@@ -37,73 +37,71 @@ pub struct CloudCodebaseController {
 }
 
 impl CloudCodebaseController {
-    pub fn open(
+    pub async fn open(
         index: Arc<Codebase>,
         providers: CloudCodebaseProviderRegistry,
         storage: CloudCodebaseStorage,
     ) -> Result<Arc<Self>, CloudCodebaseError> {
-        let store = CloudStateStore::open(&storage, index.root_id().as_str())?;
+        let store = CloudStateStore::open(&storage, index.root_id().as_str()).await?;
         let controller = Arc::new(Self {
             index,
             providers,
             operation: Mutex::new(()),
             store,
         });
-        controller.recover_interrupted_sync()?;
+        controller.recover_interrupted_sync().await?;
         Ok(controller)
     }
 
-    pub fn preview(
+    pub async fn preview(
         &self,
         selection: &crate::CloudCodebaseSelection,
         max_egress_bytes: std::num::NonZeroU64,
     ) -> Result<CloudCodebasePreview, CloudCodebaseError> {
-        preview_manifest(&self.index.manifest()?, selection, max_egress_bytes)
+        preview_manifest(&self.index.manifest().await?, selection, max_egress_bytes)
     }
 
     pub fn root_id(&self) -> &ash_codebase::IndexRootId {
         self.index.root_id()
     }
 
-    pub fn authorize(
+    pub async fn authorize(
         &self,
         grant: CloudCodebaseGrant,
     ) -> Result<CloudCodebaseStatus, CloudCodebaseError> {
-        let _operation = self
-            .operation
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _operation = self.operation.lock().await;
         if grant.root_id != self.index.root_id().as_str() {
             return Err(CloudCodebaseError::StorageRootMismatch);
         }
         let provider = self.provider_for(&grant)?;
         validate_capabilities(provider.capabilities())?;
-        let preview = self.preview(&grant.selection, grant.max_egress_bytes)?;
+        let preview = self
+            .preview(&grant.selection, grant.max_egress_bytes)
+            .await?;
         if preview.limit == CloudCodebaseLimitDisposition::ExceedsLimit {
             return Err(CloudCodebaseError::EgressLimitExceeded);
         }
-        let current = self.store.load()?;
+        let current = self.store.load().await?;
         if let Some(existing) = &current.grant {
             if existing == &grant && current.phase != CloudCodebaseState::Revoking {
-                return self.status();
+                return self.status().await;
             }
             return Err(CloudCodebaseError::ConsentConflict);
         }
-        self.store.save(&DurableCloudState {
-            phase: CloudCodebaseState::Granted,
-            grant: Some(grant),
-            synced_local_generation: None,
-            remote_generation: None,
-        })?;
-        self.status()
+        self.store
+            .save(&DurableCloudState {
+                phase: CloudCodebaseState::Granted,
+                grant: Some(grant),
+                synced_local_generation: None,
+                remote_generation: None,
+            })
+            .await?;
+        self.status().await
     }
 
-    pub fn sync(&self) -> Result<CloudCodebaseStatus, CloudCodebaseError> {
-        let _operation = self
-            .operation
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut durable = self.store.load()?;
+    pub async fn sync(&self) -> Result<CloudCodebaseStatus, CloudCodebaseError> {
+        let _operation = self.operation.lock().await;
+        let mut durable = self.store.load().await?;
         if matches!(
             durable.phase,
             CloudCodebaseState::LocalOnly
@@ -122,13 +120,13 @@ impl CloudCodebaseController {
             .ok_or(CloudCodebaseError::NoActiveGrant)?;
         let provider = self.provider_for(&grant)?;
         validate_capabilities(provider.capabilities())?;
-        let manifest = self.index.manifest()?;
+        let manifest = self.index.manifest().await?;
         let preview = preview_manifest(&manifest, &grant.selection, grant.max_egress_bytes)?;
         if preview.limit == CloudCodebaseLimitDisposition::ExceedsLimit {
             return Err(CloudCodebaseError::EgressLimitExceeded);
         }
         durable.phase = CloudCodebaseState::Syncing;
-        self.store.save(&durable)?;
+        self.store.save(&durable).await?;
         let publication = (|| -> Result<_, CloudCodebaseError> {
             let chunks = selected_chunks(&manifest, &grant);
             let chunks = self.index.materialize_chunks(&chunks)?;
@@ -146,14 +144,14 @@ impl CloudCodebaseController {
                     } else {
                         CloudCodebaseState::Failed
                     };
-                    self.store.save(&durable)?;
+                    self.store.save(&durable).await?;
                     return Err(error);
                 }
                 durable.phase = CloudCodebaseState::Ready;
                 durable.synced_local_generation = Some(manifest.snapshot.generation);
                 durable.remote_generation = Some(publication.remote_generation);
-                self.store.save(&durable)?;
-                self.status()
+                self.store.save(&durable).await?;
+                self.status().await
             }
             Err(error) => {
                 durable.phase = if durable.remote_generation.is_some() {
@@ -161,45 +159,39 @@ impl CloudCodebaseController {
                 } else {
                     CloudCodebaseState::Failed
                 };
-                self.store.save(&durable)?;
+                self.store.save(&durable).await?;
                 Err(error)
             }
         }
     }
 
-    pub fn revoke(&self) -> Result<CloudCodebaseStatus, CloudCodebaseError> {
-        let _operation = self
-            .operation
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut durable = self.store.load()?;
+    pub async fn revoke(&self) -> Result<CloudCodebaseStatus, CloudCodebaseError> {
+        let _operation = self.operation.lock().await;
+        let mut durable = self.store.load().await?;
         let Some(grant) = durable.grant.clone() else {
-            return self.status();
+            return self.status().await;
         };
         durable.phase = CloudCodebaseState::Revoking;
-        self.store.save(&durable)?;
+        self.store.save(&durable).await?;
         let provider = self.provider_for(&grant)?;
         validate_deletion(provider.capabilities())?;
         provider.delete_grant(&grant)?;
-        self.store.save(&DurableCloudState::default())?;
-        self.status()
+        self.store.save(&DurableCloudState::default()).await?;
+        self.status().await
     }
 
     /// Queries the exact ready remote generation and rejects candidates outside its grant.
-    pub fn query(
+    pub async fn query(
         &self,
         query: &CloudCodebaseQuery,
     ) -> Result<CloudCodebaseQueryResult, CloudCodebaseError> {
-        let _operation = self
-            .operation
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let durable = self.store.load()?;
+        let _operation = self.operation.lock().await;
+        let durable = self.store.load().await?;
         let grant = durable
             .grant
             .clone()
             .ok_or(CloudCodebaseError::NoActiveGrant)?;
-        let manifest = self.index.manifest()?;
+        let manifest = self.index.manifest().await?;
         let local_generation = manifest.snapshot.generation;
         if durable.phase != CloudCodebaseState::Ready
             || durable.synced_local_generation != Some(local_generation)
@@ -221,9 +213,9 @@ impl CloudCodebaseController {
         Ok(result)
     }
 
-    pub fn status(&self) -> Result<CloudCodebaseStatus, CloudCodebaseError> {
-        let durable = self.store.load()?;
-        let local_generation = self.index.snapshot()?.generation;
+    pub async fn status(&self) -> Result<CloudCodebaseStatus, CloudCodebaseError> {
+        let durable = self.store.load().await?;
+        let local_generation = self.index.snapshot().await?.generation;
         let state = if durable.phase == CloudCodebaseState::Ready
             && durable.synced_local_generation != Some(local_generation)
         {
@@ -256,26 +248,27 @@ impl CloudCodebaseController {
             .ok_or(CloudCodebaseError::ProviderUnavailable)
     }
 
-    fn recover_interrupted_sync(&self) -> Result<(), CloudCodebaseError> {
-        let mut durable = self.store.load()?;
+    async fn recover_interrupted_sync(&self) -> Result<(), CloudCodebaseError> {
+        let mut durable = self.store.load().await?;
         if durable.phase == CloudCodebaseState::Syncing {
             durable.phase = if durable.remote_generation.is_some() {
                 CloudCodebaseState::Stale
             } else {
                 CloudCodebaseState::Failed
             };
-            self.store.save(&durable)?;
+            self.store.save(&durable).await?;
         }
         Ok(())
     }
 }
 
+#[async_trait::async_trait]
 impl CodebaseEnhancement for CloudCodebaseController {
     fn root_id(&self) -> &ash_codebase::IndexRootId {
         self.root_id()
     }
 
-    fn query(
+    async fn query(
         &self,
         text: &str,
         result_limit: std::num::NonZeroUsize,
@@ -283,6 +276,7 @@ impl CodebaseEnhancement for CloudCodebaseController {
         let query = CloudCodebaseQuery::new(text, result_limit)
             .map_err(|_| CodebaseEnhancementError::unavailable())?;
         CloudCodebaseController::query(self, &query)
+            .await
             .map(|result| {
                 result
                     .candidates

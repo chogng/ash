@@ -94,8 +94,8 @@ fn websocket_command_requires_loopback_token_auth_and_startup_record() {
     );
 }
 
-#[test]
-fn websocket_connections_initialize_and_close_independently() {
+#[tokio::test]
+async fn websocket_connections_initialize_and_close_independently() {
     let profile = tempfile::tempdir().unwrap();
     let options = StartupOptions::new(profile.path(), None, GrantSource::HostConfiguration, None);
     let server = Arc::new(
@@ -106,7 +106,7 @@ fn websocket_connections_initialize_and_close_independently() {
         )
         .unwrap(),
     );
-    runtime().block_on(async move {
+    {
         let connection_server = Arc::clone(&server);
         let listener = start_websocket_acceptor(
             SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
@@ -135,14 +135,7 @@ fn websocket_connections_initialize_and_close_independently() {
         assert!(response["result"].is_object());
 
         listener.shutdown().await.unwrap();
-    });
-}
-
-fn runtime() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .unwrap()
+    }
 }
 
 fn token_digest() -> CapabilityTokenSha256 {

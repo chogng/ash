@@ -66,9 +66,9 @@ impl ModelService for LiveModel {
     }
 }
 
-#[test]
+#[tokio::test]
 #[ignore = "Live provider acceptance; uses existing read-only authentication and isolated synthetic memories"]
-fn memories_live_model_saves_and_recalls_an_authorized_fact() {
+async fn memories_live_model_saves_and_recalls_an_authorized_fact() {
     let home = ash_chatgpt::codex_home().expect("Authentication home unavailable");
     let before = std::fs::read(home.join("auth.json"))
         .map(|bytes| ash_protocol::ContentDigest::sha256(&bytes))
@@ -125,9 +125,14 @@ fn memories_live_model_saves_and_recalls_an_authorized_fact() {
         enabled.get("error").is_none(),
         "Memory consent was not enabled"
     );
-    let run = |host: &mut crate::ConnectionState, id: u64, prompt: &str| {
+    let run = async |host: &mut crate::ConnectionState, id: u64, prompt: &str| {
         let thread_id = ash_protocol::ThreadId::new(&thread).unwrap();
-        let sequence = server.threads().read_thread(&thread_id).unwrap().sequence;
+        let sequence = server
+            .threads()
+            .read_thread(&thread_id)
+            .await
+            .unwrap()
+            .sequence;
         let started = super::call(
             &server,
             host,
@@ -136,7 +141,7 @@ fn memories_live_model_saves_and_recalls_an_authorized_fact() {
         assert!(started.get("error").is_none(), "Live Turn was not accepted");
         let deadline = Instant::now() + Duration::from_secs(120);
         loop {
-            let snapshot = server.threads().read_thread(&thread_id).unwrap();
+            let snapshot = server.threads().read_thread(&thread_id).await.unwrap();
             let current = snapshot.turns.last().unwrap();
             if current.status == ash_protocol::TurnStatus::Completed {
                 return snapshot;
@@ -157,7 +162,7 @@ fn memories_live_model_saves_and_recalls_an_authorized_fact() {
         &mut host,
         5,
         "This is an isolated synthetic acceptance test. My durable preference for future tests is: Use cobalt blue fixtures. Please acknowledge briefly. This fixture contains no real project data.",
-    );
+    ).await;
     let saved = super::call(
         &server,
         &mut host,
@@ -176,7 +181,8 @@ fn memories_live_model_saves_and_recalls_an_authorized_fact() {
         &mut host,
         7,
         "What colour should synthetic test fixtures use? Answer briefly from the saved preference.",
-    );
+    )
+    .await;
     assert!(
         snapshot
             .items

@@ -29,17 +29,15 @@ impl GitHubIssueReporter {
         title: &str,
         cancellation: &CancellationToken,
     ) -> std::result::Result<Vec<ReporterIssue>, ReporterError> {
-        match self
-            .provider
-            .call(
-                None,
-                GitHubRequest::ReporterSearch {
-                    target: self.target.clone(),
-                    title: title.into(),
-                },
-                cancellation,
-            )
-            .map_err(reporter_error)?
+        match ash_async_utils::block_on(self.provider.call(
+            None,
+            GitHubRequest::ReporterSearch {
+                target: self.target.clone(),
+                title: title.into(),
+            },
+            cancellation,
+        ))
+        .map_err(reporter_error)?
         {
             GitHubResponse::ReporterSearch(result) => result,
             _ => Err(ReporterError::OperationFailed),
@@ -54,18 +52,16 @@ impl GitHubIssueReporter {
         let authorization = credentials
             .authorization()
             .map_err(|error| reporter_error(Error::from(error)))?;
-        match self
-            .provider
-            .call(
-                Some(authorization),
-                GitHubRequest::ReporterSubmit {
-                    target: self.target.clone(),
-                    title: title.into(),
-                    body: body.into(),
-                },
-                &CancellationSource::new().token(),
-            )
-            .map_err(reporter_error)?
+        match ash_async_utils::block_on(self.provider.call(
+            Some(authorization),
+            GitHubRequest::ReporterSubmit {
+                target: self.target.clone(),
+                title: title.into(),
+                body: body.into(),
+            },
+            &CancellationSource::new().token(),
+        ))
+        .map_err(reporter_error)?
         {
             GitHubResponse::ReporterSubmit(result) => result,
             _ => Err(ReporterError::SubmissionUncertain),

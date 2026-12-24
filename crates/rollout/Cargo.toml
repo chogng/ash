@@ -20,6 +20,10 @@ ash-state = { workspace = true }
 ash-thread-store = { workspace = true }
 
 [dev-dependencies]
+tempfile.workspace = true
+ash-sqlite.workspace = true
+sqlx = { workspace = true, features = ["sqlite-bundled", "runtime-tokio"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
 ash-rollout-trace = { workspace = true }
 
 [lints]

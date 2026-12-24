@@ -180,12 +180,18 @@ pub struct DebugAdapterService {
     executable_configuration: Authorization,
     process_execution: Authorization,
     environment: HashMap<String, String>,
-    runtime: Runtime,
+    runtime: Option<Runtime>,
     sessions: Mutex<HashMap<DebugAdapterSessionId, DebugAdapterSession>>,
     next_session_id: AtomicU64,
 }
 
 impl DebugAdapterService {
+    fn runtime(&self) -> &Runtime {
+        self.runtime
+            .as_ref()
+            .expect("adapter runtime is live until shutdown")
+    }
+
     pub fn new(
         executable_configuration: Authorization,
         process_execution: Authorization,
@@ -225,7 +231,7 @@ impl DebugAdapterService {
                     )
                 })
                 .collect(),
-            runtime,
+            runtime: Some(runtime),
             sessions: Mutex::new(HashMap::new()),
             next_session_id: AtomicU64::new(1),
         })
@@ -271,7 +277,7 @@ impl DebugAdapterService {
                 }
             }
         }
-        let _runtime_guard = self.runtime.enter();
+        let _runtime_guard = self.runtime().enter();
         let mut process = tokio::process::Command::new(&command.program);
         process
             .args(&command.arguments)
@@ -283,7 +289,7 @@ impl DebugAdapterService {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
         let mut child = {
-            let _runtime = self.runtime.enter();
+            let _runtime = self.runtime().enter();
             process
                 .spawn()
                 .map_err(|_| DebugAdapterError::OperationFailed)?
@@ -303,12 +309,12 @@ impl DebugAdapterService {
         let state = Arc::new(Mutex::new(DebugAdapterState::default()));
         let readers = vec![
             spawn_message_reader(
-                &self.runtime,
+                self.runtime(),
                 stdout,
                 Arc::clone(&state),
                 ReaderLifetime::Process,
             ),
-            spawn_stderr_reader(&self.runtime, stderr, Arc::clone(&state)),
+            spawn_stderr_reader(self.runtime(), stderr, Arc::clone(&state)),
         ];
         let id = DebugAdapterSessionId(format!(
             "debug-adapter-{:x}",
@@ -343,7 +349,7 @@ impl DebugAdapterService {
             return Err(DebugAdapterError::Busy);
         }
         let (reader, writer): (Box<dyn AsyncRead + Unpin + Send>, AdapterWriter) =
-            self.runtime.block_on(async {
+            self.runtime().block_on(async {
                 tokio::time::timeout(Duration::from_secs(10), async {
                     match connection {
                         DebugAdapterConnection::Server { port, host } => {
@@ -374,7 +380,7 @@ impl DebugAdapterService {
         }
         let state = Arc::new(Mutex::new(DebugAdapterState::default()));
         let reader = spawn_message_reader(
-            &self.runtime,
+            self.runtime(),
             reader,
             Arc::clone(&state),
             ReaderLifetime::Connection,
@@ -403,7 +409,7 @@ impl DebugAdapterService {
         self.ensure_active()?;
         let framed = encode_message(message)?;
         let stdin = self.session(session_id)?.stdin;
-        self.runtime.block_on(async move {
+        self.runtime().block_on(async move {
             let mut stdin = stdin.lock().await;
             let stdin = stdin.as_mut().ok_or(DebugAdapterError::NotFound)?;
             tokio::time::timeout(Duration::from_secs(10), async {
@@ -428,7 +434,7 @@ impl DebugAdapterService {
             return Err(DebugAdapterError::InvalidMessage);
         }
         let session = self.session(session_id)?;
-        refresh_process_state(&self.runtime, &session)?;
+        refresh_process_state(self.runtime(), &session)?;
         let mut state = session.state.lock().map_err(|_| DebugAdapterError::Busy)?;
         read_buffered_state(&mut state, after_sequence, max_messages)
     }
@@ -440,7 +446,7 @@ impl DebugAdapterService {
             .map_err(|_| DebugAdapterError::Busy)?
             .remove(session_id)
             .ok_or(DebugAdapterError::NotFound)?;
-        terminate(&self.runtime, session);
+        terminate(self.runtime(), session);
         Ok(())
     }
 
@@ -449,7 +455,7 @@ impl DebugAdapterService {
             return;
         };
         for (_, session) in sessions.drain() {
-            terminate(&self.runtime, session);
+            terminate(self.runtime(), session);
         }
     }
 
@@ -515,6 +521,11 @@ fn read_buffered_state(
 impl Drop for DebugAdapterService {
     fn drop(&mut self) {
         self.terminate_all();
+        if tokio::runtime::Handle::try_current().is_ok()
+            && let Some(runtime) = self.runtime.take()
+        {
+            runtime.shutdown_background();
+        }
     }
 }
 

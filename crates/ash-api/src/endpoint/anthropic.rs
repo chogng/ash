@@ -29,7 +29,7 @@ use serde_json::{Map, Value, json};
 const MAX_STREAM_EVENT_BYTES: usize = 1024 * 1024;
 const EPHEMERAL_CACHE_CONTROL: &str = "ephemeral";
 
-pub(crate) fn complete(
+pub(crate) async fn complete(
     endpoint: ApiEndpoint,
     target: &ResolvedApiTarget,
     model: &str,
@@ -46,11 +46,12 @@ pub(crate) fn complete(
         request,
         build_request_with_prelude(model, request, options.system_prelude)?,
         cancellation,
-    )?;
+    )
+    .await?;
     parse_response(response)
 }
 
-pub(crate) fn stream(
+pub(crate) async fn stream(
     endpoint: ApiEndpoint,
     target: &ResolvedApiTarget,
     model: &str,
@@ -83,8 +84,9 @@ pub(crate) fn stream(
         sink,
         failure: None,
     };
-    let transport =
-        client.execute_streaming_with_cancellation(&operation, cancellation, &mut body_sink);
+    let transport = client
+        .execute_async(&operation, cancellation, Some(&mut body_sink))
+        .await;
     if let Ok(response) = &transport
         && !response.is_success()
     {
@@ -132,7 +134,7 @@ impl AnthropicMessageBodySink<'_> {
     }
 }
 
-pub(crate) fn count_input_tokens(
+pub(crate) async fn count_input_tokens(
     endpoint: ApiEndpoint,
     target: &ResolvedApiTarget,
     model: &str,
@@ -150,7 +152,8 @@ pub(crate) fn count_input_tokens(
         endpoint.headers(target, model, &count_request)?,
         build_count_request(model, request)?,
         cancellation,
-    )?;
+    )
+    .await?;
     let input_tokens = response
         .get("input_tokens")
         .and_then(Value::as_u64)

@@ -28,8 +28,8 @@ fn page(number: u64) -> IssuePage {
     }
 }
 
-#[test]
-fn adopts_an_unversioned_cache_without_losing_pages() {
+#[tokio::test]
+async fn adopts_an_unversioned_cache_without_losing_pages() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
     let repository = repository("repo");
@@ -47,31 +47,33 @@ fn adopts_an_unversioned_cache_without_losing_pages() {
     };
     let now = RETENTION_SECONDS + 1;
     {
-        let store = SqliteIssueCache::open(&path).unwrap();
-        store.write(&key, &page(42), now).unwrap();
+        let store = SqliteIssueCache::open(&path).await.unwrap();
+        store.write(&key, &page(42), now).await.unwrap();
     }
-    let connection = Connection::open(&path).unwrap();
-    connection
-        .execute_batch("DROP TABLE ash_schema_migrations;")
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::raw_sql("DROP TABLE ash_schema_migrations;")
+        .execute(&mut connection)
+        .await
         .unwrap();
-    let store = SqliteIssueCache::open(&path).unwrap();
+    let store = SqliteIssueCache::open(&path).await.unwrap();
     assert_eq!(
-        store.read(&key, now).unwrap().unwrap().page.issues[0].number,
+        store.read(&key, now).await.unwrap().unwrap().page.issues[0].number,
         42
     );
-    assert_eq!(MIGRATOR.version(&connection).unwrap(), Some(1));
+    assert_eq!(
+        MIGRATOR.version_async(&mut connection).await.unwrap(),
+        Some(1)
+    );
 }
 
-#[test]
-fn issue_cache_reads_under_a_writer_and_preserves_pages_from_newer_requests() {
+#[tokio::test]
+async fn issue_cache_reads_under_a_writer_and_preserves_pages_from_newer_requests() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
-    let store = SqliteIssueCache::open(&path).unwrap();
-    store
-        .connection
-        .lock()
-        .unwrap()
-        .busy_timeout(std::time::Duration::ZERO)
+    let store = SqliteIssueCache::open(&path).await.unwrap();
+    sqlx::query("PRAGMA busy_timeout=0")
+        .execute(&mut *store.connection.lock().await)
+        .await
         .unwrap();
     let repository = repository("repo");
     let authorization = github::GitHubAuthorization {
@@ -87,29 +89,44 @@ fn issue_cache_reads_under_a_writer_and_preserves_pages_from_newer_requests() {
         page: 1,
     };
     let now = RETENTION_SECONDS + 1;
-    store.write(&key, &page(1), now + 1).unwrap();
-    let writer = Connection::open(&path).unwrap();
-    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
-    assert!(store.read(&key, now).unwrap().is_none());
-    assert!(store.read(&key, now + 1).unwrap().is_some());
-    writer.execute_batch("ROLLBACK").unwrap();
+    store.write(&key, &page(1), now + 1).await.unwrap();
+    let mut writer = crate::test_connection(&path).await;
+    sqlx::raw_sql("BEGIN IMMEDIATE")
+        .execute(&mut writer)
+        .await
+        .unwrap();
+    assert!(store.read(&key, now).await.unwrap().is_none());
+    assert!(store.read(&key, now + 1).await.unwrap().is_some());
+    sqlx::raw_sql("ROLLBACK")
+        .execute(&mut writer)
+        .await
+        .unwrap();
 
     let second_page = IssueCacheKey { page: 2, ..key };
-    store.write(&second_page, &page(2), now).unwrap();
-    assert!(store.read(&second_page, now + 1).unwrap().is_none());
-    store.write(&second_page, &page(2), now + 1).unwrap();
-    store.write(&key, &page(3), now).unwrap();
+    store.write(&second_page, &page(2), now).await.unwrap();
+    assert!(store.read(&second_page, now + 1).await.unwrap().is_none());
+    store.write(&second_page, &page(2), now + 1).await.unwrap();
+    store.write(&key, &page(3), now).await.unwrap();
     assert_eq!(
-        store.read(&key, now + 1).unwrap().unwrap().page.issues[0].number,
+        store
+            .read(&key, now + 1)
+            .await
+            .unwrap()
+            .unwrap()
+            .page
+            .issues[0]
+            .number,
         1
     );
-    assert!(store.read(&second_page, now + 1).unwrap().is_some());
+    assert!(store.read(&second_page, now + 1).await.unwrap().is_some());
 }
 
-#[test]
-fn private_issue_cache_isolates_accounts_and_grants_and_clears_only_the_selected_grant() {
+#[tokio::test]
+async fn private_issue_cache_isolates_accounts_and_grants_and_clears_only_the_selected_grant() {
     let directory = tempfile::tempdir().unwrap();
-    let store = SqliteIssueCache::open(&directory.path().join("state.db")).unwrap();
+    let store = SqliteIssueCache::open(&directory.path().join("state.db"))
+        .await
+        .unwrap();
     let repository = repository("repo");
     let first = github::GitHubAuthorization {
         host: "github.com".into(),
@@ -132,7 +149,7 @@ fn private_issue_cache_isolates_accounts_and_grants_and_clears_only_the_selected
         page: 1,
     };
     let now = RETENTION_SECONDS + 1;
-    store.write(&key, &page(1), now).unwrap();
+    store.write(&key, &page(1), now).await.unwrap();
     for authorization in [&second, &renewed] {
         assert!(
             store
@@ -143,6 +160,7 @@ fn private_issue_cache_isolates_accounts_and_grants_and_clears_only_the_selected
                     },
                     now
                 )
+                .await
                 .unwrap()
                 .is_none()
         );
@@ -155,10 +173,11 @@ fn private_issue_cache_isolates_accounts_and_grants_and_clears_only_the_selected
                 &page(2),
                 now,
             )
+            .await
             .unwrap();
     }
-    store.clear(&key).unwrap();
-    assert!(store.read(&key, now).unwrap().is_none());
+    store.clear(&key).await.unwrap();
+    assert!(store.read(&key, now).await.unwrap().is_none());
     for authorization in [&second, &renewed] {
         assert_eq!(
             store
@@ -169,6 +188,7 @@ fn private_issue_cache_isolates_accounts_and_grants_and_clears_only_the_selected
                     },
                     now
                 )
+                .await
                 .unwrap()
                 .unwrap()
                 .page
@@ -179,8 +199,8 @@ fn private_issue_cache_isolates_accounts_and_grants_and_clears_only_the_selected
     }
 }
 
-#[test]
-fn issue_cache_survives_restart_and_isolates_repository_state_query_and_page() {
+#[tokio::test]
+async fn issue_cache_survives_restart_and_isolates_repository_state_query_and_page() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.db");
     let repo = repository("repo");
@@ -199,8 +219,8 @@ fn issue_cache_survives_restart_and_isolates_repository_state_query_and_page() {
     };
     let now = RETENTION_SECONDS + 100;
     {
-        let store = SqliteIssueCache::open(&path).unwrap();
-        store.write(&key, &page(3), now).unwrap();
+        let store = SqliteIssueCache::open(&path).await.unwrap();
+        store.write(&key, &page(3), now).await.unwrap();
         store
             .write(
                 &IssueCacheKey {
@@ -210,6 +230,7 @@ fn issue_cache_survives_restart_and_isolates_repository_state_query_and_page() {
                 &page(9),
                 now,
             )
+            .await
             .unwrap();
         store
             .write(
@@ -220,13 +241,15 @@ fn issue_cache_survives_restart_and_isolates_repository_state_query_and_page() {
                 &page(5),
                 now,
             )
+            .await
             .unwrap();
         store
             .write(&IssueCacheKey { page: 2, ..key }, &page(7), now)
+            .await
             .unwrap();
     }
-    let store = SqliteIssueCache::open(&path).unwrap();
-    let result = store.read(&key, now + 1).unwrap().unwrap();
+    let store = SqliteIssueCache::open(&path).await.unwrap();
+    let result = store.read(&key, now + 1).await.unwrap().unwrap();
     assert_eq!(result.page.issues[0].number, 3);
     assert_eq!(result.page.issues[0].body, None);
     assert_eq!(
@@ -243,6 +266,7 @@ fn issue_cache_survives_restart_and_isolates_repository_state_query_and_page() {
                 },
                 now
             )
+            .await
             .unwrap()
             .unwrap()
             .page
@@ -259,6 +283,7 @@ fn issue_cache_survives_restart_and_isolates_repository_state_query_and_page() {
                 },
                 now
             )
+            .await
             .unwrap()
             .unwrap()
             .page
@@ -269,6 +294,7 @@ fn issue_cache_survives_restart_and_isolates_repository_state_query_and_page() {
     assert_eq!(
         store
             .read(&IssueCacheKey { page: 2, ..key }, now)
+            .await
             .unwrap()
             .unwrap()
             .page
@@ -285,17 +311,25 @@ fn issue_cache_survives_restart_and_isolates_repository_state_query_and_page() {
                 },
                 now
             )
+            .await
             .unwrap()
             .is_none()
     );
-    assert!(store.read(&key, now + RETENTION_SECONDS).unwrap().is_none());
+    assert!(
+        store
+            .read(&key, now + RETENTION_SECONDS)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
-#[test]
-fn issue_cache_refresh_invalidates_continuation_and_clear_preserves_other_repositories_and_tasks() {
+#[tokio::test]
+async fn issue_cache_refresh_invalidates_continuation_and_clear_preserves_other_repositories_and_tasks()
+ {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.db");
-    let store = SqliteIssueCache::open(&path).unwrap();
+    let store = SqliteIssueCache::open(&path).await.unwrap();
     let repo = repository("repo");
     let other = repository("other");
     let authorization = github::GitHubAuthorization {
@@ -311,9 +345,10 @@ fn issue_cache_refresh_invalidates_continuation_and_clear_preserves_other_reposi
         page: 1,
     };
     let now = RETENTION_SECONDS + 1;
-    store.write(&key, &page(3), now).unwrap();
+    store.write(&key, &page(3), now).await.unwrap();
     store
         .write(&IssueCacheKey { page: 2, ..key }, &page(4), now)
+        .await
         .unwrap();
     store
         .write(
@@ -324,25 +359,27 @@ fn issue_cache_refresh_invalidates_continuation_and_clear_preserves_other_reposi
             &page(5),
             now,
         )
+        .await
         .unwrap();
-    store.write(&key, &page(6), now + 1).unwrap();
+    store.write(&key, &page(6), now + 1).await.unwrap();
     assert!(
         store
             .read(&IssueCacheKey { page: 2, ..key }, now + 1)
+            .await
             .unwrap()
             .is_none()
     );
-    let connection = Connection::open(&path).unwrap();
+    let mut connection = crate::test_connection(&path).await;
     // A legacy execution table is unrelated to the browser cache and must stay intact.
-    connection.execute("CREATE TABLE issue_tasks (command_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, fingerprint TEXT NOT NULL, task TEXT NOT NULL)", []).unwrap();
-    connection
-        .execute(
-            "INSERT INTO issue_tasks VALUES ('command','session','fingerprint','context')",
-            [],
-        )
+    sqlx::query(
+        "CREATE TABLE issue_tasks (command_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, fingerprint TEXT NOT NULL, task TEXT NOT NULL)",
+    ).execute(&mut connection).await.unwrap();
+    sqlx::query("INSERT INTO issue_tasks VALUES ('command','session','fingerprint','context')")
+        .execute(&mut connection)
+        .await
         .unwrap();
-    store.clear(&key).unwrap();
-    assert!(store.read(&key, now + 1).unwrap().is_none());
+    store.clear(&key).await.unwrap();
+    assert!(store.read(&key, now + 1).await.unwrap().is_none());
     assert!(
         store
             .read(
@@ -352,22 +389,25 @@ fn issue_cache_refresh_invalidates_continuation_and_clear_preserves_other_reposi
                 },
                 now + 1
             )
+            .await
             .unwrap()
             .is_some()
     );
     assert_eq!(
-        connection
-            .query_row("SELECT task FROM issue_tasks", [], |row| row
-                .get::<_, String>(0))
+        sqlx::query_scalar::<_, String>("SELECT task FROM issue_tasks")
+            .fetch_one(&mut connection)
+            .await
             .unwrap(),
         "context"
     );
 }
 
-#[test]
-fn issue_cache_bounds_pages_and_rejects_oversized_replacement_atomically() {
+#[tokio::test]
+async fn issue_cache_bounds_pages_and_rejects_oversized_replacement_atomically() {
     let dir = tempfile::tempdir().unwrap();
-    let store = SqliteIssueCache::open(&dir.path().join("state.db")).unwrap();
+    let store = SqliteIssueCache::open(&dir.path().join("state.db"))
+        .await
+        .unwrap();
     let repo = repository("repo");
     let authorization = github::GitHubAuthorization {
         host: "github.com".into(),
@@ -392,21 +432,24 @@ fn issue_cache_bounds_pages_and_rejects_oversized_replacement_atomically() {
                 &page(index as u64),
                 now + index as u64,
             )
+            .await
             .unwrap();
     }
-    assert!(store.read(&key, now + 300).unwrap().is_none());
+    assert!(store.read(&key, now + 300).await.unwrap().is_none());
     assert!(
         store
             .read(&IssueCacheKey { page: 2, ..key }, now + 300)
+            .await
             .unwrap()
             .is_some()
     );
     let mut large = page(99);
     large.issues[0].title = "x".repeat(MAX_PAGE_BYTES);
-    assert!(store.write(&key, &large, now + 300).is_err());
+    assert!(store.write(&key, &large, now + 300).await.is_err());
     assert_eq!(
         store
             .read(&IssueCacheKey { page: 2, ..key }, now + 300)
+            .await
             .unwrap()
             .unwrap()
             .page

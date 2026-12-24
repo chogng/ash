@@ -157,7 +157,7 @@ impl PermissionRequests {
         ))
     }
 
-    pub(super) fn execute(
+    pub(super) async fn execute(
         &self,
         call: &ToolCall,
         cancellation: &CancellationToken,
@@ -170,7 +170,7 @@ impl PermissionRequests {
         let identity = facts.execution_identity().ok_or_else(|| {
             CoreError::Policy("permission request requires a durable caller".into())
         })?;
-        let thread = self.threads.read_thread(identity.thread_id())?;
+        let thread = self.threads.read_thread(identity.thread_id()).await?;
         if &thread.session_id != identity.session_id()
             || !thread.turns.iter().any(|turn| {
                 &turn.turn_id == identity.turn_id()
@@ -182,7 +182,9 @@ impl PermissionRequests {
             ));
         }
         let (request, bindings) = self.request(call)?;
-        let response = interactions.request_permissions(request.clone())?;
+        let response = interactions
+            .request_permissions_async(request.clone())
+            .await?;
         cancellation
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;

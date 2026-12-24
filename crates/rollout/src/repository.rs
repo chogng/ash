@@ -26,15 +26,16 @@ pub struct LocalStateRepository {
 }
 
 impl LocalStateRepository {
-    pub fn open(state: &StateRuntime) -> Result<Self, LocalStateError> {
+    pub async fn open(state: &StateRuntime) -> Result<Self, LocalStateError> {
         let root = state.profile_root();
         let database_path = state.database_path().to_path_buf();
         let image_store = FileAttachmentStore::open(root.join("attachments"))
             .map_err(|error| core_api::CoreError::Journal(error.to_string()))?;
         Ok(Self {
-            thread_store: Arc::new(SqliteThreadStore::open(&database_path)?),
+            thread_store: Arc::new(SqliteThreadStore::open(&database_path).await?),
             usage_store: Arc::new(
                 SqliteUsageStore::open(&database_path)
+                    .await
                     .map_err(|error| core_api::CoreError::Journal(error.to_string()))?,
             ),
             writer_lease: Arc::new(LeaseDirectory::open(state.writer_leases_root())?),
@@ -54,20 +55,22 @@ impl LocalStateRepository {
     }
 
     /// Recovers the Core Thread authority from this repository's durable history.
-    pub fn recover_threads(&self) -> Result<Arc<ThreadController>, LocalStateError> {
+    pub async fn recover_threads(&self) -> Result<Arc<ThreadController>, LocalStateError> {
         self.recover_threads_with_attachments(Arc::clone(&self.attachments))
+            .await
     }
 
     /// Opens Thread state, upgrades missing catalog rows, and recovers only resumable work.
-    pub fn recover_threads_with_attachments(
+    pub async fn recover_threads_with_attachments(
         &self,
         attachments: Arc<Attachments>,
     ) -> Result<Arc<ThreadController>, LocalStateError> {
         self.recover_threads_with_attachments_and_diagnostics(attachments, None)
+            .await
     }
 
     /// Recovers history with the composition root's optional local diagnostic owner.
-    pub fn recover_threads_with_attachments_and_diagnostics(
+    pub async fn recover_threads_with_attachments_and_diagnostics(
         &self,
         attachments: Arc<Attachments>,
         diagnostics: Option<Arc<dyn core_api::ExecutionDiagnostics>>,
@@ -85,15 +88,15 @@ impl LocalStateRepository {
         }
         let threads = Arc::new(threads);
         let mut recovered = BTreeSet::new();
-        for thread_id in self.thread_store.missing_catalog_thread_ids()? {
-            threads.recover_thread(&thread_id)?;
-            let record = threads.thread_catalog_record(&thread_id)?;
-            self.thread_store.backfill_catalog(&record)?;
+        for thread_id in self.thread_store.missing_catalog_thread_ids().await? {
+            threads.recover_thread(&thread_id).await?;
+            let record = threads.thread_catalog_record(&thread_id).await?;
+            self.thread_store.backfill_catalog(&record).await?;
             recovered.insert(thread_id);
         }
-        for thread_id in self.thread_store.startup_recovery_thread_ids()? {
+        for thread_id in self.thread_store.startup_recovery_thread_ids().await? {
             if recovered.insert(thread_id.clone()) {
-                threads.recover_thread(&thread_id)?;
+                threads.recover_thread(&thread_id).await?;
             }
         }
 

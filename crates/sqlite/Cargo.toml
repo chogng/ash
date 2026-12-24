@@ -6,9 +6,13 @@ license-file.workspace = true
 publish.workspace = true
 
 [dependencies]
-rusqlite = { workspace = true }
+async-io.workspace = true
+async-lock.workspace = true
+blocking.workspace = true
+sqlx = { workspace = true, features = ["sqlite-bundled", "runtime-tokio"] }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
 tempfile = { workspace = true }
 
 [lints]

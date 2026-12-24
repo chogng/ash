@@ -13,8 +13,8 @@ use ash_protocol::ThreadEvent;
 use ash_protocol::ThreadId;
 use ash_protocol::ThreadOrigin;
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::Weak;
+use tokio::sync::Mutex;
 
 /// Creation request for a child Thread whose immutable Agent seed is committed atomically.
 pub struct CreateAgentThreadRequest {
@@ -46,7 +46,7 @@ impl ThreadController {
     ///
     /// Repeating the exact request is idempotent. An existing ordinary Thread or a child with a
     /// different seed is rejected so recovery cannot silently change delegated context.
-    pub fn create_agent_thread(
+    pub async fn create_agent_thread(
         &self,
         binder: &dyn crate::ThreadWorktreeBinder,
         request: CreateAgentThreadRequest,
@@ -57,38 +57,40 @@ impl ThreadController {
             .validate()
             .map_err(|error| CoreError::InvalidInput(error.into()))?;
         crate::multi_agent::validate_context_seed_digest(&request.context_seed)?;
-        binder.provision(&crate::ThreadWorktreeBindingRequest {
-            session_id: request.session_id.clone(),
-            thread_id: request.thread_id.clone(),
-            branch_name: None,
-            worktree_start: None,
-            origin: ThreadOrigin::AgentSpawn {
-                parent_thread_id: request.context_seed.parent_thread_id.clone(),
-                parent_sequence: request.context_seed.parent_sequence,
-                delegation_id: request.context_seed.delegation_id.clone(),
-            },
-        })?;
+        binder
+            .provision(&crate::ThreadWorktreeBindingRequest {
+                session_id: request.session_id.clone(),
+                thread_id: request.thread_id.clone(),
+                branch_name: None,
+                worktree_start: None,
+                origin: ThreadOrigin::AgentSpawn {
+                    parent_thread_id: request.context_seed.parent_thread_id.clone(),
+                    parent_sequence: request.context_seed.parent_sequence,
+                    delegation_id: request.context_seed.delegation_id.clone(),
+                },
+            })
+            .await?;
         let slot = self.loaded_threads.slot(&request.thread_id)?;
-        let _permit = slot.enter_mutation()?;
+        let _permit = slot.enter_mutation().await;
         let _lease = self.acquire_writer_lease(&request.thread_id)?;
-        let mut loaded = slot
-            .loaded
-            .lock()
-            .map_err(|_| CoreError::Journal("loaded Thread state lock poisoned".into()))?;
-        if let Some(existing) = loaded.as_ref() {
+        if let Some(existing) = slot.state()?.as_ref() {
             return matching_agent_thread(&existing.snapshot, &request);
         }
-        let durable = self.store.load(&request.thread_id)?;
+        let durable = self.store.load(&request.thread_id).await?;
         if !durable.is_empty() {
-            let existing = crate::history::HistoryReader::new(self.store.as_ref(), &[])
-                .load_thread(&request.thread_id)?;
+            let existing = self
+                .loaded_threads
+                .load_snapshot(&request.thread_id, None)
+                .await?;
             let existing = matching_agent_thread(&existing, &request)?;
-            *loaded = Some(self.loaded_threads.install(existing.clone()));
+            *slot.state()? = Some(self.loaded_threads.install(existing.clone()));
             return Ok(existing);
         }
 
         let thread_id = request.thread_id;
-        let agent_id = self.select_agent_id(request.context_seed.agent_id.as_ref(), &thread_id)?;
+        let agent_id = self
+            .select_agent_id(request.context_seed.agent_id.as_ref(), &thread_id)
+            .await?;
         let mut prefixes = Vec::new();
         let mut prefix_event = None;
         if matches!(
@@ -101,7 +103,8 @@ impl ThreadController {
             let prefix = ash_history::HistoryPrefix {
                 events: self
                     .store
-                    .load(&request.context_seed.parent_thread_id)?
+                    .load(&request.context_seed.parent_thread_id)
+                    .await?
                     .into_iter()
                     .take_while(|event| event.sequence <= request.context_seed.parent_sequence)
                     .collect(),
@@ -112,7 +115,9 @@ impl ThreadController {
             });
             prefixes.push(prefix);
         }
-        let parent = self.read_thread(&request.context_seed.parent_thread_id)?;
+        let parent = self
+            .read_thread(&request.context_seed.parent_thread_id)
+            .await?;
         let mut events = vec![
             ThreadEvent::ThreadCreated {
                 access: parent.access,
@@ -134,25 +139,22 @@ impl ThreadController {
             },
         ];
         events.extend(prefix_event);
-        let (snapshot, batch) = self.project_batch_with_history(
-            None,
-            &thread_id,
-            events,
-            BatchCommand::None,
-            prefixes,
-        )?;
-        self.commit_batch(&batch)?;
-        *loaded = Some(self.loaded_threads.install(snapshot.clone()));
+        let (snapshot, batch) = self
+            .project_batch_with_history(None, &thread_id, events, BatchCommand::None, prefixes)
+            .await?;
+        self.commit_batch(&batch).await?;
+        *slot.state()? = Some(self.loaded_threads.install(snapshot.clone()));
+        slot.activity.notify();
         Ok(snapshot)
     }
 
     /// Commits the immutable parent-side delegation request before child creation begins.
-    pub fn record_delegation_requested(
+    pub async fn record_delegation_requested(
         &self,
         parent_thread_id: &ThreadId,
         seed: AgentContextSeed,
     ) -> Result<u64, CoreError> {
-        self.mutate_thread(parent_thread_id, |snapshot| {
+        self.mutate_thread(parent_thread_id, async |snapshot| {
             if let Some(existing) = snapshot.delegations.get(&seed.delegation_id) {
                 return if existing.seed == seed {
                     Ok(snapshot.sequence)
@@ -166,19 +168,21 @@ impl ThreadController {
                     thread_id: parent_thread_id.clone(),
                     seed: Box::new(seed),
                 }],
-            )?;
+            )
+            .await?;
             Ok(snapshot.sequence)
         })
+        .await
     }
 
     /// Commits the exact child Thread selected for a previously requested delegation.
-    pub fn record_delegation_started(
+    pub async fn record_delegation_started(
         &self,
         parent_thread_id: &ThreadId,
         delegation_id: DelegationId,
         child_thread_id: ThreadId,
     ) -> Result<u64, CoreError> {
-        self.mutate_thread(parent_thread_id, |snapshot| {
+        self.mutate_thread(parent_thread_id, async |snapshot| {
             let existing = snapshot
                 .delegations
                 .get(&delegation_id)
@@ -197,18 +201,20 @@ impl ThreadController {
                     delegation_id,
                     child_thread_id,
                 }],
-            )?;
+            )
+            .await?;
             Ok(snapshot.sequence)
         })
+        .await
     }
 
     /// Records a parent-side cancellation request once before the signal crosses Threads.
-    pub fn record_delegation_cancellation_requested(
+    pub async fn record_delegation_cancellation_requested(
         &self,
         parent_thread_id: &ThreadId,
         delegation_id: DelegationId,
     ) -> Result<u64, CoreError> {
-        self.mutate_thread(parent_thread_id, |snapshot| {
+        self.mutate_thread(parent_thread_id, async |snapshot| {
             let delegation = snapshot
                 .delegations
                 .get(&delegation_id)
@@ -222,19 +228,21 @@ impl ThreadController {
                     thread_id: parent_thread_id.clone(),
                     delegation_id,
                 }],
-            )?;
+            )
+            .await?;
             Ok(snapshot.sequence)
         })
+        .await
     }
 
     /// Records delivery of one parent cancellation to its exact child seed.
-    pub fn record_agent_cancellation_received(
+    pub async fn record_agent_cancellation_received(
         &self,
         child_thread_id: &ThreadId,
         delegation_id: DelegationId,
         parent_thread_id: ThreadId,
     ) -> Result<u64, CoreError> {
-        self.mutate_thread(child_thread_id, |snapshot| {
+        self.mutate_thread(child_thread_id, async |snapshot| {
             if snapshot
                 .agent_cancellations_received
                 .contains(&delegation_id)
@@ -248,18 +256,20 @@ impl ThreadController {
                     delegation_id,
                     parent_thread_id,
                 }],
-            )?;
+            )
+            .await?;
             Ok(snapshot.sequence)
         })
+        .await
     }
 
     /// Commits a bounded terminal result to its child Thread before delivery is attempted.
-    pub fn record_delegation_result_produced(
+    pub async fn record_delegation_result_produced(
         &self,
         child_thread_id: &ThreadId,
         result: DelegationResult,
     ) -> Result<u64, CoreError> {
-        self.mutate_thread(child_thread_id, |snapshot| {
+        self.mutate_thread(child_thread_id, async |snapshot| {
             if let Some(existing) = snapshot
                 .produced_delegation_results
                 .get(&result.delegation_id)
@@ -276,18 +286,20 @@ impl ThreadController {
                     thread_id: child_thread_id.clone(),
                     result: Box::new(result),
                 }],
-            )?;
+            )
+            .await?;
             Ok(snapshot.sequence)
         })
+        .await
     }
 
     /// Applies one child result exactly once to the parent Thread projection.
-    pub fn record_delegation_result_received(
+    pub async fn record_delegation_result_received(
         &self,
         parent_thread_id: &ThreadId,
         result: DelegationResult,
     ) -> Result<u64, CoreError> {
-        self.mutate_thread(parent_thread_id, |snapshot| {
+        self.mutate_thread(parent_thread_id, async |snapshot| {
             if let Some(existing) = snapshot
                 .received_delegation_results
                 .get(&result.delegation_id)
@@ -304,18 +316,20 @@ impl ThreadController {
                     thread_id: parent_thread_id.clone(),
                     result: Box::new(result),
                 }],
-            )?;
+            )
+            .await?;
             Ok(snapshot.sequence)
         })
+        .await
     }
 
     /// Commits one sender-side outbox message exactly once.
-    pub fn record_agent_message_sent(
+    pub async fn record_agent_message_sent(
         &self,
         sender_thread_id: &ThreadId,
         message: AgentMessage,
     ) -> Result<u64, CoreError> {
-        self.mutate_thread(sender_thread_id, |snapshot| {
+        self.mutate_thread(sender_thread_id, async |snapshot| {
             if let Some(existing) = snapshot.sent_agent_messages.get(&message.message_id) {
                 return if existing == &message {
                     Ok(snapshot.sequence)
@@ -329,18 +343,20 @@ impl ThreadController {
                     thread_id: sender_thread_id.clone(),
                     message: Box::new(message),
                 }],
-            )?;
+            )
+            .await?;
             Ok(snapshot.sequence)
         })
+        .await
     }
 
     /// Applies one sender outbox message exactly once to a receiver Thread inbox.
-    pub fn record_agent_message_received(
+    pub async fn record_agent_message_received(
         &self,
         receiver_thread_id: &ThreadId,
         message: AgentMessage,
     ) -> Result<u64, CoreError> {
-        self.mutate_thread(receiver_thread_id, |snapshot| {
+        self.mutate_thread(receiver_thread_id, async |snapshot| {
             if let Some(existing) = snapshot.received_agent_messages.get(&message.message_id) {
                 return if existing == &message {
                     Ok(snapshot.sequence)
@@ -354,18 +370,20 @@ impl ThreadController {
                     thread_id: receiver_thread_id.clone(),
                     message: Box::new(message),
                 }],
-            )?;
+            )
+            .await?;
             Ok(snapshot.sequence)
         })
+        .await
     }
 
     /// Creates one frozen durable join on a parent Thread.
-    pub fn record_agent_join_requested(
+    pub async fn record_agent_join_requested(
         &self,
         parent_thread_id: &ThreadId,
         join: AgentJoin,
     ) -> Result<u64, CoreError> {
-        self.mutate_thread(parent_thread_id, |snapshot| {
+        self.mutate_thread(parent_thread_id, async |snapshot| {
             if let Some(existing) = snapshot.agent_joins.get(&join.join_id) {
                 return if existing == &join {
                     Ok(snapshot.sequence)
@@ -379,19 +397,21 @@ impl ThreadController {
                     thread_id: parent_thread_id.clone(),
                     join: Box::new(join),
                 }],
-            )?;
+            )
+            .await?;
             Ok(snapshot.sequence)
         })
+        .await
     }
 
     /// Marks a waiting join satisfied from its exact durable result identities.
-    pub fn record_agent_join_satisfied(
+    pub async fn record_agent_join_satisfied(
         &self,
         parent_thread_id: &ThreadId,
         join_id: AgentJoinId,
         satisfied_by: Vec<DelegationId>,
     ) -> Result<u64, CoreError> {
-        self.mutate_thread(parent_thread_id, |snapshot| {
+        self.mutate_thread(parent_thread_id, async |snapshot| {
             let join = snapshot
                 .agent_joins
                 .get(&join_id)
@@ -410,9 +430,11 @@ impl ThreadController {
                     join_id,
                     satisfied_by,
                 }],
-            )?;
+            )
+            .await?;
             Ok(snapshot.sequence)
         })
+        .await
     }
 }
 

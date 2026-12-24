@@ -29,7 +29,7 @@ struct Scenario {
 }
 
 impl Scenario {
-    fn new() -> Self {
+    async fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let source = directory.path().join("repository");
         std::fs::create_dir(&source).unwrap();
@@ -44,7 +44,9 @@ impl Scenario {
         std::fs::write(source.join("b.txt"), "baseline\n").unwrap();
         git(&source, &["add", "."]);
         git(&source, &["commit", "-m", "baseline"]);
-        let store = SqliteTurnChangeStore::open(directory.path().join("state.sqlite")).unwrap();
+        let store = SqliteTurnChangeStore::open(directory.path().join("state.sqlite"))
+            .await
+            .unwrap();
         Self {
             directory,
             source,
@@ -104,7 +106,7 @@ impl Scenario {
                 BTreeSet::new(),
             )
             .unwrap();
-        self.store.insert(&record).unwrap();
+        self.store.insert(&record).await.unwrap();
         record
     }
     async fn prepare(
@@ -128,12 +130,14 @@ impl Scenario {
         .unwrap();
         self.store
             .save_preview(&record, &format!("preview-{id}"), id, "preview-response")
+            .await
             .unwrap();
         record
     }
     async fn publish(&self, id: &str) -> Vec<TurnChangeSet> {
         self.store
             .queue_publication(id, &format!("publish-{id}"), id, "queued-response")
+            .await
             .unwrap();
         let repository = self.git.open_repository(&self.source).await.unwrap();
         git_turn_changes::publish_selection(&self.store, &self.git, &repository, id)
@@ -178,7 +182,7 @@ fn selection(record: &TurnChangeSet, paths: &[&str]) -> TurnCommitSelection {
 
 #[tokio::test]
 async fn selected_files_commit_independently_and_the_queued_message_is_frozen() {
-    let scenario = Scenario::new();
+    let scenario = Scenario::new().await;
     let checkout = scenario.checkout("session-a");
     let repository = scenario.git.open_repository(&checkout).await.unwrap();
     let before = scenario
@@ -198,20 +202,29 @@ async fn selected_files_commit_independently_and_the_queued_message_is_frozen() 
             "first",
         )
         .await;
-    let mut draft = scenario.store.load(&record.change_set_id).unwrap();
+    let mut draft = scenario.store.load(&record.change_set_id).await.unwrap();
     let expected = draft.revision;
     draft
         .update_draft("changed after previewing".into())
         .unwrap();
-    scenario.store.compare_and_swap(expected, &draft).unwrap();
+    scenario
+        .store
+        .compare_and_swap(expected, &draft)
+        .await
+        .unwrap();
     scenario
         .store
         .queue_publication("first", "publish-first", "first", "queued-response")
+        .await
         .unwrap();
-    let mut draft = scenario.store.load(&record.change_set_id).unwrap();
+    let mut draft = scenario.store.load(&record.change_set_id).await.unwrap();
     let expected = draft.revision;
     draft.update_draft("changed after queueing".into()).unwrap();
-    scenario.store.compare_and_swap(expected, &draft).unwrap();
+    scenario
+        .store
+        .compare_and_swap(expected, &draft)
+        .await
+        .unwrap();
     let target = scenario
         .git
         .open_repository(&scenario.source)
@@ -220,7 +233,7 @@ async fn selected_files_commit_independently_and_the_queued_message_is_frozen() 
     git_turn_changes::publish_selection(&scenario.store, &scenario.git, &target, "first")
         .await
         .unwrap();
-    let partial = scenario.store.load(&record.change_set_id).unwrap();
+    let partial = scenario.store.load(&record.change_set_id).await.unwrap();
     assert!(matches!(
         partial.commit_state,
         CommitState::PartiallyCommitted { .. }
@@ -243,6 +256,7 @@ async fn selected_files_commit_independently_and_the_queued_message_is_frozen() 
         scenario
             .store
             .replay_command("publish-first", "first")
+            .await
             .unwrap(),
         Some("queued-response".into())
     );
@@ -250,6 +264,7 @@ async fn selected_files_commit_independently_and_the_queued_message_is_frozen() 
         scenario
             .store
             .queue_publication("first", "different-command", "first", "response")
+            .await
             .is_err()
     );
     assert!(
@@ -279,7 +294,7 @@ async fn selected_files_commit_independently_and_the_queued_message_is_frozen() 
 
 #[tokio::test]
 async fn concurrent_sessions_keep_their_files_and_repreview_after_target_moves() {
-    let scenario = Scenario::new();
+    let scenario = Scenario::new().await;
     let a = scenario.checkout("session-a");
     let b = scenario.checkout("session-b");
     let repository = scenario.git.open_repository(&a).await.unwrap();
@@ -323,7 +338,7 @@ async fn concurrent_sessions_keep_their_files_and_repreview_after_target_moves()
         std::fs::read_to_string(b.join("a.txt")).unwrap(),
         original.replace("ten\n", "B\n")
     );
-    let latest_b = scenario.store.load(&record_b.change_set_id).unwrap();
+    let latest_b = scenario.store.load(&record_b.change_set_id).await.unwrap();
     scenario
         .prepare(
             &[latest_b.clone()],
@@ -356,7 +371,7 @@ async fn concurrent_sessions_keep_their_files_and_repreview_after_target_moves()
 
 #[tokio::test]
 async fn multiple_turns_replay_in_capture_order_without_copying_unselected_files() {
-    let scenario = Scenario::new();
+    let scenario = Scenario::new().await;
     let checkout = scenario.checkout("session");
     let repository = scenario.git.open_repository(&checkout).await.unwrap();
     let before = scenario
@@ -400,14 +415,19 @@ async fn multiple_turns_replay_in_capture_order_without_copying_unselected_files
     );
     assert_eq!(git(&scenario.source, &["show", "HEAD:b.txt"]), "baseline");
     assert!(matches!(
-        scenario.store.load(&b.change_set_id).unwrap().commit_state,
+        scenario
+            .store
+            .load(&b.change_set_id)
+            .await
+            .unwrap()
+            .commit_state,
         CommitState::PartiallyCommitted { .. }
     ));
 }
 
 #[tokio::test]
 async fn published_commit_without_a_database_receipt_recovers_once_after_reopening() {
-    let scenario = Scenario::new();
+    let scenario = Scenario::new().await;
     let checkout = scenario.checkout("session");
     let repository = scenario.git.open_repository(&checkout).await.unwrap();
     let before = scenario
@@ -434,14 +454,16 @@ async fn published_commit_without_a_database_receipt_recovers_once_after_reopeni
             "interrupted",
             "response",
         )
+        .await
         .unwrap();
-    let mut commit = scenario.store.load_commit("interrupted").unwrap();
+    let mut commit = scenario.store.load_commit("interrupted").await.unwrap();
     let expected = commit.revision;
     commit.revision += 1;
     commit.state = TurnCommitState::Publishing;
     scenario
         .store
         .update_publication(expected, &commit)
+        .await
         .unwrap();
     let target = scenario
         .git
@@ -465,7 +487,9 @@ async fn published_commit_without_a_database_receipt_recovers_once_after_reopeni
     git(&scenario.source, &["add", "b.txt"]);
     git(&scenario.source, &["commit", "-m", "external"]);
     let advanced = git(&scenario.source, &["rev-parse", "HEAD"]);
-    let reopened = SqliteTurnChangeStore::open(scenario.store.path()).unwrap();
+    let reopened = SqliteTurnChangeStore::open(scenario.store.path())
+        .await
+        .unwrap();
     git_turn_changes::publish_selection(&reopened, &scenario.git, &target, "interrupted")
         .await
         .unwrap();
@@ -482,7 +506,11 @@ async fn published_commit_without_a_database_receipt_recovers_once_after_reopeni
         .is_empty()
     );
     assert!(matches!(
-        reopened.load(&record.change_set_id).unwrap().commit_state,
+        reopened
+            .load(&record.change_set_id)
+            .await
+            .unwrap()
+            .commit_state,
         CommitState::Committed { .. }
     ));
     assert!(
@@ -495,7 +523,7 @@ async fn published_commit_without_a_database_receipt_recovers_once_after_reopeni
 
 #[tokio::test]
 async fn legacy_queued_commits_migrate_the_full_selection_message_and_transaction_identity() {
-    let scenario = Scenario::new();
+    let scenario = Scenario::new().await;
     let checkout = scenario.checkout("session");
     let repository = scenario.git.open_repository(&checkout).await.unwrap();
     let before = scenario
@@ -510,24 +538,30 @@ async fn legacy_queued_commits_migrate_the_full_selection_message_and_transactio
     record.update_draft("frozen legacy message".into()).unwrap();
     let mut json = serde_json::to_value(&record).unwrap();
     json["commitState"] = serde_json::json!({"type":"queued"});
-    let mut connection = rusqlite::Connection::open(scenario.store.path()).unwrap();
-    prepare_legacy_event_store(&mut connection, 10);
-    connection
-        .execute(
-            "UPDATE turn_change_sets SET revision = ?1, record_json = ?2",
-            rusqlite::params![i64::try_from(record.revision).unwrap(), json.to_string()],
-        )
+    let mut connection = crate::test_connection(scenario.store.path()).await;
+    prepare_legacy_event_store(&mut connection, 10).await;
+    sqlx::query("UPDATE turn_change_sets SET revision = ?1, record_json = ?2")
+        .bind(i64::try_from(record.revision).unwrap())
+        .bind(json.to_string())
+        .execute(&mut connection)
+        .await
         .unwrap();
     drop(connection);
-    let migrated = SqliteTurnChangeStore::open(scenario.store.path()).unwrap();
-    let commits = migrated.list_commits(&record.thread_id).unwrap();
+    let migrated = SqliteTurnChangeStore::open(scenario.store.path())
+        .await
+        .unwrap();
+    let commits = migrated.list_commits(&record.thread_id).await.unwrap();
     assert_eq!(commits.len(), 1);
     assert!(commits[0].commit_id.starts_with("changeset-"));
     assert_eq!(commits[0].message, "frozen legacy message");
     assert_eq!(commits[0].sources[0].paths, vec![PathBuf::from("b.txt")]);
     assert_eq!(commits[0].state, TurnCommitState::Queued);
     assert_eq!(
-        migrated.load(&record.change_set_id).unwrap().capture_state,
+        migrated
+            .load(&record.change_set_id)
+            .await
+            .unwrap()
+            .capture_state,
         CaptureState::Sealed
     );
 }
@@ -567,7 +601,7 @@ esac"#,
             vec![],
         ),
     ] {
-        let scenario = Scenario::new();
+        let scenario = Scenario::new().await;
         let checkout = scenario.checkout("session");
         let repository = scenario.git.open_repository(&checkout).await.unwrap();
         let before = scenario
@@ -593,6 +627,7 @@ esac"#,
         scenario
             .store
             .queue_publication("recover-install", "queue", "queue", "{}")
+            .await
             .unwrap();
         std::fs::write(scenario.source.join("b.txt"), "staged local\n").unwrap();
         git(&scenario.source, &["add", "b.txt"]);
@@ -605,17 +640,25 @@ esac"#,
         assert!(wrapper.path().join("injected").exists());
         assert_eq!(git(&scenario.source, &["rev-parse", "HEAD"]), object_id);
         assert!(matches!(
-            scenario.store.load(&record.change_set_id).unwrap().commit_state,
+            scenario.store.load(&record.change_set_id).await.unwrap().commit_state,
             CommitState::Recovering { commit_id, .. } if commit_id == "recover-install"
         ));
         assert!(
             git_turn_changes::require_settled_publications(
-                &scenario.store.list_commits(&record.thread_id).unwrap()
+                &scenario
+                    .store
+                    .list_commits(&record.thread_id)
+                    .await
+                    .unwrap()
             )
             .is_err()
         );
-        let TurnCommitState::Recovering { paths, error } =
-            scenario.store.load_commit("recover-install").unwrap().state
+        let TurnCommitState::Recovering { paths, error } = scenario
+            .store
+            .load_commit("recover-install")
+            .await
+            .unwrap()
+            .state
         else {
             panic!("checkout must remain recoverable")
         };
@@ -631,7 +674,7 @@ esac"#,
 
         let path = scenario.store.path().to_owned();
         drop(scenario.store);
-        let reopened = SqliteTurnChangeStore::open(path).unwrap();
+        let reopened = SqliteTurnChangeStore::open(path).await.unwrap();
         let (guard, recovery) = git_with_install_failure(
             &scenario.source,
             r#"case " $* " in
@@ -653,11 +696,15 @@ esac"#,
             "unstaged local\n"
         );
         assert!(matches!(
-            reopened.load_commit("recover-install").unwrap().state,
+            reopened.load_commit("recover-install").await.unwrap().state,
             TurnCommitState::Committed { .. }
         ));
         assert!(matches!(
-            reopened.load(&record.change_set_id).unwrap().commit_state,
+            reopened
+                .load(&record.change_set_id)
+                .await
+                .unwrap()
+                .commit_state,
             CommitState::Committed { .. }
         ));
         assert!(!journal.exists());
@@ -675,7 +722,7 @@ esac"#,
 #[tokio::test]
 async fn pending_and_legacy_checkout_conflicts_preserve_edits_and_never_republish() {
     for (legacy, journal_missing) in [(false, false), (true, false), (false, true)] {
-        let scenario = Scenario::new();
+        let scenario = Scenario::new().await;
         let original = std::fs::read_to_string(scenario.source.join("a.txt")).unwrap();
         let base_head = git(&scenario.source, &["rev-parse", "HEAD"]);
         let checkout = scenario.checkout("session");
@@ -710,6 +757,7 @@ async fn pending_and_legacy_checkout_conflicts_preserve_edits_and_never_republis
         scenario
             .store
             .queue_publication("pending-save", "queue-first", "first", "{}")
+            .await
             .unwrap();
         let (injected, client) = git_with_install_failure(
             &scenario.source,
@@ -728,29 +776,31 @@ esac"#,
             .unwrap();
         assert!(injected.path().join("injected").exists());
         assert!(matches!(
-            scenario.store.load_commit("pending-save").unwrap().state,
+            scenario
+                .store
+                .load_commit("pending-save")
+                .await
+                .unwrap()
+                .state,
             TurnCommitState::Recovering { .. }
         ));
         if legacy {
             // Reproduce the JSON written by the previous release, keeping the real journal.
-            let mut record = scenario.store.load_commit("pending-save").unwrap();
+            let mut record = scenario.store.load_commit("pending-save").await.unwrap();
             record.state = TurnCommitState::Conflict {
                 paths: vec!["a.txt".into()],
                 message: "checkout conflict".into(),
             };
-            scenario
-                .store
-                .connection()
-                .unwrap()
-                .execute(
-                    "UPDATE turn_commits SET record_json = ?1 WHERE commit_id = ?2",
-                    rusqlite::params![serde_json::to_string(&record).unwrap(), record.commit_id],
-                )
+            sqlx::query("UPDATE turn_commits SET record_json = ?1 WHERE commit_id = ?2")
+                .bind(serde_json::to_string(&record).unwrap())
+                .bind(&record.commit_id)
+                .execute(&mut *scenario.store.connection.lock().await)
+                .await
                 .unwrap();
         }
         let store_path = scenario.store.path().to_owned();
         drop(scenario.store);
-        let reopened = SqliteTurnChangeStore::open(store_path).unwrap();
+        let reopened = SqliteTurnChangeStore::open(store_path).await.unwrap();
         let journal = target
             .common_dir()
             .join("ash/commit-transactions/pending-save.json");
@@ -770,7 +820,7 @@ esac"#,
             );
             assert_eq!(git(&scenario.source, &["rev-parse", "HEAD"]), published);
             assert_eq!(
-                reopened.load_commit("pending-save").unwrap().state,
+                reopened.load_commit("pending-save").await.unwrap().state,
                 TurnCommitState::Recovering {
                     paths: vec!["a.txt".into()],
                     error: None
@@ -781,11 +831,12 @@ esac"#,
         assert!(
             reopened
                 .queue_publication("duplicate", "queue-duplicate", "duplicate", "{}")
+                .await
                 .is_err()
         );
         assert!(
             git_turn_changes::require_settled_publications(
-                &reopened.list_commits(&capture.thread_id).unwrap()
+                &reopened.list_commits(&capture.thread_id).await.unwrap()
             )
             .is_err()
         );
@@ -802,23 +853,25 @@ esac"#,
                 }
             );
             assert_eq!(
-                reopened.load_commit("pending-save").unwrap().state,
+                reopened.load_commit("pending-save").await.unwrap().state,
                 TurnCommitState::RecoveryUnavailable
             );
             assert!(
                 git_turn_changes::require_settled_publications(
-                    &reopened.list_commits(&capture.thread_id).unwrap(),
+                    &reopened.list_commits(&capture.thread_id).await.unwrap(),
                 )
                 .is_ok()
             );
             assert!(
                 reopened
                     .queue_publication("duplicate", "queue-after-loss", "duplicate", "{}")
+                    .await
                     .is_err()
             );
             assert!(
                 reopened
                     .queue_publication("pending-save", "retry-after-loss", "retry", "{}")
+                    .await
                     .is_err()
             );
             assert!(
@@ -855,9 +908,11 @@ esac"#,
         );
         reopened
             .queue_publication("pending-save", "retry-checkout", "retry", "{}")
+            .await
             .unwrap();
         reopened
             .queue_publication("pending-save", "retry-checkout", "retry", "{}")
+            .await
             .unwrap();
         // The editor's owner resolves the blocking save; recovery may now finish the same object.
         std::fs::write(scenario.source.join("a.txt"), &original).unwrap();
@@ -876,7 +931,7 @@ esac"#,
         );
         assert!(journal.exists());
         assert_eq!(
-            reopened.load_commit("pending-save").unwrap().state,
+            reopened.load_commit("pending-save").await.unwrap().state,
             TurnCommitState::Recovering {
                 paths: Vec::new(),
                 error: None
@@ -894,7 +949,7 @@ esac"#,
         assert_eq!(git(&scenario.source, &["rev-parse", "HEAD"]), published);
         assert_eq!(git(&scenario.source, &["show", ":a.txt"]), "sealed");
         assert!(matches!(
-            reopened.load_commit("pending-save").unwrap().state,
+            reopened.load_commit("pending-save").await.unwrap().state,
             TurnCommitState::Committed { .. }
         ));
         assert!(!journal.exists());
@@ -911,7 +966,7 @@ esac"#,
 #[cfg(unix)]
 #[tokio::test]
 async fn prepublication_conflict_without_a_journal_stays_terminal_after_reopen() {
-    let scenario = Scenario::new();
+    let scenario = Scenario::new().await;
     let checkout = scenario.checkout("session");
     let repository = scenario.git.open_repository(&checkout).await.unwrap();
     let before = scenario
@@ -936,12 +991,12 @@ async fn prepublication_conflict_without_a_journal_stays_terminal_after_reopen()
     )
     .unwrap();
     scenario.publish("pre-conflict").await;
-    let conflict = scenario.store.load_commit("pre-conflict").unwrap();
+    let conflict = scenario.store.load_commit("pre-conflict").await.unwrap();
     assert!(matches!(conflict.state, TurnCommitState::Conflict { .. }));
     let head = git(&scenario.source, &["rev-parse", "HEAD"]);
     let path = scenario.store.path().to_owned();
     drop(scenario.store);
-    let reopened = SqliteTurnChangeStore::open(path).unwrap();
+    let reopened = SqliteTurnChangeStore::open(path).await.unwrap();
     let (guard, client) = git_with_install_failure(
         &scenario.source,
         r#"case " $* " in
@@ -956,7 +1011,10 @@ esac"#,
             .is_empty()
     );
     assert!(!guard.path().join("injected").exists());
-    assert_eq!(reopened.load_commit("pre-conflict").unwrap(), conflict);
+    assert_eq!(
+        reopened.load_commit("pre-conflict").await.unwrap(),
+        conflict
+    );
     assert_eq!(git(&scenario.source, &["rev-parse", "HEAD"]), head);
     assert_eq!(
         std::fs::read_to_string(scenario.source.join("a.txt")).unwrap(),

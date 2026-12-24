@@ -12,7 +12,9 @@ path = "src/lib.rs"
 
 [dependencies]
 ash-sqlite.workspace = true
-rusqlite.workspace = true
+async-trait.workspace = true
+ash-async-utils = { workspace = true, features = ["wait"] }
+sqlx = { workspace = true, features = ["sqlite-bundled", "runtime-tokio"] }
 serde_json.workspace = true
 url.workspace = true
 serde = { workspace = true }

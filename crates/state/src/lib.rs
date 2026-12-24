@@ -20,11 +20,7 @@ pub use issue_cache::SqliteIssueCache;
 pub use message_history::SqliteMessageHistory;
 mod sqlite;
 
-pub use ash_sqlite::Migration as SqliteMigration;
-pub use ash_sqlite::Migrator as SqliteMigrator;
 pub use ash_sqlite::SqliteDurability;
-pub use ash_sqlite::open_in_memory_database;
-pub use ash_sqlite::open_sqlite_database;
 pub use dir_index::{ClearOutcome, DirIndexKind, DirIndexLease, StateRuntime};
 pub use sqlite::{
     ArtifactActionRecord, ArtifactActionRequest, HistoryImport, SqliteEnvironmentStore,
@@ -49,3 +45,15 @@ mod history_tests;
 #[cfg(test)]
 #[path = "memory_store_tests.rs"]
 mod memory_store_tests;
+
+#[cfg(test)]
+async fn test_connection(path: &std::path::Path) -> sqlx::SqliteConnection {
+    use sqlx::Connection;
+    sqlx::SqliteConnection::connect_with(
+        &sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap()
+}

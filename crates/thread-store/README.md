@@ -1,5 +1,9 @@
 # `ash-thread-store`
 
+Core 在 SQLite 后端按需启动一条工作线程，串行处理跨组件的同步操作。工具执行登记、结果提交、Agent 协调、Goal 操作和 Advisor 记账共用容量为 32 的队列。调用方异步等待入队和事务结果。已开始的事务在调用方停止等待后仍会提交或回滚。
+
+Thread、Agent 关系和用量存储接口均使用异步查询。工具事件回放通过 `ThreadStore::load_range` 逐页读取，每页最多 500 条。每页在同一 SQLite 读事务内获取序列和事件，回放以第一页的尾序列为界。事件分页、环境 ID 分配和 MCP 禁用列表使用 SQLx。历史回放和环境 ID 查询共用按需打开的读取连接。日志追加使用独立的 SQLx 写连接。授权前置检查、序列校验、事件记录、历史索引、会话目录、Agent 绑定、用量和完成通知共用一个 `BEGIN IMMEDIATE` 事务。目录绑定在同一事务内提交整个会话的所有批次。
+
 - 定义 `ThreadStore` 的完整读取、原子追加、sequence 冲突和 batch 校验；持久记录格式由 `ash-history` 拥有。
 - Thread 事件流是对话、Turn、Item、交互、分支关系和 `session_id` 的唯一持久事实源；Session 没有独立事件流。
 - 定义按 Session 读取列表记录及从 Thread 目录重建该记录的契约。每个分支的管理事实来自外层 `ThreadCatalogRecord.manager`，旧嵌套字段不能覆盖它；Session 汇总使用同一批记录。`resumable_model_providers` 随事件 batch 保存仍可执行的模型选择所引用的 provider，迁移检查据此跳过无关历史；旧目录缺少该字段时由 Core 从原事件补齐，不修改已完成调用的事实。

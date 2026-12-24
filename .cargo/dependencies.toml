@@ -88,6 +88,11 @@ versions = ["0.2.17", "0.3.4", "0.4.3"]
 reason = "Current upstream API families: 0.2.17 via mxc-sdk, ash-app-server, ash-collab and other importers; 0.3.4 via ahash and rand_core; 0.4.3 via ashpd, jobserver, quinn-proto and other importers. Review the introducing packages together before changing this set."
 
 [[multiple_versions]]
+name = "hashlink"
+versions = ["0.11.1", "0.12.1"]
+reason = "SQLx 0.9 uses 0.11 for its statement cache and salsa uses 0.12."
+
+[[multiple_versions]]
 name = "hashbrown"
 versions = ["0.14.5", "0.15.5", "0.16.1", "0.17.1"]
 reason = "0.14.5 is retained by rust-analyzer's dashmap 6.2.1, rowan 0.17 and ra_ap_intern. Existing consumers use 0.15.5 via cached/lru/petgraph, 0.16.1 via accesskit, and 0.17.1 via glifo/hashlink/indexmap."
@@ -121,11 +126,6 @@ reason = "Current upstream API families: 0.28.0 via portable-pty; 0.29.0 via mxc
 name = "nom"
 versions = ["7.1.3", "8.0.0"]
 reason = "Cexpr, spm_precompiled and the certificate parsers use 7.1.3. Ansi-to-tui and tree_magic_mini use 8.0.0."
-
-[[multiple_versions]]
-name = "pollster"
-versions = ["0.4.0", "1.0.1"]
-reason = "Current upstream API families: 0.4.0 via rfd; 1.0.1 via ash-agent, ash-app-server, ash-async-utils and other importers. Review the introducing packages together before changing this set."
 
 [[multiple_versions]]
 name = "r-efi"

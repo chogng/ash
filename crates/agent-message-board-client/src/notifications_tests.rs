@@ -12,16 +12,20 @@ use protocol::TurnId;
 use std::sync::mpsc;
 
 struct Host(Scope);
+#[async_trait::async_trait]
 impl BoardTurnHost for Host {
-    fn tree_members(&self, _: &ThreadId) -> agent_message_board::Result<(Scope, Vec<ThreadId>)> {
+    async fn tree_members(
+        &self,
+        _: &ThreadId,
+    ) -> agent_message_board::Result<(Scope, Vec<ThreadId>)> {
         Ok((self.0.clone(), vec![self.0.root.clone()]))
     }
-    fn with_active_turn(
+    async fn with_active_turn(
         &self,
         _: &ThreadId,
         _: &SessionId,
         _: &TurnId,
-        update: &mut dyn FnMut(),
+        update: &mut (dyn FnMut() + Send),
     ) -> agent_message_board::Result<()> {
         update();
         Ok(())

@@ -1,7 +1,6 @@
 use super::connection::from_sql_integer;
 use super::connection::to_sql_integer;
 use crate::SqliteDurability;
-use crate::open_sqlite_database;
 use ash_protocol::CommandId;
 use ash_sqlite::Migration;
 use ash_sqlite::Migrator;
@@ -28,13 +27,10 @@ use memories::MemoryStorePage;
 use memories::MemoryStoreSearchRequest;
 use memories::MemoryUpdateCommit;
 use memories::MemoryWriteMode;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::TransactionBehavior;
-use rusqlite::params;
+use sqlx::Connection;
+use sqlx::Row;
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::Mutex;
 
 const MIGRATOR: Migrator<'_> = Migrator::new(
     "memories",
@@ -47,78 +43,84 @@ const MIGRATOR: Migrator<'_> = Migrator::new(
 /// SQLite implementation of Memory records, tombstones, catalog revisions, and command receipts.
 pub struct SqliteMemoryStore {
     path: PathBuf,
-    connection: Mutex<Connection>,
+    connection: ash_sqlite::Database,
 }
 
 impl SqliteMemoryStore {
-    pub fn open(path: impl Into<PathBuf>) -> Result<Self, MemoryStoreError> {
+    pub async fn open(path: impl Into<PathBuf>) -> Result<Self, MemoryStoreError> {
         let path = path.into();
-        let mut connection = open_sqlite_database(&path, SqliteDurability::Durable)
+        let db = ash_sqlite::Database::open(&path, SqliteDurability::Durable)
+            .await
             .map_err(MemoryStoreError::Storage)?;
-        connection
-            .pragma_update(None, "secure_delete", "ON")
+        let mut connection = db.lock().await;
+        sqlx::query("PRAGMA secure_delete = ON")
+            .execute(&mut *connection)
+            .await
             .map_err(storage_error)?;
         MIGRATOR
-            .run(&mut connection)
+            .run_async(&mut connection)
+            .await
             .map_err(MemoryStoreError::Storage)?;
+        drop(connection);
         Ok(Self {
             path,
-            connection: Mutex::new(connection),
+            connection: db,
         })
     }
 
     pub fn path(&self) -> &Path {
         &self.path
     }
-
-    fn connection(&self) -> Result<std::sync::MutexGuard<'_, Connection>, MemoryStoreError> {
-        self.connection
-            .lock()
-            .map_err(|_| MemoryStoreError::Storage("Memory SQLite lock poisoned".into()))
-    }
 }
 
+#[async_trait::async_trait]
 impl MemoryStore for SqliteMemoryStore {
-    fn read_for_context(
+    async fn read_for_context(
         &self,
         scope: &MemoryScope,
         memory_id: &MemoryId,
     ) -> Result<Memory, MemoryStoreError> {
-        let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(storage_error)?;
-        if read_policy(&transaction, scope)?.automatic_read != MemoryReadMode::FirstInvocation {
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection.begin().await.map_err(storage_error)?;
+        if read_policy(&mut transaction, scope).await?.automatic_read
+            != MemoryReadMode::FirstInvocation
+        {
             return Err(MemoryStoreError::ReadDenied);
         }
-        let memory = load_memory(&transaction, scope, memory_id)?;
-        transaction.commit().map_err(storage_error)?;
+        let memory = load_memory(&mut transaction, scope, memory_id).await?;
+        transaction.commit().await.map_err(storage_error)?;
         Ok(memory)
     }
 
-    fn policy(&self, scope: &MemoryScope) -> Result<MemoryPolicy, MemoryStoreError> {
-        let connection = self.connection()?;
-        read_policy(&connection, scope)
+    async fn policy(&self, scope: &MemoryScope) -> Result<MemoryPolicy, MemoryStoreError> {
+        let mut connection = self.connection.lock().await;
+        read_policy(&mut connection, scope).await
     }
 
-    fn update_policy(
+    async fn update_policy(
         &self,
         commit: &MemoryPolicyCommit,
     ) -> Result<MemoryPolicyMutationResult, MemoryStoreError> {
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage_error)?;
         let request = &commit.request;
-        if load_command(&transaction, &request.command_id)?.is_some() {
+        if load_command(&mut transaction, &request.command_id)
+            .await?
+            .is_some()
+        {
             return Err(MemoryStoreError::CommandConflict);
         }
-        let previous: Option<(String, String)> = transaction
-            .query_row(
-                "SELECT fingerprint, result_json FROM memory_policy_commands WHERE command_id = ?1",
-                [request.command_id.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .map_err(storage_error)?;
+        let previous: Option<(String, String)> = sqlx::query(
+            "SELECT fingerprint, result_json FROM memory_policy_commands WHERE command_id = ?1",
+        )
+        .bind(request.command_id.as_str())
+        .try_map(|row: sqlx::sqlite::SqliteRow| Ok((row.try_get(0)?, row.try_get(1)?)))
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(storage_error)?;
         if let Some((fingerprint, json)) = previous {
             if fingerprint != commit.fingerprint {
                 return Err(MemoryStoreError::CommandConflict);
@@ -128,7 +130,7 @@ impl MemoryStore for SqliteMemoryStore {
             result.disposition = MemoryMutationDisposition::Replayed;
             return Ok(result);
         }
-        let current = read_policy(&transaction, &request.scope)?;
+        let current = read_policy(&mut transaction, &request.scope).await?;
         if current.revision != request.expected_revision {
             return Err(MemoryStoreError::RevisionConflict {
                 expected: request.expected_revision,
@@ -147,34 +149,37 @@ impl MemoryStore for SqliteMemoryStore {
         };
         let result = MemoryPolicyMutationResult {
             disposition: MemoryMutationDisposition::Committed,
-            catalog_revision: next_catalog_revision(&transaction)?,
+            catalog_revision: next_catalog_revision(&mut transaction).await?,
             policy,
         };
-        transaction
-            .execute(
-                "INSERT INTO memory_policies (scope_key, policy_json) VALUES (?1, ?2)
+        sqlx::query(
+            "INSERT INTO memory_policies (scope_key, policy_json) VALUES (?1, ?2)
              ON CONFLICT(scope_key) DO UPDATE SET policy_json = excluded.policy_json",
-                params![request.scope.storage_key(), serialize(&result.policy)?],
-            )
-            .map_err(storage_error)?;
-        transaction.execute(
-            "INSERT INTO memory_policy_commands (command_id, fingerprint, result_json) VALUES (?1, ?2, ?3)",
-            params![request.command_id.as_str(), commit.fingerprint, serialize(&result)?],
-        ).map_err(storage_error)?;
-        transaction.commit().map_err(storage_error)?;
+        )
+        .bind(request.scope.storage_key())
+        .bind(serialize(&result.policy)?)
+        .execute(&mut *transaction)
+        .await
+        .map_err(storage_error)?;
+        sqlx::query(
+                "INSERT INTO memory_policy_commands (command_id, fingerprint, result_json) VALUES (?1, ?2, ?3)",
+            ).bind(request.command_id.as_str()).bind(&commit.fingerprint).bind(serialize(&result)?).execute(&mut *transaction).await.map_err(storage_error)?;
+        transaction.commit().await.map_err(storage_error)?;
         Ok(result)
     }
 
-    fn context(
+    async fn context(
         &self,
         request: &MemoryStoreContextRequest,
     ) -> Result<MemoryStoreContext, MemoryStoreError> {
-        let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(storage_error)?;
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection.begin().await.map_err(storage_error)?;
         let mut enabled = Vec::new();
         let mut projects = Vec::new();
         for scope in &request.scopes {
-            if read_policy(&transaction, scope)?.automatic_read == MemoryReadMode::FirstInvocation {
+            if read_policy(&mut transaction, scope).await?.automatic_read
+                == MemoryReadMode::FirstInvocation
+            {
                 let key = scope.storage_key();
                 if request.project_index_limit > 0
                     && matches!(
@@ -182,12 +187,12 @@ impl MemoryStore for SqliteMemoryStore {
                         MemoryScope::Project { .. } | MemoryScope::ChatProject { .. }
                     )
                 {
-                    projects.push(rusqlite::types::Value::Text(key.clone()));
+                    projects.push(key.clone());
                 }
                 enabled.push(key);
             }
         }
-        let matches = context_matches(&transaction, request, enabled)?;
+        let matches = context_matches(&mut transaction, request, enabled).await?;
         let project_index = if matches.iter().any(|memory| {
             matches!(
                 memory.scope,
@@ -196,69 +201,79 @@ impl MemoryStore for SqliteMemoryStore {
         }) {
             Vec::new()
         } else {
-            context_project_index(&transaction, projects, request.project_index_limit)?
+            context_project_index(&mut transaction, projects, request.project_index_limit).await?
         };
-        transaction.commit().map_err(storage_error)?;
+        transaction.commit().await.map_err(storage_error)?;
         Ok(MemoryStoreContext {
             matches,
             project_index,
         })
     }
 
-    fn add(
+    async fn add(
         &self,
         commit: &MemoryAddCommit,
         cancellation: &CancellationToken,
     ) -> Result<MemoryMutationResult, MemoryStoreError> {
         check_cancellation(cancellation)?;
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage_error)?;
         check_cancellation(cancellation)?;
-        authorize_model_write(&transaction, &commit.memory.scope, &commit.memory.source)?;
-        reject_policy_command(&transaction, &commit.command_id)?;
-        if let Some(command) = load_command(&transaction, &commit.command_id)? {
+        authorize_model_write(
+            &mut transaction,
+            &commit.memory.scope,
+            &commit.memory.source,
+        )
+        .await?;
+        reject_policy_command(&mut transaction, &commit.command_id).await?;
+        if let Some(command) = load_command(&mut transaction, &commit.command_id).await? {
             command.matches(
                 "add",
                 &commit.fingerprint,
                 &commit.memory.memory_id,
                 &commit.memory.scope,
             )?;
-            let memory = load_memory(&transaction, &commit.memory.scope, &commit.memory.memory_id)?;
+            let memory = load_memory(
+                &mut transaction,
+                &commit.memory.scope,
+                &commit.memory.memory_id,
+            )
+            .await?;
             if memory.revision != command.record_revision {
                 return Err(MemoryStoreError::RevisionConflict {
                     expected: command.record_revision,
                     actual: memory.revision,
                 });
             }
-            transaction.commit().map_err(storage_error)?;
+            transaction.commit().await.map_err(storage_error)?;
             return Ok(MemoryMutationResult {
                 disposition: MemoryMutationDisposition::Replayed,
                 catalog_revision: command.catalog_revision,
                 memory,
             });
         }
-        if memory_id_exists(&transaction, &commit.memory.memory_id)? {
+        if memory_id_exists(&mut transaction, &commit.memory.memory_id).await? {
             return Err(MemoryStoreError::AlreadyExists);
         }
-        let catalog_revision = next_catalog_revision(&transaction)?;
-        transaction
-            .execute(
-                "INSERT INTO memories
+        let catalog_revision = next_catalog_revision(&mut transaction).await?;
+        sqlx::query(
+            "INSERT INTO memories
                  (memory_id, scope_key, record_revision, record_json, normalized_search)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![
-                    commit.memory.memory_id.as_str(),
-                    commit.memory.scope.storage_key(),
-                    to_sql_integer(commit.memory.revision).map_err(MemoryStoreError::Storage)?,
-                    serialize(&commit.memory)?,
-                    commit.normalized_search_text,
-                ],
-            )
-            .map_err(storage_error)?;
+        )
+        .bind(commit.memory.memory_id.as_str())
+        .bind(commit.memory.scope.storage_key())
+        .bind(to_sql_integer(commit.memory.revision).map_err(MemoryStoreError::Storage)?)
+        .bind(serialize(&commit.memory)?)
+        .bind(&commit.normalized_search_text)
+        .execute(&mut *transaction)
+        .await
+        .map_err(storage_error)?;
         insert_command(
-            &transaction,
+            &mut transaction,
             &commit.command_id,
             "add",
             &commit.fingerprint,
@@ -266,8 +281,9 @@ impl MemoryStore for SqliteMemoryStore {
             &commit.memory.scope,
             commit.memory.revision,
             catalog_revision,
-        )?;
-        transaction.commit().map_err(storage_error)?;
+        )
+        .await?;
+        transaction.commit().await.map_err(storage_error)?;
         Ok(MemoryMutationResult {
             disposition: MemoryMutationDisposition::Committed,
             catalog_revision,
@@ -275,24 +291,25 @@ impl MemoryStore for SqliteMemoryStore {
         })
     }
 
-    fn update(
+    async fn update(
         &self,
         commit: &MemoryUpdateCommit,
         cancellation: &CancellationToken,
     ) -> Result<MemoryMutationResult, MemoryStoreError> {
         check_cancellation(cancellation)?;
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage_error)?;
         check_cancellation(cancellation)?;
-        authorize_model_write(&transaction, &commit.scope, &commit.source)?;
-        reject_policy_command(&transaction, &commit.command_id)?;
-        let mut memory = load_memory(&transaction, &commit.scope, &commit.memory_id)?;
+        authorize_model_write(&mut transaction, &commit.scope, &commit.source).await?;
+        reject_policy_command(&mut transaction, &commit.command_id).await?;
+        let mut memory = load_memory(&mut transaction, &commit.scope, &commit.memory_id).await?;
         if matches!(&commit.source, MemorySource::Model { .. }) && memory.source.is_user_owned() {
             return Err(MemoryStoreError::WriteDenied);
         }
-        if let Some(command) = load_command(&transaction, &commit.command_id)? {
+        if let Some(command) = load_command(&mut transaction, &commit.command_id).await? {
             command.matches(
                 "update",
                 &commit.fingerprint,
@@ -330,13 +347,12 @@ impl MemoryStore for SqliteMemoryStore {
             memory.source = commit.source.clone();
         }
         memory.updated_at_unix_ms = commit.updated_at_unix_ms;
-        let catalog_revision = next_catalog_revision(&transaction)?;
-        transaction.execute(
-            "UPDATE memories SET record_revision = ?1, record_json = ?2, normalized_search = ?3 WHERE memory_id = ?4 AND scope_key = ?5",
-            params![to_sql_integer(memory.revision).map_err(MemoryStoreError::Storage)?, serialize(&memory)?, commit.normalized_search_text, memory.memory_id.as_str(), memory.scope.storage_key()],
-        ).map_err(storage_error)?;
+        let catalog_revision = next_catalog_revision(&mut transaction).await?;
+        sqlx::query(
+                "UPDATE memories SET record_revision = ?1, record_json = ?2, normalized_search = ?3 WHERE memory_id = ?4 AND scope_key = ?5",
+            ).bind(to_sql_integer(memory.revision).map_err(MemoryStoreError::Storage)?).bind(serialize(&memory)?).bind(&commit.normalized_search_text).bind(memory.memory_id.as_str()).bind(memory.scope.storage_key()).execute(&mut *transaction).await.map_err(storage_error)?;
         insert_command(
-            &transaction,
+            &mut transaction,
             &commit.command_id,
             "update",
             &commit.fingerprint,
@@ -344,8 +360,9 @@ impl MemoryStore for SqliteMemoryStore {
             &memory.scope,
             memory.revision,
             catalog_revision,
-        )?;
-        transaction.commit().map_err(storage_error)?;
+        )
+        .await?;
+        transaction.commit().await.map_err(storage_error)?;
         Ok(MemoryMutationResult {
             disposition: MemoryMutationDisposition::Committed,
             catalog_revision,
@@ -353,20 +370,24 @@ impl MemoryStore for SqliteMemoryStore {
         })
     }
 
-    fn delete(&self, commit: &MemoryDeleteCommit) -> Result<MemoryDeleteResult, MemoryStoreError> {
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+    async fn delete(
+        &self,
+        commit: &MemoryDeleteCommit,
+    ) -> Result<MemoryDeleteResult, MemoryStoreError> {
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage_error)?;
-        reject_policy_command(&transaction, &commit.command_id)?;
-        if let Some(command) = load_command(&transaction, &commit.command_id)? {
+        reject_policy_command(&mut transaction, &commit.command_id).await?;
+        if let Some(command) = load_command(&mut transaction, &commit.command_id).await? {
             command.matches(
                 "delete",
                 &commit.fingerprint,
                 &commit.memory_id,
                 &commit.scope,
             )?;
-            transaction.commit().map_err(storage_error)?;
+            transaction.commit().await.map_err(storage_error)?;
             return Ok(MemoryDeleteResult {
                 disposition: MemoryMutationDisposition::Replayed,
                 catalog_revision: command.catalog_revision,
@@ -375,38 +396,37 @@ impl MemoryStore for SqliteMemoryStore {
                 deleted_revision: command.record_revision,
             });
         }
-        let memory = load_memory(&transaction, &commit.scope, &commit.memory_id)?;
+        let memory = load_memory(&mut transaction, &commit.scope, &commit.memory_id).await?;
         if memory.revision != commit.expected_revision {
             return Err(MemoryStoreError::RevisionConflict {
                 expected: commit.expected_revision,
                 actual: memory.revision,
             });
         }
-        let catalog_revision = next_catalog_revision(&transaction)?;
-        let deleted = transaction
-            .execute(
-                "DELETE FROM memories WHERE memory_id = ?1 AND scope_key = ?2",
-                params![commit.memory_id.as_str(), commit.scope.storage_key()],
-            )
+        let catalog_revision = next_catalog_revision(&mut transaction).await?;
+        let deleted = sqlx::query("DELETE FROM memories WHERE memory_id = ?1 AND scope_key = ?2")
+            .bind(commit.memory_id.as_str())
+            .bind(commit.scope.storage_key())
+            .execute(&mut *transaction)
+            .await
             .map_err(storage_error)?;
-        if deleted != 1 {
+        if deleted.rows_affected() != 1 {
             return Err(MemoryStoreError::NotFound);
         }
-        transaction
-            .execute(
-                "INSERT INTO memory_tombstones
+        sqlx::query(
+            "INSERT INTO memory_tombstones
                  (memory_id, scope_key, deleted_revision, catalog_revision)
                  VALUES (?1, ?2, ?3, ?4)",
-                params![
-                    commit.memory_id.as_str(),
-                    commit.scope.storage_key(),
-                    to_sql_integer(memory.revision).map_err(MemoryStoreError::Storage)?,
-                    to_sql_integer(catalog_revision).map_err(MemoryStoreError::Storage)?,
-                ],
-            )
-            .map_err(storage_error)?;
+        )
+        .bind(commit.memory_id.as_str())
+        .bind(commit.scope.storage_key())
+        .bind(to_sql_integer(memory.revision).map_err(MemoryStoreError::Storage)?)
+        .bind(to_sql_integer(catalog_revision).map_err(MemoryStoreError::Storage)?)
+        .execute(&mut *transaction)
+        .await
+        .map_err(storage_error)?;
         insert_command(
-            &transaction,
+            &mut transaction,
             &commit.command_id,
             "delete",
             &commit.fingerprint,
@@ -414,8 +434,9 @@ impl MemoryStore for SqliteMemoryStore {
             &commit.scope,
             memory.revision,
             catalog_revision,
-        )?;
-        transaction.commit().map_err(storage_error)?;
+        )
+        .await?;
+        transaction.commit().await.map_err(storage_error)?;
         Ok(MemoryDeleteResult {
             disposition: MemoryMutationDisposition::Committed,
             catalog_revision,
@@ -425,23 +446,30 @@ impl MemoryStore for SqliteMemoryStore {
         })
     }
 
-    fn read(&self, scope: &MemoryScope, memory_id: &MemoryId) -> Result<Memory, MemoryStoreError> {
-        let connection = self.connection()?;
-        load_memory(&connection, scope, memory_id)
+    async fn read(
+        &self,
+        scope: &MemoryScope,
+        memory_id: &MemoryId,
+    ) -> Result<Memory, MemoryStoreError> {
+        let mut connection = self.connection.lock().await;
+        load_memory(&mut connection, scope, memory_id).await
     }
 
-    fn list(&self, request: &MemoryStoreListRequest) -> Result<MemoryStorePage, MemoryStoreError> {
-        let connection = self.connection()?;
-        page(&connection, request, None)
+    async fn list(
+        &self,
+        request: &MemoryStoreListRequest,
+    ) -> Result<MemoryStorePage, MemoryStoreError> {
+        let mut connection = self.connection.lock().await;
+        page(&mut connection, request, None).await
     }
 
-    fn search(
+    async fn search(
         &self,
         request: &MemoryStoreSearchRequest,
     ) -> Result<MemoryStorePage, MemoryStoreError> {
-        let connection = self.connection()?;
+        let mut connection = self.connection.lock().await;
         page(
-            &connection,
+            &mut connection,
             &MemoryStoreListRequest {
                 scope: request.scope.clone(),
                 expected_catalog_revision: request.expected_catalog_revision,
@@ -450,6 +478,7 @@ impl MemoryStore for SqliteMemoryStore {
             },
             Some(&request.normalized_query),
         )
+        .await
     }
 }
 
@@ -459,12 +488,12 @@ fn check_cancellation(cancellation: &CancellationToken) -> Result<(), MemoryStor
         .map_err(|signal| MemoryStoreError::Cancelled(signal.reason().to_string()))
 }
 
-fn page(
-    connection: &Connection,
+async fn page(
+    connection: &mut sqlx::SqliteConnection,
     request: &MemoryStoreListRequest,
     normalized_query: Option<&str>,
 ) -> Result<MemoryStorePage, MemoryStoreError> {
-    let catalog_revision = read_catalog_revision(connection)?;
+    let catalog_revision = read_catalog_revision(connection).await?;
     if let Some(expected) = request.expected_catalog_revision
         && expected != catalog_revision
     {
@@ -485,30 +514,20 @@ fn page(
          WHERE scope_key = ?1 AND memory_id > ?2
          ORDER BY memory_id LIMIT ?4"
     };
-    let mut statement = connection.prepare(sql).map_err(storage_error)?;
+
     let row_limit = i64::try_from(request.limit.saturating_add(1))
         .map_err(|_| MemoryStoreError::Storage("Memory page limit overflow".into()))?;
-    let mut memories = Vec::new();
-    if let Some(query) = normalized_query {
-        let rows = statement
-            .query_map(
-                params![request.scope.storage_key(), after, query, row_limit],
-                row_tuple,
-            )
-            .map_err(storage_error)?;
-        for row in rows {
-            memories.push(decode_row(row.map_err(storage_error)?)?);
-        }
-    } else {
-        let rows = statement
-            .query_map(
-                params![request.scope.storage_key(), after, "", row_limit],
-                row_tuple,
-            )
-            .map_err(storage_error)?;
-        for row in rows {
-            memories.push(decode_row(row.map_err(storage_error)?)?);
-        }
+    let rows = sqlx::query(sql)
+        .bind(request.scope.storage_key())
+        .bind(after)
+        .bind(normalized_query.unwrap_or_default())
+        .bind(row_limit)
+        .fetch_all(&mut *connection)
+        .await
+        .map_err(storage_error)?;
+    let mut memories = Vec::with_capacity(rows.len());
+    for row in rows {
+        memories.push(decode_row(row_tuple(&row).map_err(storage_error)?)?);
     }
     let has_more = memories.len() > request.limit;
     if has_more {
@@ -521,8 +540,13 @@ fn page(
     })
 }
 
-fn row_tuple(row: &rusqlite::Row<'_>) -> rusqlite::Result<(String, String, i64, String)> {
-    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+fn row_tuple(row: &sqlx::sqlite::SqliteRow) -> sqlx::Result<(String, String, i64, String)> {
+    Ok((
+        row.try_get(0)?,
+        row.try_get(1)?,
+        row.try_get(2)?,
+        row.try_get(3)?,
+    ))
 }
 
 fn decode_row(row: (String, String, i64, String)) -> Result<Memory, MemoryStoreError> {
@@ -540,8 +564,8 @@ fn decode_row(row: (String, String, i64, String)) -> Result<Memory, MemoryStoreE
     Ok(memory)
 }
 
-fn context_matches(
-    connection: &Connection,
+async fn context_matches(
+    connection: &mut sqlx::SqliteConnection,
     request: &MemoryStoreContextRequest,
     enabled: Vec<String>,
 ) -> Result<Vec<Memory>, MemoryStoreError> {
@@ -565,26 +589,20 @@ fn context_matches(
         ORDER BY ({score}) DESC, memory_id LIMIT ?{}",
         enabled.len() + request.normalized_terms.len() + 1
     );
-    let mut values = enabled
-        .into_iter()
-        .map(rusqlite::types::Value::Text)
-        .collect::<Vec<_>>();
-    values.extend(
-        request
-            .normalized_terms
-            .iter()
-            .cloned()
-            .map(rusqlite::types::Value::Text),
-    );
-    values.push(rusqlite::types::Value::Integer(
+    let mut values = enabled.into_iter().collect::<Vec<_>>();
+    values.extend(request.normalized_terms.iter().cloned());
+    query_context_records(
+        connection,
+        &sql,
+        values,
         i64::try_from(request.limit).map_err(storage_error)?,
-    ));
-    query_context_records(connection, &sql, values)
+    )
+    .await
 }
 
-fn context_project_index(
-    connection: &Connection,
-    mut values: Vec<rusqlite::types::Value>,
+async fn context_project_index(
+    connection: &mut sqlx::SqliteConnection,
+    values: Vec<String>,
     limit: usize,
 ) -> Result<Vec<Memory>, MemoryStoreError> {
     if values.is_empty() || limit == 0 {
@@ -594,12 +612,16 @@ fn context_project_index(
     let sql = format!(
         "SELECT memory_id, scope_key, record_revision, record_json FROM memories
          WHERE scope_key IN ({slots})
-         ORDER BY json_extract(record_json, '$.updatedAtUnixMs') DESC, memory_id LIMIT ?"
+         ORDER BY json_extract(record_json, '$.updatedAtUnixMs') DESC, memory_id LIMIT ?{}",
+        values.len() + 1
     );
-    values.push(rusqlite::types::Value::Integer(
+    query_context_records(
+        connection,
+        &sql,
+        values,
         i64::try_from(limit).map_err(storage_error)?,
-    ));
-    query_context_records(connection, &sql, values)
+    )
+    .await
 }
 
 fn scope_slots(count: usize) -> String {
@@ -609,74 +631,85 @@ fn scope_slots(count: usize) -> String {
         .join(", ")
 }
 
-fn query_context_records(
-    connection: &Connection,
+async fn query_context_records(
+    connection: &mut sqlx::SqliteConnection,
     sql: &str,
-    values: Vec<rusqlite::types::Value>,
+    values: Vec<String>,
+    limit: i64,
 ) -> Result<Vec<Memory>, MemoryStoreError> {
-    let mut statement = connection.prepare(sql).map_err(storage_error)?;
-    let rows = statement
-        .query_map(rusqlite::params_from_iter(values), row_tuple)
+    let rows = values
+        .into_iter()
+        .fold(sqlx::query(sqlx::AssertSqlSafe(sql)), |q, value| {
+            q.bind(value)
+        })
+        .bind(limit)
+        .fetch_all(&mut *connection)
+        .await
+        .map(|rows| rows.into_iter().map(|row| row_tuple(&row)))
         .map_err(storage_error)?;
     rows.map(|row| decode_row(row.map_err(storage_error)?))
         .collect()
 }
 
-fn load_memory(
-    connection: &Connection,
+async fn load_memory(
+    connection: &mut sqlx::SqliteConnection,
     scope: &MemoryScope,
     memory_id: &MemoryId,
 ) -> Result<Memory, MemoryStoreError> {
-    let row = connection
-        .query_row(
-            "SELECT memory_id, scope_key, record_revision, record_json
+    let row = sqlx::query(
+        "SELECT memory_id, scope_key, record_revision, record_json
              FROM memories WHERE memory_id = ?1 AND scope_key = ?2",
-            params![memory_id.as_str(), scope.storage_key()],
-            row_tuple,
-        )
-        .optional()
-        .map_err(storage_error)?
-        .ok_or(MemoryStoreError::NotFound)?;
+    )
+    .bind(memory_id.as_str())
+    .bind(scope.storage_key())
+    .try_map(|row: sqlx::sqlite::SqliteRow| row_tuple(&row))
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(storage_error)?
+    .ok_or(MemoryStoreError::NotFound)?;
     decode_row(row)
 }
 
-fn memory_id_exists(
-    connection: &Connection,
+async fn memory_id_exists(
+    connection: &mut sqlx::SqliteConnection,
     memory_id: &MemoryId,
 ) -> Result<bool, MemoryStoreError> {
-    connection
-        .query_row(
-            "SELECT EXISTS(
+    sqlx::query(
+        "SELECT EXISTS(
                  SELECT 1 FROM memories WHERE memory_id = ?1
                  UNION ALL
                  SELECT 1 FROM memory_tombstones WHERE memory_id = ?1
              )",
-            [memory_id.as_str()],
-            |row| row.get(0),
-        )
-        .map_err(storage_error)
+    )
+    .bind(memory_id.as_str())
+    .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+    .fetch_one(&mut *connection)
+    .await
+    .map_err(storage_error)
 }
 
-fn read_catalog_revision(connection: &Connection) -> Result<u64, MemoryStoreError> {
-    connection
-        .query_row(
-            "SELECT revision FROM memory_catalog WHERE singleton = 1",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
+async fn read_catalog_revision(
+    connection: &mut sqlx::SqliteConnection,
+) -> Result<u64, MemoryStoreError> {
+    sqlx::query("SELECT revision FROM memory_catalog WHERE singleton = 1")
+        .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<i64, _>(0))
+        .fetch_one(&mut *connection)
+        .await
         .map_err(storage_error)
         .and_then(|value| from_sql_integer(value).map_err(MemoryStoreError::Storage))
 }
 
-fn next_catalog_revision(connection: &Connection) -> Result<u64, MemoryStoreError> {
-    let next = read_catalog_revision(connection)?
+async fn next_catalog_revision(
+    connection: &mut sqlx::SqliteConnection,
+) -> Result<u64, MemoryStoreError> {
+    let next = read_catalog_revision(connection)
+        .await?
         .checked_add(1)
         .ok_or_else(|| MemoryStoreError::Storage("Memory catalog revision overflow".into()))?;
-    connection
-        .execute(
-            "UPDATE memory_catalog SET revision = ?1 WHERE singleton = 1",
-            [to_sql_integer(next).map_err(MemoryStoreError::Storage)?],
-        )
+    sqlx::query("UPDATE memory_catalog SET revision = ?1 WHERE singleton = 1")
+        .bind(to_sql_integer(next).map_err(MemoryStoreError::Storage)?)
+        .execute(&mut *connection)
+        .await
         .map_err(storage_error)?;
     Ok(next)
 }
@@ -709,43 +742,43 @@ impl CommandReceipt {
     }
 }
 
-fn load_command(
-    connection: &Connection,
+async fn load_command(
+    connection: &mut sqlx::SqliteConnection,
     command_id: &CommandId,
 ) -> Result<Option<CommandReceipt>, MemoryStoreError> {
-    connection
-        .query_row(
-            "SELECT operation, fingerprint, memory_id, scope_key, record_revision, catalog_revision
+    sqlx::query(
+        "SELECT operation, fingerprint, memory_id, scope_key, record_revision, catalog_revision
              FROM memory_commands WHERE command_id = ?1",
-            [command_id.as_str()],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, i64>(4)?,
-                    row.get::<_, i64>(5)?,
-                ))
-            },
-        )
-        .optional()
-        .map_err(storage_error)?
-        .map(|row| {
-            Ok(CommandReceipt {
-                operation: row.0,
-                fingerprint: row.1,
-                memory_id: row.2,
-                scope_key: row.3,
-                record_revision: from_sql_integer(row.4).map_err(MemoryStoreError::Storage)?,
-                catalog_revision: from_sql_integer(row.5).map_err(MemoryStoreError::Storage)?,
-            })
+    )
+    .bind(command_id.as_str())
+    .try_map(|row: sqlx::sqlite::SqliteRow| {
+        Ok((
+            row.try_get::<String, _>(0)?,
+            row.try_get::<String, _>(1)?,
+            row.try_get::<String, _>(2)?,
+            row.try_get::<String, _>(3)?,
+            row.try_get::<i64, _>(4)?,
+            row.try_get::<i64, _>(5)?,
+        ))
+    })
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(storage_error)?
+    .map(|row| {
+        Ok(CommandReceipt {
+            operation: row.0,
+            fingerprint: row.1,
+            memory_id: row.2,
+            scope_key: row.3,
+            record_revision: from_sql_integer(row.4).map_err(MemoryStoreError::Storage)?,
+            catalog_revision: from_sql_integer(row.5).map_err(MemoryStoreError::Storage)?,
         })
-        .transpose()
+    })
+    .transpose()
 }
 
-fn insert_command(
-    connection: &Connection,
+async fn insert_command(
+    connection: &mut sqlx::SqliteConnection,
     command_id: &CommandId,
     operation: &str,
     fingerprint: &str,
@@ -754,23 +787,22 @@ fn insert_command(
     record_revision: u64,
     catalog_revision: u64,
 ) -> Result<(), MemoryStoreError> {
-    connection
-        .execute(
-            "INSERT INTO memory_commands
+    sqlx::query(
+        "INSERT INTO memory_commands
              (command_id, operation, fingerprint, memory_id, scope_key,
               record_revision, catalog_revision)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                command_id.as_str(),
-                operation,
-                fingerprint,
-                memory_id.as_str(),
-                scope.storage_key(),
-                to_sql_integer(record_revision).map_err(MemoryStoreError::Storage)?,
-                to_sql_integer(catalog_revision).map_err(MemoryStoreError::Storage)?,
-            ],
-        )
-        .map_err(storage_error)?;
+    )
+    .bind(command_id.as_str())
+    .bind(&operation)
+    .bind(&fingerprint)
+    .bind(memory_id.as_str())
+    .bind(scope.storage_key())
+    .bind(to_sql_integer(record_revision).map_err(MemoryStoreError::Storage)?)
+    .bind(to_sql_integer(catalog_revision).map_err(MemoryStoreError::Storage)?)
+    .execute(&mut *connection)
+    .await
+    .map_err(storage_error)?;
     Ok(())
 }
 
@@ -782,18 +814,17 @@ fn storage_error(error: impl std::fmt::Display) -> MemoryStoreError {
     MemoryStoreError::Storage(format!("Memory SQLite error: {error}"))
 }
 
-fn read_policy(
-    connection: &Connection,
+async fn read_policy(
+    connection: &mut sqlx::SqliteConnection,
     scope: &MemoryScope,
 ) -> Result<MemoryPolicy, MemoryStoreError> {
-    let json: Option<String> = connection
-        .query_row(
-            "SELECT policy_json FROM memory_policies WHERE scope_key = ?1",
-            [scope.storage_key()],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(storage_error)?;
+    let json: Option<String> =
+        sqlx::query("SELECT policy_json FROM memory_policies WHERE scope_key = ?1")
+            .bind(scope.storage_key())
+            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(storage_error)?;
     let Some(json) = json else {
         return Ok(MemoryPolicy::disabled(scope.clone()));
     };
@@ -806,30 +837,30 @@ fn read_policy(
     Ok(policy)
 }
 
-fn reject_policy_command(
-    connection: &Connection,
+async fn reject_policy_command(
+    connection: &mut sqlx::SqliteConnection,
     command_id: &CommandId,
 ) -> Result<(), MemoryStoreError> {
-    let exists: bool = connection
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM memory_policy_commands WHERE command_id = ?1)",
-            [command_id.as_str()],
-            |row| row.get(0),
-        )
-        .map_err(storage_error)?;
+    let exists: bool =
+        sqlx::query("SELECT EXISTS(SELECT 1 FROM memory_policy_commands WHERE command_id = ?1)")
+            .bind(command_id.as_str())
+            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+            .fetch_one(&mut *connection)
+            .await
+            .map_err(storage_error)?;
     if exists {
         return Err(MemoryStoreError::CommandConflict);
     }
     Ok(())
 }
 
-fn authorize_model_write(
-    connection: &Connection,
+async fn authorize_model_write(
+    connection: &mut sqlx::SqliteConnection,
     scope: &MemoryScope,
     source: &MemorySource,
 ) -> Result<(), MemoryStoreError> {
     if matches!(source, MemorySource::Model { .. })
-        && read_policy(connection, scope)?.model_write != MemoryWriteMode::Enabled
+        && read_policy(connection, scope).await?.model_write != MemoryWriteMode::Enabled
     {
         return Err(MemoryStoreError::WriteDenied);
     }

@@ -79,7 +79,7 @@ const RECONNECT_SWEEP_INTERVAL: Duration = Duration::from_secs(1);
 const RECONNECT_TOKEN_BYTES: usize = 32;
 
 enum TerminalBackend {
-    Local(Runtime),
+    Local(Option<Runtime>),
     Hosted(host::Client),
 }
 
@@ -125,6 +125,13 @@ impl Drop for TerminalService {
         for session in sessions.values() {
             session.process.terminate();
         }
+        drop(sessions);
+        if let TerminalBackend::Local(runtime) = &mut self.backend
+            && let Some(runtime) = runtime.take()
+            && tokio::runtime::Handle::try_current().is_ok()
+        {
+            runtime.shutdown_background();
+        }
     }
 }
 
@@ -142,7 +149,7 @@ impl TerminalService {
         let sessions = Arc::new(Mutex::new(HashMap::new()));
         spawn_reconnect_sweeper(&runtime, Arc::clone(&sessions));
         Ok(Self {
-            backend: TerminalBackend::Local(runtime),
+            backend: TerminalBackend::Local(Some(runtime)),
             authorization: RwLock::new(authorization),
             terminal_id_prefix,
             next_terminal_id: AtomicU64::new(1),
@@ -1104,7 +1111,9 @@ impl TerminalService {
 
     fn runtime(&self) -> &Runtime {
         match &self.backend {
-            TerminalBackend::Local(runtime) => runtime,
+            TerminalBackend::Local(runtime) => runtime
+                .as_ref()
+                .expect("local runtime is live until shutdown"),
             TerminalBackend::Hosted(_) => {
                 unreachable!("hosted process operations are dispatched before local execution")
             }

@@ -27,15 +27,15 @@ struct Fixture {
     tools: Vec<ToolDefinition>,
 }
 impl Fixture {
-    fn new(
+    async fn new(
         tools: Vec<ToolDefinition>,
         agent: Option<AgentConfiguration>,
         instructions: TurnInstructions,
     ) -> Self {
-        Self::with_policy(tools, agent, instructions, Default::default())
+        Self::with_policy(tools, agent, instructions, Default::default()).await
     }
 
-    fn with_policy(
+    async fn with_policy(
         tools: Vec<ToolDefinition>,
         agent: Option<AgentConfiguration>,
         instructions: TurnInstructions,
@@ -56,6 +56,7 @@ impl Fixture {
                     title: "benchmark".into(),
                 },
             )
+            .await
             .unwrap();
         let turn = controller
             .start_turn(
@@ -79,6 +80,7 @@ impl Fixture {
                     }],
                 },
             )
+            .await
             .unwrap();
         Self {
             controller,
@@ -87,7 +89,7 @@ impl Fixture {
             tools,
         }
     }
-    fn request(&self) -> ModelRequest {
+    async fn request(&self) -> ModelRequest {
         let ModelInvocationPreparation::Ready(invocation) = self
             .controller
             .prepare_model_invocation(
@@ -101,6 +103,7 @@ impl Fixture {
                     budget: ContextBudget::provider_managed(),
                 },
             )
+            .await
             .unwrap()
         else {
             panic!("benchmark context must fit")
@@ -109,9 +112,9 @@ impl Fixture {
     }
 }
 
-#[test]
+#[tokio::test]
 #[ignore = "offline tool schema allocation benchmark; run with --ignored --nocapture --test-threads=1"]
-fn tool_schema_copy_benchmark() {
+async fn tool_schema_copy_benchmark() {
     const SAMPLES: usize = 40;
     const STEPS: usize = 4;
     for (tool_count, schema_bytes) in [(16, 1024), (128, 1024), (128, 8192)] {
@@ -141,11 +144,12 @@ fn tool_schema_copy_benchmark() {
                 None,
                 ash_prompts::AGENT_INSTRUCTIONS.freeze(),
                 policy,
-            );
+            )
+            .await;
             let catalog = crate::ModelToolCatalogSnapshot::new(tools);
             // Mirrors execute_steps: retain the frozen catalog and the step's tool list
             // while preparing an invocation. Serialization is checked outside measurement.
-            let request = || {
+            let request = async || {
                 let tools = catalog.shared_definitions();
                 let ModelInvocationPreparation::Ready(invocation) = fixture
                     .controller
@@ -160,6 +164,7 @@ fn tool_schema_copy_benchmark() {
                             budget: ContextBudget::provider_managed(),
                         },
                     )
+                    .await
                     .unwrap()
                 else {
                     panic!("benchmark context must fit")
@@ -168,14 +173,14 @@ fn tool_schema_copy_benchmark() {
                 black_box(&tools);
                 result
             };
-            let expected = fixture.request();
-            assert_eq!(request(), expected);
+            let expected = fixture.request().await;
+            assert_eq!(request().await, expected);
             let request_json = serde_json::to_vec(&expected).unwrap();
             use sha2::Digest;
             let digest = format!("{:x}", sha2::Sha256::digest(&request_json));
             let run = || {
                 for _ in 0..STEPS {
-                    black_box(request());
+                    black_box(ash_async_utils::block_on(request()));
                 }
             };
             for _ in 0..10 {
@@ -206,9 +211,9 @@ fn tool_schema_copy_benchmark() {
     }
 }
 
-#[test]
+#[tokio::test]
 #[ignore = "offline instruction benchmark; run explicitly with --ignored --nocapture --test-threads=1"]
-fn instruction_benchmark_composition() {
+async fn instruction_benchmark_composition() {
     const SAMPLES: usize = 1000;
     for (tool_count, role_bytes) in [(16, 1024), (128, 1024), (512, 1024), (128, 8192)] {
         let tools = (0..tool_count).map(|index| ToolDefinition {
@@ -233,8 +238,9 @@ fn instruction_benchmark_composition() {
                 base_instructions: Some(base.clone()),
             }),
             base,
-        );
-        let expected = composed.request();
+        )
+        .await;
+        let expected = composed.request().await;
         // The host inserts the same permission prefix in both variants.
         let permission_prefix =
             ash_prompts::permissions_instructions(ash_protocol::ApprovalMode::default())
@@ -254,23 +260,24 @@ fn instruction_benchmark_composition() {
             tools,
             None,
             TurnInstructions::new("benchmark", "flat", "v1", flat_body).unwrap(),
-        );
+        )
+        .await;
         assert_eq!(
-            flat.request(),
+            flat.request().await,
             expected,
             "control must emit the exact same request"
         );
         let request_bytes = serde_json::to_vec(&expected).unwrap().len();
         for _ in 0..100 {
-            black_box(flat.request());
-            black_box(composed.request());
+            black_box(flat.request().await);
+            black_box(composed.request().await);
         }
         let mut times = [Vec::with_capacity(SAMPLES), Vec::with_capacity(SAMPLES)];
         for sample in 0..SAMPLES {
             for index in [sample % 2, 1 - sample % 2] {
                 let fixture = if index == 0 { &flat } else { &composed };
                 let started = Instant::now();
-                let request = black_box(fixture.request());
+                let request = black_box(fixture.request().await);
                 times[index].push(started.elapsed().as_nanos() as u64);
                 black_box(request);
             }
@@ -286,9 +293,9 @@ fn instruction_benchmark_composition() {
     }
 }
 
-#[test]
+#[tokio::test]
 #[ignore = "offline time-context assembly benchmark; no model or network calls"]
-fn time_context_benchmark() {
+async fn time_context_benchmark() {
     const SAMPLES: usize = 1000;
     const WARMUP: usize = 100;
     let environment = "<environment_context>\ncurrent_date: 2026-09-12\n</environment_context>";
@@ -300,8 +307,12 @@ fn time_context_benchmark() {
             parameters: serde_json::json!({"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}),
             strict: true,
         }).collect::<Vec<_>>();
-        let fixture = Fixture::new(tools, None, ash_prompts::AGENT_INSTRUCTIONS.freeze());
-        let snapshot = fixture.controller.read_thread(&fixture.thread).unwrap();
+        let fixture = Fixture::new(tools, None, ash_prompts::AGENT_INSTRUCTIONS.freeze()).await;
+        let snapshot = fixture
+            .controller
+            .read_thread(&fixture.thread)
+            .await
+            .unwrap();
         let instructions = vec![InstructionFragment::new(
             InstructionSource::new("benchmark", "stable-instructions", "v1"),
             InstructionPlacement::System,
@@ -372,6 +383,7 @@ fn time_context_benchmark() {
             fixture
                 .controller
                 .read_thread(&fixture.thread)
+                .await
                 .unwrap()
                 .sequence,
             snapshot.sequence

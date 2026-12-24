@@ -23,8 +23,8 @@ fn dir() -> TempDir {
     directory
 }
 
-#[test]
-fn incremental_symbol_generation_survives_closing_the_database() {
+#[tokio::test]
+async fn incremental_symbol_generation_survives_closing_the_database() {
     let dir = dir();
     let profile = tempfile::tempdir().unwrap();
     let state = StateRuntime::open(profile.path()).unwrap();
@@ -33,19 +33,22 @@ fn incremental_symbol_generation_survives_closing_the_database() {
     let codebase = Arc::new(
         store
             .open_codebase(root.clone(), CodebaseLimits::default())
+            .await
             .unwrap(),
     );
-    codebase.rebuild().unwrap();
+    codebase.rebuild().await.unwrap();
     let symbols = store
         .open_symbol_index(Arc::clone(&codebase), SymbolIndexLimits::default())
+        .await
         .unwrap();
-    symbols.reconcile().unwrap();
+    symbols.reconcile().await.unwrap();
     let path = dir.path().join("lib.rs");
     std::fs::write(&path, "pub fn persisted_after_delta() {}\n").unwrap();
     codebase
         .refresh_observed_paths(std::slice::from_ref(&path))
+        .await
         .unwrap();
-    symbols.reconcile().unwrap();
+    symbols.reconcile().await.unwrap();
     let snapshot = symbols.snapshot().unwrap();
     assert_eq!(snapshot.generation, 2);
     drop(symbols);
@@ -56,14 +59,16 @@ fn incremental_symbol_generation_survives_closing_the_database() {
     let codebase = Arc::new(
         reopened
             .open_codebase(root, CodebaseLimits::default())
+            .await
             .unwrap(),
     );
     let symbols = reopened
         .open_symbol_index(codebase, SymbolIndexLimits::default())
+        .await
         .unwrap();
     assert_eq!(symbols.snapshot().unwrap(), snapshot);
     assert!(matches!(
-        symbols.reconcile().unwrap(),
+        symbols.reconcile().await.unwrap(),
         SymbolIndexRefreshOutcome::NoChange
     ));
     assert_eq!(
@@ -82,8 +87,8 @@ fn incremental_symbol_generation_survives_closing_the_database() {
     );
 }
 
-#[test]
-fn one_database_reopens_source_symbol_and_vector_generations() {
+#[tokio::test]
+async fn one_database_reopens_source_symbol_and_vector_generations() {
     let dir = dir();
     let profile = tempfile::tempdir().expect("profile");
     let state = StateRuntime::open(profile.path()).expect("state");
@@ -93,24 +98,27 @@ fn one_database_reopens_source_symbol_and_vector_generations() {
     let codebase = Arc::new(
         store
             .open_codebase(root.clone(), CodebaseLimits::default())
+            .await
             .expect("codebase"),
     );
-    codebase.rebuild().expect("source generation");
+    codebase.rebuild().await.expect("source generation");
     let symbols = store
         .open_symbol_index(Arc::clone(&codebase), SymbolIndexLimits::default())
+        .await
         .expect("symbols");
     assert!(matches!(
-        symbols.reconcile().expect("symbol generation"),
+        symbols.reconcile().await.expect("symbol generation"),
         SymbolIndexRefreshOutcome::Published(_)
     ));
     let source_hit = codebase
         .search(&CodebaseQuery::new("persisted_codebase_symbol"))
+        .await
         .expect("source search")
         .pop()
         .expect("source hit");
     let model = EmbeddingIndexKey::new("store-test-v1").expect("model key");
     let vector = EmbeddingVector::new(vec![1.0, 0.0]).expect("embedding");
-    let vector_store = store.open_vector_store().expect("vector store");
+    let vector_store = store.open_vector_store().await.expect("vector store");
     vector_store
         .replace_generation(
             codebase.root_id(),
@@ -123,6 +131,7 @@ fn one_database_reopens_source_symbol_and_vector_generations() {
                 embedding: vector.clone(),
             }],
         )
+        .await
         .expect("vector generation");
     #[cfg(unix)]
     let database = store.database_path().expect("database").to_path_buf();
@@ -136,23 +145,26 @@ fn one_database_reopens_source_symbol_and_vector_generations() {
     let reopened = Arc::new(
         reopened_store
             .open_codebase(root, CodebaseLimits::default())
+            .await
             .expect("reopened Codebase"),
     );
-    assert_eq!(reopened.snapshot().expect("snapshot").generation, 1);
-    assert!(reopened.snapshot().unwrap().chunking_policy.is_some());
-    assert_eq!(reopened.reconcile().unwrap().generation, 1);
+    assert_eq!(reopened.snapshot().await.expect("snapshot").generation, 1);
+    assert!(reopened.snapshot().await.unwrap().chunking_policy.is_some());
+    assert_eq!(reopened.reconcile().await.unwrap().generation, 1);
     assert_eq!(
         reopened
             .search(&CodebaseQuery::new("persisted_codebase_symbol"))
+            .await
             .expect("source search")
             .len(),
         1
     );
     let reopened_symbols = reopened_store
         .open_symbol_index(Arc::clone(&reopened), SymbolIndexLimits::default())
+        .await
         .expect("reopened symbols");
     assert_eq!(
-        reopened_symbols.reconcile().expect("same generation"),
+        reopened_symbols.reconcile().await.expect("same generation"),
         SymbolIndexRefreshOutcome::NoChange
     );
     assert_eq!(
@@ -165,10 +177,12 @@ fn one_database_reopens_source_symbol_and_vector_generations() {
     );
     let reopened_vectors = reopened_store
         .open_vector_store()
+        .await
         .expect("reopened vectors");
     assert_eq!(
         reopened_vectors
             .published_generation(reopened.root_id(), &model)
+            .await
             .expect("vector generation"),
         Some(1)
     );
@@ -181,6 +195,7 @@ fn one_database_reopens_source_symbol_and_vector_generations() {
                 &vector,
                 NonZeroUsize::new(1).expect("limit"),
             )
+            .await
             .expect("vector search")[0]
             .chunk
             .reference

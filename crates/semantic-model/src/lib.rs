@@ -110,6 +110,15 @@ pub trait EmbeddingInvoker: Send + Sync {
     ///
     /// Implementations with cancellation-aware transports should override this method. The
     /// default preserves compatibility for local deterministic invokers.
+    fn embed_async<'a>(
+        &'a self,
+        request: &'a EmbeddingRequest,
+        cancellation: &'a CancellationToken,
+    ) -> std::pin::Pin<
+        Box<dyn Future<Output = Result<EmbeddingResponse, SemanticModelError>> + Send + 'a>,
+    > {
+        Box::pin(async move { self.embed_with_cancellation(request, cancellation) })
+    }
     fn embed_with_cancellation(
         &self,
         request: &EmbeddingRequest,
@@ -189,6 +198,15 @@ pub trait RerankInvoker: Send + Sync {
     fn rerank(&self, request: &RerankRequest) -> Result<RerankResponse, SemanticModelError>;
 
     /// Invokes the reranker while observing a caller-owned cancellation domain.
+    fn rerank_async<'a>(
+        &'a self,
+        request: &'a RerankRequest,
+        cancellation: &'a CancellationToken,
+    ) -> std::pin::Pin<
+        Box<dyn Future<Output = Result<RerankResponse, SemanticModelError>> + Send + 'a>,
+    > {
+        Box::pin(async move { self.rerank_with_cancellation(request, cancellation) })
+    }
     fn rerank_with_cancellation(
         &self,
         request: &RerankRequest,

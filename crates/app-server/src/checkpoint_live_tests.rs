@@ -62,8 +62,8 @@ impl core_api::ModelStreamSink for IgnoreCoreDeltas {
     }
 }
 
-#[test]
-fn manual_compaction_persists_before_restart_and_preserves_the_next_request() {
+#[tokio::test]
+async fn manual_compaction_persists_before_restart_and_preserves_the_next_request() {
     struct CompletionObserver(std::sync::mpsc::Sender<core_api::TurnExecutionFinished>);
     impl core_api::TurnExecutionObserver for CompletionObserver {
         fn will_execute(&self, _: &core_api::TurnExecutionStarted) -> Result<(), CoreError> {
@@ -104,7 +104,7 @@ fn manual_compaction_persists_before_restart_and_preserves_the_next_request() {
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("compaction.sqlite");
     let threads = Arc::new(ThreadController::with_store(Arc::new(
-        ash_state::SqliteThreadStore::open(&database).unwrap(),
+        ash_state::SqliteThreadStore::open(&database).await.unwrap(),
     )));
     let thread = threads
         .start_thread(
@@ -120,9 +120,10 @@ fn manual_compaction_persists_before_restart_and_preserves_the_next_request() {
                 title: "Release plan".into(),
             },
         )
+        .await
         .unwrap()
         .thread_id;
-    let start_turn = |threads: &ThreadController, key: &str, text: &str| {
+    let start_turn = async |threads: &ThreadController, key: &str, text: &str| {
         threads
             .start_turn(
                 &thread,
@@ -143,6 +144,7 @@ fn manual_compaction_persists_before_restart_and_preserves_the_next_request() {
                     input: vec![ash_protocol::UserInput::Text { text: text.into() }],
                 },
             )
+            .await
             .unwrap()
             .turn_id
     };
@@ -152,8 +154,8 @@ fn manual_compaction_persists_before_restart_and_preserves_the_next_request() {
     let executor = TurnExecutor::without_tools(threads.clone(), model.clone())
         .with_execution_observer(observer.clone());
     let execute =
-        |executor: &TurnExecutor, threads: &ThreadController, turn: &ash_protocol::TurnId| {
-            executor.start(&thread, turn).unwrap();
+        async |executor: &TurnExecutor, threads: &ThreadController, turn: &ash_protocol::TurnId| {
+            executor.start(&thread, turn).await.unwrap();
             let finished = finished_rx.recv_timeout(Duration::from_secs(10)).unwrap();
             assert_eq!(&finished.turn_id, turn);
             assert_eq!(
@@ -162,6 +164,7 @@ fn manual_compaction_persists_before_restart_and_preserves_the_next_request() {
                 "turn {turn}: {:?}",
                 threads
                     .read_thread(&thread)
+                    .await
                     .unwrap()
                     .turns
                     .last()
@@ -169,8 +172,8 @@ fn manual_compaction_persists_before_restart_and_preserves_the_next_request() {
                     .failure
             );
         };
-    let turn = start_turn(&threads, "plan-release", "Plan the release.");
-    execute(&executor, &threads, &turn);
+    let turn = start_turn(&threads, "plan-release", "Plan the release.").await;
+    execute(&executor, &threads, &turn).await;
     let compact = threads
         .start_context_compaction(
             &thread,
@@ -183,10 +186,11 @@ fn manual_compaction_persists_before_restart_and_preserves_the_next_request() {
                 retention_prompt: Some("Preserve the release ordering.".into()),
             },
         )
+        .await
         .unwrap()
         .turn_id;
-    execute(&executor, &threads, &compact);
-    let committed = threads.read_thread(&thread).unwrap();
+    execute(&executor, &threads, &compact).await;
+    let committed = threads.read_thread(&thread).await.unwrap();
     assert_eq!(committed.context_checkpoints.len(), 1);
     assert_eq!(
         committed.turns.last().unwrap().status,
@@ -196,25 +200,28 @@ fn manual_compaction_persists_before_restart_and_preserves_the_next_request() {
     drop(threads);
 
     // Reopen the database before any subsequent turn can regenerate context state.
-    let store = ash_state::SqliteThreadStore::open(&database).unwrap();
-    let events = thread_store::ThreadStore::load(&store, &thread).unwrap();
+    let store = ash_state::SqliteThreadStore::open(&database).await.unwrap();
+    let events = thread_store::ThreadStore::load(&store, &thread)
+        .await
+        .unwrap();
     assert!(events.iter().any(|record| matches!(
         &record.event,
         ash_protocol::ThreadEvent::ContextCheckpointCommitted { checkpoint, .. }
             if checkpoint == &committed.context_checkpoints[0]
     )));
     let threads = Arc::new(ThreadController::with_store(Arc::new(store)));
-    let recovered = threads.read_thread(&thread).unwrap();
+    let recovered = threads.read_thread(&thread).await.unwrap();
     assert_eq!(recovered.context_checkpoints, committed.context_checkpoints);
     assert_eq!(recovered.sequence, committed.sequence);
     let turn = start_turn(
         &threads,
         "continue-release",
         "Continue with the first step.",
-    );
+    )
+    .await;
     let executor = TurnExecutor::without_tools(threads.clone(), model.clone())
         .with_execution_observer(observer);
-    execute(&executor, &threads, &turn);
+    execute(&executor, &threads, &turn).await;
     let requests = model.0.lock().unwrap();
     assert_eq!(requests.len(), 3);
     let before = serde_json::to_string(&requests[0].input).unwrap();
@@ -242,6 +249,7 @@ fn manual_compaction_persists_before_restart_and_preserves_the_next_request() {
     assert_eq!(
         threads
             .read_thread(&thread)
+            .await
             .unwrap()
             .context_checkpoints
             .len(),
@@ -450,7 +458,7 @@ fn model_ref() -> ModelRef {
     }
 }
 
-fn run(
+async fn run(
     threads: &ThreadController,
     executor: &TurnExecutor,
     thread: &ThreadId,
@@ -483,11 +491,12 @@ fn run(
                 input: vec![ash_protocol::UserInput::Text { text: prompt }],
             },
         )
+        .await
         .unwrap();
-    executor.start(thread, &turn.turn_id).unwrap();
+    executor.start(thread, &turn.turn_id).await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(90);
     loop {
-        let snapshot = threads.read_thread(thread).unwrap();
+        let snapshot = threads.read_thread(thread).await.unwrap();
         let current = snapshot
             .turns
             .iter()
@@ -518,6 +527,7 @@ fn run(
                         turn_id: turn.turn_id.clone(),
                     },
                 )
+                .await
                 .unwrap();
             panic!("Luna case {label} timed out");
         }
@@ -525,10 +535,10 @@ fn run(
     }
 }
 
-#[test]
+#[tokio::test]
 #[ignore = "Live Luna / low only; three synthetic requests and a complete local runtime reopen"]
-fn luna_cache_and_routing_identity_survive_same_thread_restart() {
-    let exchanges = observe_luna_usage_after_same_thread_restart();
+async fn luna_cache_and_routing_identity_survive_same_thread_restart() {
+    let exchanges = observe_luna_usage_after_same_thread_restart().await;
     assert!(
         exchanges[1..].iter().all(|exchange| exchange
             .usage
@@ -538,13 +548,13 @@ fn luna_cache_and_routing_identity_survive_same_thread_restart() {
     );
 }
 
-#[test]
+#[tokio::test]
 #[ignore = "Live Luna / low only; three synthetic requests compare wire usage with persisted totals"]
-fn luna_usage_matches_wire_and_persisted_totals_after_restart() {
-    observe_luna_usage_after_same_thread_restart();
+async fn luna_usage_matches_wire_and_persisted_totals_after_restart() {
+    observe_luna_usage_after_same_thread_restart().await;
 }
 
-fn observe_luna_usage_after_same_thread_restart() -> Vec<Exchange> {
+async fn observe_luna_usage_after_same_thread_restart() -> Vec<Exchange> {
     let home = ash_chatgpt::codex_home().unwrap();
     let fingerprint = auth_fingerprint(&home);
     let identities = Arc::new(Mutex::new(Vec::new()));
@@ -586,12 +596,12 @@ fn observe_luna_usage_after_same_thread_restart() -> Vec<Exchange> {
     };
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("history.sqlite");
-    let open_threads = || {
+    let open_threads = async || {
         Arc::new(ThreadController::with_store(Arc::new(
-            ash_state::SqliteThreadStore::open(&database).unwrap(),
+            ash_state::SqliteThreadStore::open(&database).await.unwrap(),
         )))
     };
-    let threads = open_threads();
+    let threads = open_threads().await;
     let luna = build_model();
     let executor = TurnExecutor::without_tools(threads.clone(), luna.clone());
     let nonce = std::time::SystemTime::now()
@@ -612,6 +622,7 @@ fn observe_luna_usage_after_same_thread_restart() -> Vec<Exchange> {
                 title: "Synthetic same-thread cache resume".into(),
             },
         )
+        .await
         .unwrap();
     let corpus = (0..400).map(|index| format!("Record {index:03}: the copper archive stores a green tile, two paper maps, and a numbered wooden box.\n")).collect::<String>();
     run(
@@ -620,22 +631,24 @@ fn observe_luna_usage_after_same_thread_restart() -> Vec<Exchange> {
         &root.thread_id,
         "seed",
         format!("Fixture {nonce}. Read this synthetic reference and reply ACK.\n{corpus}"),
-    );
+    )
+    .await;
     let continued = run(
         &threads,
         &executor,
         &root.thread_id,
         "continue",
         "Continue this conversation; reply ACK.".into(),
-    );
+    )
+    .await;
     let mut exchanges = std::mem::take(&mut *luna.exchanges.lock().unwrap());
     // Discard model/auth/HTTP state as well as the loaded history. Only SQLite and observations
     // cross this boundary, so a hit after reopening cannot rely on a retained model connection.
     drop(executor);
     drop(threads);
     drop(luna);
-    let threads = open_threads();
-    let restored = threads.read_thread(&root.thread_id).unwrap();
+    let threads = open_threads().await;
+    let restored = threads.read_thread(&root.thread_id).await.unwrap();
     assert_eq!(restored.thread_id, root.thread_id);
     assert_eq!(restored.session_id, root.session_id);
     assert_eq!(restored.items, continued.items);
@@ -648,14 +661,16 @@ fn observe_luna_usage_after_same_thread_restart() -> Vec<Exchange> {
         &root.thread_id,
         "resume",
         "Resume this conversation after reopening history; reply ACK.".into(),
-    );
+    )
+    .await;
     exchanges.append(&mut luna.exchanges.lock().unwrap());
     assert!(
         fingerprint == auth_fingerprint(&home),
         "Codex credentials must remain unchanged"
     );
-    let store = ash_state::SqliteThreadStore::open(&database).unwrap();
+    let store = ash_state::SqliteThreadStore::open(&database).await.unwrap();
     let records = thread_store::ThreadStore::load(&store, &root.thread_id)
+        .await
         .unwrap()
         .into_iter()
         .filter_map(|event| match event.event {
@@ -764,9 +779,9 @@ fn observe_luna_usage_after_same_thread_restart() -> Vec<Exchange> {
     exchanges
 }
 
-#[test]
+#[tokio::test]
 #[ignore = "Live Luna / low only; six synthetic requests using read-only Codex credentials"]
-fn luna_cache_survives_fork_and_message_restore_after_restart() {
+async fn luna_cache_survives_fork_and_message_restore_after_restart() {
     let home = ash_chatgpt::codex_home().unwrap();
     let fingerprint = auth_fingerprint(&home);
     let secrets = Arc::new(ash_secrets::MemorySecretStore::default());
@@ -793,7 +808,7 @@ fn luna_cache_survives_fork_and_message_restore_after_restart() {
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("history.sqlite");
     let threads = Arc::new(ThreadController::with_store(Arc::new(
-        ash_state::SqliteThreadStore::open(&database).unwrap(),
+        ash_state::SqliteThreadStore::open(&database).await.unwrap(),
     )));
     let executor = TurnExecutor::without_tools(threads.clone(), luna.clone());
     let nonce = std::time::SystemTime::now()
@@ -814,6 +829,7 @@ fn luna_cache_survives_fork_and_message_restore_after_restart() {
                 title: "Synthetic Luna cache test".into(),
             },
         )
+        .await
         .unwrap();
     let corpus = (0..640).map(|index| format!("Record {index:03}: the copper archive stores a green tile, two paper maps, and a numbered wooden box.\n")).collect::<String>();
     let seed = run(
@@ -822,9 +838,11 @@ fn luna_cache_survives_fork_and_message_restore_after_restart() {
         &root.thread_id,
         "seed",
         format!("Fixture {nonce}. Read this synthetic reference and reply ACK.\n{corpus}"),
-    );
+    )
+    .await;
     let point = threads
         .message_checkpoints(&root.thread_id)
+        .await
         .unwrap()
         .pop()
         .unwrap();
@@ -837,6 +855,7 @@ fn luna_cache_survives_fork_and_message_restore_after_restart() {
                 title: "Fork".into(),
             },
         )
+        .await
         .unwrap();
     assert_eq!(fork.items, seed.items);
     run(
@@ -845,18 +864,20 @@ fn luna_cache_survives_fork_and_message_restore_after_restart() {
         &root.thread_id,
         "parent",
         "Parent continuation; reply ACK.".into(),
-    );
+    )
+    .await;
     run(
         &threads,
         &executor,
         &fork.thread_id,
         "fork",
         "Fork continuation; reply ACK.".into(),
-    );
+    )
+    .await;
     drop(executor);
     drop(threads);
     let threads = Arc::new(ThreadController::with_store(Arc::new(
-        ash_state::SqliteThreadStore::open(&database).unwrap(),
+        ash_state::SqliteThreadStore::open(&database).await.unwrap(),
     )));
     let executor = TurnExecutor::without_tools(threads.clone(), luna.clone());
     for (label, boundary) in [
@@ -874,6 +895,7 @@ fn luna_cache_survives_fork_and_message_restore_after_restart() {
                     title: label.into(),
                 },
             )
+            .await
             .unwrap();
         assert_eq!(restored.agent_id, root.agent_id);
         assert_eq!(restored.session_id, root.session_id);
@@ -891,7 +913,8 @@ fn luna_cache_survives_fork_and_message_restore_after_restart() {
             &restored.thread_id,
             label,
             format!("{label} continuation; reply ACK."),
-        );
+        )
+        .await;
     }
     let identical = luna.exchanges.lock().unwrap()[0].request.clone();
     luna.invoke(

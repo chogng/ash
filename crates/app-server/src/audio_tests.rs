@@ -1,7 +1,7 @@
 use super::*;
 
-#[test]
-fn uploaded_audio_reaches_the_model_and_history_keeps_only_the_reference() {
+#[tokio::test]
+async fn uploaded_audio_reaches_the_model_and_history_keeps_only_the_reference() {
     let model = Arc::new(RecordingModel::default());
     let server = server_with_model(model.clone());
     let mut connection = server.connection();
@@ -59,10 +59,11 @@ fn uploaded_audio_reaches_the_model_and_history_keeps_only_the_reference() {
         }),
     );
     assert!(response.get("error").is_none(), "{response}");
-    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     let snapshot = server
         .threads()
         .read_thread(&ash_protocol::ThreadId::new(thread_id).unwrap())
+        .await
         .unwrap();
     let durable = snapshot
         .items

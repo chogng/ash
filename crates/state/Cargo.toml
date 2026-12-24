@@ -11,20 +11,23 @@ name = "ash_state"
 path = "src/lib.rs"
 
 [dependencies]
-ash-sqlite = { workspace = true }
+async-trait.workspace = true
+futures-lite.workspace = true
+sqlx = { workspace = true, features = ["sqlite-bundled", "runtime-tokio"] }
+async-lock = { workspace = true }
+ash-sqlite.workspace = true
 assets = { workspace = true }
 attachment-store = { workspace = true }
 getrandom = { workspace = true }
 sha2 = { workspace = true }
 tempfile = { workspace = true }
-async-utils = { package = "ash-async-utils", path = "../async-utils" }
+async-utils = { package = "ash-async-utils", path = "../async-utils", features = ["wait"] }
 agent-graph-store = { workspace = true }
 message-history = { workspace = true }
 memories = { workspace = true }
 guardian-environment = { workspace = true }
 github = { workspace = true }
 fs2 = { workspace = true }
-rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 ash-history = { workspace = true }
@@ -38,12 +41,11 @@ ash-utils-path = { workspace = true }
 ash-file-access = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
 ash-git = { workspace = true }
 tempfile = { workspace = true }
 image = { workspace = true, features = ["jpeg", "webp"] }
 core-api = { workspace = true }
-rusqlite = { workspace = true, features = ["hooks"] }
 ash-core = { workspace = true }
 [lints]
 workspace = true

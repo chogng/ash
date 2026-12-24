@@ -70,7 +70,7 @@ pub struct Receipt {
 }
 
 impl Runtime<'_> {
-    pub fn execute(
+    pub async fn execute(
         &self,
         root: &ThreadId,
         command: Command,
@@ -82,43 +82,47 @@ impl Runtime<'_> {
             request,
             None,
             None,
-            |thread, request, routing| {
+            async |thread, request, routing| {
                 self.threads
                     .start_turn_with_model_routing(thread, request, None, routing)
+                    .await
             },
         )
+        .await
     }
 
     /// Binds the root's product execution context before creating or dispatching children.
-    pub fn execute_with_turn_submission(
+    pub async fn execute_with_turn_submission(
         &self,
         root: &ThreadId,
         command: Command,
         request: StartTurnRequest,
         model_routing: Option<protocol::TurnModelRouting>,
         precondition: Option<ash_core::ThreadEventPrecondition>,
-        submit: impl FnOnce(
+        submit: impl AsyncFnOnce(
             &ThreadId,
             StartTurnRequest,
             Option<protocol::TurnModelRouting>,
         ) -> Result<ash_core::StartTurnResult, CoreError>,
     ) -> Result<Receipt, CoreError> {
-        let plan =
-            self.prepare_with_model_routing(root, command, request, model_routing, precondition)?;
-        self.finish(root, plan, submit)
+        let plan = self
+            .prepare_with_model_routing(root, command, request, model_routing, precondition)
+            .await?;
+        self.finish(root, plan, submit).await
     }
 
     #[cfg(test)]
-    fn prepare(
+    async fn prepare(
         &self,
         root: &ThreadId,
         command: Command,
         request: StartTurnRequest,
     ) -> Result<Plan, CoreError> {
         self.prepare_with_model_routing(root, command, request, None, None)
+            .await
     }
 
-    fn prepare_with_model_routing(
+    async fn prepare_with_model_routing(
         &self,
         root: &ThreadId,
         command: Command,
@@ -126,7 +130,7 @@ impl Runtime<'_> {
         model_routing: Option<protocol::TurnModelRouting>,
         precondition: Option<ash_core::ThreadEventPrecondition>,
     ) -> Result<Plan, CoreError> {
-        let parent = self.threads.read_thread(root)?;
+        let parent = self.threads.read_thread(root).await?;
         if parent.agent_context_seed.is_some() {
             return Err(invalid("Workflow commands require the root Agent"));
         }
@@ -138,29 +142,33 @@ impl Runtime<'_> {
             model_routing.is_some(),
         )?;
         let command_id = request.command_id.clone();
-        let plan = self.store.commit(
-            &parent.session_id,
-            root,
-            &command_id,
-            &request_key,
-            |previous| {
-                self.plan(
-                    &parent,
-                    &command,
-                    request,
-                    model_routing,
-                    precondition.clone(),
-                    previous,
-                )
-            },
-        )?;
+        let plan = self
+            .store
+            .commit(
+                &parent.session_id,
+                root,
+                &command_id,
+                &request_key,
+                async |previous| {
+                    self.plan(
+                        &parent,
+                        &command,
+                        request,
+                        model_routing,
+                        precondition.clone(),
+                        previous,
+                    )
+                    .await
+                },
+            )
+            .await?;
         if plan.submission.precondition != precondition {
             return Err(CoreError::CommandConflict);
         }
         Ok(plan)
     }
 
-    fn plan(
+    async fn plan(
         &self,
         parent: &ash_core::ThreadSnapshot,
         command: &Command,
@@ -182,7 +190,7 @@ impl Runtime<'_> {
             ));
         }
         if let Some(work) = &mut previous {
-            self.collect(&parent.thread_id, work)?;
+            self.collect(&parent.thread_id, work).await?;
         }
         let work = match (&command.action, previous) {
             (Action::Start(task), previous) => {
@@ -277,22 +285,25 @@ impl Runtime<'_> {
     }
 
     /// Replays committed workflow actions through the host's admission authority.
-    pub fn recover(
+    pub async fn recover(
         &self,
-        mut submit: impl FnMut(
+        mut submit: impl AsyncFnMut(
             &ThreadId,
             StartTurnRequest,
             Option<protocol::TurnModelRouting>,
             Option<&ash_core::ThreadEventPrecondition>,
         ) -> Result<ash_core::StartTurnResult, CoreError>,
     ) -> Result<usize, CoreError> {
-        let pending = self.store.pending()?;
+        let pending = self.store.pending().await?;
         let count = pending.len();
         for (root, plan) in pending {
             let precondition = plan.submission.precondition.clone();
-            match self.finish(&root, plan, |thread, request, routing| {
-                submit(thread, request, routing, precondition.as_ref())
-            }) {
+            match self
+                .finish(&root, plan, async |thread, request, routing| {
+                    submit(thread, request, routing, precondition.as_ref()).await
+                })
+                .await
+            {
                 Ok(_)
                 | Err(CoreError::ThreadStore(ash_core::ThreadStoreError::AuthorizationRevoked)) => {
                 }
@@ -302,11 +313,11 @@ impl Runtime<'_> {
         Ok(count)
     }
 
-    fn finish(
+    async fn finish(
         &self,
         root: &ThreadId,
         mut plan: Plan,
-        submit: impl FnOnce(
+        submit: impl AsyncFnOnce(
             &ThreadId,
             StartTurnRequest,
             Option<protocol::TurnModelRouting>,
@@ -317,7 +328,9 @@ impl Runtime<'_> {
                 root,
                 plan.submission.request(),
                 plan.submission.model_routing(),
-            ) {
+            )
+            .await
+            {
                 Ok(started) => started,
                 Err(error) => {
                     if matches!(
@@ -331,7 +344,7 @@ impl Runtime<'_> {
                                 ash_core::ThreadStoreError::AuthorizationRevoked
                             )
                     ) {
-                        self.store.abort(root, &plan.submission.command_id)?;
+                        self.store.abort(root, &plan.submission.command_id).await?;
                     }
                     return Err(error);
                 }
@@ -343,11 +356,11 @@ impl Runtime<'_> {
                     attempt.parent_turn = Some(started.turn_id);
                 }
             }
-            let session = self.threads.read_thread(root)?.session_id;
-            self.store.activate(&session, root, &plan)?;
+            let session = self.threads.read_thread(root).await?.session_id;
+            self.store.activate(&session, root, &plan).await?;
         }
         let turn_id = plan.turn.as_ref().expect("activated workflow command");
-        let parent = self.threads.read_thread(root)?;
+        let parent = self.threads.read_thread(root).await?;
         let turn = parent
             .turns
             .iter()
@@ -356,9 +369,9 @@ impl Runtime<'_> {
         for delegation in &plan.transition.cancel {
             if parent.delegations.contains_key(delegation) {
                 if let Some(child) = parent.delegations[delegation].child_thread_id.as_ref() {
-                    self.agents.cancel_descendants(child)?;
+                    self.agents.cancel_descendants(child).await?;
                 }
-                self.agents.cancel_delegation(root, delegation)?;
+                self.agents.cancel_delegation(root, delegation).await?;
             }
         }
         let mut child = None;
@@ -367,46 +380,55 @@ impl Runtime<'_> {
             let attempt = &plan.transition.work.attempts[revision as usize - 1];
             // Resume the immutable Core seed, never reselect a role or regenerate task context.
             let spawned = if parent.delegations.contains_key(&attempt.delegation) {
-                Some(self.agents.resume_delegation(root, &attempt.delegation)?)
+                Some(
+                    self.agents
+                        .resume_delegation(root, &attempt.delegation)
+                        .await?,
+                )
             } else if matches!(turn.status, TurnStatus::Created | TurnStatus::Running) {
                 let agent = plan.agent.as_ref().expect("launch plans freeze an Agent");
                 let context = plan.transition.work.context(attempt)?;
                 let digest = format!("sha256:{:x}", Sha256::digest(context.as_bytes()));
-                let spawned = self.agents.spawn(SpawnAgentRequest {
-                    agent_id: None,
-                    delegation_id: attempt.delegation.clone(),
-                    session_id: parent.session_id.clone(),
-                    parent_thread_id: root.clone(),
-                    parent_turn_id: attempt.parent_turn.clone().expect("activated Team launch"),
-                    task: DelegatedTask {
-                        title: format!("{COORDINATOR} · {revision}"),
-                        instructions: format!("Fixed workflow context ({digest}):\n{context}"),
-                    },
-                    role: agent.role.clone(),
-                    base_instructions: agent
-                        .base_instructions
-                        .clone()
-                        .expect("workflow base instructions"),
-                    inheritance: AgentContextMode::ForkedPrefix {
-                        selection: protocol::ForkedAgentContext::Full,
-                    },
-                    policy_ceiling: DelegatedPolicyCeiling {
-                        policy_revision: turn.policy_revision.clone(),
-                    },
-                    capability_scope: agent.capability_scope.clone(),
-                });
+                let spawned = self
+                    .agents
+                    .spawn(SpawnAgentRequest {
+                        agent_id: None,
+                        delegation_id: attempt.delegation.clone(),
+                        session_id: parent.session_id.clone(),
+                        parent_thread_id: root.clone(),
+                        parent_turn_id: attempt.parent_turn.clone().expect("activated Team launch"),
+                        task: DelegatedTask {
+                            title: format!("{COORDINATOR} · {revision}"),
+                            instructions: format!("Fixed workflow context ({digest}):\n{context}"),
+                        },
+                        role: agent.role.clone(),
+                        base_instructions: agent
+                            .base_instructions
+                            .clone()
+                            .expect("workflow base instructions"),
+                        inheritance: AgentContextMode::ForkedPrefix {
+                            selection: protocol::ForkedAgentContext::Full,
+                        },
+                        policy_ceiling: DelegatedPolicyCeiling {
+                            policy_revision: turn.policy_revision.clone(),
+                        },
+                        capability_scope: agent.capability_scope.clone(),
+                    })
+                    .await;
                 match spawned {
                     Ok(spawned) => Some(spawned),
                     Err(error)
                         if matches!(error, CoreError::InvalidInput(_) | CoreError::Policy(_))
                             && !self
                                 .threads
-                                .read_thread(root)?
+                                .read_thread(root)
+                                .await?
                                 .delegations
                                 .contains_key(&attempt.delegation) =>
                     {
-                        self.record_failure(root, &mut plan, error.to_string())?;
-                        return self.complete_command(root, &plan, None);
+                        self.record_failure(root, &mut plan, error.to_string())
+                            .await?;
+                        return self.complete_command(root, &plan, None).await;
                     }
                     Err(error) => return Err(error),
                 }
@@ -414,7 +436,7 @@ impl Runtime<'_> {
                 None
             };
             if let Some(spawned) = spawned {
-                let snapshot = self.threads.read_thread(&spawned.child_thread_id)?;
+                let snapshot = self.threads.read_thread(&spawned.child_thread_id).await?;
                 if snapshot.turns.iter().any(|turn| {
                     turn.turn_id == spawned.child_turn_id && turn.status == TurnStatus::Running
                 }) {
@@ -424,24 +446,27 @@ impl Runtime<'_> {
             }
         }
         if let Some((thread, turn)) = dispatch {
-            if let Err(error) = self.backend.start(&thread, &turn) {
-                let snapshot = self.threads.read_thread(&thread)?;
+            if let Err(error) = self.backend.start(&thread, &turn).await {
+                let snapshot = self.threads.read_thread(&thread).await?;
                 if snapshot.turns.iter().any(|candidate| {
                     candidate.turn_id == turn && candidate.status == TurnStatus::Running
                 }) {
-                    self.threads.fail_turn(
-                        &thread,
-                        &turn,
-                        protocol::StableTurnError::model_invocation_failed(),
-                    )?;
+                    self.threads
+                        .fail_turn(
+                            &thread,
+                            &turn,
+                            protocol::StableTurnError::model_invocation_failed(),
+                        )
+                        .await?;
                 }
-                self.record_failure(root, &mut plan, error.to_string())?;
+                self.record_failure(root, &mut plan, error.to_string())
+                    .await?;
             }
         }
-        self.complete_command(root, &plan, child)
+        self.complete_command(root, &plan, child).await
     }
 
-    fn record_failure(
+    async fn record_failure(
         &self,
         root: &ThreadId,
         plan: &mut Plan,
@@ -453,17 +478,22 @@ impl Runtime<'_> {
             content: message,
         });
         self.store
-            .activate(&self.threads.read_thread(root)?.session_id, root, plan)
+            .activate(
+                &self.threads.read_thread(root).await?.session_id,
+                root,
+                plan,
+            )
+            .await
     }
 
-    fn complete_command(
+    async fn complete_command(
         &self,
         root: &ThreadId,
         plan: &Plan,
         child: Option<ThreadId>,
     ) -> Result<Receipt, CoreError> {
         let turn_id = plan.turn.as_ref().expect("activated workflow command");
-        let parent = self.threads.read_thread(root)?;
+        let parent = self.threads.read_thread(root).await?;
         let turn = parent
             .turns
             .iter()
@@ -476,13 +506,14 @@ impl Runtime<'_> {
                     turn_id,
                     ItemId::new(format!("workflow:{turn_id}")).map_err(store::journal)?,
                     plan.transition.work.render(),
-                )?
+                )
+                .await?
                 .sequence
         } else {
             parent.sequence
         };
         let sequence = plan.response_sequence.unwrap_or(sequence);
-        self.store.finish(root, turn_id, sequence)?;
+        self.store.finish(root, turn_id, sequence).await?;
         Ok(Receipt {
             turn_id: turn_id.clone(),
             sequence,
@@ -490,11 +521,11 @@ impl Runtime<'_> {
         })
     }
 
-    fn collect(&self, root: &ThreadId, work: &mut Work) -> Result<(), CoreError> {
+    async fn collect(&self, root: &ThreadId, work: &mut Work) -> Result<(), CoreError> {
         if work.status != Status::Active {
             return Ok(());
         }
-        let parent = self.threads.read_thread(root)?;
+        let parent = self.threads.read_thread(root).await?;
         let Some(attempt) = work.attempts.last_mut() else {
             return Ok(());
         };
@@ -516,8 +547,8 @@ impl Runtime<'_> {
             }
             return Ok(());
         };
-        let child = self.threads.read_thread(child_id)?;
-        if !self.tree_finished(&child)? {
+        let child = self.threads.read_thread(child_id).await?;
+        if !self.tree_finished(&child).await? {
             return Ok(());
         }
         let latest = child
@@ -552,7 +583,7 @@ impl Runtime<'_> {
         Ok(())
     }
 
-    fn tree_finished(&self, thread: &ash_core::ThreadSnapshot) -> Result<bool, CoreError> {
+    async fn tree_finished(&self, thread: &ash_core::ThreadSnapshot) -> Result<bool, CoreError> {
         if thread.turns.iter().any(|turn| {
             !matches!(
                 turn.status,
@@ -565,7 +596,7 @@ impl Runtime<'_> {
             let Some(child) = &delegation.child_thread_id else {
                 return Ok(false);
             };
-            if !self.tree_finished(&self.threads.read_thread(child)?)? {
+            if !Box::pin(self.tree_finished(&self.threads.read_thread(child).await?)).await? {
                 return Ok(false);
             }
         }

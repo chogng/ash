@@ -11,14 +11,12 @@ use ash_protocol::ThreadItem;
 use ash_thread_store::ThreadStore;
 use ash_thread_store::ThreadStoreError;
 use attachment_store::AttachmentStore;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::TransactionBehavior;
-use rusqlite::params;
 use serde::Deserialize;
 use serde::Serialize;
 use sha2::Digest;
 use sha2::Sha256;
+use sqlx::Connection;
+use sqlx::Row;
 use std::io::Read;
 use std::io::Write;
 
@@ -93,15 +91,32 @@ enum Cell {
 }
 
 impl Cell {
-    fn sql(self) -> rusqlite::types::Value {
-        match self {
-            Self::Integer(value) => value.into(),
-            Self::Text(value) => value.into(),
-            Self::Null => rusqlite::types::Value::Null,
+    fn read(row: &sqlx::sqlite::SqliteRow, index: usize) -> Result<Self, ThreadStoreError> {
+        use sqlx::{TypeInfo, ValueRef};
+        let value = row.try_get_raw(index).map_err(error)?;
+        if value.is_null() {
+            return Ok(Self::Null);
+        }
+        match value.type_info().name() {
+            "INTEGER" => row.try_get(index).map(Self::Integer).map_err(error),
+            "TEXT" => row.try_get(index).map(Self::Text).map_err(error),
+            _ => Err(error("unsupported history cell")),
         }
     }
+    fn arguments(values: Vec<Self>) -> Result<sqlx::sqlite::SqliteArguments, ThreadStoreError> {
+        use sqlx::Arguments;
+        let mut args = sqlx::sqlite::SqliteArguments::default();
+        for value in values {
+            match value {
+                Self::Integer(v) => args.add(v),
+                Self::Text(v) => args.add(v),
+                Self::Null => args.add(None::<String>),
+            }
+            .map_err(error)?;
+        }
+        Ok(args)
+    }
 }
-
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum Frame {
@@ -132,19 +147,20 @@ pub struct HistoryImport {
     pub threads: usize,
 }
 
-pub(super) fn create_schema(connection: &Connection) -> Result<(), String> {
-    connection
-        .execute_batch(include_str!(
-            "../../migrations/event-store/legacy/0014_history_ownership.sql"
-        ))
-        .map_err(|error| error.to_string())?;
+pub(super) async fn create_schema(connection: &mut sqlx::SqliteConnection) -> Result<(), String> {
+    sqlx::raw_sql(include_str!(
+        "../../migrations/event-store/legacy/0014_history_ownership.sql"
+    ))
+    .execute(&mut *connection)
+    .await
+    .map(|_| ())
+    .map_err(|error| error.to_string())?;
     let mut random = [0_u8; 32];
     getrandom::getrandom(&mut random).map_err(|error| error.to_string())?;
-    connection
-        .execute(
-            "INSERT OR IGNORE INTO history_ownership VALUES (1, ?1, NULL)",
-            [ContentDigest::sha256(&random).as_str()],
-        )
+    sqlx::query("INSERT OR IGNORE INTO history_ownership VALUES (1, ?1, NULL)")
+        .bind(ContentDigest::sha256(&random).as_str())
+        .execute(&mut *connection)
+        .await
         .map_err(|error| error.to_string())?;
     for (table, _) in TABLES
         .iter()
@@ -154,11 +170,11 @@ pub(super) fn create_schema(connection: &Connection) -> Result<(), String> {
         .chain([("remote_history_bindings", "")])
     {
         for operation in ["INSERT", "UPDATE", "DELETE"] {
-            connection.execute_batch(&format!(
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
                 "CREATE TRIGGER IF NOT EXISTS history_frozen_{table}_{operation} BEFORE {operation} ON {table}
                  WHEN (SELECT receiver FROM history_ownership WHERE singleton = 1) IS NOT NULL
                  BEGIN SELECT RAISE(ABORT, 'history ownership transferred'); END;"
-            )).map_err(|error| error.to_string())?;
+            ))).execute(&mut *connection).await.map(|_|()).map_err(|error| error.to_string())?;
         }
     }
     Ok(())
@@ -167,117 +183,131 @@ pub(super) fn create_schema(connection: &Connection) -> Result<(), String> {
 impl SqliteThreadStore {
     /// Hosts whose complete profile history has moved here no longer participate in remote
     /// Agent catalog discovery. Their runtime catalog remains available for execution services.
-    pub fn imported_history_hosts(&self) -> Result<Vec<String>, ThreadStoreError> {
-        let connection = self.connection()?;
-        let mut statement = connection
-            .prepare("SELECT DISTINCT host FROM history_imports ORDER BY host")
-            .map_err(error)?;
-        statement
-            .query_map([], |row| row.get(0))
+    pub async fn imported_history_hosts(&self) -> Result<Vec<String>, ThreadStoreError> {
+        let mut connection = self.connection.lock().await;
+
+        sqlx::query("SELECT DISTINCT host FROM history_imports ORDER BY host")
+            .fetch_all(&mut *connection)
+            .await
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+            })
             .map_err(error)?
             .collect::<Result<_, _>>()
             .map_err(error)
     }
     /// Host commands stop the profile backend before binding, so no cached Thread can continue
     /// with its previous authority. A committed binding cannot silently move to another root.
-    pub fn bind_imported_session(
+    pub async fn bind_imported_session(
         &self,
         session: &ash_protocol::SessionId,
         root: &str,
     ) -> Result<(), ThreadStoreError> {
         validate_root(root)?;
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(error)?;
-        let count: i64 = transaction.query_row("SELECT COUNT(*) FROM remote_history_bindings AS bindings JOIN thread_catalog AS catalog USING(thread_id) WHERE catalog.session_id = ?1", [session.as_str()], |row| row.get(0)).map_err(error)?;
+        let count: i64 = sqlx::query(
+                "SELECT COUNT(*) FROM remote_history_bindings AS bindings JOIN thread_catalog AS catalog USING(thread_id) WHERE catalog.session_id = ?1",
+            ).bind(session.as_str()).try_map(|row:sqlx::sqlite::SqliteRow| row.try_get(0)).fetch_one(&mut *transaction).await.map_err(error)?;
         if count == 0 {
             return Err(error("Session is not imported remote history"));
         }
-        let conflicting: bool = transaction.query_row("SELECT EXISTS(SELECT 1 FROM remote_history_bindings AS bindings JOIN thread_catalog AS catalog USING(thread_id) WHERE catalog.session_id = ?1 AND bindings.root IS NOT NULL AND bindings.root != ?2)", params![session.as_str(), root], |row| row.get(0)).map_err(error)?;
+        let conflicting: bool = sqlx::query(
+                "SELECT EXISTS(SELECT 1 FROM remote_history_bindings AS bindings JOIN thread_catalog AS catalog USING(thread_id) WHERE catalog.session_id = ?1 AND bindings.root IS NOT NULL AND bindings.root != ?2)",
+            ).bind(session.as_str()).bind(&root).try_map(|row:sqlx::sqlite::SqliteRow| row.try_get(0)).fetch_one(&mut *transaction).await.map_err(error)?;
         if conflicting {
             return Err(error("Session already has a different execution directory"));
         }
-        transaction.execute("UPDATE remote_history_bindings SET root = ?2 WHERE thread_id IN (SELECT thread_id FROM thread_catalog WHERE session_id = ?1) AND root IS NULL", params![session.as_str(), root]).map_err(error)?;
-        transaction.commit().map_err(error)
+        sqlx::query(
+                "UPDATE remote_history_bindings SET root = ?2 WHERE thread_id IN (SELECT thread_id FROM thread_catalog WHERE session_id = ?1) AND root IS NULL",
+            ).bind(session.as_str()).bind(&root).execute(&mut *transaction).await.map_err(error)?;
+        transaction.commit().await.map_err(error)
     }
     /// Persistent profile identity is independent of directories, aliases and process IDs.
-    pub fn history_identity(&self) -> Result<ContentDigest, ThreadStoreError> {
-        let identity: String = self
-            .connection()?
-            .query_row(
-                "SELECT profile_id FROM history_ownership WHERE singleton = 1",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(error)?;
+    pub async fn history_identity(&self) -> Result<ContentDigest, ThreadStoreError> {
+        let mut connection = self.connection.lock().await;
+        let identity: String =
+            sqlx::query("SELECT profile_id FROM history_ownership WHERE singleton = 1")
+                .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+                .fetch_one(&mut *connection)
+                .await
+                .map_err(error)?;
         ContentDigest::new(identity).map_err(error)
     }
 
     /// A frozen source remains readable, but may never reopen a product history writer.
-    pub fn history_receiver(&self) -> Result<Option<ContentDigest>, ThreadStoreError> {
-        let receiver: Option<String> = self
-            .connection()?
-            .query_row(
-                "SELECT receiver FROM history_ownership WHERE singleton = 1",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(error)?;
+    pub async fn history_receiver(&self) -> Result<Option<ContentDigest>, ThreadStoreError> {
+        let mut connection = self.connection.lock().await;
+        let receiver: Option<String> =
+            sqlx::query("SELECT receiver FROM history_ownership WHERE singleton = 1")
+                .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+                .fetch_one(&mut *connection)
+                .await
+                .map_err(error)?;
         receiver.map(ContentDigest::new).transpose().map_err(error)
     }
 
     /// Permanently closes all history writers, including connections opened before this call.
     /// The host stops its old Agent workers after this commit and before reading the archive.
-    pub fn freeze_history(&self, receiver: &ContentDigest) -> Result<(), ThreadStoreError> {
-        let source = self.history_identity()?;
+    pub async fn freeze_history(&self, receiver: &ContentDigest) -> Result<(), ThreadStoreError> {
+        let source = self.history_identity().await?;
         if source == *receiver {
             return Err(error("cannot transfer history to the same profile"));
         }
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(error)?;
-        let current: Option<String> = transaction
-            .query_row(
-                "SELECT receiver FROM history_ownership WHERE singleton = 1",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(error)?;
+        let current: Option<String> =
+            sqlx::query("SELECT receiver FROM history_ownership WHERE singleton = 1")
+                .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+                .fetch_one(&mut *transaction)
+                .await
+                .map_err(error)?;
         if current
             .as_deref()
             .is_some_and(|current| current != receiver.as_str())
         {
             return Err(error("history is already owned by another receiver"));
         }
-        let imported: bool = transaction
-            .query_row("SELECT EXISTS(SELECT 1 FROM history_imports)", [], |row| {
-                row.get(0)
-            })
+        let imported: bool = sqlx::query("SELECT EXISTS(SELECT 1 FROM history_imports)")
+            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+            .fetch_one(&mut *transaction)
+            .await
             .map_err(error)?;
         if imported {
             return Err(error(
                 "an imported profile cannot be exported as a remote source",
             ));
         }
-        transaction.execute("UPDATE history_ownership SET receiver = ?1 WHERE singleton = 1 AND receiver IS NULL", [receiver.as_str()]).map_err(error)?;
-        transaction.commit().map_err(error)?;
+        sqlx::query(
+            "UPDATE history_ownership SET receiver = ?1 WHERE singleton = 1 AND receiver IS NULL",
+        )
+        .bind(receiver.as_str())
+        .execute(&mut *transaction)
+        .await
+        .map_err(error)?;
+        transaction.commit().await.map_err(error)?;
         Ok(())
     }
 
     /// IO failure or a lost acknowledgement does not return ownership to the source; the same
     /// receiver can request the same archive again. Original record bytes stay unchanged.
-    pub fn export_history(
+    pub async fn export_history(
         &self,
         receiver: &ContentDigest,
         attachments: &dyn AttachmentStore,
         mut output: impl Write,
     ) -> Result<(), ThreadStoreError> {
-        self.freeze_history(receiver)?;
-        let source = self.history_identity()?;
-        let connection = self.connection()?;
-        connection.execute_batch("CREATE TEMP TABLE IF NOT EXISTS export_attachments (digest TEXT PRIMARY KEY, size INTEGER NOT NULL); DELETE FROM export_attachments;").map_err(error)?;
+        self.freeze_history(receiver).await?;
+        let source = self.history_identity().await?;
+        let mut connection = self.connection.lock().await;
+        sqlx::raw_sql("CREATE TEMP TABLE IF NOT EXISTS export_attachments (digest TEXT PRIMARY KEY, size INTEGER NOT NULL); DELETE FROM export_attachments;").execute(&mut *connection).await.map(|_|()).map_err(error)?;
         let mut hash = Sha256::new();
         let mut total = 0;
         write_frame(
@@ -296,28 +326,22 @@ impl SqliteThreadStore {
                 .map(|column| column.to_string())
                 .collect::<Vec<_>>()
                 .join(",");
-            let mut statement = connection
-                .prepare(&format!("SELECT {columns} FROM {table} ORDER BY {order}"))
-                .map_err(error)?;
-            let mut rows = statement.query([]).map_err(error)?;
-            while let Some(row) = rows.next().map_err(error)? {
+
+            let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "SELECT {columns} FROM {table} ORDER BY {order}"
+            )))
+            .fetch_all(&mut *connection)
+            .await
+            .map_err(error)?;
+            for row in rows {
                 let cells = (0..count)
-                    .map(|column| match row.get_ref(column).map_err(error)? {
-                        rusqlite::types::ValueRef::Integer(value) => Ok(Cell::Integer(value)),
-                        rusqlite::types::ValueRef::Text(value) => String::from_utf8(value.to_vec())
-                            .map(Cell::Text)
-                            .map_err(error),
-                        rusqlite::types::ValueRef::Null => Ok(Cell::Null),
-                        rusqlite::types::ValueRef::Real(_) | rusqlite::types::ValueRef::Blob(_) => {
-                            Err(error("unsupported history cell"))
-                        }
-                    })
+                    .map(|column| Cell::read(&row, column))
                     .collect::<Result<Vec<_>, _>>()?;
                 if *table == "history_records" {
-                    let json: String = row.get(1).map_err(error)?;
-                    let digest: String = row.get(0).map_err(error)?;
+                    let json: String = row.try_get(1).map_err(error)?;
+                    let digest: String = row.try_get(0).map_err(error)?;
                     let record = super::history::decode_record(&json, &digest)?;
-                    record_attachments(&connection, &record)?;
+                    record_attachments(&mut connection, &record).await?;
                 }
                 write_frame(
                     &mut output,
@@ -330,14 +354,15 @@ impl SqliteThreadStore {
                 )?;
             }
         }
-        let mut statement = connection
-            .prepare("SELECT digest, size FROM export_attachments ORDER BY digest")
+
+        let rows = sqlx::query("SELECT digest, size FROM export_attachments ORDER BY digest")
+            .fetch_all(&mut *connection)
+            .await
             .map_err(error)?;
-        let mut rows = statement.query([]).map_err(error)?;
-        while let Some(row) = rows.next().map_err(error)? {
+        for row in rows {
             let digest =
-                ContentDigest::new(row.get::<_, String>(0).map_err(error)?).map_err(error)?;
-            let size = u64::try_from(row.get::<_, i64>(1).map_err(error)?).map_err(error)?;
+                ContentDigest::new(row.try_get::<String, _>(0).map_err(error)?).map_err(error)?;
+            let size = u64::try_from(row.try_get::<i64, _>(1).map_err(error)?).map_err(error)?;
             let bytes = attachments.read(&digest, size).map_err(error)?;
             write_frame(
                 &mut output,
@@ -355,14 +380,14 @@ impl SqliteThreadStore {
     /// Stages the bounded stream on disk, validates it, then installs the complete history and
     /// its receipt in one SQLite transaction. CAS attachment writes can leave harmless orphan
     /// blobs after failure; no Thread can reference them before the transaction commits.
-    pub fn import_history(
+    pub async fn import_history(
         &self,
         host: &str,
         attachments: &dyn AttachmentStore,
         mut input: impl Read,
     ) -> Result<HistoryImport, ThreadStoreError> {
         validate_host(host)?;
-        if self.history_receiver()?.is_some() {
+        if self.history_receiver().await?.is_some() {
             return Err(error("cannot import into a frozen profile"));
         }
         let directory = tempfile::tempdir_in(
@@ -371,8 +396,8 @@ impl SqliteThreadStore {
                 .ok_or_else(|| error("history store has no directory"))?,
         )
         .map_err(error)?;
-        let staging = SqliteThreadStore::open(directory.path().join("history.sqlite3"))?;
-        let identity = self.history_identity()?;
+        let staging = SqliteThreadStore::open(directory.path().join("history.sqlite3")).await?;
+        let identity = self.history_identity().await?;
         let mut hash = Sha256::new();
         let mut total = 0;
         let Frame::Header {
@@ -392,11 +417,12 @@ impl SqliteThreadStore {
         }
         let digest;
         {
-            let mut connection = staging.connection()?;
-            let transaction = connection
-                .transaction_with_behavior(TransactionBehavior::Immediate)
+            let mut connection = staging.connection.lock().await;
+            let mut transaction = connection
+                .begin_with("BEGIN IMMEDIATE")
+                .await
                 .map_err(error)?;
-            transaction.execute_batch("PRAGMA defer_foreign_keys = ON; CREATE TEMP TABLE export_attachments (digest TEXT PRIMARY KEY, size INTEGER NOT NULL); CREATE TEMP TABLE received_attachments (digest TEXT PRIMARY KEY, size INTEGER NOT NULL);").map_err(error)?;
+            sqlx::raw_sql("PRAGMA defer_foreign_keys = ON; CREATE TEMP TABLE export_attachments (digest TEXT PRIMARY KEY, size INTEGER NOT NULL); CREATE TEMP TABLE received_attachments (digest TEXT PRIMARY KEY, size INTEGER NOT NULL);").execute(&mut *transaction).await.map(|_|()).map_err(error)?;
             loop {
                 let expected = hash_digest(hash.clone());
                 match read_frame(&mut input, &mut hash, &mut total)? {
@@ -418,13 +444,17 @@ impl SqliteThreadStore {
                             return Err(error("invalid history row width"));
                         }
                         let placeholders = vec!["?"; cells.len()].join(",");
-                        let values = cells.into_iter().map(Cell::sql).collect::<Vec<_>>();
-                        transaction
-                            .execute(
-                                &format!("INSERT INTO {name} ({columns}) VALUES ({placeholders})"),
-                                rusqlite::params_from_iter(values),
-                            )
-                            .map_err(error)?;
+                        let values = cells;
+                        sqlx::query_with(
+                            sqlx::AssertSqlSafe(format!(
+                                "INSERT INTO {name} ({columns}) VALUES ({placeholders})"
+                            )),
+                            Cell::arguments(values)?,
+                        )
+                        .execute(&mut *transaction)
+                        .await
+                        .map(|result| result.rows_affected())
+                        .map_err(error)?;
                     }
                     Frame::Attachment { digest, size } => {
                         if size == 0 || size > attachment_store::MAX_ATTACHMENT_BYTES as u64 {
@@ -437,11 +467,11 @@ impl SqliteThreadStore {
                         if attachments.put(bytes.into()).map_err(error)? != digest {
                             return Err(error("attachment store identity mismatch"));
                         }
-                        transaction
-                            .execute(
-                                "INSERT INTO received_attachments VALUES (?1, ?2)",
-                                params![digest.as_str(), i64::try_from(size).map_err(error)?],
-                            )
+                        sqlx::query("INSERT INTO received_attachments VALUES (?1, ?2)")
+                            .bind(digest.as_str())
+                            .bind(i64::try_from(size).map_err(error)?)
+                            .execute(&mut *transaction)
+                            .await
                             .map_err(error)?;
                     }
                     Frame::End { digest: actual } => {
@@ -455,39 +485,44 @@ impl SqliteThreadStore {
                         digest = actual;
                         break;
                     }
-                    Frame::Header { .. } => return Err(error("duplicate history archive header")),
+                    Frame::Header { .. } => {
+                        return Err(error("duplicate history archive header"));
+                    }
                 }
             }
-            transaction.execute(
-                "UPDATE thread_pull_requests SET artifact_id = lower(hex(randomblob(16))) WHERE is_artifact = 1 AND artifact_id IS NULL",
-                [],
-            ).map_err(error)?;
-            verify_records(&transaction)?;
-            let incomplete: bool = transaction.query_row("SELECT EXISTS(SELECT * FROM export_attachments EXCEPT SELECT * FROM received_attachments) OR EXISTS(SELECT * FROM received_attachments EXCEPT SELECT * FROM export_attachments)", [], |row| row.get(0)).map_err(error)?;
+            sqlx::query(
+                    "UPDATE thread_pull_requests SET artifact_id = lower(hex(randomblob(16))) WHERE is_artifact = 1 AND artifact_id IS NULL",
+                ).execute(&mut *transaction).await.map_err(error)?;
+            verify_records(&mut transaction).await?;
+            let incomplete: bool = sqlx::query(
+                    "SELECT EXISTS(SELECT * FROM export_attachments EXCEPT SELECT * FROM received_attachments) OR EXISTS(SELECT * FROM received_attachments EXCEPT SELECT * FROM export_attachments)",
+                ).try_map(|row:sqlx::sqlite::SqliteRow| row.try_get(0)).fetch_one(&mut *transaction).await.map_err(error)?;
             if incomplete {
                 return Err(error("archive attachments do not match history references"));
             }
-            transaction.commit().map_err(error)?;
+            transaction.commit().await.map_err(error)?;
         }
-        validate_store(&staging)?;
-        let threads = staging.list_thread_ids()?;
+        validate_store(&staging).await?;
+        let threads = staging.list_thread_ids().await?;
         let receipt = HistoryImport {
             source: source.to_string(),
             digest,
             threads: threads.len(),
         };
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(error)?;
-        let previous: Option<(String, String, i64)> = transaction
-            .query_row(
-                "SELECT digest, host, thread_count FROM history_imports WHERE source = ?1",
-                [source.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .optional()
-            .map_err(error)?;
+        let previous: Option<(String, String, i64)> =
+            sqlx::query("SELECT digest, host, thread_count FROM history_imports WHERE source = ?1")
+                .bind(source.as_str())
+                .try_map(|row: sqlx::sqlite::SqliteRow| {
+                    Ok((row.try_get(0)?, row.try_get(1)?, row.try_get(2)?))
+                })
+                .fetch_optional(&mut *transaction)
+                .await
+                .map_err(error)?;
         if let Some((digest, previous_host, count)) = previous {
             if digest != receipt.digest.as_str()
                 || previous_host != host
@@ -497,59 +532,59 @@ impl SqliteThreadStore {
             }
             return Ok(receipt);
         }
-        transaction
-            .execute(
-                "INSERT INTO history_imports VALUES (?1, ?2, ?3, ?4)",
-                params![
-                    source.as_str(),
-                    receipt.digest.as_str(),
-                    host,
-                    i64::try_from(receipt.threads).map_err(error)?
-                ],
-            )
+        sqlx::query("INSERT INTO history_imports VALUES (?1, ?2, ?3, ?4)")
+            .bind(source.as_str())
+            .bind(receipt.digest.as_str())
+            .bind(&host)
+            .bind(i64::try_from(receipt.threads).map_err(error)?)
+            .execute(&mut *transaction)
+            .await
             .map_err(error)?;
-        let staging_connection = staging.connection()?;
+        let mut staging_connection = staging.connection.lock().await;
         for (name, columns) in TABLES {
-            let mut statement = staging_connection
-                .prepare(&format!("SELECT {columns} FROM {name}"))
-                .map_err(error)?;
             let count = columns.split(',').count();
-            let mut rows = statement.query([]).map_err(error)?;
+            let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {columns} FROM {name}")))
+                .fetch_all(&mut *staging_connection)
+                .await
+                .map_err(error)?;
             let placeholders = vec!["?"; count].join(",");
-            while let Some(row) = rows.next().map_err(error)? {
+            for row in rows {
                 let values = (0..count)
-                    .map(|index| row.get::<_, rusqlite::types::Value>(index))
+                    .map(|index| Cell::read(&row, index))
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(error)?;
                 // Shared immutable blobs may coincide. Every identity-bearing row uses INSERT
                 // so any Thread, Session, Agent or command collision rolls back the whole import.
                 if *name == "history_records" {
-                    let existing: Option<String> = transaction
-                        .query_row(
-                            "SELECT record_json FROM history_records WHERE digest = ?1",
-                            [&values[0]],
-                            |row| row.get(0),
-                        )
-                        .optional()
-                        .map_err(error)?;
+                    let existing: Option<String> =
+                        sqlx::query("SELECT record_json FROM history_records WHERE digest = ?1")
+                            .bind(row.try_get::<String, _>(0).map_err(error)?)
+                            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+                            .fetch_optional(&mut *transaction)
+                            .await
+                            .map_err(error)?;
                     if let Some(existing) = existing {
-                        if values[1] != rusqlite::types::Value::Text(existing) {
+                        if !matches!(&values[1], Cell::Text(v) if v==&existing) {
                             return Err(error("shared history digest conflicts"));
                         }
                         continue;
                     }
                 }
-                transaction
-                    .execute(
-                        &format!("INSERT INTO {name} ({columns}) VALUES ({placeholders})"),
-                        rusqlite::params_from_iter(values),
-                    )
-                    .map_err(error)?;
+                sqlx::query_with(
+                    sqlx::AssertSqlSafe(format!(
+                        "INSERT INTO {name} ({columns}) VALUES ({placeholders})"
+                    )),
+                    Cell::arguments(values)?,
+                )
+                .execute(&mut *transaction)
+                .await
+                .map(|result| result.rows_affected())
+                .map_err(error)?;
             }
         }
         drop(staging_connection);
         for thread in threads {
-            let events = staging.load(&thread)?;
+            let events = staging.load(&thread).await?;
             let root = match &events
                 .first()
                 .ok_or_else(|| error("imported Thread is empty"))?
@@ -583,14 +618,18 @@ impl SqliteThreadStore {
                 }
                 _ => return Err(error("imported Thread has no creation event")),
             };
-            transaction
-                .execute(
-                    "INSERT INTO remote_history_bindings VALUES (?1, ?2, ?3, ?4)",
-                    params![thread.as_str(), source.as_str(), host, root],
-                )
+            sqlx::query("INSERT INTO remote_history_bindings VALUES (?1, ?2, ?3, ?4)")
+                .bind(thread.as_str())
+                .bind(source.as_str())
+                .bind(&host)
+                .bind(&root)
+                .execute(&mut *transaction)
+                .await
                 .map_err(error)?;
         }
-        let divergent: bool = transaction.query_row("SELECT EXISTS(SELECT catalog.session_id FROM remote_history_bindings AS bindings JOIN thread_catalog AS catalog USING(thread_id) WHERE bindings.source = ?1 GROUP BY catalog.session_id HAVING COUNT(DISTINCT bindings.root) > 1)", [source.as_str()], |row| row.get(0)).map_err(error)?;
+        let divergent: bool = sqlx::query(
+                "SELECT EXISTS(SELECT catalog.session_id FROM remote_history_bindings AS bindings JOIN thread_catalog AS catalog USING(thread_id) WHERE bindings.source = ?1 GROUP BY catalog.session_id HAVING COUNT(DISTINCT bindings.root) > 1)",
+            ).bind(source.as_str()).try_map(|row:sqlx::sqlite::SqliteRow| row.try_get(0)).fetch_one(&mut *transaction).await.map_err(error)?;
         if divergent {
             return Err(error(
                 "Session history records different execution directories",
@@ -598,24 +637,25 @@ impl SqliteThreadStore {
         }
         // Descendants share their Session's recorded authority. Only source records can supply
         // this value; a receiver window or export command directory never participates.
-        transaction.execute("UPDATE remote_history_bindings AS binding SET root = (SELECT MAX(sibling.root) FROM remote_history_bindings AS sibling JOIN thread_catalog AS catalog ON sibling.thread_id = catalog.thread_id WHERE catalog.session_id = (SELECT session_id FROM thread_catalog WHERE thread_id = binding.thread_id)) WHERE source = ?1 AND root IS NULL", [source.as_str()]).map_err(error)?;
-        transaction.commit().map_err(error)?;
+        sqlx::query(
+                "UPDATE remote_history_bindings AS binding SET root = (SELECT MAX(sibling.root) FROM remote_history_bindings AS sibling JOIN thread_catalog AS catalog ON sibling.thread_id = catalog.thread_id WHERE catalog.session_id = (SELECT session_id FROM thread_catalog WHERE thread_id = binding.thread_id)) WHERE source = ?1 AND root IS NULL",
+            ).bind(source.as_str()).execute(&mut *transaction).await.map_err(error)?;
+        transaction.commit().await.map_err(error)?;
         Ok(receipt)
     }
 }
 
-pub(super) fn execution_binding(
-    connection: &Connection,
+pub(super) async fn execution_binding(
+    connection: &mut sqlx::SqliteConnection,
     thread: &ash_protocol::ThreadId,
 ) -> Result<ash_thread_store::ThreadExecutionBinding, ThreadStoreError> {
-    let row: Option<(String, Option<String>)> = connection
-        .query_row(
-            "SELECT host, root FROM remote_history_bindings WHERE thread_id = ?1",
-            [thread.as_str()],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(error)?;
+    let row: Option<(String, Option<String>)> =
+        sqlx::query("SELECT host, root FROM remote_history_bindings WHERE thread_id = ?1")
+            .bind(thread.as_str())
+            .try_map(|row: sqlx::sqlite::SqliteRow| Ok((row.try_get(0)?, row.try_get(1)?)))
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(error)?;
     Ok(match row {
         Some((host, root)) => ash_thread_store::ThreadExecutionBinding::Remote { host, root },
         None => ash_thread_store::ThreadExecutionBinding::Recorded,
@@ -642,20 +682,21 @@ fn validate_root(root: &str) -> Result<(), ThreadStoreError> {
     Ok(())
 }
 
-fn validate_store(store: &SqliteThreadStore) -> Result<(), ThreadStoreError> {
-    for thread in store.list_thread_ids()? {
-        store.load(&thread)?;
+async fn validate_store(store: &SqliteThreadStore) -> Result<(), ThreadStoreError> {
+    for thread in store.list_thread_ids().await? {
+        store.load(&thread).await?;
     }
-    for catalog in store.list_catalog()? {
+    for catalog in store.list_catalog().await? {
         let binding = agent_graph_store::AgentGraphStore::read_thread_binding(
             store,
             &catalog.thread.thread_id,
         )
+        .await
         .map_err(error)?;
         if binding.as_ref() != Some(&catalog.binding) {
             return Err(error("archive Agent binding disagrees with Thread catalog"));
         }
-        let events = store.load(&catalog.thread.thread_id)?;
+        let events = store.load(&catalog.thread.thread_id).await?;
         let first = events
             .first()
             .ok_or_else(|| error("archive Thread has no creation event"))?;
@@ -691,14 +732,15 @@ fn validate_store(store: &SqliteThreadStore) -> Result<(), ThreadStoreError> {
                 "archive Thread origin disagrees with original history",
             ));
         }
-        let connection = store.connection()?;
-        let (parent, replacement): (Option<String>, Option<String>) = connection
-            .query_row(
-                "SELECT spawn_parent_id, replacement_source_id FROM agent_threads WHERE thread_id = ?1",
-                [catalog.thread.thread_id.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .map_err(error)?;
+        let mut connection = store.connection.lock().await;
+        let (parent, replacement): (Option<String>, Option<String>) = sqlx::query(
+            "SELECT spawn_parent_id, replacement_source_id FROM agent_threads WHERE thread_id = ?1",
+        )
+        .bind(catalog.thread.thread_id.as_str())
+        .try_map(|row: sqlx::sqlite::SqliteRow| Ok((row.try_get(0)?, row.try_get(1)?)))
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(error)?;
         let expected_replacement = match &catalog.binding.origin {
             ash_protocol::ThreadOrigin::Replacement {
                 source_thread_id, ..
@@ -717,118 +759,126 @@ fn validate_store(store: &SqliteThreadStore) -> Result<(), ThreadStoreError> {
             ));
         }
     }
-    store.list_sessions()?;
-    let connection = store.connection()?;
+    store.list_sessions().await?;
+    let mut connection = store.connection.lock().await;
     // These indexes decide which immutable records survive deletion. Reconstruct their exact
     // edges from history before import, so a valid archive checksum cannot authorize different
     // retention or parentage than the original records describe.
-    connection.execute_batch(
-        "CREATE TEMP TABLE expected_prefix_links (prefix_digest TEXT, child_digest TEXT, PRIMARY KEY(prefix_digest, child_digest));
-         CREATE TEMP TABLE expected_thread_prefixes (thread_id TEXT, prefix_digest TEXT, PRIMARY KEY(thread_id, prefix_digest));",
-    ).map_err(error)?;
-    let mut statement = connection.prepare(
-        "SELECT thread_id, record_json, digest FROM thread_events JOIN history_records ON record_digest = digest",
-    ).map_err(error)?;
-    let mut events = statement.query([]).map_err(error)?;
-    while let Some(row) = events.next().map_err(error)? {
+    sqlx::raw_sql("CREATE TEMP TABLE expected_prefix_links (prefix_digest TEXT, child_digest TEXT, PRIMARY KEY(prefix_digest, child_digest));
+         CREATE TEMP TABLE expected_thread_prefixes (thread_id TEXT, prefix_digest TEXT, PRIMARY KEY(thread_id, prefix_digest));").execute(&mut *connection).await.map(|_|()).map_err(error)?;
+
+    let events = sqlx::query(
+            "SELECT thread_id, record_json, digest FROM thread_events JOIN history_records ON record_digest = digest",
+        ).fetch_all(&mut *connection).await.map_err(error)?;
+    for row in events {
         let record = super::history::decode_record(
-            &row.get::<_, String>(1).map_err(error)?,
-            &row.get::<_, String>(2).map_err(error)?,
+            &row.try_get::<String, _>(1).map_err(error)?,
+            &row.try_get::<String, _>(2).map_err(error)?,
         )?;
         for prefix in record.event.history_prefixes() {
-            super::history::read_prefix(&connection, prefix)?;
-            connection
-                .execute(
-                    "INSERT OR IGNORE INTO expected_thread_prefixes VALUES (?1, ?2)",
-                    params![record.thread_id.as_str(), prefix.digest.as_str()],
-                )
+            super::history::read_prefix(&mut connection, prefix).await?;
+            sqlx::query("INSERT OR IGNORE INTO expected_thread_prefixes VALUES (?1, ?2)")
+                .bind(record.thread_id.as_str())
+                .bind(prefix.digest.as_str())
+                .execute(&mut *connection)
+                .await
                 .map_err(error)?;
         }
     }
-    let missing: bool = connection.query_row("SELECT EXISTS(SELECT thread_id FROM thread_streams EXCEPT SELECT thread_id FROM thread_catalog) OR EXISTS(SELECT thread_id FROM thread_streams EXCEPT SELECT thread_id FROM agent_threads)", [], |row| row.get(0)).map_err(error)?;
+    let missing: bool = sqlx::query(
+            "SELECT EXISTS(SELECT thread_id FROM thread_streams EXCEPT SELECT thread_id FROM thread_catalog) OR EXISTS(SELECT thread_id FROM thread_streams EXCEPT SELECT thread_id FROM agent_threads)",
+        ).try_map(|row:sqlx::sqlite::SqliteRow| row.try_get(0)).fetch_one(&mut *connection).await.map_err(error)?;
     if missing {
         return Err(error(
             "archive is missing Thread catalog or Agent identities",
         ));
     }
-    let invalid_binding: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM agent_threads WHERE thread_id IS NOT json_extract(binding_json, '$.threadId') OR agent_id IS NOT json_extract(binding_json, '$.agentId') OR session_id IS NOT json_extract(binding_json, '$.sessionId'))", [], |row| row.get(0)).map_err(error)?;
+    let invalid_binding: bool = sqlx::query(
+            "SELECT EXISTS(SELECT 1 FROM agent_threads WHERE thread_id IS NOT json_extract(binding_json, '$.threadId') OR agent_id IS NOT json_extract(binding_json, '$.agentId') OR session_id IS NOT json_extract(binding_json, '$.sessionId'))",
+        ).try_map(|row:sqlx::sqlite::SqliteRow| row.try_get(0)).fetch_one(&mut *connection).await.map_err(error)?;
     if invalid_binding {
         return Err(error("archive Agent index disagrees with its binding"));
     }
-    let mut mappings = connection.prepare(
-        "SELECT ids.mapping_json, catalog.session_id = ids.session_id
+
+    let rows = sqlx::query(
+            "SELECT ids.mapping_json, catalog.session_id = ids.session_id
          FROM session_environment_ids AS ids JOIN thread_catalog AS catalog ON catalog.thread_id = ids.session_id",
-    ).map_err(error)?;
-    let mut rows = mappings.query([]).map_err(error)?;
-    while let Some(row) = rows.next().map_err(error)? {
-        if !row.get::<_, bool>(1).map_err(error)? {
+        ).fetch_all(&mut *connection).await.map_err(error)?;
+    for row in rows {
+        if !row.try_get::<bool, _>(1).map_err(error)? {
             return Err(error("environment IDs must belong to a Session root"));
         }
         serde_json::from_str::<ash_environment_id::EnvironmentIdMap>(
-            &row.get::<_, String>(0).map_err(error)?,
+            &row.try_get::<String, _>(0).map_err(error)?,
         )
         .map_err(error)?;
     }
-    let invalid_batches: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM (SELECT expected_sequence, event_count, COALESCE(SUM(event_count) OVER (PARTITION BY thread_id ORDER BY expected_sequence ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS previous FROM thread_batches) WHERE event_count <= 0 OR expected_sequence != previous) OR EXISTS(SELECT 1 FROM thread_streams AS streams WHERE current_sequence != COALESCE((SELECT SUM(event_count) FROM thread_batches WHERE thread_id = streams.thread_id), 0))", [], |row| row.get(0)).map_err(error)?;
+    let invalid_batches: bool = sqlx::query(
+            "SELECT EXISTS(SELECT 1 FROM (SELECT expected_sequence, event_count, COALESCE(SUM(event_count) OVER (PARTITION BY thread_id ORDER BY expected_sequence ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS previous FROM thread_batches) WHERE event_count <= 0 OR expected_sequence != previous) OR EXISTS(SELECT 1 FROM thread_streams AS streams WHERE current_sequence != COALESCE((SELECT SUM(event_count) FROM thread_batches WHERE thread_id = streams.thread_id), 0))",
+        ).try_map(|row:sqlx::sqlite::SqliteRow| row.try_get(0)).fetch_one(&mut *connection).await.map_err(error)?;
     if invalid_batches {
         return Err(error("archive batches disagree with committed history"));
     }
-    let mut changes = connection
-        .prepare("SELECT change_set_id, thread_id, revision, record_json FROM turn_change_sets")
-        .map_err(error)?;
-    let mut changes = changes.query([]).map_err(error)?;
-    while let Some(row) = changes.next().map_err(error)? {
+
+    let changes =
+        sqlx::query("SELECT change_set_id, thread_id, revision, record_json FROM turn_change_sets")
+            .fetch_all(&mut *connection)
+            .await
+            .map_err(error)?;
+    for row in changes {
         let value: git_turn_changes::TurnChangeSet =
-            serde_json::from_str(&row.get::<_, String>(3).map_err(error)?).map_err(error)?;
-        if value.change_set_id.as_str() != row.get::<_, String>(0).map_err(error)?
-            || value.thread_id.as_str() != row.get::<_, String>(1).map_err(error)?
+            serde_json::from_str(&row.try_get::<String, _>(3).map_err(error)?).map_err(error)?;
+        if value.change_set_id.as_str() != row.try_get::<String, _>(0).map_err(error)?
+            || value.thread_id.as_str() != row.try_get::<String, _>(1).map_err(error)?
             || value.revision
-                != u64::try_from(row.get::<_, i64>(2).map_err(error)?).map_err(error)?
+                != u64::try_from(row.try_get::<i64, _>(2).map_err(error)?).map_err(error)?
         {
             return Err(error(
                 "archive change-set metadata disagrees with its record",
             ));
         }
     }
-    let mut statement = connection
-        .prepare("SELECT digest, source_thread_id, source_sequence FROM history_prefixes")
-        .map_err(error)?;
-    let mut rows = statement.query([]).map_err(error)?;
-    while let Some(row) = rows.next().map_err(error)? {
-        let digest: String = row.get(0).map_err(error)?;
+
+    let rows =
+        sqlx::query("SELECT digest, source_thread_id, source_sequence FROM history_prefixes")
+            .fetch_all(&mut *connection)
+            .await
+            .map_err(error)?;
+    for row in rows {
+        let digest: String = row.try_get(0).map_err(error)?;
         let prefix = super::history::read_prefix(
-            &connection,
+            &mut connection,
             &ash_protocol::HistoryPrefixRef {
                 digest: ContentDigest::new(digest.clone()).map_err(error)?,
                 source_thread_id: ash_protocol::ThreadId::new(
-                    row.get::<_, String>(1).map_err(error)?,
+                    row.try_get::<String, _>(1).map_err(error)?,
                 )
                 .map_err(error)?,
-                source_sequence: u64::try_from(row.get::<_, i64>(2).map_err(error)?)
+                source_sequence: u64::try_from(row.try_get::<i64, _>(2).map_err(error)?)
                     .map_err(error)?,
             },
-        )?;
+        )
+        .await?;
         for record in prefix.events {
             for prefix in record.event.history_prefixes() {
-                super::history::read_prefix(&connection, prefix)?;
-                connection
-                    .execute(
-                        "INSERT OR IGNORE INTO expected_prefix_links VALUES (?1, ?2)",
-                        params![digest, prefix.digest.as_str()],
-                    )
+                super::history::read_prefix(&mut connection, prefix).await?;
+                sqlx::query("INSERT OR IGNORE INTO expected_prefix_links VALUES (?1, ?2)")
+                    .bind(&digest)
+                    .bind(prefix.digest.as_str())
+                    .execute(&mut *connection)
+                    .await
                     .map_err(error)?;
             }
         }
     }
-    let invalid_prefixes: bool = connection.query_row(
-        "SELECT EXISTS(SELECT * FROM expected_prefix_links EXCEPT SELECT * FROM history_prefix_links)
+    let invalid_prefixes: bool = sqlx::query(
+            "SELECT EXISTS(SELECT * FROM expected_prefix_links EXCEPT SELECT * FROM history_prefix_links)
              OR EXISTS(SELECT * FROM history_prefix_links EXCEPT SELECT * FROM expected_prefix_links)
              OR EXISTS(SELECT * FROM expected_thread_prefixes EXCEPT SELECT * FROM thread_history_prefixes)
              OR EXISTS(SELECT * FROM thread_history_prefixes EXCEPT SELECT * FROM expected_thread_prefixes)
              OR EXISTS(SELECT 1 FROM history_prefix_records JOIN history_records ON record_digest = digest
                  WHERE history_prefix_records.sequence IS NOT json_extract(record_json, '$.sequence'))",
-        [], |row| row.get(0),
-    ).map_err(error)?;
+        ).try_map(|row:sqlx::sqlite::SqliteRow| row.try_get(0)).fetch_one(&mut *connection).await.map_err(error)?;
     if invalid_prefixes {
         return Err(error(
             "archive retained-history indexes disagree with original records",
@@ -837,77 +887,76 @@ fn validate_store(store: &SqliteThreadStore) -> Result<(), ThreadStoreError> {
     Ok(())
 }
 
-fn verify_records(connection: &Connection) -> Result<(), ThreadStoreError> {
-    let mut statement = connection
-        .prepare("SELECT digest, record_json FROM history_records")
+async fn verify_records(connection: &mut sqlx::SqliteConnection) -> Result<(), ThreadStoreError> {
+    let rows = sqlx::query("SELECT digest, record_json FROM history_records")
+        .fetch_all(&mut *connection)
+        .await
         .map_err(error)?;
-    let mut rows = statement.query([]).map_err(error)?;
-    while let Some(row) = rows.next().map_err(error)? {
+    for row in rows {
         let record = super::history::decode_record(
-            &row.get::<_, String>(1).map_err(error)?,
-            &row.get::<_, String>(0).map_err(error)?,
+            &row.try_get::<String, _>(1).map_err(error)?,
+            &row.try_get::<String, _>(0).map_err(error)?,
         )?;
-        record_attachments(connection, &record)?;
+        record_attachments(connection, &record).await?;
     }
     Ok(())
 }
 
-fn record_attachments(
-    connection: &Connection,
+async fn record_attachments(
+    connection: &mut sqlx::SqliteConnection,
     record: &StoredEvent,
 ) -> Result<(), ThreadStoreError> {
-    let insert = |digest: &ContentDigest, size: u64| -> Result<(), ThreadStoreError> {
-        let existing: Option<i64> = connection
-            .query_row(
-                "SELECT size FROM export_attachments WHERE digest = ?1",
-                [digest.as_str()],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(error)?;
+    let mut insert = async |digest: &ContentDigest, size: u64| -> Result<(), ThreadStoreError> {
+        let existing: Option<i64> =
+            sqlx::query("SELECT size FROM export_attachments WHERE digest = ?1")
+                .bind(digest.as_str())
+                .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+                .fetch_optional(&mut *connection)
+                .await
+                .map_err(error)?;
         if existing.is_some_and(|existing| u64::try_from(existing).ok() != Some(size)) {
             return Err(error("conflicting attachment metadata"));
         }
-        connection
-            .execute(
-                "INSERT OR IGNORE INTO export_attachments VALUES (?1, ?2)",
-                params![digest.as_str(), i64::try_from(size).map_err(error)?],
-            )
+        sqlx::query("INSERT OR IGNORE INTO export_attachments VALUES (?1, ?2)")
+            .bind(digest.as_str())
+            .bind(i64::try_from(size).map_err(error)?)
+            .execute(&mut *connection)
+            .await
             .map_err(error)?;
         Ok(())
     };
-    let item = |item: &ThreadItem| match item {
+    let mut item = async |item: &ThreadItem| match item {
         ThreadItem::UserImageAttachment { attachment, .. } => {
-            insert(&attachment.content_digest, attachment.encoded_bytes)
+            insert(&attachment.content_digest, attachment.encoded_bytes).await
         }
         ThreadItem::UserAudioAttachment { attachment, .. } => {
-            insert(&attachment.content_digest, attachment.encoded_bytes)
+            insert(&attachment.content_digest, attachment.encoded_bytes).await
         }
         _ => Ok(()),
     };
     match &record.event {
-        ThreadEvent::ItemCompleted { item: value, .. } => item(value)?,
+        ThreadEvent::ItemCompleted { item: value, .. } => item(value).await?,
         ThreadEvent::HistoryImported { turns, .. }
         | ThreadEvent::ForkHistoryImported { turns, .. } => {
             for turn in turns {
                 for value in &turn.items {
-                    item(value)?;
+                    item(value).await?;
                 }
             }
         }
         ThreadEvent::ForkTurnImported { turn, .. } => {
             for value in &turn.items {
-                item(value)?;
+                item(value).await?;
             }
         }
         ThreadEvent::AgentContextSeedCommitted { seed, .. } => {
             for value in &seed.materialized_context {
                 match &value.content {
                     ash_protocol::AgentContextContent::UserImageAttachment { attachment } => {
-                        insert(&attachment.content_digest, attachment.encoded_bytes)?
+                        insert(&attachment.content_digest, attachment.encoded_bytes).await?
                     }
                     ash_protocol::AgentContextContent::UserAudioAttachment { attachment } => {
-                        insert(&attachment.content_digest, attachment.encoded_bytes)?
+                        insert(&attachment.content_digest, attachment.encoded_bytes).await?
                     }
                     _ => {}
                 }

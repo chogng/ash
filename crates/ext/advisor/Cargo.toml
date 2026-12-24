@@ -13,7 +13,7 @@ agent-roles = { workspace = true }
 core-api = { workspace = true }
 ash-core = { workspace = true }
 action-policy = { package = "ash-action-policy", path = "../../action-policy" }
-async-utils = { package = "ash-async-utils", path = "../../async-utils" }
+async-utils = { package = "ash-async-utils", path = "../../async-utils", features = ["wait"] }
 protocol = { package = "ash-protocol", path = "../../protocol" }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -23,3 +23,6 @@ ash-tool-catalog.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tokio = {workspace = true, features = ["macros","rt"]}

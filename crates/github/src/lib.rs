@@ -247,16 +247,7 @@ impl GitHub {
         let source = cancellation.child_source();
         let _cancel_on_drop = source.cancel_on_drop();
         let cancellation = source.token();
-        let write = request.is_write();
-        tokio::task::spawn_blocking(move || provider.call(authorization, request, &cancellation))
-            .await
-            .map_err(|_| {
-                if write {
-                    Error::SubmissionUncertain
-                } else {
-                    Error::Unavailable("GitHub provider worker failed".into())
-                }
-            })?
+        provider.call(authorization, request, &cancellation).await
     }
     pub fn for_account(
         credentials: Arc<dyn GitHubCredentialProvider>,

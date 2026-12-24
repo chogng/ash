@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 fn unavailable_keyring_does_not_block_credential_free_connections() {
     let root = tempfile::tempdir().unwrap();
     let secrets = Arc::new(ash_secrets::UnavailableSecretStore);
-    let client = Arc::new(AshClient::new(Arc::new(UreqHttpClient::new().unwrap())));
+    let client = production_client().unwrap();
     let kimi = KimiOAuth::with_client(secrets.clone(), client.clone());
     let xai = supergrok::SuperGrokOAuth::with_client(
         secrets.clone(),
@@ -80,7 +80,7 @@ fn unavailable_keyring_does_not_block_credential_free_connections() {
 fn unreadable_subscription_does_not_block_its_ready_api_connection() {
     let root = tempfile::tempdir().unwrap();
     let secrets = Arc::new(MemorySecretStore::default());
-    let client = Arc::new(AshClient::new(Arc::new(UreqHttpClient::new().unwrap())));
+    let client = production_client().unwrap();
     let runtime = ModelProviderRuntime::with_client_and_secrets(
         ProviderConfigRegistry::builtin(),
         client.clone(),
@@ -174,7 +174,7 @@ fn unreadable_api_key_does_not_block_another_ready_connection() {
 #[test]
 fn glm_connection_priority_follows_ready_credentials() {
     let secrets = Arc::new(MemorySecretStore::default());
-    let client = Arc::new(AshClient::new(Arc::new(UreqHttpClient::new().unwrap())));
+    let client = production_client().unwrap();
     let runtime = ModelProviderRuntime::with_client_and_secrets(
         ProviderConfigRegistry::builtin(),
         client.clone(),
@@ -264,7 +264,7 @@ fn glm_connection_priority_follows_ready_credentials() {
 #[test]
 fn unreadable_glm_login_does_not_block_other_connections() {
     let secrets = Arc::new(MemorySecretStore::default());
-    let client = Arc::new(AshClient::new(Arc::new(UreqHttpClient::new().unwrap())));
+    let client = production_client().unwrap();
     let bigmodel = GlmOAuth::with_client(GlmProvider::BigModel, secrets.clone(), client.clone());
     let runtime = ModelProviderRuntime::with_client_and_secrets(
         ProviderConfigRegistry::builtin(),
@@ -329,7 +329,7 @@ fn glm_request_rejects_an_account_switch_between_identity_and_target_reads() {
     let auth = GlmOAuth::with_client(
         GlmProvider::Zai,
         secrets.clone(),
-        Arc::new(AshClient::new(Arc::new(UreqHttpClient::new().unwrap()))),
+        production_client().unwrap(),
     );
     let target = ProviderTarget::Glm(auth);
     let bound = target.identity().unwrap();

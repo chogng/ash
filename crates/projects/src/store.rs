@@ -21,19 +21,26 @@ pub enum ProjectStoreOutcome {
 }
 
 /// Commits membership transfers and their command receipt atomically.
+#[async_trait::async_trait]
 pub trait ProjectStore: Send + Sync {
-    fn list(&self) -> Result<Vec<Project>, ProjectStoreError>;
+    async fn list(&self) -> Result<Vec<Project>, ProjectStoreError>;
 
-    fn find_by_session(&self, session: &SessionId) -> Result<Option<Project>, ProjectStoreError>;
+    async fn find_by_session(
+        &self,
+        session: &SessionId,
+    ) -> Result<Option<Project>, ProjectStoreError>;
 
-    fn load(&self, project_id: &ProjectId) -> Result<Project, ProjectStoreError>;
+    async fn load(&self, project_id: &ProjectId) -> Result<Project, ProjectStoreError>;
 
-    fn load_command(
+    async fn load_command(
         &self,
         command_id: &CommandId,
     ) -> Result<Option<ProjectCommit>, ProjectStoreError>;
 
-    fn commit(&self, commit: &ProjectCommit) -> Result<ProjectStoreOutcome, ProjectStoreError>;
+    async fn commit(
+        &self,
+        commit: &ProjectCommit,
+    ) -> Result<ProjectStoreOutcome, ProjectStoreError>;
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]

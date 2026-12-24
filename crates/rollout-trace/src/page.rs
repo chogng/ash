@@ -15,7 +15,7 @@ pub struct TracePage {
 }
 
 /// Reads committed ranges through the store index; prefixes accompany their referring events.
-pub fn read_session_trace_page(
+pub async fn read_session_trace_page(
     store: &(impl ThreadHistoryReader + ?Sized),
     session_id: &SessionId,
     after: &BTreeMap<ThreadId, u64>,
@@ -28,6 +28,7 @@ pub fn read_session_trace_page(
     }
     let catalog = store
         .session_catalog(session_id)
+        .await
         .map_err(RolloutTraceError::ThreadList)?;
     if catalog.is_empty() {
         return Err(RolloutTraceError::SessionNotFound(session_id.clone()));
@@ -57,6 +58,7 @@ pub fn read_session_trace_page(
         if remaining > 0 && cursor < current_sequence {
             let page = store
                 .load_range(&thread_id, cursor, remaining)
+                .await
                 .map_err(|source| RolloutTraceError::ThreadStore {
                     thread_id: thread_id.clone(),
                     source,
@@ -70,7 +72,7 @@ pub fn read_session_trace_page(
         cursors.insert(thread_id.clone(), next);
         threads.push(ThreadRolloutTrace { thread_id, events });
     }
-    let history_prefixes = retained_prefixes(store, &threads)?;
+    let history_prefixes = retained_prefixes(store, &threads).await?;
     let mut trace = RolloutTrace {
         format_version: crate::ROLLOUT_TRACE_FORMAT_VERSION,
         session_id: session_id.clone(),
@@ -91,12 +93,13 @@ pub fn read_session_trace_page(
             overview.start_thread(thread_id);
             let mut cursor = 0;
             while cursor < *end {
-                let page = store.load_range(thread_id, cursor, 500).map_err(|source| {
-                    RolloutTraceError::ThreadStore {
+                let page = store
+                    .load_range(thread_id, cursor, 500)
+                    .await
+                    .map_err(|source| RolloutTraceError::ThreadStore {
                         thread_id: thread_id.clone(),
                         source,
-                    }
-                })?;
+                    })?;
                 let mut next = cursor;
                 for event in page
                     .events

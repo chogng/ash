@@ -64,7 +64,7 @@ impl<'ctx, C: SymbolIndexRequestProcessorContext + ?Sized> SymbolIndexRequestPro
         result(&project_status(&runtime))
     }
 
-    pub(super) fn symbol_index_search(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn symbol_index_search(&self, params: &Value) -> Result<Value, RpcError> {
         let params: CodebaseSymbolsSearchParams = decode(params)?;
         let result_limit = NonZeroUsize::new(params.max_results)
             .filter(|value| value.get() <= MAX_PROTOCOL_RESULTS)
@@ -72,7 +72,10 @@ impl<'ctx, C: SymbolIndexRequestProcessorContext + ?Sized> SymbolIndexRequestPro
         let query = SymbolIndexQuery::new(params.query).with_result_limit(result_limit);
         let runtime = self.context.symbol_index_service()?;
         let codebase = self.context.codebase_service()?;
-        let hits = runtime.search(&query).map_err(symbol_index_runtime_error)?;
+        let hits = runtime
+            .search(&query)
+            .await
+            .map_err(symbol_index_runtime_error)?;
         let (hits, discarded_stale_hit_count) = project_verified_hits(codebase.index(), hits);
         result(&CodebaseSymbolsSearchResult {
             status: project_status(&runtime),
@@ -81,7 +84,10 @@ impl<'ctx, C: SymbolIndexRequestProcessorContext + ?Sized> SymbolIndexRequestPro
         })
     }
 
-    pub(super) fn document_overlay_synchronize(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn document_overlay_synchronize(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: DocumentOverlaySynchronizeParams = decode(params)?;
         let codebase = self.context.codebase_service()?;
         let symbol_index = self.context.symbol_index_service()?;
@@ -94,6 +100,7 @@ impl<'ctx, C: SymbolIndexRequestProcessorContext + ?Sized> SymbolIndexRequestPro
                     .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?,
                 content: params.document.text,
             })
+            .await
             .map_err(codebase_overlay_error)?;
         symbol_index
             .reconcile_overlay()

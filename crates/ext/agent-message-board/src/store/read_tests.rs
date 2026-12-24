@@ -1,11 +1,16 @@
 use super::*;
+use async_utils::block_on;
 use protocol::SessionId;
-use rusqlite::StatementStatus;
-use rusqlite::ToSql;
+use sqlx::Arguments;
+use sqlx::SqliteConnection;
+use sqlx::sqlite::SqliteArguments;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn populated() -> Store {
-    let store = Store::in_memory().unwrap();
-    store.connection().unwrap().execute_batch(
+    let store = block_on(Store::in_memory()).unwrap();
+    block_on(async {
+        sqlx::raw_sql(
         "INSERT INTO agent_board_sessions VALUES ('session',0),('other',0);
          INSERT INTO agent_boards VALUES (1,'session','root'),(2,'other','root');
          INSERT INTO agent_board_channels VALUES
@@ -17,46 +22,66 @@ fn populated() -> Store {
          INSERT INTO agent_board_posts SELECT id,2,NULL,'root',0,'noise','noise' FROM n;
          INSERT INTO agent_board_posts VALUES (11002,3,NULL,'worker',0,'target','target');
          ANALYZE;"
-    ).unwrap();
+    ).execute(&mut *store.database.lock().await).await.unwrap()
+    });
     store
 }
 
-fn run(database: &Connection, sql: &str, values: &[&dyn ToSql]) -> (Vec<i64>, i32) {
-    let mut statement = database.prepare(sql).unwrap();
-    let ids = statement
-        .query_map(values, |row| row.get(0))
-        .unwrap()
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .unwrap();
-    (ids, statement.get_status(StatementStatus::VmStep))
+fn run(database: &mut SqliteConnection, sql: &str, values: SqliteArguments) -> (Vec<i64>, usize) {
+    block_on(async {
+        let steps = Arc::new(AtomicUsize::new(0));
+        let counter = steps.clone();
+        database
+            .lock_handle()
+            .await
+            .unwrap()
+            .set_progress_handler(1, move || {
+                counter.fetch_add(1, Ordering::Relaxed);
+                true
+            });
+        let ids = sqlx::query_scalar_with(sqlx::AssertSqlSafe(sql), values)
+            .fetch_all(&mut *database)
+            .await
+            .unwrap();
+        database
+            .lock_handle()
+            .await
+            .unwrap()
+            .remove_progress_handler();
+        (ids, steps.load(Ordering::Relaxed))
+    })
 }
-
-fn plan(database: &Connection, sql: &str, values: &[&dyn ToSql]) -> String {
-    database
-        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
-        .unwrap()
-        .query_map(values, |row| row.get::<_, String>(3))
-        .unwrap()
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .unwrap()
-        .join("\n")
+fn plan(database: &mut SqliteConnection, sql: &str, values: SqliteArguments) -> String {
+    block_on(
+        sqlx::query_with(
+            sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {sql}")),
+            values,
+        )
+        .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(3))
+        .fetch_all(database),
+    )
+    .unwrap()
+    .join("\n")
 }
-
 #[test]
 fn topic_pages_seek_past_newer_roots_without_rescanning_them() {
     let store = populated();
-    let database = store.connection().unwrap();
-    let values: &[&dyn ToSql] = &[&1, &2, &1100, &21];
+    let mut database = block_on(store.database.lock());
+    let mut values = SqliteArguments::default();
+    values.add(1).unwrap();
+    values.add(2).unwrap();
+    values.add(1100).unwrap();
+    values.add(21).unwrap();
     let old_sql = format!(
         "{POSTS} WHERE c.board=?1 AND p.channel=?2 AND p.topic IS NULL
         AND (?3 IS NULL OR p.id<?3) ORDER BY p.id DESC LIMIT ?4"
     );
     let sql = topics_sql(Some(1100));
-    let old = run(&database, &old_sql, values);
-    let new = run(&database, &sql, values);
+    let old = run(&mut database, &old_sql, values.clone());
+    let new = run(&mut database, &sql, values.clone());
     assert_eq!(new.0, old.0);
     assert_eq!(new.0.len(), 21);
-    let plan = plan(&database, &sql, values);
+    let plan = plan(&mut database, &sql, values);
     // This fixture's channel contains only roots, so either channel index is equally selective.
     assert!(plan.contains("(channel=? AND id<?)"), "{plan}");
     assert!(!plan.contains("USE TEMP B-TREE"), "{plan}");
@@ -67,16 +92,15 @@ fn topic_pages_seek_past_newer_roots_without_rescanning_them() {
 #[test]
 fn topic_posts_use_bounded_index_ranges_for_root_and_replies() {
     let store = populated();
-    let database = store.connection().unwrap();
-    let values: &[&dyn ToSql] = &[
-        &1,
-        &Option::<String>::None,
-        &1,
-        &Option::<String>::None,
-        &"",
-        &Option::<i64>::None,
-        &21,
-    ];
+    let mut database = block_on(store.database.lock());
+    let mut values = SqliteArguments::default();
+    values.add(1).unwrap();
+    values.add(Option::<String>::None).unwrap();
+    values.add(1).unwrap();
+    values.add(Option::<String>::None).unwrap();
+    values.add("").unwrap();
+    values.add(Option::<i64>::None).unwrap();
+    values.add(21).unwrap();
     let old_sql = format!(
         "{POSTS} WHERE c.board=?1 AND (?2 IS NULL OR c.name=?2)
         AND (?3 IS NULL OR p.topic=?3 OR p.id=?3)
@@ -84,11 +108,11 @@ fn topic_posts_use_bounded_index_ranges_for_root_and_replies() {
         AND (?6 IS NULL OR p.id<?6) ORDER BY p.id DESC LIMIT ?7"
     );
     let sql = posts_sql(None, Some(1), None, "", None);
-    let old = run(&database, &old_sql, values);
-    let new = run(&database, &sql, values);
+    let old = run(&mut database, &old_sql, values.clone());
+    let new = run(&mut database, &sql, values.clone());
     assert_eq!(new.0, old.0);
     assert_eq!(new.0, (981..=1001).rev().collect::<Vec<_>>());
-    let plan = plan(&database, &sql, values);
+    let plan = plan(&mut database, &sql, values);
     assert!(plan.contains("agent_board_topic_posts"), "{plan}");
     assert!(plan.contains("INTEGER PRIMARY KEY"), "{plan}");
     assert!(
@@ -110,13 +134,12 @@ fn topic_read_keeps_root_filters_cursor_and_board_isolation() {
     let mut request = json!({"action":"posts","topic":1,"limit":50});
     let mut ids = Vec::new();
     loop {
-        let page = store
-            .read(
-                &scope,
-                &scope.root,
-                &serde_json::from_value(request.clone()).unwrap(),
-            )
-            .unwrap();
+        let page = block_on(store.read(
+            &scope,
+            &scope.root,
+            &serde_json::from_value(request.clone()).unwrap(),
+        ))
+        .unwrap();
         ids.extend(
             page["items"]
                 .as_array()
@@ -143,13 +166,12 @@ fn topic_read_keeps_root_filters_cursor_and_board_isolation() {
             .as_object_mut()
             .unwrap()
             .extend(filters.as_object().unwrap().clone());
-        let page = store
-            .read(
-                &scope,
-                &scope.root,
-                &serde_json::from_value(request).unwrap(),
-            )
-            .unwrap();
+        let page = block_on(store.read(
+            &scope,
+            &scope.root,
+            &serde_json::from_value(request).unwrap(),
+        ))
+        .unwrap();
         assert_eq!(
             page["items"]
                 .as_array()
@@ -161,12 +183,11 @@ fn topic_read_keeps_root_filters_cursor_and_board_isolation() {
         );
     }
     assert!(
-        store
-            .read(
-                &scope,
-                &scope.root,
-                &serde_json::from_value(json!({"action":"posts","topic":11002})).unwrap()
-            )
-            .is_err()
+        block_on(store.read(
+            &scope,
+            &scope.root,
+            &serde_json::from_value(json!({"action":"posts","topic":11002})).unwrap()
+        ))
+        .is_err()
     );
 }

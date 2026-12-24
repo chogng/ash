@@ -670,3 +670,46 @@ fn cached_document_owners_cannot_rebind_a_policy_to_a_different_root() {
     );
     assert_eq!(fs::read_to_string(path).unwrap(), "old");
 }
+
+#[test]
+fn async_disk_reads_keep_revision_and_revocation_checks_on_publication() {
+    use ash_file_access::Grant;
+    use ash_file_access::GrantSource;
+    use ash_file_access::Permission;
+    use ash_file_access::Permissions;
+    use std::sync::Arc;
+
+    let temp = tempfile::tempdir().unwrap();
+    let dir = Dir::open_local(temp.path()).unwrap();
+    let path = dir.canonical_path().join("file.txt");
+    fs::write(&path, "baseline").unwrap();
+    let grant = Grant::for_environment(
+        dir.clone(),
+        GrantSource::ExplicitUser,
+        Permissions::new([Permission::WriteFiles]),
+    );
+    let editor = Arc::new(AuthorizedTextDocuments::new(
+        grant.authorize(Permission::WriteFiles).unwrap(),
+        Arc::new(FileTextDocuments::new(dir)),
+        [],
+    ));
+    let token = CancellationSource::new().token();
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let snapshot = editor.read_async(&path, &token).await.unwrap().unwrap();
+            fs::write(&path, "changed").unwrap();
+            let change = TextDocumentChange::Update {
+                snapshot: snapshot.id,
+                text: "replacement".into(),
+            };
+            assert!(matches!(
+                editor.clone().apply_async(vec![change], &token).await,
+                Err(TextDocumentError::Conflict)
+            ));
+            grant.revoke();
+            assert!(editor.read_async(&path, &token).await.is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), "changed");
+        });
+}

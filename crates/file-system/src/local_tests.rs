@@ -2169,3 +2169,140 @@ fn profile_constraints_cover_file_io_listings_aliases_and_revocation() {
         b"original"
     );
 }
+
+#[test]
+fn async_file_service_binds_reads_and_writes_to_the_same_revision_and_grant() {
+    let dir = TestDir::new();
+    let path = Path::new("file");
+    fs::write(dir.path.join(path), "before").unwrap();
+    let grant = Grant::for_environment(
+        Dir::open_local(&dir.path).unwrap(),
+        ash_file_access::GrantSource::ExplicitUser,
+        ash_file_access::Permissions::new([Permission::ReadFiles, Permission::WriteFiles]),
+    );
+    let files: std::sync::Arc<dyn FileSystem> =
+        std::sync::Arc::new(LocalFileSystem::new(grant.clone()));
+    let source = ash_async_utils::CancellationSource::new();
+    ash_async_utils::block_on(async {
+        let data = files
+            .read_file_with_revision_async(path, 100, &source.token())
+            .await
+            .unwrap();
+        assert_eq!(data.bytes, b"before");
+        let condition = FileWriteCondition::ExpectedRevision(data.revision);
+        files
+            .clone()
+            .write_file_with_condition_async(
+                path.to_owned(),
+                b"after".to_vec(),
+                100,
+                condition.clone(),
+                source.token(),
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            files
+                .clone()
+                .write_file_with_condition_async(
+                    path.to_owned(),
+                    vec![],
+                    100,
+                    condition,
+                    source.token()
+                )
+                .await,
+            Err(FileSystemError::RevisionConflict(_))
+        ));
+        source.cancel();
+        assert!(matches!(
+            files
+                .read_file_with_revision_async(path, 100, &source.token())
+                .await,
+            Err(FileSystemError::Cancelled)
+        ));
+        grant.revoke();
+        assert!(
+            files
+                .read_file_with_revision_async(
+                    path,
+                    100,
+                    &ash_async_utils::CancellationSource::new().token()
+                )
+                .await
+                .is_err()
+        );
+    });
+    assert_eq!(fs::read(dir.path.join(path)).unwrap(), b"after");
+}
+
+#[test]
+fn cancellation_while_waiting_for_directory_does_not_publish() {
+    let root = TestDir::new();
+    let dir = Dir::open_local(&root.path).unwrap();
+    let files = std::sync::Arc::new(LocalFileSystem::new(Grant::for_environment(
+        dir.clone(),
+        ash_file_access::GrantSource::ExplicitUser,
+        ash_file_access::Permissions::new([Permission::WriteFiles]),
+    )));
+    let source = ash_async_utils::CancellationSource::new();
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let _held = dir.directory().lock_writes_async().await.unwrap();
+            let mut write = files.write_file_with_condition_async(
+                "blocked".into(),
+                vec![1],
+                10,
+                FileWriteCondition::Unconditional,
+                source.token(),
+            );
+            assert!(
+                write
+                    .as_mut()
+                    .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+                    .is_pending()
+            );
+            source.cancel();
+            assert!(matches!(write.await, Err(FileSystemError::Cancelled)));
+        });
+    assert!(!root.path.join("blocked").exists());
+}
+
+#[test]
+fn concurrent_async_writers_cannot_publish_the_same_revision_twice() {
+    let root = TestDir::new();
+    let dir = Dir::open_local(&root.path).unwrap();
+    let path = Path::new("race");
+    fs::write(root.path.join(path), b"base").unwrap();
+    let files = std::sync::Arc::new(LocalFileSystem::new(Grant::for_environment(
+        dir,
+        ash_file_access::GrantSource::ExplicitUser,
+        ash_file_access::Permissions::new([Permission::WriteFiles]),
+    )));
+    let source = ash_async_utils::CancellationSource::new();
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let write = |byte| {
+                files.clone().write_file_with_condition_async(
+                    path.into(),
+                    vec![byte],
+                    10,
+                    FileWriteCondition::ExpectedRevision(file_revision(b"base")),
+                    source.token(),
+                )
+            };
+            let other = tokio::spawn(write(1));
+            let first = write(2).await;
+            let second = other.await.unwrap();
+            assert!(matches!(
+                (first, second),
+                (Ok(_), Err(FileSystemError::RevisionConflict(_)))
+                    | (Err(FileSystemError::RevisionConflict(_)), Ok(_))
+            ));
+        });
+    assert_eq!(fs::read_dir(&root.path).unwrap().count(), 1);
+}

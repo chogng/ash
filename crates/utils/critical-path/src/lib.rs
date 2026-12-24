@@ -2,6 +2,12 @@
 //! A fork copies the accumulated prefix. Only the branch releasing a join replaces
 //! its parent, so space depends on live concurrency, not the number of requests.
 
+mod review_execution;
+
+use review_execution::Review;
+pub use review_execution::ReviewExecution;
+pub use review_execution::ReviewExecutionAttempt;
+pub use review_execution::ReviewTiming;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
@@ -20,17 +26,36 @@ pub enum Work {
 }
 
 /// Durations are disjoint. Counts follow the selected path, including failed attempts.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PathDurations {
     pub sampling: Duration,
     pub compaction: Duration,
     pub auto_review: Duration,
+    /// Subset of auto_review outside model executions. Missing for incomplete observations.
+    pub auto_review_overhead: Option<Duration>,
     pub user_wait: Duration,
     pub tool_selection: Duration,
     pub tools: Duration,
     pub overhead: Duration,
     pub sampling_requests: u64,
     pub sampling_retries: u64,
+}
+
+impl Default for PathDurations {
+    fn default() -> Self {
+        Self {
+            sampling: Duration::ZERO,
+            compaction: Duration::ZERO,
+            auto_review: Duration::ZERO,
+            auto_review_overhead: Some(Duration::ZERO),
+            user_wait: Duration::ZERO,
+            tool_selection: Duration::ZERO,
+            tools: Duration::ZERO,
+            overhead: Duration::ZERO,
+            sampling_requests: 0,
+            sampling_retries: 0,
+        }
+    }
 }
 
 impl PathDurations {
@@ -59,6 +84,7 @@ struct Active {
     sampling: usize,
     compaction: usize,
     reviews: usize,
+    observers: Vec<Review>,
     waits: usize,
     tool_selection: usize,
     tools: usize,
@@ -82,6 +108,13 @@ impl Active {
         let component = if self.waits > 0 {
             &mut totals.user_wait
         } else if self.reviews > 0 {
+            if self.reviews != self.observers.len() {
+                totals.auto_review_overhead = None;
+            } else if !self.observers.iter().any(Review::running)
+                && let Some(overhead) = &mut totals.auto_review_overhead
+            {
+                *overhead += duration;
+            }
             &mut totals.auto_review
         } else if self.compaction > 0 {
             &mut totals.compaction
@@ -110,6 +143,14 @@ impl Branch {
         self.active
             .attribute(&mut durations, cutoff.duration_since(self.prefix.cutoff));
         Snapshot { cutoff, durations }
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        let mut snapshot = self.at(Instant::now());
+        if self.active.observers.iter().any(Review::incomplete) {
+            snapshot.durations.auto_review_overhead = None;
+        }
+        snapshot
     }
 
     fn begin(&mut self, work: Work, now: Instant) {
@@ -175,10 +216,20 @@ impl CriticalPath {
         }
     }
 
+    /// Clones share an invocation, while forks have distinct lifetimes.
+    pub fn same_branch(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// Accept a completed dependency only if it advances this branch.
+    pub fn join_snapshot(&self, dependency: Snapshot) {
+        self.lock().join(dependency);
+    }
+
     /// Samples the active interval without advancing the join frontier.
     pub fn snapshot(&self) -> Option<Snapshot> {
         let branch = self.lock();
-        (!branch.sealed).then(|| branch.at(Instant::now()))
+        (!branch.sealed).then(|| branch.snapshot())
     }
 
     /// Seal once, even if work is still unwinding. A pending interaction
@@ -190,7 +241,7 @@ impl CriticalPath {
             .filter(|wait| !Arc::ptr_eq(&self.0, &wait.path.0))
             .map(|wait| {
                 let branch = wait.path.lock();
-                branch.at(Instant::now())
+                branch.snapshot()
             });
         let mut branch = self.lock();
         if branch.sealed {
@@ -199,7 +250,7 @@ impl CriticalPath {
         if let Some(dependency) = dependency {
             branch.join(dependency);
         }
-        branch.prefix = branch.at(Instant::now());
+        branch.prefix = branch.snapshot();
         branch.sealed = true;
         Some(branch.prefix)
     }
@@ -208,7 +259,7 @@ impl CriticalPath {
     pub fn fork_tool(&self) -> Self {
         let branch = self.lock();
         Self::from_prefix(
-            branch.at(Instant::now()),
+            branch.snapshot(),
             Active {
                 tools: 1,
                 ..Active::default()
@@ -219,7 +270,7 @@ impl CriticalPath {
     /// Captures the return of a nested operation, including its last active interval.
     pub fn complete_child(&self, child: &Self) {
         if let Some(snapshot) = child.finish(None) {
-            self.lock().join(snapshot);
+            self.join_snapshot(snapshot);
         }
     }
 

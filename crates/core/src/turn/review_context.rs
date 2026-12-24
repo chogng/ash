@@ -15,7 +15,7 @@ use ash_protocol::UserGoalChange;
 use guardian_context::MessageOrigin;
 use std::collections::BTreeSet;
 
-pub(super) fn attach_review_context(
+pub(super) async fn attach_review_context(
     request: ActionReviewRequest,
     threads: &ThreadController,
     snapshot: &ThreadSnapshot,
@@ -32,7 +32,7 @@ pub(super) fn attach_review_context(
         reference_threads: &snapshot.reference_history.threads,
         evidence: Vec::new(),
     };
-    history.append(snapshot, HistoryScope::Conversation)?;
+    history.append(snapshot, HistoryScope::Conversation).await?;
     let user_intent = history
         .evidence
         .iter()
@@ -76,7 +76,11 @@ impl HistoryScope {
 }
 
 impl History<'_> {
-    fn append(&mut self, snapshot: &ThreadSnapshot, scope: HistoryScope) -> Result<(), CoreError> {
+    async fn append(
+        &mut self,
+        snapshot: &ThreadSnapshot,
+        scope: HistoryScope,
+    ) -> Result<(), CoreError> {
         let reference_threads = self.reference_threads;
         let source_scope = |thread: &ThreadId| {
             if scope == HistoryScope::Reference
@@ -101,8 +105,8 @@ impl History<'_> {
             ));
         }
         for prefix in snapshot.history_sources.values() {
-            let source = self.threads.read_history_prefix(prefix)?;
-            self.append(&source, source_scope(&source.thread_id))?;
+            let source = self.threads.read_history_prefix(prefix).await?;
+            Box::pin(self.append(&source, source_scope(&source.thread_id))).await?;
         }
         if let Some(seed) = &snapshot.agent_context_seed
             && !self
@@ -111,8 +115,9 @@ impl History<'_> {
         {
             let parent = self
                 .threads
-                .read_thread_at_sequence(&seed.parent_thread_id, seed.parent_sequence)?;
-            self.append(&parent, source_scope(&parent.thread_id))?;
+                .read_thread_at_sequence(&seed.parent_thread_id, seed.parent_sequence)
+                .await?;
+            Box::pin(self.append(&parent, source_scope(&parent.thread_id))).await?;
         }
         let mut ordered = Vec::new();
         let delegated_input = snapshot.agent_context_seed.as_ref().and_then(|_| {

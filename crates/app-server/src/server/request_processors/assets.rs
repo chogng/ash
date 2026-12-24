@@ -53,9 +53,9 @@ impl AssetsRequestProcessor {
             .ok_or_else(|| RpcError::new(-32130, AppServerErrorName::AssetsUnavailable))
     }
 
-    pub(super) fn asset_catalog(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn asset_catalog(&self, params: &Value) -> Result<Value, RpcError> {
         let _: AssetCatalogParams = decode(params)?;
-        let catalog = self.asset_service()?.catalog().map_err(error)?;
+        let catalog = self.asset_service()?.catalog().await.map_err(error)?;
         result(&AssetCatalogResult {
             entries: catalog
                 .entries
@@ -78,29 +78,32 @@ impl AssetsRequestProcessor {
         })
     }
 
-    pub(super) fn asset_catalog_update(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn asset_catalog_update(&self, params: &Value) -> Result<Value, RpcError> {
         let params: AssetCatalogUpdateParams = decode(params)?;
         self.asset_service()?
             .update_entry(&params.asset_id, params.favorite, &params.collection_ids)
+            .await
             .map_err(error)?;
         result(&())
     }
 
-    pub(super) fn asset_collection_create(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn asset_collection_create(&self, params: &Value) -> Result<Value, RpcError> {
         let params: AssetCollection = decode(params)?;
         self.asset_service()?
             .create_collection(&assets::Collection {
                 id: params.id,
                 name: params.name,
             })
+            .await
             .map_err(error)?;
         result(&())
     }
 
-    pub(super) fn asset_collection_delete(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn asset_collection_delete(&self, params: &Value) -> Result<Value, RpcError> {
         let params: AssetCollectionDeleteParams = decode(params)?;
         self.asset_service()?
             .delete_collection(&params.id)
+            .await
             .map_err(error)?;
         result(&())
     }
@@ -152,7 +155,7 @@ impl AssetsRequestProcessor {
         result(&AssetImportWriteResult { next_offset })
     }
 
-    pub(super) fn asset_import_finish(
+    pub(super) async fn asset_import_finish(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -161,6 +164,7 @@ impl AssetsRequestProcessor {
         result(&version_result(
             self.asset_service()?
                 .finish(connection.connection_id, &params.version_id)
+                .await
                 .map_err(error)?,
         ))
     }
@@ -177,20 +181,22 @@ impl AssetsRequestProcessor {
         result(&())
     }
 
-    pub(super) fn asset_version(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn asset_version(&self, params: &Value) -> Result<Value, RpcError> {
         let params: AssetVersionParams = decode(params)?;
         result(&version_result(
             self.asset_service()?
                 .get(&params.asset_id, &params.version_id)
+                .await
                 .map_err(error)?,
         ))
     }
 
-    pub(super) fn asset_read(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn asset_read(&self, params: &Value) -> Result<Value, RpcError> {
         let params: AssetReadParams = decode(params)?;
         let service = self.asset_service()?;
         let version = service
             .get(&params.asset_id, &params.version_id)
+            .await
             .map_err(error)?;
         let bytes = service
             .read(
@@ -199,6 +205,7 @@ impl AssetsRequestProcessor {
                 params.offset,
                 params.max_bytes,
             )
+            .await
             .map_err(error)?;
         result(&AssetReadResult {
             offset: params.offset,

@@ -69,7 +69,7 @@ impl<'a> ProjectRequestProcessor<'a> {
 }
 
 impl<'a> ProjectRequestProcessor<'a> {
-    pub(super) fn project_team_ensure(
+    pub(super) async fn project_team_ensure(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -102,7 +102,9 @@ impl<'a> ProjectRequestProcessor<'a> {
             .ok_or_else(|| RpcError::new(-32100, AppServerErrorName::TeamsUnavailable))?;
         // The roster identity also recovers a Team committed before the catalog link.
         let roster = Roster::new(params.project_id.as_str());
-        let team_id = roster.ensure(teams, project.name, params.coordinator_responsibility)?;
+        let team_id = roster
+            .ensure(teams, project.name, params.coordinator_responsibility)
+            .await?;
         self.apply_project(
             connection,
             ProjectCommandRequest {
@@ -114,7 +116,7 @@ impl<'a> ProjectRequestProcessor<'a> {
         )
     }
 
-    pub(super) fn project_bot_remove(
+    pub(super) async fn project_bot_remove(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -137,19 +139,21 @@ impl<'a> ProjectRequestProcessor<'a> {
             return result(&());
         };
         let teams = self.teams.as_deref().ok_or_else(teams_unavailable)?;
-        Roster::new(params.project_id.as_str()).remove_member(
-            teams,
-            &team_id,
-            params.member_id,
-            params.expected_team_revision,
-            params.command_id,
-            params.coordinator_responsibility,
-        )?;
+        Roster::new(params.project_id.as_str())
+            .remove_member(
+                teams,
+                &team_id,
+                params.member_id,
+                params.expected_team_revision,
+                params.command_id,
+                params.coordinator_responsibility,
+            )
+            .await?;
         result(&())
     }
 
     /// Removes a definition from every Project roster before its profile file is deleted.
-    pub(super) fn remove_user_bot_from_projects(
+    pub(super) async fn remove_user_bot_from_projects(
         &self,
         name: &str,
         coordinator_responsibility: &str,
@@ -162,12 +166,9 @@ impl<'a> ProjectRequestProcessor<'a> {
                 continue;
             };
             let teams = self.teams.as_deref().ok_or_else(teams_unavailable)?;
-            Roster::new(project.project_id.as_str()).remove_user_definition(
-                teams,
-                team_id,
-                name,
-                coordinator_responsibility,
-            )?;
+            Roster::new(project.project_id.as_str())
+                .remove_user_definition(teams, team_id, name, coordinator_responsibility)
+                .await?;
         }
         Ok(())
     }
@@ -372,7 +373,7 @@ impl<'a> ProjectRequestProcessor<'a> {
         )
     }
 
-    pub(super) fn project_session_link(
+    pub(super) async fn project_session_link(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -381,6 +382,7 @@ impl<'a> ProjectRequestProcessor<'a> {
         if self
             .threads
             .list_session_threads(&params.session_id)
+            .await
             .map_err(|_| invalid_project_reference())?
             .is_empty()
         {

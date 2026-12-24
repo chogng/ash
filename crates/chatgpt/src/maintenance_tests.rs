@@ -89,7 +89,16 @@ fn managed_refresh_rotates_tokens_and_preserves_omitted_fields_and_metadata() {
         serde_json::json!({"access_token":new_access,"refresh_token":"rotated-refresh"}),
     )]);
     let auth = runtime(home.path(), client.clone(), ChatGptAuthManagement::Ash);
-    auth.api_target().unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let concurrent = auth.clone();
+        let other = tokio::spawn(async move { concurrent.api_target_async().await });
+        auth.api_target_async().await.unwrap();
+        other.await.unwrap().unwrap();
+    });
     auth.api_target().unwrap();
     let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(saved["tokens"]["id_token"], old["tokens"]["id_token"]);
@@ -432,7 +441,7 @@ fn terminal_refresh_errors_are_classified_without_returning_provider_details() {
         ),
     ] {
         let client = Client::new([(status, body)]);
-        let failure = request_refresh(client.as_ref(), "test-refresh")
+        let failure = ash_async_utils::block_on(request_refresh(client.as_ref(), "test-refresh"))
             .err()
             .unwrap();
         assert_eq!(matches!(failure, RefreshFailure::Permanent), permanent);

@@ -20,6 +20,19 @@ use std::sync::OnceLock;
 use std::time::Instant;
 use url::Url;
 
+pub type HttpFuture<'a> =
+    std::pin::Pin<Box<dyn Future<Output = Result<HttpResponse, HttpClientError>> + Send + 'a>>;
+
+/// One network attempt. A body sink requests incremental delivery.
+pub trait AsyncHttpClient: Send + Sync {
+    fn send_async<'a>(
+        &'a self,
+        request: &'a HttpRequest,
+        cancellation: &'a ash_async_utils::CancellationToken,
+        sink: Option<&'a mut (dyn HttpBodySink + Send)>,
+    ) -> HttpFuture<'a>;
+}
+
 /// Executes a fully constructed HTTP request once.
 ///
 /// Implementations own proxy selection, TLS server validation, redirect
@@ -28,6 +41,10 @@ use url::Url;
 /// to replay. They must honor [`HttpRequest::rejects_redirects`] independently
 /// of the network-wide redirect policy.
 pub trait HttpClient: Send + Sync {
+    fn async_client(&self) -> Option<&dyn AsyncHttpClient> {
+        None
+    }
+
     fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError>;
 
     fn execute_with_cancellation(

@@ -56,7 +56,7 @@ impl UpdatePlanToolService {
         self
     }
 
-    fn execute_with_context(
+    async fn execute_with_context(
         &self,
         call: &ToolCall,
         cancellation: &CancellationToken,
@@ -83,16 +83,21 @@ impl UpdatePlanToolService {
         };
         let previous = self
             .threads
-            .read_thread(identity.thread_id())?
+            .read_thread(identity.thread_id())
+            .await?
             .turns
             .into_iter()
             .find(|turn| &turn.turn_id == identity.turn_id())
             .and_then(|turn| turn.plan)
             .map(|plan| plan.steps)
             .unwrap_or_default();
-        let result =
-            self.threads
-                .update_plan(identity.thread_id(), identity.turn_id(), plan.clone())?;
+        let thread = identity.thread_id().clone();
+        let turn = identity.turn_id().clone();
+        let update = plan.clone();
+        cancellation
+            .check()
+            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+        let result = self.threads.update_plan(&thread, &turn, update).await?;
         if result.disposition == UpdatePlanDisposition::Changed {
             for step in &plan.steps {
                 let old = previous.iter().find(|old| old.step == step.step);
@@ -106,19 +111,21 @@ impl UpdatePlanToolService {
                     events.push(HookEvent::TaskCompleted);
                 }
                 for event in events {
-                    if let Err(error) = self.hooks.event(
-                        &HookEventRequest {
-                            event,
-                            scope: HookEventScope::Turn {
-                                session_id: identity.session_id().clone(),
-                                thread_id: identity.thread_id().clone(),
-                                turn_id: identity.turn_id().clone(),
-                            },
-                            subject: Some(step.step.clone()),
-                            tool_name: None,
+                    let request = HookEventRequest {
+                        event,
+                        scope: HookEventScope::Turn {
+                            session_id: identity.session_id().clone(),
+                            thread_id: identity.thread_id().clone(),
+                            turn_id: identity.turn_id().clone(),
                         },
-                        cancellation,
-                    ) {
+                        subject: Some(step.step.clone()),
+                        tool_name: None,
+                    };
+                    let hooks = self.hooks.clone();
+                    let token = cancellation.clone();
+                    if let Err(error) =
+                        core_api::run_blocking_task(move || hooks.event(&request, &token)).await
+                    {
                         log::warn!("Task Hook failed after the plan update: {error}");
                     }
                 }
@@ -190,9 +197,20 @@ impl ToolService for UpdatePlanToolService {
         cancellation: &CancellationToken,
         facts: &ToolExecutionFacts,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_with_context(call, cancellation, facts)
+        ash_async_utils::block_on(self.execute_with_context(call, cancellation, facts))
     }
 
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ash_protocol::ToolCall,
+        _authorization: &'a ash_core::ToolAuthorization,
+        cancellation: &'a ash_async_utils::CancellationToken,
+        facts: &'a ash_core::ToolExecutionFacts,
+        _interactions: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        _sink: &'a mut dyn ash_core::ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(self.execute_with_context(call, cancellation, facts))
+    }
     fn execute_streaming_with_facts(
         &self,
         call: &ToolCall,

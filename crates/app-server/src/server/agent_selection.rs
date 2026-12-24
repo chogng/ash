@@ -11,7 +11,7 @@ use core_api::CoreError;
 use serde_json::Value;
 
 impl super::AppServer {
-    pub(super) fn agent_role_user_delete(
+    pub(super) async fn agent_role_user_delete(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -44,7 +44,8 @@ impl super::AppServer {
         // Detach first so no live Project reference survives a successful file deletion.
         // If a write fails, the definition remains available and the cleanup can be retried.
         self.project_processor()
-            .remove_user_bot_from_projects(&params.name, &params.coordinator_responsibility)?;
+            .remove_user_bot_from_projects(&params.name, &params.coordinator_responsibility)
+            .await?;
         home.delete_agent(&params.name, expected)
             .map_err(user_role_mutation_error)?;
         result(&())
@@ -162,10 +163,11 @@ impl ProjectAgents {
         if expected.is_some_and(|id| id != &project.project_id) {
             return Err(unavailable());
         }
-        let team = self
-            .teams
-            .read(&project.default_team_id.ok_or_else(unavailable)?)
-            .map_err(|_| unavailable())?;
+        let team = ash_async_utils::block_on(
+            self.teams
+                .read(&project.default_team_id.ok_or_else(unavailable)?),
+        )
+        .map_err(|_| unavailable())?;
         if team.status != ash_teams::TeamStatus::Active {
             return Err(unavailable());
         }

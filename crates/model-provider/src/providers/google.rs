@@ -60,28 +60,36 @@ impl ProviderAdapter for GoogleAdapter {
         }
     }
 
-    fn measure_input(
-        &self,
-        target: &ResolvedApiTarget,
-        model: &str,
-        request: &ModelRequest,
-        client: &dyn OperationClient,
-        cancellation: &CancellationToken,
-    ) -> Result<ContextTokenMeasurementOutcome, ModelProviderError> {
-        let Some(counter) = self
-            .token_counter
-            .as_ref()
-            .filter(|counter| counter.supports(model))
-        else {
-            return Ok(ContextTokenMeasurementOutcome::Unavailable);
-        };
-        let count = match counter.count(target, model, request, client, cancellation) {
-            Ok(count) => count,
-            Err(ModelProviderError::Api(ApiError::InvalidRequest(_))) => {
+    fn measure_input<'a>(
+        &'a self,
+        target: &'a ResolvedApiTarget,
+        model: &'a str,
+        request: &'a ModelRequest,
+        client: &'a dyn OperationClient,
+        cancellation: &'a CancellationToken,
+    ) -> crate::MeasurementFuture<'a> {
+        Box::pin(async move {
+            let Some(counter) = self
+                .token_counter
+                .as_ref()
+                .filter(|counter| counter.supports(model))
+            else {
                 return Ok(ContextTokenMeasurementOutcome::Unavailable);
-            }
-            Err(error) => return Err(error),
-        };
-        super::measurement::estimated_provider_measurement(count, "google-gemini-count-tokens-v1")
+            };
+            let count = match counter
+                .count(target, model, request, client, cancellation)
+                .await
+            {
+                Ok(count) => count,
+                Err(ModelProviderError::Api(ApiError::InvalidRequest(_))) => {
+                    return Ok(ContextTokenMeasurementOutcome::Unavailable);
+                }
+                Err(error) => return Err(error),
+            };
+            super::measurement::estimated_provider_measurement(
+                count,
+                "google-gemini-count-tokens-v1",
+            )
+        })
     }
 }

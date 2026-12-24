@@ -25,18 +25,18 @@ pub(super) trait TerminalRequestProcessorContext: Send + Sync {
         &self,
     ) -> Vec<std::sync::Arc<exec_server::terminal::TerminalService>>;
     fn command_terminals(&self) -> Option<std::sync::Arc<dyn CommandTerminalService>>;
-    fn session_dir_authorization(
+    async fn session_dir_authorization(
         &self,
         session_id: &ash_protocol::SessionId,
         root: &std::path::Path,
         permission: ash_file_access::Permission,
     ) -> Result<ash_file_access::Authorization, super::RpcError>;
-    fn session_terminal_service(
+    async fn session_terminal_service(
         &self,
         session_id: &ash_protocol::SessionId,
         authorization: &ash_file_access::Authorization,
     ) -> Result<std::sync::Arc<exec_server::terminal::TerminalService>, super::RpcError>;
-    fn terminal_service_for(
+    async fn terminal_service_for(
         &self,
         dir_id: Option<&str>,
     ) -> Result<std::sync::Arc<exec_server::terminal::TerminalService>, super::RpcError>;
@@ -65,12 +65,13 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         }
     }
 
-    pub(super) fn terminal_profile_list(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn terminal_profile_list(&self, params: &Value) -> Result<Value, RpcError> {
         let params: wire::TerminalProfileListParams = decode(params)?;
         result(&TerminalProfileListResult {
             profiles: self
                 .context
-                .terminal_service_for(params.dir_id.as_deref())?
+                .terminal_service_for(params.dir_id.as_deref())
+                .await?
                 .profiles()
                 .into_iter()
                 .map(profile_to_dto)
@@ -78,11 +79,12 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         })
     }
 
-    pub(super) fn terminal_profile_resolve(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn terminal_profile_resolve(&self, params: &Value) -> Result<Value, RpcError> {
         let params: wire::TerminalProfileResolveParams = decode(params)?;
         let resolved = self
             .context
-            .terminal_service_for(params.dir_id.as_deref())?
+            .terminal_service_for(params.dir_id.as_deref())
+            .await?
             .resolve_profile(&profile_selection(params.profile))
             .map_err(terminal_error)?;
         result(&wire::TerminalProfileResolveResult {
@@ -99,11 +101,15 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         })
     }
 
-    pub(super) fn terminal_environment_read(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn terminal_environment_read(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: wire::TerminalEnvironmentReadParams = decode(params)?;
         let service = self
             .context
-            .terminal_service_for(params.dir_id.as_deref())?;
+            .terminal_service_for(params.dir_id.as_deref())
+            .await?;
         let values = match params.names {
             Some(names) => service.environment(&names),
             None => service.environment_snapshot(),
@@ -114,7 +120,7 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         })
     }
 
-    pub(super) fn terminal_create(
+    pub(super) async fn terminal_create(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -125,22 +131,34 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         )
         .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
         let created = if let Some((session_id, path)) = directory {
-            let authorization = self.context.session_dir_authorization(
-                &session_id,
-                &path,
-                ash_file_access::Permission::ExecuteCommands,
-            )?;
-            self.context
-                .session_terminal_service(&session_id, &authorization)?
-                .create_in_dir(
-                    connection.connection_id,
-                    create_request(params),
-                    authorization,
+            let authorization = self
+                .context
+                .session_dir_authorization(
+                    &session_id,
+                    &path,
+                    ash_file_access::Permission::ExecuteCommands,
                 )
+                .await?;
+            {
+                let service = self
+                    .context
+                    .session_terminal_service(&session_id, &authorization)
+                    .await?;
+                let owner = connection.connection_id;
+                terminal_io(move || {
+                    service.create_in_dir(owner, create_request(params), authorization)
+                })
+                .await
+            }
         } else {
-            self.context
-                .terminal_service_for(params.dir_id.as_deref())?
-                .create(connection.connection_id, create_request(params))
+            {
+                let service = self
+                    .context
+                    .terminal_service_for(params.dir_id.as_deref())
+                    .await?;
+                let owner = connection.connection_id;
+                terminal_io(move || service.create(owner, create_request(params))).await
+            }
         }
         .map_err(terminal_error)?;
         result(&wire::TerminalCreateResult {
@@ -151,37 +169,47 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         })
     }
 
-    pub(super) fn terminal_create_in_session_directory(
+    pub(super) async fn terminal_create_in_session_directory(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: TerminalCreateInSessionDirectoryParams = decode(params)?;
-        let authorization = self.context.session_dir_authorization(
-            &params.session_id,
-            &params.path,
-            ash_file_access::Permission::ExecuteCommands,
-        )?;
-        let created = self
+        let authorization = self
             .context
-            .session_terminal_service(&params.session_id, &authorization)?
-            .create_in_dir(
-                connection.connection_id,
-                exec_server::terminal::TerminalCreateRequest {
-                    lifetime_token: params.lifetime_token,
-                    auto_replies: Vec::new(),
-                    rows: params.rows,
-                    cols: params.cols,
-                    profile: profile_selection(params.profile),
-                    lifecycle: lifecycle(params.lifecycle),
-                    env: None,
-                    strict_env: None,
-                    cwd: None,
-                    execution: None,
-                },
-                authorization,
+            .session_dir_authorization(
+                &params.session_id,
+                &params.path,
+                ash_file_access::Permission::ExecuteCommands,
             )
-            .map_err(terminal_error)?;
+            .await?;
+        let created = {
+            let service = self
+                .context
+                .session_terminal_service(&params.session_id, &authorization)
+                .await?;
+            let owner = connection.connection_id;
+            terminal_io(move || {
+                service.create_in_dir(
+                    owner,
+                    exec_server::terminal::TerminalCreateRequest {
+                        lifetime_token: params.lifetime_token,
+                        auto_replies: Vec::new(),
+                        rows: params.rows,
+                        cols: params.cols,
+                        profile: profile_selection(params.profile),
+                        lifecycle: lifecycle(params.lifecycle),
+                        env: None,
+                        strict_env: None,
+                        cwd: None,
+                        execution: None,
+                    },
+                    authorization,
+                )
+            })
+            .await
+        }
+        .map_err(terminal_error)?;
         result(&wire::TerminalCreateResult {
             ready: ready_to_dto(created.ready),
             terminal_id: created.terminal_id,
@@ -190,26 +218,34 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         })
     }
 
-    pub(super) fn terminal_write(
+    pub(super) async fn terminal_write(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: TerminalWriteParams = decode(params)?;
-        self.context
-            .terminal_service_for(params.dir_id.as_deref())?
-            .write(
-                connection.connection_id,
-                exec_server::terminal::TerminalWriteRequest {
-                    terminal_id: params.terminal_id,
-                    data: params.data,
-                },
-            )
-            .map_err(terminal_error)?;
+        {
+            let service = self
+                .context
+                .terminal_service_for(params.dir_id.as_deref())
+                .await?;
+            let owner = connection.connection_id;
+            terminal_io(move || {
+                service.write(
+                    owner,
+                    exec_server::terminal::TerminalWriteRequest {
+                        terminal_id: params.terminal_id,
+                        data: params.data,
+                    },
+                )
+            })
+            .await
+        }
+        .map_err(terminal_error)?;
         result(&())
     }
 
-    pub(super) fn terminal_write_binary(
+    pub(super) async fn terminal_write_binary(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -221,20 +257,28 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         let data = base64::engine::general_purpose::STANDARD
             .decode(params.data_base64)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-        self.context
-            .terminal_service_for(params.dir_id.as_deref())?
-            .write_binary(
-                connection.connection_id,
-                exec_server::terminal::TerminalWriteBinaryRequest {
-                    terminal_id: params.terminal_id,
-                    data,
-                },
-            )
-            .map_err(terminal_error)?;
+        {
+            let service = self
+                .context
+                .terminal_service_for(params.dir_id.as_deref())
+                .await?;
+            let owner = connection.connection_id;
+            terminal_io(move || {
+                service.write_binary(
+                    owner,
+                    exec_server::terminal::TerminalWriteBinaryRequest {
+                        terminal_id: params.terminal_id,
+                        data,
+                    },
+                )
+            })
+            .await
+        }
+        .map_err(terminal_error)?;
         result(&())
     }
 
-    pub(super) fn terminal_process_info(
+    pub(super) async fn terminal_process_info(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -242,7 +286,8 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         let params: wire::TerminalProcessInfoParams = decode(params)?;
         let info = self
             .context
-            .terminal_service_for(params.dir_id.as_deref())?
+            .terminal_service_for(params.dir_id.as_deref())
+            .await?
             .process_info(connection.connection_id, &params.terminal_id)
             .map_err(terminal_error)?;
         result(&wire::TerminalProcessInfo {
@@ -254,7 +299,7 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         })
     }
 
-    pub(super) fn terminal_send_signal(
+    pub(super) async fn terminal_send_signal(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -267,20 +312,22 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
             wire::TerminalSignal::Hangup => exec_server::terminal::TerminalSignal::Hangup,
         };
         self.context
-            .terminal_service_for(params.dir_id.as_deref())?
+            .terminal_service_for(params.dir_id.as_deref())
+            .await?
             .send_signal(connection.connection_id, &params.terminal_id, signal)
             .map_err(terminal_error)?;
         result(&())
     }
 
-    pub(super) fn terminal_set_auto_replies(
+    pub(super) async fn terminal_set_auto_replies(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: wire::TerminalSetAutoRepliesParams = decode(params)?;
         self.context
-            .terminal_service_for(params.dir_id.as_deref())?
+            .terminal_service_for(params.dir_id.as_deref())
+            .await?
             .set_auto_replies(
                 connection.connection_id,
                 &params.terminal_id,
@@ -297,7 +344,7 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         result(&())
     }
 
-    pub(super) fn terminal_detach(
+    pub(super) async fn terminal_detach(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -305,13 +352,14 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         let params: TerminalCloseParams = decode(params)?;
         let lease = self
             .context
-            .terminal_service_for(params.dir_id.as_deref())?
+            .terminal_service_for(params.dir_id.as_deref())
+            .await?
             .detach(connection.connection_id, &params.terminal_id)
             .map_err(terminal_error)?;
         result(&lease_to_dto(lease))
     }
 
-    pub(super) fn terminal_attach(
+    pub(super) async fn terminal_attach(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -331,18 +379,23 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         };
         let attached = match directory {
             Some((session_id, path)) => {
-                let authorization = self.context.session_dir_authorization(
-                    &session_id,
-                    &path,
-                    ash_file_access::Permission::ExecuteCommands,
-                )?;
+                let authorization = self
+                    .context
+                    .session_dir_authorization(
+                        &session_id,
+                        &path,
+                        ash_file_access::Permission::ExecuteCommands,
+                    )
+                    .await?;
                 self.context
-                    .session_terminal_service(&session_id, &authorization)?
+                    .session_terminal_service(&session_id, &authorization)
+                    .await?
                     .attach_in_dir(connection.connection_id, request, authorization)
             }
             None => self
                 .context
-                .terminal_service_for(params.dir_id.as_deref())?
+                .terminal_service_for(params.dir_id.as_deref())
+                .await?
                 .attach(connection.connection_id, request),
         }
         .map_err(terminal_error)?;
@@ -501,14 +554,15 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         result(&wire::TerminalBackgroundShellStopResult { stopped })
     }
 
-    pub(super) fn terminal_resize(
+    pub(super) async fn terminal_resize(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: TerminalResizeParams = decode(params)?;
         self.context
-            .terminal_service_for(params.dir_id.as_deref())?
+            .terminal_service_for(params.dir_id.as_deref())
+            .await?
             .resize(
                 connection.connection_id,
                 exec_server::terminal::TerminalResizeRequest {
@@ -521,7 +575,7 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         result(&())
     }
 
-    pub(super) fn terminal_read(
+    pub(super) async fn terminal_read(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -529,7 +583,8 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         let params: TerminalReadParams = decode(params)?;
         let output = self
             .context
-            .terminal_service_for(params.dir_id.as_deref())?
+            .terminal_service_for(params.dir_id.as_deref())
+            .await?
             .read(
                 connection.connection_id,
                 exec_server::terminal::TerminalReadRequest {
@@ -543,18 +598,32 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         result(&read_to_dto(output))
     }
 
-    pub(super) fn terminal_close(
+    pub(super) async fn terminal_close(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: TerminalCloseParams = decode(params)?;
         self.context
-            .terminal_service_for(params.dir_id.as_deref())?
+            .terminal_service_for(params.dir_id.as_deref())
+            .await?
             .close(connection.connection_id, &params.terminal_id)
             .map_err(terminal_error)?;
         result(&())
     }
+}
+
+// Hosted terminals use synchronous IPC and local PTY startup can wait for
+// the OS. Keep both off the executor driving the request and its cancellation.
+async fn terminal_io<T: Send + 'static>(
+    operation: impl FnOnce() -> Result<T, exec_server::terminal::TerminalError> + Send + 'static,
+) -> Result<T, exec_server::terminal::TerminalError> {
+    use exec_server::terminal::TerminalError;
+    super::request_dispatch::runtime()
+        .map_err(|_| TerminalError::OperationFailed)?
+        .spawn_blocking(operation)
+        .await
+        .map_err(|_| TerminalError::OperationFailed)?
 }
 
 fn terminal_error(error: exec_server::terminal::TerminalError) -> RpcError {

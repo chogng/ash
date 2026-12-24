@@ -11,10 +11,14 @@ impl ThreadImageReferences {
         Self(Arc::downgrade(threads))
     }
 }
+#[async_trait::async_trait]
 impl image_generation::ImageReferenceSource for ThreadImageReferences {
-    fn list(&self, session: &SessionId, thread: &ThreadId) -> Result<Vec<String>, String> {
+    async fn list(&self, session: &SessionId, thread: &ThreadId) -> Result<Vec<String>, String> {
         let threads = self.0.upgrade().ok_or("Thread owner has stopped")?;
-        let snapshot = threads.read_thread(thread).map_err(|e| e.to_string())?;
+        let snapshot = threads
+            .read_thread(thread)
+            .await
+            .map_err(|e| e.to_string())?;
         if &snapshot.session_id != session {
             return Err("image references belong to another Session".into());
         }
@@ -31,7 +35,7 @@ impl image_generation::ImageReferenceSource for ThreadImageReferences {
             .take(20)
             .collect())
     }
-    fn read(
+    async fn read(
         &self,
         session: &SessionId,
         thread: &ThreadId,
@@ -41,7 +45,10 @@ impl image_generation::ImageReferenceSource for ThreadImageReferences {
             .strip_prefix("attachment:")
             .ok_or("invalid image attachment reference")?;
         let threads = self.0.upgrade().ok_or("Thread owner has stopped")?;
-        let snapshot = threads.read_thread(thread).map_err(|e| e.to_string())?;
+        let snapshot = threads
+            .read_thread(thread)
+            .await
+            .map_err(|e| e.to_string())?;
         if &snapshot.session_id != session {
             return Err("image references belong to another Session".into());
         }

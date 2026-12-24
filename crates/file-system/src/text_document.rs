@@ -69,10 +69,40 @@ impl fmt::Display for TextDocumentError {
     }
 }
 impl std::error::Error for TextDocumentError {}
+pub type DocumentFuture<'a, T> =
+    std::pin::Pin<Box<dyn Future<Output = Result<T, TextDocumentError>> + Send + 'a>>;
+
+/// Disk operations retain the complete scoped handle and revocation gate while
+/// running on a file worker, including revision checks and publication.
+async fn disk_operation<T: Send + 'static>(
+    operation: impl FnOnce() -> Result<T, TextDocumentError> + Send + 'static,
+) -> Result<T, TextDocumentError> {
+    blocking::unblock(move || std::panic::catch_unwind(std::panic::AssertUnwindSafe(operation)))
+        .await
+        .map_err(|_| TextDocumentError::Failed("document operation stopped".into()))?
+}
 
 /// One task's document source. Editor implementations own models and undo; filesystem
 /// implementations own byte revisions. Successful application includes persistence.
 pub trait TextDocumentEditor: Send + Sync {
+    fn read_authorized_async<'a>(
+        &'a self,
+        path: &'a Path,
+        authorization: &'a ash_file_access::Authorization,
+        cancellation: &'a CancellationToken,
+    ) -> DocumentFuture<'a, Option<TextDocumentSnapshot>> {
+        Box::pin(async move { self.read_authorized(path, authorization, cancellation) })
+    }
+
+    fn apply_with_policy_async<'a>(
+        &'a self,
+        changes: Vec<TextDocumentChange>,
+        policy: &'a PathAccessPolicy,
+        cancellation: &'a CancellationToken,
+    ) -> DocumentFuture<'a, ()> {
+        Box::pin(async move { self.apply_with_policy(changes, policy, cancellation) })
+    }
+
     /// The exact root retained by a disk owner or authorized view. Logical editor
     /// documents have no local filesystem root. Policies cannot be rebound to another root.
     fn file_directory(&self) -> Option<&Dir> {
@@ -200,14 +230,22 @@ impl AuthorizedTextDocuments {
             )
             .map_err(|error| TextDocumentError::Failed(error.to_string()))?
     }
-}
-
-impl TextDocumentEditor for AuthorizedTextDocuments {
-    fn file_directory(&self) -> Option<&Dir> {
-        Some(self.authorization.dir())
+    pub async fn read_async(
+        self: &std::sync::Arc<Self>,
+        path: &Path,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<TextDocumentSnapshot>, TextDocumentError> {
+        if self.editor.file_directory().is_some() {
+            let owner = self.clone();
+            let path = path.to_owned();
+            let token = cancellation.clone();
+            return disk_operation(move || owner.read(&path, &token)).await;
+        }
+        self.read_scoped(path, &PathAccessPolicy::default(), cancellation)
+            .await
     }
 
-    fn read_with_policy(
+    async fn read_scoped(
         &self,
         path: &Path,
         policy: &PathAccessPolicy,
@@ -219,11 +257,14 @@ impl TextDocumentEditor for AuthorizedTextDocuments {
         tests::after_authorized_path();
         // Deferred editor IO admits this same proof itself. Do not hold its read lock
         // across a callback: a queued revocation could deadlock the returning reader.
-        let snapshot = self.editor.read_authorized(
-            &path,
-            &self.authorization.clone().constrained_by(&policy),
-            cancellation,
-        )?;
+        let snapshot = self
+            .editor
+            .read_authorized_async(
+                &path,
+                &self.authorization.clone().constrained_by(&policy),
+                cancellation,
+            )
+            .await?;
         if let Err(error) = self.authorization.ensure_active() {
             if let Some(snapshot) = &snapshot {
                 self.editor.release(vec![snapshot.id.clone()]);
@@ -239,6 +280,97 @@ impl TextDocumentEditor for AuthorizedTextDocuments {
         Ok(snapshot)
     }
 
+    pub async fn apply_async(
+        self: std::sync::Arc<Self>,
+        changes: Vec<TextDocumentChange>,
+        cancellation: &CancellationToken,
+    ) -> Result<(), TextDocumentError> {
+        if self.editor.file_directory().is_some() {
+            let token = cancellation.clone();
+            return disk_operation(move || self.apply(changes, &token)).await;
+        }
+        let policy = self.authorization.path_policy();
+        self.authorization
+            .execute_async(|| async {
+                let changes = self.checked_changes(changes, policy)?;
+                self.editor
+                    .apply_with_policy_async(changes, policy, cancellation)
+                    .await
+            })
+            .await
+            .map_err(|error| TextDocumentError::Failed(error.to_string()))?
+    }
+
+    fn checked_changes(
+        &self,
+        changes: Vec<TextDocumentChange>,
+        policy: &PathAccessPolicy,
+    ) -> Result<Vec<TextDocumentChange>, TextDocumentError> {
+        if self.authorization.permission() != ash_file_access::Permission::WriteFiles {
+            return Err(TextDocumentError::Failed(
+                "document mutation requires WriteFiles".into(),
+            ));
+        }
+
+        let paths = self
+            .paths
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let changes = changes
+            .into_iter()
+            .map(|change| {
+                match &change {
+                    TextDocumentChange::Create { path, .. } => {
+                        self.path(path, PathOperation::Write, policy)?;
+                    }
+                    TextDocumentChange::Update { snapshot, .. }
+                    | TextDocumentChange::Delete { snapshot }
+                    | TextDocumentChange::Move { snapshot, .. } => {
+                        self.path(
+                            paths.get(snapshot).ok_or(TextDocumentError::Conflict)?,
+                            PathOperation::Write,
+                            &policy,
+                        )?;
+                    }
+                }
+                match change {
+                    TextDocumentChange::Create { path, text } => Ok(TextDocumentChange::Create {
+                        path: self.path(&path, PathOperation::Write, policy)?,
+                        text,
+                    }),
+                    TextDocumentChange::Move {
+                        snapshot,
+                        target,
+                        text,
+                    } => Ok(TextDocumentChange::Move {
+                        snapshot,
+                        target: self.path(&target, PathOperation::Write, policy)?,
+                        text,
+                    }),
+                    other => Ok(other),
+                }
+            })
+            .collect::<Result<Vec<_>, TextDocumentError>>()?;
+        #[cfg(test)]
+        tests::after_authorized_path();
+        Ok(changes)
+    }
+}
+
+impl TextDocumentEditor for AuthorizedTextDocuments {
+    fn file_directory(&self) -> Option<&Dir> {
+        Some(self.authorization.dir())
+    }
+
+    fn read_with_policy(
+        &self,
+        path: &Path,
+        policy: &PathAccessPolicy,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<TextDocumentSnapshot>, TextDocumentError> {
+        ash_async_utils::block_on(self.read_scoped(path, policy, cancellation))
+    }
+
     fn apply_with_policy(
         &self,
         changes: Vec<TextDocumentChange>,
@@ -246,55 +378,8 @@ impl TextDocumentEditor for AuthorizedTextDocuments {
         cancellation: &CancellationToken,
     ) -> Result<(), TextDocumentError> {
         let policy = self.authorization.path_policy().intersect(policy);
-        if self.authorization.permission() != ash_file_access::Permission::WriteFiles {
-            return Err(TextDocumentError::Failed(
-                "document mutation requires WriteFiles".into(),
-            ));
-        }
         self.admitted(|| {
-            let paths = self
-                .paths
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let changes = changes
-                .into_iter()
-                .map(|change| {
-                    match &change {
-                        TextDocumentChange::Create { path, .. } => {
-                            self.path(path, PathOperation::Write, &policy)?;
-                        }
-                        TextDocumentChange::Update { snapshot, .. }
-                        | TextDocumentChange::Delete { snapshot }
-                        | TextDocumentChange::Move { snapshot, .. } => {
-                            self.path(
-                                paths.get(snapshot).ok_or(TextDocumentError::Conflict)?,
-                                PathOperation::Write,
-                                &policy,
-                            )?;
-                        }
-                    }
-                    match change {
-                        TextDocumentChange::Create { path, text } => {
-                            Ok(TextDocumentChange::Create {
-                                path: self.path(&path, PathOperation::Write, &policy)?,
-                                text,
-                            })
-                        }
-                        TextDocumentChange::Move {
-                            snapshot,
-                            target,
-                            text,
-                        } => Ok(TextDocumentChange::Move {
-                            snapshot,
-                            target: self.path(&target, PathOperation::Write, &policy)?,
-                            text,
-                        }),
-                        other => Ok(other),
-                    }
-                })
-                .collect::<Result<Vec<_>, TextDocumentError>>()?;
-            #[cfg(test)]
-            tests::after_authorized_path();
+            let changes = self.checked_changes(changes, &policy)?;
             self.editor
                 .apply_with_policy(changes, &policy, cancellation)
         })

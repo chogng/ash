@@ -121,6 +121,7 @@ impl fmt::Display for SuperGrokError {
 impl std::error::Error for SuperGrokError {}
 
 /// One request's bearer target and non-secret login identity.
+#[derive(Clone)]
 pub struct SuperGrokApiTarget {
     pub target: ResolvedApiTarget,
     pub account_id: String,

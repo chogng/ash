@@ -22,59 +22,70 @@ fn request(version: &str) -> ImportRequest {
     }
 }
 
-fn publish(assets: &Assets, owner: u64, version: &str) -> AssetVersion {
+async fn publish(assets: &Assets, owner: u64, version: &str) -> AssetVersion {
     assets.start(owner, request(version)).unwrap();
     assets.write(owner, version, 0, PNG).unwrap();
-    assets.finish(owner, version).unwrap()
+    assets.finish(owner, version).await.unwrap()
 }
 
-#[test]
-fn original_content_and_exact_versions_survive_restart_and_are_shared_across_connections() {
+#[tokio::test]
+async fn original_content_and_exact_versions_survive_restart_and_are_shared_across_connections() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("state.sqlite");
-    let assets = Assets::new(Arc::new(SqliteAssetStore::open(&path).unwrap()));
-    let first = publish(&assets, 1, FIRST);
+    let assets = Assets::new(Arc::new(SqliteAssetStore::open(&path).await.unwrap()));
+    let first = publish(&assets, 1, FIRST).await;
     assert_eq!(
         (first.width, first.height, first.media_type),
         (2, 1, assets::ImageType::Png)
     );
-    assert_eq!(publish(&assets, 2, FIRST), first);
-    let second = publish(&assets, 2, SECOND);
+    assert_eq!(publish(&assets, 2, FIRST).await, first);
+    let second = publish(&assets, 2, SECOND).await;
     assert_eq!(second.asset_id, first.asset_id);
     assets.close_owner(1);
     drop(assets);
-    let assets = Assets::new(Arc::new(SqliteAssetStore::open(&path).unwrap()));
-    assert_eq!(assets.get(ASSET, FIRST).unwrap(), first);
-    assert_eq!(assets.get(ASSET, SECOND).unwrap(), second);
-    assert_eq!(assets.read(ASSET, FIRST, 0, 13).unwrap(), PNG[..13]);
-    assert_eq!(assets.read(ASSET, FIRST, 13, PNG.len()).unwrap(), PNG[13..]);
-    assert!(assets.read(ASSET, FIRST, PNG.len(), 10).unwrap().is_empty());
+    let assets = Assets::new(Arc::new(SqliteAssetStore::open(&path).await.unwrap()));
+    assert_eq!(assets.get(ASSET, FIRST).await.unwrap(), first);
+    assert_eq!(assets.get(ASSET, SECOND).await.unwrap(), second);
+    assert_eq!(assets.read(ASSET, FIRST, 0, 13).await.unwrap(), PNG[..13]);
+    assert_eq!(
+        assets.read(ASSET, FIRST, 13, PNG.len()).await.unwrap(),
+        PNG[13..]
+    );
+    assert!(
+        assets
+            .read(ASSET, FIRST, PNG.len(), 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert!(matches!(
-        assets.read(ASSET, FIRST, PNG.len() + 1, 10),
+        assets.read(ASSET, FIRST, PNG.len() + 1, 10).await,
         Err(AssetError::Invalid)
     ));
-    let connection = Connection::open(&path).unwrap();
+    let mut connection = crate::test_connection(&path).await;
     assert_eq!(
-        connection
-            .query_row("SELECT count(*) FROM asset_contents", [], |row| row
-                .get::<_, i64>(0))
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM asset_contents")
+            .fetch_one(&mut connection)
+            .await
             .unwrap(),
         1
     );
     assert_eq!(
-        connection
-            .query_row("SELECT count(*) FROM asset_versions", [], |row| row
-                .get::<_, i64>(0))
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM asset_versions")
+            .fetch_one(&mut connection)
+            .await
             .unwrap(),
         2
     );
 }
 
-#[test]
-fn uploads_enforce_owner_order_capacity_and_cancel_without_publishing() {
+#[tokio::test]
+async fn uploads_enforce_owner_order_capacity_and_cancel_without_publishing() {
     let temp = tempfile::tempdir().unwrap();
     let assets = Assets::new(Arc::new(
-        SqliteAssetStore::open(&temp.path().join("state.sqlite")).unwrap(),
+        SqliteAssetStore::open(&temp.path().join("state.sqlite"))
+            .await
+            .unwrap(),
     ));
     assets.start(1, request(FIRST)).unwrap();
     assert!(matches!(
@@ -90,11 +101,14 @@ fn uploads_enforce_owner_order_capacity_and_cancel_without_publishing() {
         assets.write(1, FIRST, 1, PNG),
         Err(AssetError::Invalid)
     ));
-    assert!(matches!(assets.finish(1, FIRST), Err(AssetError::Invalid)));
+    assert!(matches!(
+        assets.finish(1, FIRST).await,
+        Err(AssetError::Invalid)
+    ));
     assets.write(1, FIRST, 0, &PNG[..10]).unwrap();
     assets.cancel(1, FIRST).unwrap();
     assert!(matches!(
-        assets.get(ASSET, FIRST),
+        assets.get(ASSET, FIRST).await,
         Err(AssetError::NotFound)
     ));
     assets.start(1, request(FIRST)).unwrap();
@@ -123,36 +137,43 @@ fn uploads_enforce_owner_order_capacity_and_cancel_without_publishing() {
     assert!(matches!(assets.start(1, large), Err(AssetError::Invalid)));
 }
 
-#[test]
-fn invalid_images_and_conflicting_receipts_cannot_change_a_published_version() {
+#[tokio::test]
+async fn invalid_images_and_conflicting_receipts_cannot_change_a_published_version() {
     let temp = tempfile::tempdir().unwrap();
     let assets = Assets::new(Arc::new(
-        SqliteAssetStore::open(&temp.path().join("state.sqlite")).unwrap(),
+        SqliteAssetStore::open(&temp.path().join("state.sqlite"))
+            .await
+            .unwrap(),
     ));
-    let first = publish(&assets, 1, FIRST);
+    let first = publish(&assets, 1, FIRST).await;
     let mut changed = request(FIRST);
     changed.source = "file:///other.png".into();
     assets.start(1, changed).unwrap();
     assets.write(1, FIRST, 0, PNG).unwrap();
-    assert!(matches!(assets.finish(1, FIRST), Err(AssetError::Conflict)));
-    assert_eq!(assets.get(ASSET, FIRST).unwrap(), first);
+    assert!(matches!(
+        assets.finish(1, FIRST).await,
+        Err(AssetError::Conflict)
+    ));
+    assert_eq!(assets.get(ASSET, FIRST).await.unwrap(), first);
     assets.start(1, request(SECOND)).unwrap();
     assets.write(1, SECOND, 0, &vec![0; PNG.len()]).unwrap();
     assert!(matches!(
-        assets.finish(1, SECOND),
+        assets.finish(1, SECOND).await,
         Err(AssetError::InvalidImage)
     ));
     assert!(matches!(
-        assets.get(ASSET, SECOND),
+        assets.get(ASSET, SECOND).await,
         Err(AssetError::NotFound)
     ));
 }
 
-#[test]
-fn jpeg_webp_and_oriented_jpeg_keep_original_bytes_and_report_display_dimensions() {
+#[tokio::test]
+async fn jpeg_webp_and_oriented_jpeg_keep_original_bytes_and_report_display_dimensions() {
     let temp = tempfile::tempdir().unwrap();
     let assets = Assets::new(Arc::new(
-        SqliteAssetStore::open(&temp.path().join("state.sqlite")).unwrap(),
+        SqliteAssetStore::open(&temp.path().join("state.sqlite"))
+            .await
+            .unwrap(),
     ));
     for (index, format, media_type) in [
         (5, image::ImageFormat::Jpeg, assets::ImageType::Jpeg),
@@ -179,7 +200,7 @@ fn jpeg_webp_and_oriented_jpeg_keep_original_bytes_and_report_display_dimensions
         input.size = bytes.len();
         assets.start(1, input).unwrap();
         assets.write(1, &id, 0, &bytes).unwrap();
-        let version = assets.finish(1, &id).unwrap();
+        let version = assets.finish(1, &id).await.unwrap();
         assert_eq!(version.media_type, media_type);
         assert_eq!(
             (version.width, version.height),
@@ -189,27 +210,31 @@ fn jpeg_webp_and_oriented_jpeg_keep_original_bytes_and_report_display_dimensions
                 (3, 2)
             }
         );
-        assert_eq!(assets.read(ASSET, &id, 0, bytes.len()).unwrap(), bytes);
+        assert_eq!(
+            assets.read(ASSET, &id, 0, bytes.len()).await.unwrap(),
+            bytes
+        );
     }
 }
 
-#[test]
-fn catalog_keeps_one_latest_version_and_durable_favorites_and_collection_membership() {
+#[tokio::test]
+async fn catalog_keeps_one_latest_version_and_durable_favorites_and_collection_membership() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("state.sqlite");
-    let assets = Assets::new(Arc::new(SqliteAssetStore::open(&path).unwrap()));
-    let first = publish(&assets, 1, FIRST);
+    let assets = Assets::new(Arc::new(SqliteAssetStore::open(&path).await.unwrap()));
+    let first = publish(&assets, 1, FIRST).await;
     let collection = assets::Collection {
         id: "44444444-4444-4444-8444-444444444444".into(),
         name: "Brand images".into(),
     };
-    assets.create_collection(&collection).unwrap();
-    assets.create_collection(&collection).unwrap();
+    assets.create_collection(&collection).await.unwrap();
+    assets.create_collection(&collection).await.unwrap();
     assets
         .update_entry(ASSET, true, std::slice::from_ref(&collection.id))
+        .await
         .unwrap();
-    let second = publish(&assets, 1, SECOND);
-    let catalog = assets.catalog().unwrap();
+    let second = publish(&assets, 1, SECOND).await;
+    let catalog = assets.catalog().await.unwrap();
     assert_eq!(catalog.collections, vec![collection.clone()]);
     assert_eq!(catalog.entries.len(), 1);
     assert_eq!(catalog.entries[0].version, second);
@@ -220,48 +245,57 @@ fn catalog_keeps_one_latest_version_and_durable_favorites_and_collection_members
         vec![collection.id.clone()]
     );
     assert!(matches!(
-        assets.update_entry(
-            ASSET,
-            false,
-            &["55555555-5555-4555-8555-555555555555".into()]
-        ),
+        assets
+            .update_entry(
+                ASSET,
+                false,
+                &["55555555-5555-4555-8555-555555555555".into()]
+            )
+            .await,
         Err(AssetError::NotFound)
     ));
-    assert_eq!(assets.catalog().unwrap(), catalog);
+    assert_eq!(assets.catalog().await.unwrap(), catalog);
     drop(assets);
-    let assets = Assets::new(Arc::new(SqliteAssetStore::open(&path).unwrap()));
-    assert_eq!(assets.catalog().unwrap(), catalog);
-    assets.delete_collection(&collection.id).unwrap();
-    let catalog = assets.catalog().unwrap();
+    let assets = Assets::new(Arc::new(SqliteAssetStore::open(&path).await.unwrap()));
+    assert_eq!(assets.catalog().await.unwrap(), catalog);
+    assets.delete_collection(&collection.id).await.unwrap();
+    let catalog = assets.catalog().await.unwrap();
     assert!(catalog.collections.is_empty());
     assert!(catalog.entries[0].collection_ids.is_empty());
     assert!(catalog.entries[0].favorite);
-    assert_eq!(assets.get(ASSET, FIRST).unwrap(), first);
-    assert_eq!(assets.read(ASSET, FIRST, 0, PNG.len()).unwrap(), PNG);
+    assert_eq!(assets.get(ASSET, FIRST).await.unwrap(), first);
+    assert_eq!(assets.read(ASSET, FIRST, 0, PNG.len()).await.unwrap(), PNG);
 }
 
-#[test]
-fn catalog_migrates_published_version_one_databases_without_changing_content() {
+#[tokio::test]
+async fn catalog_migrates_published_version_one_databases_without_changing_content() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("state.sqlite");
-    let connection = Connection::open(&path).unwrap();
-    connection.execute_batch("CREATE TABLE ash_schema_migrations (component TEXT PRIMARY KEY, version INTEGER NOT NULL);
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::raw_sql("CREATE TABLE ash_schema_migrations (component TEXT PRIMARY KEY, version INTEGER NOT NULL);
         INSERT INTO ash_schema_migrations VALUES ('assets', 1);
         CREATE TABLE asset_contents (sha256 TEXT PRIMARY KEY, bytes BLOB NOT NULL);
         CREATE TABLE assets (asset_id TEXT PRIMARY KEY);
-        CREATE TABLE asset_versions (version_id TEXT PRIMARY KEY, asset_id TEXT NOT NULL REFERENCES assets(asset_id), name TEXT NOT NULL, source TEXT NOT NULL, sha256 TEXT NOT NULL REFERENCES asset_contents(sha256), media_type TEXT NOT NULL, size INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL);").unwrap();
-    connection
-        .execute("INSERT INTO assets VALUES (?1)", [ASSET])
+        CREATE TABLE asset_versions (version_id TEXT PRIMARY KEY, asset_id TEXT NOT NULL REFERENCES assets(asset_id), name TEXT NOT NULL, source TEXT NOT NULL, sha256 TEXT NOT NULL REFERENCES asset_contents(sha256), media_type TEXT NOT NULL, size INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL);").execute(&mut connection).await.unwrap();
+    sqlx::query("INSERT INTO assets VALUES (?1)")
+        .bind(&ASSET)
+        .execute(&mut connection)
+        .await
         .unwrap();
-    connection
-        .execute(
-            "INSERT INTO asset_contents VALUES (?1, ?2)",
-            params!["a".repeat(64), PNG],
-        )
+    sqlx::query("INSERT INTO asset_contents VALUES (?1, ?2)")
+        .bind("a".repeat(64))
+        .bind(&PNG)
+        .execute(&mut connection)
+        .await
         .unwrap();
-    connection.execute("INSERT INTO asset_versions VALUES (?1, ?2, 'old.png', 'file:///old.png', ?3, 'image/png', ?4, 2, 1)", params![FIRST, ASSET, "a".repeat(64), PNG.len() as u32]).unwrap();
+    sqlx::query(
+        "INSERT INTO asset_versions VALUES (?1, ?2, 'old.png', 'file:///old.png', ?3, 'image/png', ?4, 2, 1)",
+    ).bind(&FIRST).bind(&ASSET).bind("a".repeat(64)).bind(PNG.len() as u32).execute(&mut connection).await.unwrap();
     drop(connection);
-    let assets = Assets::new(Arc::new(SqliteAssetStore::open(&path).unwrap()));
-    assert_eq!(assets.catalog().unwrap().entries[0].version.name, "old.png");
-    assert_eq!(assets.read(ASSET, FIRST, 0, PNG.len()).unwrap(), PNG);
+    let assets = Assets::new(Arc::new(SqliteAssetStore::open(&path).await.unwrap()));
+    assert_eq!(
+        assets.catalog().await.unwrap().entries[0].version.name,
+        "old.png"
+    );
+    assert_eq!(assets.read(ASSET, FIRST, 0, PNG.len()).await.unwrap(), PNG);
 }

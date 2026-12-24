@@ -80,14 +80,14 @@ impl ModelCatalogSource for KimiExternalCatalogSource {
             let cancellation = CancellationSource::new();
             let token = cancellation.token();
             let cancel_on_drop = cancellation.cancel_on_drop();
-            let response = tokio::task::spawn_blocking(move || {
+            let request = tokio::task::spawn_blocking(move || {
                 let target = credential.api_target().map_err(|_| {
                     CatalogSourceError::new(
                         CatalogSourceErrorKind::Authentication,
                         "Kimi Code connection changed",
                     )
                 })?;
-                let request = target
+                target
                     .request(
                         HttpMethod::Get,
                         format!("{}/models", target.base_url()),
@@ -99,14 +99,6 @@ impl ModelCatalogSource for KimiExternalCatalogSource {
                             CatalogSourceErrorKind::InvalidRequest,
                             "Invalid Kimi Code models request",
                         )
-                    })?;
-                client
-                    .execute_with_cancellation(&request, &token)
-                    .map_err(|_| {
-                        CatalogSourceError::new(
-                            CatalogSourceErrorKind::Unreachable,
-                            "Could not fetch Kimi Code models",
-                        )
                     })
             })
             .await
@@ -116,6 +108,15 @@ impl ModelCatalogSource for KimiExternalCatalogSource {
                     "Kimi Code model discovery stopped",
                 )
             })??;
+            let response = client
+                .execute_async(&request, &token, None)
+                .await
+                .map_err(|_| {
+                    CatalogSourceError::new(
+                        CatalogSourceErrorKind::Unreachable,
+                        "Could not fetch Kimi Code models",
+                    )
+                })?;
             drop(cancel_on_drop);
             if response.status() != 200 {
                 return Err(CatalogSourceError::new(

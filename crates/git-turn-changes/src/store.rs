@@ -6,17 +6,21 @@ use ash_protocol::ThreadId;
 ///
 /// Implementations must compare revisions atomically and must never merge fields from competing
 /// writers. App Server retries by reloading the complete winning record.
+#[async_trait::async_trait]
 pub trait TurnChangeStore: Send + Sync {
-    fn insert(&self, change_set: &TurnChangeSet) -> Result<(), TurnChangeStoreError>;
+    async fn insert(&self, change_set: &TurnChangeSet) -> Result<(), TurnChangeStoreError>;
 
-    fn load(&self, change_set_id: &ChangeSetId) -> Result<TurnChangeSet, TurnChangeStoreError>;
+    async fn load(
+        &self,
+        change_set_id: &ChangeSetId,
+    ) -> Result<TurnChangeSet, TurnChangeStoreError>;
 
-    fn list_for_thread(
+    async fn list_for_thread(
         &self,
         thread_id: &ThreadId,
     ) -> Result<Vec<TurnChangeSet>, TurnChangeStoreError>;
 
-    fn compare_and_swap(
+    async fn compare_and_swap(
         &self,
         expected_revision: u64,
         change_set: &TurnChangeSet,

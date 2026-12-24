@@ -294,7 +294,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
             let registry = source_registry
                 .upgrade()
                 .ok_or_else(|| "Voice Core route is unavailable".to_owned())?;
-            let Some(session) = registry.local_session(&session_id)? else {
+            let Some(session) = registry.local_session(&session_id).await? else {
                 return Ok(None);
             };
             match session.execution_target {
@@ -356,7 +356,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
         let mut next_ignored_id = 1;
         let mut catalog_subscribed = false;
         let mut initialize_request: Option<IncomingRequest> = None;
-        let result = (|| {
+        let result = ash_async_utils::block_on(async {
             while let Some(raw) = reader.read_message()? {
                 let mut raw = IncomingRequest::from(raw);
                 let mut request: Value = match serde_json::from_str(&raw) {
@@ -364,7 +364,15 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                     Err(_) => {
                         outbound
                             .send(
-                                (profile.server.handle_json(&mut profile.connection, &raw)).into(),
+                                (profile
+                                    .server
+                                    .handle_json_with_delivery(
+                                        &mut profile.connection,
+                                        &raw,
+                                        std::convert::identity,
+                                    )
+                                    .await)
+                                    .into(),
                             )
                             .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
                         continue;
@@ -389,7 +397,12 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                         .send(
                             profile
                                 .server
-                                .handle_json(&mut profile.connection, &raw)
+                                .handle_json_with_delivery(
+                                    &mut profile.connection,
+                                    &raw,
+                                    std::convert::identity,
+                                )
+                                .await
                                 .into(),
                         )
                         .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
@@ -427,10 +440,9 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                     continue;
                 }
                 if method == Some("initialize") {
-                    let initialized = profile.server.handle_json_with_delivery(
-                        &mut profile.connection,
-                        &raw,
-                        |response| {
+                    let initialized = profile
+                        .server
+                        .handle_json_with_delivery(&mut profile.connection, &raw, |response| {
                             let initialized = serde_json::from_str::<Value>(&response)
                                 .ok()
                                 .is_some_and(|message| message.get("result").is_some());
@@ -438,8 +450,8 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                                 .send(response.into())
                                 .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
                             Ok::<_, io::Error>(initialized)
-                        },
-                    )?;
+                        })
+                        .await?;
                     if initialized {
                         initialize_request = Some(raw);
                     }
@@ -688,7 +700,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                     continue;
                 }
                 let execution_target =
-                    match selected_execution_target(&registry, &remote_sessions, &request) {
+                    match selected_execution_target(&registry, &remote_sessions, &request).await {
                         Ok(target) => target,
                         Err(error) => {
                             outbound
@@ -882,7 +894,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                 )?;
             }
             Ok::<(), io::Error>(())
-        })();
+        });
         profile
             .server
             .cancel_connection_requests(&profile.connection);
@@ -1471,7 +1483,7 @@ fn untag_host_response(message: &Value) -> io::Result<(usize, Value)> {
     Ok((route_id, response))
 }
 
-fn selected_execution_target(
+async fn selected_execution_target(
     registry: &ProfileAppServerRegistry,
     remote_sessions: &RemoteSessionIndex,
     request: &Value,
@@ -1501,7 +1513,7 @@ fn selected_execution_target(
             .and_then(|params| params.get("path"))
             .and_then(Value::as_str)
         {
-            return registry.file_execution_target(Path::new(path));
+            return registry.file_execution_target(Path::new(path)).await;
         }
         // Malformed requests still reach the typed filesystem boundary for InvalidParams.
         return Ok(None);
@@ -1556,7 +1568,8 @@ fn selected_execution_target(
         )
         .map_err(|error| error.to_string())?;
         let session = registry
-            .local_session(&session_id)?
+            .local_session(&session_id)
+            .await?
             .ok_or("Local Session is unavailable")?;
         if matches!(
             session.execution_target,
@@ -1612,7 +1625,7 @@ fn selected_execution_target(
     };
     if let Some(session_id) = session_selector.and_then(Value::as_str) {
         let local_id = SessionId::new(session_id.to_owned()).map_err(|error| error.to_string())?;
-        if let Some(session) = registry.local_session(&local_id)? {
+        if let Some(session) = registry.local_session(&local_id).await? {
             // History lives in this profile even when its execution authority is SSH. Sending
             // its requests back to that host would reopen the retired Agent owner after import.
             return Ok(local_history_target(session.execution_target));
@@ -1632,7 +1645,7 @@ fn selected_execution_target(
         .and_then(Value::as_str)
     {
         let local_id = ThreadId::new(thread_id.to_owned()).map_err(|error| error.to_string())?;
-        if let Some(session) = registry.local_thread_session(&local_id)? {
+        if let Some(session) = registry.local_thread_session(&local_id).await? {
             return Ok(local_history_target(session.execution_target));
         }
         if let Some(key) = remote_sessions

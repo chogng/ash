@@ -7,7 +7,7 @@ use ash_protocol::CommandId;
 use ash_protocol::SymphonyProjectId;
 
 fn open(path: &std::path::Path) -> Catalog {
-    let store = ash_projects::SqliteProjectStore::open(path).unwrap();
+    let store = ash_async_utils::block_on(ash_projects::SqliteProjectStore::open(path)).unwrap();
     Catalog(std::sync::Arc::new(ash_projects::ProjectCoordinator::new(
         std::sync::Arc::new(store),
     )))
@@ -107,9 +107,11 @@ fn catalog_persists_project_revisions_and_replays_commands_after_reopen() {
 fn replays_name_only_creation_from_a_legacy_receipt() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("legacy.sqlite3");
-    let db = rusqlite::Connection::open(&path).unwrap();
-    db.execute_batch("CREATE TABLE symphony_projects (project_id TEXT PRIMARY KEY, body TEXT);
-        CREATE TABLE symphony_project_commands(command_id TEXT PRIMARY KEY, request TEXT, response TEXT);").unwrap();
+    let db = fixture(&path);
+    ash_async_utils::block_on(async {
+        sqlx::raw_sql("CREATE TABLE symphony_projects (project_id TEXT PRIMARY KEY, body TEXT);
+        CREATE TABLE symphony_project_commands(command_id TEXT PRIMARY KEY, request TEXT, response TEXT);").execute(&mut *db.lock().await).await.unwrap()
+    });
     let details = ProjectDetails {
         name: "Delivery".into(),
         issue_team_id: None,
@@ -119,24 +121,29 @@ fn replays_name_only_creation_from_a_legacy_receipt() {
     };
     let body = r#"{"id":"delivery","name":"Delivery","revision":1,"created_at_ms":0,"updated_at_ms":0,"source_folders":[],"default_team_id":null,"deleted":false}"#;
     let request = r#"["delivery",0,{"Create":{"name":"Delivery"}}]"#;
-    db.execute(
-        "INSERT INTO symphony_projects VALUES ('delivery',?1)",
-        [body],
-    )
-    .unwrap();
-    db.execute(
-        "INSERT INTO symphony_project_commands(command_id, request, response) VALUES ('create', ?1, ?2)",
-        [request, body],
-    ).unwrap();
+    ash_async_utils::block_on(async {
+        sqlx::query("INSERT INTO symphony_projects VALUES ('delivery',?1)")
+            .bind(body)
+            .execute(&mut *db.lock().await)
+            .await
+            .unwrap()
+    });
+    ash_async_utils::block_on(async {
+        sqlx::query(
+"INSERT INTO symphony_project_commands(command_id, request, response) VALUES ('create', ?1, ?2)",
+).bind(request).bind(body).execute(&mut *db.lock().await).await.unwrap()
+    });
 
     let database = root.path().join("projects.db");
-    let store = ash_projects::SqliteProjectStore::open(&database).unwrap();
+    let store =
+        ash_async_utils::block_on(ash_projects::SqliteProjectStore::open(&database)).unwrap();
     for _ in 0..2 {
-        store
-            .import_once("symphony", |tx, existing| {
-                super::import_legacy(&path, tx, existing).map_err(|e| e.to_string())
-            })
-            .unwrap();
+        ash_async_utils::block_on(store.import_once("symphony", async |tx, existing| {
+            super::import_legacy(&path, tx, existing)
+                .await
+                .map_err(|e| e.to_string())
+        }))
+        .unwrap();
     }
     let catalog = open(&database);
     assert_eq!(catalog.list().unwrap().len(), 1);
@@ -181,21 +188,27 @@ fn import_preserves_both_projects_and_moves_jobs_on_id_collision() {
         )
         .unwrap();
     let path = root.path().join("legacy.db");
-    let db = rusqlite::Connection::open(&path).unwrap();
-    db.execute_batch("CREATE TABLE symphony_projects (project_id TEXT PRIMARY KEY, body TEXT);
-        CREATE TABLE symphony_project_commands(command_id TEXT PRIMARY KEY, request TEXT, response TEXT);").unwrap();
+    let db = fixture(&path);
+    ash_async_utils::block_on(async {
+        sqlx::raw_sql("CREATE TABLE symphony_projects (project_id TEXT PRIMARY KEY, body TEXT);
+        CREATE TABLE symphony_project_commands(command_id TEXT PRIMARY KEY, request TEXT, response TEXT);").execute(&mut *db.lock().await).await.unwrap()
+    });
     let body = r#"{"id":"delivery","name":"Imported","revision":3,"created_at_ms":1,"updated_at_ms":2,"source_folders":[],"default_team_id":"legacy","deleted":false}"#;
-    db.execute(
-        "INSERT INTO symphony_projects VALUES ('delivery',?1)",
-        [body],
-    )
+    ash_async_utils::block_on(async {
+        sqlx::query("INSERT INTO symphony_projects VALUES ('delivery',?1)")
+            .bind(body)
+            .execute(&mut *db.lock().await)
+            .await
+            .unwrap()
+    });
+    let store =
+        ash_async_utils::block_on(ash_projects::SqliteProjectStore::open(&database)).unwrap();
+    ash_async_utils::block_on(store.import_once("symphony", async |tx, existing| {
+        super::import_legacy(&path, tx, existing)
+            .await
+            .map_err(|e| e.to_string())
+    }))
     .unwrap();
-    let store = ash_projects::SqliteProjectStore::open(&database).unwrap();
-    store
-        .import_once("symphony", |tx, existing| {
-            super::import_legacy(&path, tx, existing).map_err(|e| e.to_string())
-        })
-        .unwrap();
     assert_eq!(catalog.list().unwrap().len(), 2);
     assert_eq!(catalog.read(&id).unwrap().details.name, "Original");
     let owner = scheduler.job(&job).unwrap().project_id.unwrap();
@@ -207,4 +220,11 @@ fn import_preserves_both_projects_and_moves_jobs_on_id_collision() {
         scheduler.project_scope().unwrap(),
         [owner.to_string()].into()
     );
+}
+fn fixture(path: &std::path::Path) -> ash_sqlite::Database {
+    ash_async_utils::block_on(ash_sqlite::Database::open(
+        path,
+        ash_sqlite::SqliteDurability::Durable,
+    ))
+    .unwrap()
 }

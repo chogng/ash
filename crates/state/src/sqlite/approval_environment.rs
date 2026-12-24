@@ -1,17 +1,13 @@
 use crate::SqliteDurability;
-use crate::open_sqlite_database;
 use ash_sqlite::Migration;
 use ash_sqlite::Migrator;
 use guardian_environment::EnvironmentEntry;
 use guardian_environment::EnvironmentError;
 use guardian_environment::EnvironmentProfile;
 use guardian_environment::EnvironmentStore;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::TransactionBehavior;
-use rusqlite::params;
+use sqlx::Connection;
+use sqlx::Row;
 use std::path::Path;
-use std::sync::Mutex;
 
 const MIGRATOR: Migrator<'_> = Migrator::new(
     "approval_environment",
@@ -22,45 +18,43 @@ const MIGRATOR: Migrator<'_> = Migrator::new(
 );
 
 pub struct SqliteEnvironmentStore {
-    connection: Mutex<Connection>,
+    connection: ash_sqlite::Database,
 }
 
 impl SqliteEnvironmentStore {
-    pub fn open(path: &Path) -> Result<Self, EnvironmentError> {
-        let mut connection = open_sqlite_database(path, SqliteDurability::Durable)
+    pub async fn open(path: &Path) -> Result<Self, EnvironmentError> {
+        let db = ash_sqlite::Database::open(path, SqliteDurability::Durable)
+            .await
             .map_err(EnvironmentError::Storage)?;
+        let mut connection = db.lock().await;
         MIGRATOR
-            .run(&mut connection)
+            .run_async(&mut connection)
+            .await
             .map_err(EnvironmentError::Storage)?;
-        Ok(Self {
-            connection: Mutex::new(connection),
-        })
+        drop(connection);
+        Ok(Self { connection: db })
     }
 }
 
+#[async_trait::async_trait]
 impl EnvironmentStore for SqliteEnvironmentStore {
-    fn read(&self, project: &str) -> Result<EnvironmentProfile, EnvironmentError> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| EnvironmentError::Storage("environment lock poisoned".into()))?;
-        load(&connection, project)
+    async fn read(&self, project: &str) -> Result<EnvironmentProfile, EnvironmentError> {
+        let mut connection = self.connection.lock().await;
+        load(&mut connection, project).await
     }
 
-    fn refresh(
+    async fn refresh(
         &self,
         project: &str,
         expected_revision: u64,
         observations: &[EnvironmentEntry],
     ) -> Result<EnvironmentProfile, EnvironmentError> {
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| EnvironmentError::Storage("environment lock poisoned".into()))?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage_error)?;
-        let mut profile = load(&transaction, project)?;
+        let mut profile = load(&mut transaction, project).await?;
         if profile.revision != expected_revision {
             return Err(EnvironmentError::Conflict);
         }
@@ -74,22 +68,21 @@ impl EnvironmentStore for SqliteEnvironmentStore {
             .ok_or_else(|| EnvironmentError::Storage("revision exhausted".into()))?;
         let json = serde_json::to_string(&profile)
             .map_err(|error| EnvironmentError::Storage(error.to_string()))?;
-        transaction
-            .execute(
-                "UPDATE approval_environments SET revision=?2,profile=?3 WHERE project=?1",
-                params![
-                    project,
-                    i64::try_from(profile.revision)
-                        .map_err(|error| EnvironmentError::Storage(error.to_string()))?,
-                    json
-                ],
+        sqlx::query("UPDATE approval_environments SET revision=?2,profile=?3 WHERE project=?1")
+            .bind(&project)
+            .bind(
+                i64::try_from(profile.revision)
+                    .map_err(|error| EnvironmentError::Storage(error.to_string()))?,
             )
+            .bind(&json)
+            .execute(&mut *transaction)
+            .await
             .map_err(storage_error)?;
-        transaction.commit().map_err(storage_error)?;
+        transaction.commit().await.map_err(storage_error)?;
         Ok(profile)
     }
 
-    fn save(
+    async fn save(
         &self,
         project: &str,
         command_id: &str,
@@ -97,17 +90,17 @@ impl EnvironmentStore for SqliteEnvironmentStore {
         expected_revision: u64,
         profile: &EnvironmentProfile,
     ) -> Result<EnvironmentProfile, EnvironmentError> {
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| EnvironmentError::Storage("environment lock poisoned".into()))?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage_error)?;
-        if let Some(receipt) = receipt(&transaction, project, command_id, request_digest)? {
+        if let Some(receipt) =
+            receipt(&mut transaction, project, command_id, request_digest).await?
+        {
             return Ok(receipt);
         }
-        if load(&transaction, project)?.revision != expected_revision {
+        if load(&mut transaction, project).await?.revision != expected_revision {
             return Err(EnvironmentError::Conflict);
         }
         let mut saved = profile.clone();
@@ -116,33 +109,36 @@ impl EnvironmentStore for SqliteEnvironmentStore {
             .ok_or_else(|| EnvironmentError::Storage("revision exhausted".into()))?;
         let response = serde_json::to_string(&saved)
             .map_err(|error| EnvironmentError::Storage(error.to_string()))?;
-        transaction.execute("INSERT INTO approval_environments(project,revision,profile) VALUES(?1,?2,?3) ON CONFLICT(project) DO UPDATE SET revision=excluded.revision,profile=excluded.profile", params![project, i64::try_from(saved.revision).map_err(|error| EnvironmentError::Storage(error.to_string()))?, response]).map_err(storage_error)?;
-        transaction.execute("INSERT INTO approval_environment_commands(project,command_id,request,response) VALUES(?1,?2,?3,?4)", params![project, command_id, request_digest, response]).map_err(storage_error)?;
-        transaction.commit().map_err(storage_error)?;
+        sqlx::query(
+                "INSERT INTO approval_environments(project,revision,profile) VALUES(?1,?2,?3) ON CONFLICT(project) DO UPDATE SET revision=excluded.revision,profile=excluded.profile",
+            ).bind(&project).bind(i64::try_from(saved.revision).map_err(|error| EnvironmentError::Storage(error.to_string()))?).bind(&response).execute(&mut *transaction).await.map_err(storage_error)?;
+        sqlx::query(
+                "INSERT INTO approval_environment_commands(project,command_id,request,response) VALUES(?1,?2,?3,?4)",
+            ).bind(&project).bind(&command_id).bind(&request_digest).bind(&response).execute(&mut *transaction).await.map_err(storage_error)?;
+        transaction.commit().await.map_err(storage_error)?;
         Ok(saved)
     }
 
-    fn receipt(
+    async fn receipt(
         &self,
         project: &str,
         command_id: &str,
         request_digest: &str,
     ) -> Result<Option<EnvironmentProfile>, EnvironmentError> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| EnvironmentError::Storage("environment lock poisoned".into()))?;
-        receipt(&connection, project, command_id, request_digest)
+        let mut connection = self.connection.lock().await;
+        receipt(&mut connection, project, command_id, request_digest).await
     }
 }
 
-fn receipt(
-    connection: &Connection,
+async fn receipt(
+    connection: &mut sqlx::SqliteConnection,
     project: &str,
     command_id: &str,
     request_digest: &str,
 ) -> Result<Option<EnvironmentProfile>, EnvironmentError> {
-    let receipt: Option<(String, String)> = connection.query_row("SELECT request,response FROM approval_environment_commands WHERE project=?1 AND command_id=?2", params![project, command_id], |row| Ok((row.get(0)?, row.get(1)?))).optional().map_err(storage_error)?;
+    let receipt: Option<(String, String)> = sqlx::query(
+        "SELECT request,response FROM approval_environment_commands WHERE project=?1 AND command_id=?2",
+    ).bind(&project).bind(&command_id).try_map(|row:sqlx::sqlite::SqliteRow| Ok((row.try_get(0)?, row.try_get(1)?))).fetch_optional(&mut *connection).await.map_err(storage_error)?;
     receipt
         .map(|(original, response)| {
             if original != request_digest {
@@ -154,15 +150,17 @@ fn receipt(
         .transpose()
 }
 
-fn load(connection: &Connection, project: &str) -> Result<EnvironmentProfile, EnvironmentError> {
-    let json: Option<String> = connection
-        .query_row(
-            "SELECT profile FROM approval_environments WHERE project=?1",
-            [project],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(storage_error)?;
+async fn load(
+    connection: &mut sqlx::SqliteConnection,
+    project: &str,
+) -> Result<EnvironmentProfile, EnvironmentError> {
+    let json: Option<String> =
+        sqlx::query("SELECT profile FROM approval_environments WHERE project=?1")
+            .bind(&project)
+            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(storage_error)?;
     json.map(|json| {
         serde_json::from_str(&json).map_err(|error| EnvironmentError::Storage(error.to_string()))
     })
@@ -170,7 +168,7 @@ fn load(connection: &Connection, project: &str) -> Result<EnvironmentProfile, En
     .map(Option::unwrap_or_default)
 }
 
-fn storage_error(error: rusqlite::Error) -> EnvironmentError {
+fn storage_error(error: sqlx::Error) -> EnvironmentError {
     EnvironmentError::Storage(error.to_string())
 }
 

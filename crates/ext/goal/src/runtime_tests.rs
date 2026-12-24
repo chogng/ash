@@ -43,15 +43,17 @@ fn executor(threads: Arc<ThreadController>, model: Arc<ScriptedModel>) -> TurnEx
     threads.install_extensions(registry.clone()).unwrap();
     TurnExecutor::without_tools(threads, model).with_extensions(registry)
 }
-#[test]
-fn active_goal_starts_a_hidden_follow_up_until_the_budget_stops_it() {
+#[tokio::test]
+async fn active_goal_starts_a_hidden_follow_up_until_the_budget_stops_it() {
     let (threads, thread_id, turn_id) = started_turn_with_options(
         protocol::TaskExecution::Agent,
         protocol::ToolMode::Direct,
         Some(protocol::ReasoningEffort::High),
-    );
+    )
+    .await;
     threads
         .create_goal(&thread_id, "finish the requested task".into(), Some(15))
+        .await
         .unwrap();
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
@@ -81,11 +83,11 @@ fn active_goal_starts_a_hidden_follow_up_until_the_budget_stops_it() {
     ]));
 
     let executor = executor(threads.clone(), model.clone());
-    executor.start(&thread_id, &turn_id).unwrap();
+    executor.start(&thread_id, &turn_id).await.unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(1);
     loop {
-        let snapshot = threads.read_thread(&thread_id).unwrap();
+        let snapshot = threads.read_thread(&thread_id).await.unwrap();
         if snapshot.turns.len() == 2 && snapshot.turns[1].status == TurnStatus::Completed {
             assert_eq!(model.requests().len(), 2);
             assert_eq!(
@@ -124,8 +126,8 @@ fn active_goal_starts_a_hidden_follow_up_until_the_budget_stops_it() {
     }
 }
 
-#[test]
-fn goal_continuation_resolves_session_advisor_inheritance_without_affecting_other_sessions() {
+#[tokio::test]
+async fn goal_continuation_resolves_session_advisor_inheritance_without_affecting_other_sessions() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -158,7 +160,7 @@ fn goal_continuation_resolves_session_advisor_inheritance_without_affecting_othe
         ("no-chat-model", None),
     ] {
         let (thread_id, turn_id) =
-            start_session_turn(&threads, name, selection.clone(), Some(preference.clone()));
+            start_session_turn(&threads, name, selection.clone(), Some(preference.clone())).await;
         // Session preferences remain unresolved, unlike the settings frozen for each Turn.
         let advisor_selection = protocol::AdvisorSelection::Model {
             config: preference.clone(),
@@ -170,15 +172,17 @@ fn goal_continuation_resolves_session_advisor_inheritance_without_affecting_othe
                 SequenceExpectation::Any,
                 advisor_selection.clone(),
             )
+            .await
             .unwrap();
         threads
             .create_goal(&thread_id, "finish the requested task".into(), Some(2))
+            .await
             .unwrap();
-        executor.start(&thread_id, &turn_id).unwrap();
+        executor.start(&thread_id, &turn_id).await.unwrap();
 
         let deadline = Instant::now() + Duration::from_secs(1);
         let snapshot = loop {
-            let snapshot = threads.read_thread(&thread_id).unwrap();
+            let snapshot = threads.read_thread(&thread_id).await.unwrap();
             if snapshot.turns.len() == 2 && snapshot.turns[1].status == TurnStatus::Completed {
                 break snapshot;
             }
@@ -214,22 +218,24 @@ fn goal_continuation_resolves_session_advisor_inheritance_without_affecting_othe
         }
     }
 
-    let (thread_id, turn_id) = start_session_turn(&threads, "other-session", None, None);
-    executor.start(&thread_id, &turn_id).unwrap();
-    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed);
+    let (thread_id, turn_id) = start_session_turn(&threads, "other-session", None, None).await;
+    executor.start(&thread_id, &turn_id).await.unwrap();
+    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed).await;
     assert_eq!(model.requests().len(), 5);
 }
 
-#[test]
-fn recovered_unresolved_advisor_fails_durably_without_stopping_other_goal_recovery() {
+#[tokio::test]
+async fn recovered_unresolved_advisor_fails_durably_without_stopping_other_goal_recovery() {
     let source_store = Arc::new(InMemoryThreadStore::default());
     let source = ThreadController::with_store(source_store.clone());
-    let (thread_id, first_turn_id) = start_session_turn(&source, "legacy-goal", None, None);
+    let (thread_id, first_turn_id) = start_session_turn(&source, "legacy-goal", None, None).await;
     source
         .complete_turn(&thread_id, &first_turn_id, "first answer".into())
+        .await
         .unwrap();
     source
         .create_goal(&thread_id, "finish the requested task".into(), None)
+        .await
         .unwrap();
     let hidden_turn = source
         .start_goal_turn(
@@ -247,6 +253,7 @@ fn recovered_unresolved_advisor_fails_durably_without_stopping_other_goal_recove
                 tool_profile: None,
             },
         )
+        .await
         .unwrap()
         .unwrap()
         .turn_id;
@@ -278,22 +285,27 @@ fn recovered_unresolved_advisor_fails_durably_without_stopping_other_goal_recove
             thread_id: thread_id.clone(),
             expected_sequence: 0,
             events,
-            catalog: source.thread_catalog_record(&thread_id).unwrap(),
+            catalog: source.thread_catalog_record(&thread_id).await.unwrap(),
         })
+        .await
         .unwrap();
     let threads = Arc::new(ThreadController::with_store(store.clone()));
     // Reopen the durable thread in the executor. A read alone leaves cold history unloaded.
     let loaded = threads
         .create_thread(session_thread("legacy-goal"))
+        .await
         .unwrap();
     assert_eq!(loaded.turns.last().unwrap().status, TurnStatus::Running);
     // Sort after the legacy Thread so the same recovery pass must continue past its failure.
-    let (other_thread, first_turn) = start_session_turn(&threads, "z-healthy-session", None, None);
+    let (other_thread, first_turn) =
+        start_session_turn(&threads, "z-healthy-session", None, None).await;
     threads
         .complete_turn(&other_thread, &first_turn, "first answer".into())
+        .await
         .unwrap();
     threads
         .create_goal(&other_thread, "finish the healthy task".into(), Some(1))
+        .await
         .unwrap();
     let mut response = text_response("other session answer");
     response.usage = Some(ModelUsage {
@@ -314,29 +326,32 @@ fn recovered_unresolved_advisor_fails_durably_without_stopping_other_goal_recove
     assert_eq!(
         executor
             .resume_recovered_extension_turns_in_sessions(&sessions)
+            .await
             .unwrap(),
         1
     );
-    let failed = threads.read_thread(&thread_id).unwrap();
+    let failed = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(failed.turns.last().unwrap().status, TurnStatus::Failed);
     assert_eq!(
         failed.goal.unwrap().status,
         protocol::ThreadGoalStatus::Blocked
     );
-    let other_turn = threads.read_thread(&other_thread).unwrap().turns[1]
+    let other_turn = threads.read_thread(&other_thread).await.unwrap().turns[1]
         .turn_id
         .clone();
-    wait_for_turn_status(&threads, &other_thread, &other_turn, TurnStatus::Completed);
+    wait_for_turn_status(&threads, &other_thread, &other_turn, TurnStatus::Completed).await;
     assert_eq!(model.requests().len(), 1);
     assert_eq!(
         executor
             .resume_recovered_extension_turns_in_sessions(&sessions)
+            .await
             .unwrap(),
         0
     );
     assert_eq!(
         ThreadController::with_store(store)
             .read_thread(&thread_id)
+            .await
             .unwrap()
             .turns
             .last()
@@ -358,7 +373,7 @@ fn session_thread(name: &str) -> CreateThreadRequest {
     }
 }
 
-fn start_session_turn(
+async fn start_session_turn(
     threads: &ThreadController,
     name: &str,
     model: Option<protocol::ModelRef>,
@@ -366,7 +381,7 @@ fn start_session_turn(
 ) -> (ThreadId, TurnId) {
     let request = session_thread(name);
     let thread_id = request.thread_id.clone();
-    threads.create_thread(request).unwrap();
+    threads.create_thread(request).await.unwrap();
     let turn_id = threads
         .start_turn(
             &thread_id,
@@ -389,13 +404,14 @@ fn start_session_turn(
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     (thread_id, turn_id)
 }
 
-#[test]
-fn goal_continuation_preserves_execution_modes_and_waits_after_analysis_modes() {
+#[tokio::test]
+async fn goal_continuation_preserves_execution_modes_and_waits_after_analysis_modes() {
     use extension_api::ContinuationContributor;
     use protocol::TaskExecution;
 
@@ -407,15 +423,17 @@ fn goal_continuation_preserves_execution_modes_and_waits_after_analysis_modes() 
         TaskExecution::Ask,
     ] {
         let (threads, thread_id, turn_id) =
-            started_turn_with_options(mode, protocol::ToolMode::Direct, None);
+            started_turn_with_options(mode, protocol::ToolMode::Direct, None).await;
         threads
             .create_goal(&thread_id, "finish the requested task".into(), None)
+            .await
             .unwrap();
         threads
             .complete_turn(&thread_id, &turn_id, "answer complete".into())
+            .await
             .unwrap();
         let extension = crate::runtime::GoalExtension::new(&threads);
-        let next = extension.next_turn(&thread_id, &turn_id).unwrap();
+        let next = extension.next_turn(&thread_id, &turn_id).await.unwrap();
 
         if matches!(mode, TaskExecution::Plan | TaskExecution::Ask) {
             assert!(next.is_none(), "{mode:?} must wait for the user");
@@ -424,11 +442,12 @@ fn goal_continuation_preserves_execution_modes_and_waits_after_analysis_modes() 
                     &extension,
                     &[SessionId::new("session").unwrap()].into_iter().collect(),
                 )
+                .await
                 .unwrap()
                 .is_empty(),
                 "recovery must also wait after {mode:?}"
             );
-            let snapshot = threads.read_thread(&thread_id).unwrap();
+            let snapshot = threads.read_thread(&thread_id).await.unwrap();
             assert_eq!(snapshot.turns.len(), 1);
             assert_eq!(
                 snapshot.goal.unwrap().status,
@@ -436,35 +455,43 @@ fn goal_continuation_preserves_execution_modes_and_waits_after_analysis_modes() 
             );
         } else {
             let next = next.expect("execution modes continue the active Goal");
-            let snapshot = threads.read_thread(&thread_id).unwrap();
+            let snapshot = threads.read_thread(&thread_id).await.unwrap();
             let next_turn = snapshot
                 .turns
                 .iter()
                 .find(|turn| turn.turn_id == next.turn_id)
                 .unwrap();
             assert_eq!(next_turn.execution_approach(), mode);
-            assert!(extension.next_turn(&thread_id, &turn_id).unwrap().is_none());
+            assert!(
+                extension
+                    .next_turn(&thread_id, &turn_id)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
         }
     }
 }
 
-#[test]
-fn analysis_modes_do_not_receive_active_goal_execution_instructions() {
+#[tokio::test]
+async fn analysis_modes_do_not_receive_active_goal_execution_instructions() {
     for mode in [protocol::TaskExecution::Plan, protocol::TaskExecution::Ask] {
         let (threads, thread_id, turn_id) =
-            started_turn_with_options(mode, protocol::ToolMode::Direct, None);
+            started_turn_with_options(mode, protocol::ToolMode::Direct, None).await;
         threads
             .create_goal(
                 &thread_id,
                 "active goal must not override this analysis".into(),
                 None,
             )
+            .await
             .unwrap();
         let model = Arc::new(ScriptedModel::new([Ok(text_response("analysis complete"))]));
         executor(threads.clone(), model.clone())
             .start(&thread_id, &turn_id)
+            .await
             .unwrap();
-        wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed);
+        wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed).await;
         assert_eq!(model.requests().len(), 1);
         assert!(!request_contains(
             &model.requests()[0],
@@ -473,10 +500,11 @@ fn analysis_modes_do_not_receive_active_goal_execution_instructions() {
         let extension = crate::runtime::GoalExtension::new(&threads);
         assert!(
             extension_api::ContinuationContributor::next_turn(&extension, &thread_id, &turn_id)
+                .await
                 .unwrap()
                 .is_none()
         );
-        let snapshot = threads.read_thread(&thread_id).unwrap();
+        let snapshot = threads.read_thread(&thread_id).await.unwrap();
         assert_eq!(snapshot.turns.len(), 1);
         assert_eq!(
             snapshot.goal.unwrap().status,
@@ -485,20 +513,22 @@ fn analysis_modes_do_not_receive_active_goal_execution_instructions() {
     }
 }
 
-#[test]
-fn review_turn_ignores_active_goal_instructions_and_does_not_continue_it() {
-    let (threads, thread_id, turn_id) = started_review_turn();
+#[tokio::test]
+async fn review_turn_ignores_active_goal_instructions_and_does_not_continue_it() {
+    let (threads, thread_id, turn_id) = started_review_turn().await;
     threads
         .create_goal(&thread_id, "goal text must not enter review".into(), None)
+        .await
         .unwrap();
     let model = Arc::new(ScriptedModel::new([Ok(text_response("review complete"))]));
 
     executor(threads.clone(), model.clone())
         .start(&thread_id, &turn_id)
+        .await
         .unwrap();
 
-    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed);
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed).await;
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.turns.len(), 1);
     assert_eq!(snapshot.goal.unwrap().tokens_used, 0);
     assert_eq!(model.requests().len(), 1);
@@ -508,14 +538,16 @@ fn review_turn_ignores_active_goal_instructions_and_does_not_continue_it() {
     ));
 }
 
-#[test]
-fn recovered_active_goal_resumes_a_running_hidden_turn() {
-    let (threads, thread_id, first_turn_id) = started_turn();
+#[tokio::test]
+async fn recovered_active_goal_resumes_a_running_hidden_turn() {
+    let (threads, thread_id, first_turn_id) = started_turn().await;
     threads
         .complete_turn(&thread_id, &first_turn_id, "first answer".into())
+        .await
         .unwrap();
     threads
         .create_goal(&thread_id, "finish the requested task".into(), Some(1))
+        .await
         .unwrap();
     let hidden_turn = threads
         .start_goal_turn(
@@ -533,6 +565,7 @@ fn recovered_active_goal_resumes_a_running_hidden_turn() {
                 tool_profile: None,
             },
         )
+        .await
         .unwrap()
         .expect("active Goal should create a continuation")
         .turn_id;
@@ -556,11 +589,12 @@ fn recovered_active_goal_resumes_a_running_hidden_turn() {
     assert_eq!(
         executor
             .resume_recovered_extension_turns_in_sessions(&session_ids)
+            .await
             .unwrap(),
         1
     );
-    wait_for_turn_status(&threads, &thread_id, &hidden_turn, TurnStatus::Completed);
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    wait_for_turn_status(&threads, &thread_id, &hidden_turn, TurnStatus::Completed).await;
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(model.requests().len(), 1);
     assert_eq!(snapshot.turns.len(), 2);
     assert_eq!(
@@ -597,15 +631,16 @@ impl ModelService for ScriptedModel {
     }
 }
 
-fn started_turn() -> (Arc<ThreadController>, ThreadId, TurnId) {
+async fn started_turn() -> (Arc<ThreadController>, ThreadId, TurnId) {
     started_turn_with_options(
         protocol::TaskExecution::Agent,
         protocol::ToolMode::Direct,
         None,
     )
+    .await
 }
 
-fn started_review_turn() -> (Arc<ThreadController>, ThreadId, TurnId) {
+async fn started_review_turn() -> (Arc<ThreadController>, ThreadId, TurnId) {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -620,6 +655,7 @@ fn started_review_turn() -> (Arc<ThreadController>, ThreadId, TurnId) {
             thread_id: thread_id.clone(),
             title: "review".into(),
         })
+        .await
         .unwrap();
     let turn_id = threads
         .start_turn(
@@ -643,12 +679,13 @@ fn started_review_turn() -> (Arc<ThreadController>, ThreadId, TurnId) {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     (threads, thread_id, turn_id)
 }
 
-fn started_turn_with_options(
+async fn started_turn_with_options(
     mode: protocol::TaskExecution,
     tool_mode: protocol::ToolMode,
     reasoning_effort: Option<protocol::ReasoningEffort>,
@@ -667,6 +704,7 @@ fn started_turn_with_options(
             thread_id: thread_id.clone(),
             title: "test".into(),
         })
+        .await
         .unwrap();
     let turn_id = threads
         .start_turn(
@@ -692,6 +730,7 @@ fn started_turn_with_options(
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     (threads, thread_id, turn_id)
@@ -716,7 +755,7 @@ fn request_contains(request: &ModelRequest, expected: &str) -> bool {
     })
 }
 
-fn wait_for_turn_status(
+async fn wait_for_turn_status(
     threads: &ThreadController,
     thread_id: &ThreadId,
     turn_id: &protocol::TurnId,
@@ -724,7 +763,7 @@ fn wait_for_turn_status(
 ) {
     let deadline = Instant::now() + Duration::from_secs(1);
     loop {
-        let snapshot = threads.read_thread(thread_id).unwrap();
+        let snapshot = threads.read_thread(thread_id).await.unwrap();
         if snapshot
             .turns
             .iter()

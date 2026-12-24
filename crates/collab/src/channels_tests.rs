@@ -1,31 +1,33 @@
 use super::*;
 
-fn edit(
+async fn edit(
     store: &ChannelStore,
     actor: &ChannelCredential,
     snapshot: &ChannelSnapshot,
     change: ChannelChange,
 ) -> Result<ChannelSnapshot, ChannelError> {
-    store.edit(
-        actor,
-        ChannelEditParams {
-            space_id: snapshot.id.clone(),
-            revision: snapshot.revision,
-            change,
-        },
-    )
+    store
+        .edit(
+            actor,
+            ChannelEditParams {
+                space_id: snapshot.id.clone(),
+                revision: snapshot.revision,
+                change,
+            },
+        )
+        .await
 }
 
-#[test]
-fn persistent_tree_membership_permissions_and_revocation_across_hosts() {
+#[tokio::test]
+async fn persistent_tree_membership_permissions_and_revocation_across_hosts() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("collab.sqlite");
-    let host_a = ChannelStore::open(&path).unwrap();
+    let host_a = ChannelStore::open(&path).await.unwrap();
     let owner = ChannelCredential::generate().unwrap();
     let editor = ChannelCredential::generate().unwrap();
     let viewer = ChannelCredential::generate().unwrap();
-    let mut state = host_a.create(&owner, "Ash", "Lance").unwrap();
-    assert_eq!(state, host_a.create(&owner, "Ash", "Lance").unwrap());
+    let mut state = host_a.create(&owner, "Ash", "Lance").await.unwrap();
+    assert_eq!(state, host_a.create(&owner, "Ash", "Lance").await.unwrap());
     for (token, role, name) in [
         (&editor, ChannelRole::Editor, "Editor"),
         (&viewer, ChannelRole::Viewer, "Visitor"),
@@ -43,21 +45,22 @@ fn persistent_tree_membership_permissions_and_revocation_across_hosts() {
                     credential: token.expose().into(),
                 },
             )
+            .await
             .unwrap();
     }
-    let host_b = ChannelStore::open(&path).unwrap();
+    let host_b = ChannelStore::open(&path).await.unwrap();
     let create = || ChannelChange::Create {
         name: "rooms".into(),
         parent_id: None,
     };
     assert_eq!(
-        edit(&host_b, &viewer, &state, create()),
+        edit(&host_b, &viewer, &state, create()).await,
         Err(ChannelError::Denied)
     );
     let stale = state.clone();
-    state = edit(&host_b, &editor, &state, create()).unwrap();
+    state = edit(&host_b, &editor, &state, create()).await.unwrap();
     assert_eq!(
-        edit(&host_a, &owner, &stale, create()),
+        edit(&host_a, &owner, &stale, create()).await,
         Err(ChannelError::Conflict)
     );
     let parent = state.channels[0].id.clone();
@@ -70,18 +73,19 @@ fn persistent_tree_membership_permissions_and_revocation_across_hosts() {
             parent_id: Some(parent.clone()),
         },
     )
+    .await
     .unwrap();
-    assert_eq!(host_b.read(&viewer).unwrap().channels, state.channels);
-    let viewer_id = host_b.read(&viewer).unwrap().member_id;
+    assert_eq!(host_b.read(&viewer).await.unwrap().channels, state.channels);
+    let viewer_id = host_b.read(&viewer).await.unwrap().member_id;
     let set_role = || ChannelChange::SetRole {
         member_id: viewer_id.clone(),
         role: ChannelRole::Editor,
     };
     assert_eq!(
-        edit(&host_b, &editor, &state, set_role()),
+        edit(&host_b, &editor, &state, set_role()).await,
         Err(ChannelError::Denied)
     );
-    state = edit(&host_a, &owner, &state, set_role()).unwrap();
+    state = edit(&host_a, &owner, &state, set_role()).await.unwrap();
     state = edit(
         &host_b,
         &viewer,
@@ -91,6 +95,7 @@ fn persistent_tree_membership_permissions_and_revocation_across_hosts() {
             name: "meetings".into(),
         },
     )
+    .await
     .unwrap();
     state = edit(
         &host_a,
@@ -100,10 +105,11 @@ fn persistent_tree_membership_permissions_and_revocation_across_hosts() {
             member_id: viewer_id,
         },
     )
+    .await
     .unwrap();
-    assert_eq!(host_b.read(&viewer), Err(ChannelError::Denied));
+    assert_eq!(host_b.read(&viewer).await, Err(ChannelError::Denied));
     assert_eq!(
-        edit(&host_b, &viewer, &state, create()),
+        edit(&host_b, &viewer, &state, create()).await,
         Err(ChannelError::Denied)
     );
     state = edit(
@@ -112,9 +118,10 @@ fn persistent_tree_membership_permissions_and_revocation_across_hosts() {
         &state,
         ChannelChange::Remove { channel_id: parent },
     )
+    .await
     .unwrap();
     assert!(state.channels.is_empty());
-    let owner_id = host_a.read(&owner).unwrap().member_id;
+    let owner_id = host_a.read(&owner).await.unwrap().member_id;
     assert_eq!(
         edit(
             &host_a,
@@ -124,39 +131,44 @@ fn persistent_tree_membership_permissions_and_revocation_across_hosts() {
                 member_id: owner_id,
                 role: ChannelRole::Viewer
             }
-        ),
+        )
+        .await,
         Err(ChannelError::Invalid)
     );
     let stranger = ChannelCredential::generate().unwrap();
-    let other = host_a.create(&stranger, "Private", "Someone").unwrap();
+    let other = host_a
+        .create(&stranger, "Private", "Someone")
+        .await
+        .unwrap();
     assert_eq!(
-        edit(&host_b, &editor, &other, create()),
+        edit(&host_b, &editor, &other, create()).await,
         Err(ChannelError::Conflict)
     );
     drop(host_a);
     drop(host_b);
-    let restarted = ChannelStore::open(&path).unwrap();
-    assert_eq!(restarted.read(&owner).unwrap().members.len(), 2);
-    assert!(restarted.read(&editor).unwrap().channels.is_empty());
-    assert_eq!(restarted.read(&viewer), Err(ChannelError::Denied));
-    let connection = Connection::open(path).unwrap();
-    let hashes = connection
-        .prepare("SELECT credential FROM collaboration_channel_members")
-        .unwrap()
-        .query_map([], |row| row.get::<_, String>(0))
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
+    let restarted = ChannelStore::open(&path).await.unwrap();
+    assert_eq!(restarted.read(&owner).await.unwrap().members.len(), 2);
+    assert!(restarted.read(&editor).await.unwrap().channels.is_empty());
+    assert_eq!(restarted.read(&viewer).await, Err(ChannelError::Denied));
+    let database = ash_sqlite::Database::open(&path, ash_sqlite::SqliteDurability::Durable)
+        .await
         .unwrap();
+    let mut connection = database.lock().await;
+    let hashes =
+        sqlx::query_scalar::<_, String>("SELECT credential FROM collaboration_channel_members")
+            .fetch_all(&mut *connection)
+            .await
+            .unwrap();
     assert!(!hashes.contains(&owner.expose().to_string()));
 }
 
-#[test]
-fn validates_hierarchy_names_and_concurrent_writers() {
+#[tokio::test]
+async fn validates_hierarchy_names_and_concurrent_writers() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("collab.sqlite");
-    let store = ChannelStore::open(&path).unwrap();
+    let store = ChannelStore::open(&path).await.unwrap();
     let owner = ChannelCredential::generate().unwrap();
-    let state = store.create(&owner, "Workspace", "Owner").unwrap();
+    let state = store.create(&owner, "Workspace", "Owner").await.unwrap();
     for name in ["", "invalid/name", "control\nname", &"x".repeat(81)] {
         assert_eq!(
             edit(
@@ -167,7 +179,8 @@ fn validates_hierarchy_names_and_concurrent_writers() {
                     name: name.into(),
                     parent_id: None
                 }
-            ),
+            )
+            .await,
             Err(ChannelError::Invalid)
         );
     }
@@ -180,7 +193,8 @@ fn validates_hierarchy_names_and_concurrent_writers() {
                 name: "child".into(),
                 parent_id: Some("missing".into())
             }
-        ),
+        )
+        .await,
         Err(ChannelError::Invalid)
     );
     let state = edit(
@@ -192,6 +206,7 @@ fn validates_hierarchy_names_and_concurrent_writers() {
             parent_id: None,
         },
     )
+    .await
     .unwrap();
     assert_eq!(
         edit(
@@ -202,27 +217,36 @@ fn validates_hierarchy_names_and_concurrent_writers() {
                 name: "general".into(),
                 parent_id: None
             }
-        ),
+        )
+        .await,
         Err(ChannelError::Conflict)
     );
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
     let workers: Vec<_> = (0..2)
         .map(|index| {
-            let store = ChannelStore::open(&path).unwrap();
+            let path = path.clone();
             let owner = ChannelCredential::parse(owner.expose().into()).unwrap();
             let state = state.clone();
             let barrier = barrier.clone();
             std::thread::spawn(move || {
-                barrier.wait();
-                edit(
-                    &store,
-                    &owner,
-                    &state,
-                    ChannelChange::Create {
-                        name: format!("new-{index}"),
-                        parent_id: None,
-                    },
-                )
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap()
+                    .block_on(async {
+                        let store = ChannelStore::open(&path).await.unwrap();
+                        barrier.wait();
+                        edit(
+                            &store,
+                            &owner,
+                            &state,
+                            ChannelChange::Create {
+                                name: format!("new-{index}"),
+                                parent_id: None,
+                            },
+                        )
+                        .await
+                    })
             })
         })
         .collect();
@@ -237,14 +261,14 @@ fn validates_hierarchy_names_and_concurrent_writers() {
     );
 }
 
-#[test]
-fn restricted_discussions_enforce_membership_for_history_edits_notes_and_calls() {
+#[tokio::test]
+async fn restricted_discussions_enforce_membership_for_history_edits_notes_and_calls() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("discussions.sqlite");
-    let store = ChannelStore::open(&path).unwrap();
+    let store = ChannelStore::open(&path).await.unwrap();
     let owner = ChannelCredential::generate().unwrap();
     let guest = ChannelCredential::generate().unwrap();
-    let state = store.create(&owner, "Team", "Alice").unwrap();
+    let state = store.create(&owner, "Team", "Alice").await.unwrap();
     let state = store
         .invite(
             &owner,
@@ -258,9 +282,10 @@ fn restricted_discussions_enforce_membership_for_history_edits_notes_and_calls()
                 credential: guest.expose().into(),
             },
         )
+        .await
         .unwrap();
     let alice = state.member_id.clone();
-    let bob = store.read(&guest).unwrap().member_id;
+    let bob = store.read(&guest).await.unwrap().member_id;
     let state = edit(
         &store,
         &owner,
@@ -271,6 +296,7 @@ fn restricted_discussions_enforce_membership_for_history_edits_notes_and_calls()
             bots: vec!["reviewer".into()],
         },
     )
+    .await
     .unwrap();
     let id = state.channels[0].id.clone();
     let request = |member: &str, action| ChannelMessagesParams {
@@ -285,17 +311,23 @@ fn restricted_discussions_enforce_membership_for_history_edits_notes_and_calls()
         text: format!("Message {n}"),
         bot: Some(name.into()),
     };
-    assert!(store.read(&guest).unwrap().channels.is_empty());
+    assert!(store.read(&guest).await.unwrap().channels.is_empty());
     assert_eq!(
-        store.messages(&guest, request(&alice, send(1, "reviewer"))),
+        store
+            .messages(&guest, request(&alice, send(1, "reviewer")))
+            .await,
         Err(ChannelError::Denied)
     );
     assert_eq!(
-        store.messages(&guest, request(&bob, ChannelMessageAction::Latest)),
+        store
+            .messages(&guest, request(&bob, ChannelMessageAction::Latest))
+            .await,
         Err(ChannelError::Denied)
     );
     assert_eq!(
-        store.messages(&owner, request(&alice, send(1, "unknown"))),
+        store
+            .messages(&owner, request(&alice, send(1, "unknown")))
+            .await,
         Err(ChannelError::Denied)
     );
     assert_eq!(
@@ -306,7 +338,8 @@ fn restricted_discussions_enforce_membership_for_history_edits_notes_and_calls()
             ChannelChange::Remove {
                 channel_id: id.clone()
             }
-        ),
+        )
+        .await,
         Err(ChannelError::Denied)
     );
     let resource = ChannelResourceParams {
@@ -315,13 +348,14 @@ fn restricted_discussions_enforce_membership_for_history_edits_notes_and_calls()
     };
     for kind in [ChannelResourceKind::Notes, ChannelResourceKind::Call] {
         assert!(matches!(
-            store.resource(&guest, resource.clone(), kind),
+            store.resource(&guest, resource.clone(), kind).await,
             Err(ChannelError::Denied)
         ));
     }
     for n in 1..=42 {
         let receipt = store
             .messages(&owner, request(&alice, send(n, "reviewer")))
+            .await
             .unwrap();
         assert_eq!(receipt.messages[0].author, "Alice");
     }
@@ -336,14 +370,16 @@ fn restricted_discussions_enforce_membership_for_history_edits_notes_and_calls()
         &state,
         participants(vec![alice.clone(), bob.clone()]),
     )
+    .await
     .unwrap();
     assert_eq!(
         shared.channels[0].latest.as_ref().unwrap().text,
         "Message 42"
     );
-    let second_host = ChannelStore::open(&path).unwrap();
+    let second_host = ChannelStore::open(&path).await.unwrap();
     let page = second_host
         .messages(&guest, request(&bob, ChannelMessageAction::Latest))
+        .await
         .unwrap();
     assert!(page.has_more);
     assert_eq!(page.messages.len(), 40);
@@ -357,6 +393,7 @@ fn restricted_discussions_enforce_membership_for_history_edits_notes_and_calls()
                 },
             ),
         )
+        .await
         .unwrap();
     assert_eq!(older.messages.len(), 2);
     assert!(!older.has_more);
@@ -371,21 +408,31 @@ fn restricted_discussions_enforce_membership_for_history_edits_notes_and_calls()
                     }
                 )
             )
+            .await
             .unwrap()
             .messages,
         page.messages
     );
     let grant = store
         .resource(&guest, resource, ChannelResourceKind::Notes)
+        .await
         .unwrap();
-    let revoked = edit(&store, &owner, &shared, participants(vec![alice.clone()])).unwrap();
+    let revoked = edit(&store, &owner, &shared, participants(vec![alice.clone()]))
+        .await
+        .unwrap();
     assert_eq!(
-        second_host.messages(&guest, request(&bob, ChannelMessageAction::Latest)),
+        second_host
+            .messages(&guest, request(&bob, ChannelMessageAction::Latest))
+            .await,
         Err(ChannelError::Denied)
     );
-    let connection = Connection::open(&path).unwrap();
+    let database = ash_sqlite::Database::open(&path, ash_sqlite::SqliteDurability::Durable)
+        .await
+        .unwrap();
+    let mut connection = database.lock().await;
     assert_eq!(
-        resource_members(&connection, &grant.resource_id)
+        resource_members(&mut connection, &grant.resource_id)
+            .await
             .unwrap()
             .unwrap()
             .len(),
@@ -397,27 +444,27 @@ fn restricted_discussions_enforce_membership_for_history_edits_notes_and_calls()
         &revoked,
         ChannelChange::Remove { channel_id: id },
     )
+    .await
     .unwrap();
     assert_eq!(
-        connection
-            .query_row(
-                "SELECT count(*) FROM collaboration_channel_messages",
-                [],
-                |row| row.get::<_, i64>(0)
-            )
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM collaboration_channel_messages")
+            .fetch_one(&mut *connection)
+            .await
             .unwrap(),
         0
     );
 }
 
-#[test]
-fn direct_discussions_are_unique_private_and_named_for_the_other_member() {
+#[tokio::test]
+async fn direct_discussions_are_unique_private_and_named_for_the_other_member() {
     let temp = tempfile::tempdir().unwrap();
-    let store = ChannelStore::open(temp.path().join("direct.sqlite")).unwrap();
+    let store = ChannelStore::open(temp.path().join("direct.sqlite"))
+        .await
+        .unwrap();
     let owner = ChannelCredential::generate().unwrap();
     let guest = ChannelCredential::generate().unwrap();
     let third = ChannelCredential::generate().unwrap();
-    let mut state = store.create(&owner, "Team", "Alice").unwrap();
+    let mut state = store.create(&owner, "Team", "Alice").await.unwrap();
     for (name, key) in [("Bob", &guest), ("Eve", &third)] {
         state = store
             .invite(
@@ -432,9 +479,10 @@ fn direct_discussions_are_unique_private_and_named_for_the_other_member() {
                     credential: key.expose().into(),
                 },
             )
+            .await
             .unwrap();
     }
-    let bob = store.read(&guest).unwrap().member_id;
+    let bob = store.read(&guest).await.unwrap().member_id;
     let created = edit(
         &store,
         &owner,
@@ -443,6 +491,7 @@ fn direct_discussions_are_unique_private_and_named_for_the_other_member() {
             member_id: bob.clone(),
         },
     )
+    .await
     .unwrap();
     let id = created.channels[0].id.clone();
     assert_eq!(created.channels[0].name, "Bob");
@@ -454,6 +503,7 @@ fn direct_discussions_are_unique_private_and_named_for_the_other_member() {
             member_id: state.member_id.clone(),
         },
     )
+    .await
     .unwrap();
     assert_eq!(from_bob.channels.len(), 1);
     assert_eq!(from_bob.channels[0].id, id);
@@ -473,14 +523,15 @@ fn direct_discussions_are_unique_private_and_named_for_the_other_member() {
                 },
             },
         )
+        .await
         .unwrap();
-    let snapshot = store.read(&owner).unwrap();
+    let snapshot = store.read(&owner).await.unwrap();
     assert_eq!(snapshot.revision, created.revision);
     assert_eq!(
         snapshot.channels[0].latest.as_ref().unwrap().text,
         "好".repeat(120)
     );
-    assert!(store.read(&third).unwrap().channels.is_empty());
+    assert!(store.read(&third).await.unwrap().channels.is_empty());
     assert_eq!(
         edit(
             &store,
@@ -491,7 +542,8 @@ fn direct_discussions_are_unique_private_and_named_for_the_other_member() {
                 member_ids: None,
                 bots: vec![]
             }
-        ),
+        )
+        .await,
         Err(ChannelError::Denied)
     );
     let after = edit(
@@ -500,14 +552,15 @@ fn direct_discussions_are_unique_private_and_named_for_the_other_member() {
         &snapshot,
         ChannelChange::RemoveMember { member_id: bob },
     )
+    .await
     .unwrap();
     assert_eq!(after.channels[0].name, "Bob");
     assert_eq!(
         after.channels[0].member_ids.as_deref(),
         Some(std::slice::from_ref(&after.member_id))
     );
-    assert_eq!(store.read(&guest), Err(ChannelError::Denied));
-    assert!(store.read(&third).unwrap().channels.is_empty());
+    assert_eq!(store.read(&guest).await, Err(ChannelError::Denied));
+    assert!(store.read(&third).await.unwrap().channels.is_empty());
     let mut request = ChannelMessagesParams {
         server_url: "https://example.test".into(),
         space_id: after.id,
@@ -516,7 +569,12 @@ fn direct_discussions_are_unique_private_and_named_for_the_other_member() {
         action: ChannelMessageAction::Latest,
     };
     assert_eq!(
-        store.messages(&owner, request.clone()).unwrap().messages[0].text,
+        store
+            .messages(&owner, request.clone())
+            .await
+            .unwrap()
+            .messages[0]
+            .text,
         "好".repeat(400)
     );
     request.action = ChannelMessageAction::Send {
@@ -524,5 +582,8 @@ fn direct_discussions_are_unique_private_and_named_for_the_other_member() {
         text: "Archived".into(),
         bot: None,
     };
-    assert_eq!(store.messages(&owner, request), Err(ChannelError::Denied));
+    assert_eq!(
+        store.messages(&owner, request).await,
+        Err(ChannelError::Denied)
+    );
 }

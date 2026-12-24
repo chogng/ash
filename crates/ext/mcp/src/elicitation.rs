@@ -39,7 +39,7 @@ pub(crate) fn handle_elicitation(
         let form = FormRequest::from_schema(message, requested_schema)?;
         let user_request = form.request();
         let outcome =
-            tokio::task::spawn_blocking(move || interactions.request_user_input(user_request))
+            tokio::spawn(async move { interactions.request_user_input_async(user_request).await })
                 .await
                 .map_err(|_| {
                     RmcpErrorData::internal_error("MCP elicitation delivery stopped", None)

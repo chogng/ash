@@ -38,7 +38,7 @@ pub(super) fn capability(skills: bool) -> InputCompletionsCapability {
 
 impl AppServer {
     /// Coordinates existing catalogs and authorized discovery without retaining input or candidates.
-    pub(super) fn input_completions(
+    pub(super) async fn input_completions(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
@@ -54,9 +54,10 @@ impl AppServer {
         if let Some(session_id) = &params.session_id {
             if let Some(thread_id) = &params.thread_id {
                 self.agent_processor()
-                    .read_session_thread(session_id, thread_id)?;
+                    .read_session_thread(session_id, thread_id)
+                    .await?;
             } else {
-                self.agent_processor().session_view(session_id)?;
+                self.agent_processor().session_view(session_id).await?;
             }
         }
         check_cancelled(cancellation)?;
@@ -161,17 +162,20 @@ impl AppServer {
                 if items.len() >= MAX_ITEMS {
                     break;
                 }
-                let found = self.search_processor().file_fuzzy_query(
-                    FileFuzzyParams {
-                        operation_id: params.operation_id.clone(),
-                        target: target.clone(),
-                        query: query.to_owned(),
-                        include_patterns: None,
-                        exclude_patterns: None,
-                        max_results: 50,
-                    },
-                    cancellation,
-                )?;
+                let found = self
+                    .search_processor()
+                    .file_fuzzy_query(
+                        FileFuzzyParams {
+                            operation_id: params.operation_id.clone(),
+                            target: target.clone(),
+                            query: query.to_owned(),
+                            include_patterns: None,
+                            exclude_patterns: None,
+                            max_results: 50,
+                        },
+                        cancellation,
+                    )
+                    .await?;
                 if !folders_only {
                     for file in found.matches {
                         if items.len() >= MAX_ITEMS {
@@ -210,7 +214,8 @@ impl AppServer {
                         dir_id,
                         session_directory,
                         path: PathBuf::from(if parent.is_empty() { "." } else { parent }),
-                    });
+                    })
+                    .await;
                 if let Ok(mut entries) = entries {
                     entries
                         .entries

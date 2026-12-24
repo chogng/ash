@@ -257,9 +257,9 @@ impl core_api::ModelService for Workflow {
     }
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires the PDF marketplace release, Node and the native PDF worker"]
-fn pdf_marketplace_lifecycle_and_approved_writes() {
+async fn pdf_marketplace_lifecycle_and_approved_writes() {
     use crate::tool_composition::compose_test_tools;
     use ash_core_plugins::ExtensionSources;
     use ash_core_plugins::InstallPackageRequest;
@@ -482,6 +482,7 @@ fn pdf_marketplace_lifecycle_and_approved_writes() {
             thread_id: thread_id.clone(),
             title: "PDF workflow".into(),
         })
+        .await
         .unwrap();
     let turn_id = threads
         .start_turn(
@@ -505,6 +506,7 @@ fn pdf_marketplace_lifecycle_and_approved_writes() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let executor = ash_core::TurnExecutor::new(
@@ -513,11 +515,11 @@ fn pdf_marketplace_lifecycle_and_approved_writes() {
         combined.tools.clone(),
         combined.policy,
     );
-    executor.start(&thread_id, &turn_id).unwrap();
+    executor.start(&thread_id, &turn_id).await.unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     let mut approvals = 0;
     loop {
-        let snapshot = threads.read_thread(&thread_id).unwrap();
+        let snapshot = threads.read_thread(&thread_id).await.unwrap();
         let turn = &snapshot.turns[0];
         if turn.status == ash_protocol::TurnStatus::Completed {
             break;
@@ -546,10 +548,11 @@ fn pdf_marketplace_lifecycle_and_approved_writes() {
                         },
                     },
                 )
+                .await
                 .unwrap();
-            executor.resume(&thread_id, &turn_id).unwrap();
+            executor.resume(&thread_id, &turn_id).await.unwrap();
         }
-        std::thread::sleep(Duration::from_millis(10));
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(approvals, if extended { 7 } else { 3 });
     manager

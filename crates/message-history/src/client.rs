@@ -56,20 +56,22 @@ impl MessageHistory {
         let thread = thread::Builder::new()
             .name("message-history".into())
             .spawn(move || {
-                while let Ok(work) = receiver.recv() {
-                    match work {
-                        Work::Append(submission, reply) => {
-                            let _ = reply.send(store.append(submission).map(|_| ()));
+                ash_async_utils::block_on(async move {
+                    while let Ok(work) = receiver.recv() {
+                        match work {
+                            Work::Append(submission, reply) => {
+                                let _ = reply.send(store.append(submission).await.map(|_| ()));
+                            }
+                            Work::Read(query, reply) => {
+                                let _ = reply.send(store.read(&query).await);
+                            }
+                            Work::Clear(reply) => {
+                                let _ = reply.send(store.clear().await);
+                            }
                         }
-                        Work::Read(query, reply) => {
-                            let _ = reply.send(store.read(&query));
-                        }
-                        Work::Clear(reply) => {
-                            let _ = reply.send(store.clear());
-                        }
+                        wake();
                     }
-                    wake();
-                }
+                })
             })?;
         Ok(Self {
             worker: Arc::new(Worker {

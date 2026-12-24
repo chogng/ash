@@ -12,6 +12,7 @@ doctest = false
 extension-api = { package = "ash-extension-api", path = "../extension-api" }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
 protocol = { package = "ash-protocol", path = "../../protocol" }
 
 [lints]

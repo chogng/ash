@@ -63,19 +63,19 @@ impl SymphonyProjectProcessor<'_> {
         Ok(())
     }
 
-    pub(super) fn validate_settings_change(
+    pub(super) async fn validate_settings_change(
         &self,
         connection: &ConnectionState,
         change: &ash_protocol::SymphonyIssueSettingChange,
     ) -> Result<(), RpcError> {
         self.catalog(connection)?;
         if let ash_protocol::SymphonyIssueSettingChange::TeamId(id) = change {
-            self.validate_issue_team(connection, id.as_ref())?;
+            self.validate_issue_team(connection, id.as_ref()).await?;
         }
         Ok(())
     }
 
-    fn validate_issue_team(
+    async fn validate_issue_team(
         &self,
         connection: &ConnectionState,
         id: Option<&ash_protocol::TeamId>,
@@ -85,6 +85,7 @@ impl SymphonyProjectProcessor<'_> {
         let team = self
             .teams()?
             .read(id)
+            .await
             .map_err(super::team_operations::team_error)?;
         if team.status != ash_teams::TeamStatus::Active {
             return Err(error(Error::Conflict));
@@ -132,13 +133,14 @@ impl SymphonyProjectProcessor<'_> {
         )?)
     }
 
-    pub(super) fn create(
+    pub(super) async fn create(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: SymphonyProjectCreateParams = decode(params)?;
-        self.validate_issue_team(connection, params.issue_team_id.as_ref())?;
+        self.validate_issue_team(connection, params.issue_team_id.as_ref())
+            .await?;
         let mutation = self
             .catalog(connection)?
             .apply(
@@ -166,7 +168,7 @@ impl SymphonyProjectProcessor<'_> {
         self.respond(Ok(mutation))
     }
 
-    pub(super) fn update(
+    pub(super) async fn update(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -206,7 +208,8 @@ impl SymphonyProjectProcessor<'_> {
                 repository_urls,
                 source_folders,
             } => {
-                self.validate_issue_team(connection, issue_team_id.as_ref())?;
+                self.validate_issue_team(connection, issue_team_id.as_ref())
+                    .await?;
                 Command::Edit(ProjectDetails {
                     name,
                     issue_team_id,
@@ -246,7 +249,7 @@ impl SymphonyProjectProcessor<'_> {
         ))
     }
 
-    pub(super) fn ensure_team(
+    pub(super) async fn ensure_team(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -259,11 +262,13 @@ impl SymphonyProjectProcessor<'_> {
             return self.respond(Ok(Mutation::Replayed(project)));
         }
         let roster = Roster::new(project.id.as_str());
-        let team_id = roster.ensure(
-            self.teams()?,
-            project.details.name,
-            params.coordinator_responsibility,
-        )?;
+        let team_id = roster
+            .ensure(
+                self.teams()?,
+                project.details.name,
+                params.coordinator_responsibility,
+            )
+            .await?;
         self.respond(catalog.apply(
             &project.id,
             &roster.link_command(),
@@ -272,7 +277,7 @@ impl SymphonyProjectProcessor<'_> {
         ))
     }
 
-    pub(super) fn remove_bot(
+    pub(super) async fn remove_bot(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -282,14 +287,16 @@ impl SymphonyProjectProcessor<'_> {
         require_teams(connection)?;
         let project = catalog.read(&params.project_id).map_err(error)?;
         if let Some(team_id) = project.default_team_id {
-            Roster::new(project.id.as_str()).remove_member(
-                self.teams()?,
-                &team_id,
-                params.member_id,
-                params.expected_team_revision,
-                params.command_id,
-                params.coordinator_responsibility,
-            )?;
+            Roster::new(project.id.as_str())
+                .remove_member(
+                    self.teams()?,
+                    &team_id,
+                    params.member_id,
+                    params.expected_team_revision,
+                    params.command_id,
+                    params.coordinator_responsibility,
+                )
+                .await?;
         }
         result(&())
     }

@@ -19,21 +19,26 @@ use std::time::UNIX_EPOCH;
 
 /// The profile host supplies tracker IO and Core execution; the scheduler owns dispatch policy.
 /// Repeated delivery must reconcile the frozen attempt's durable command before starting work.
+#[async_trait::async_trait(?Send)]
 pub trait Executor: Send + Sync + 'static {
-    fn poll(
+    async fn poll(
         &self,
         workflow: &Workflow,
         input: &SyncInput,
         cancellation: &CancellationToken,
     ) -> Result<IssueBatch, SyncError>;
-    fn review(
+    async fn review(
         &self,
         job: &Job,
         workflow: &Workflow,
         cancellation: &CancellationToken,
     ) -> Result<Review, String>;
-    fn advance(&self, job: &Job, cancellation: &CancellationToken) -> Result<Observation, String>;
-    fn cleanup(&self, job: &Job, cancellation: &CancellationToken) -> Result<(), String>;
+    async fn advance(
+        &self,
+        job: &Job,
+        cancellation: &CancellationToken,
+    ) -> Result<Observation, String>;
+    async fn cleanup(&self, job: &Job, cancellation: &CancellationToken) -> Result<(), String>;
     fn changed(&self);
     fn report_error(&self, error: &str);
 }
@@ -86,16 +91,18 @@ impl<T: Send + 'static> Workers<T> {
         self.handles.is_empty()
     }
 
-    fn try_start(
+    fn try_start<F: Future<Output = T>>(
         &mut self,
         id: &str,
         name: &str,
-        task: impl FnOnce() -> T + Send + 'static,
+        task: impl FnOnce() -> F + Send + 'static,
     ) -> std::io::Result<()> {
         if self.handles.len() >= self.limit || self.handles.contains_key(id) {
             return Ok(());
         }
-        let handle = std::thread::Builder::new().name(name.into()).spawn(task)?;
+        let handle = std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || ash_async_utils::block_on(task()))?;
         self.handles.insert(id.to_owned(), handle);
         Ok(())
     }
@@ -278,19 +285,19 @@ impl Scheduler {
             let input = inputs.sync_input(plan);
             let executor = Arc::clone(&self.executor);
             let token = self.cancellation.clone();
-            if let Err(error) =
-                self.polls
-                    .try_start(&plan.workflow.id, "ash-symphony-tracker", move || {
-                        let result = executor.poll(&workflow, &input, &token);
-                        (workflow, result)
-                    })
-                && let Err(error) = self.store.poll_error(
-                    &plan.workflow.id,
-                    &plan.workflow.digest,
-                    error.to_string().into(),
-                    now,
-                )
-            {
+            if let Err(error) = self.polls.try_start(
+                &plan.workflow.id,
+                "ash-symphony-tracker",
+                move || async move {
+                    let result = executor.poll(&workflow, &input, &token).await;
+                    (workflow, result)
+                },
+            ) && let Err(error) = self.store.poll_error(
+                &plan.workflow.id,
+                &plan.workflow.digest,
+                error.to_string().into(),
+                now,
+            ) {
                 self.executor.report_error(&error.to_string());
             }
         }
@@ -310,10 +317,13 @@ impl Scheduler {
                 let executor = Arc::clone(&self.executor);
                 let token = self.cancellation.clone();
                 let workflow = plan.workflow.clone();
-                if let Err(error) = self.reviews.try_start(&id, "ash-symphony-review", move || {
-                    let result = executor.review(&job, &workflow, &token);
-                    (job, result)
-                }) {
+                if let Err(error) =
+                    self.reviews
+                        .try_start(&id, "ash-symphony-review", move || async move {
+                            let result = executor.review(&job, &workflow, &token).await;
+                            (job, result)
+                        })
+                {
                     self.executor.report_error(&error.to_string());
                 }
                 continue;
@@ -325,11 +335,11 @@ impl Scheduler {
             let token = self.cancellation.clone();
             if let Err(error) =
                 self.executions
-                    .try_start(&id, "ash-symphony-execution", move || {
+                    .try_start(&id, "ash-symphony-execution", move || async move {
                         let result = if active(job.status) {
-                            executor.advance(&job, &token)
+                            executor.advance(&job, &token).await
                         } else {
-                            executor.cleanup(&job, &token).map(|()| Observation {
+                            executor.cleanup(&job, &token).await.map(|()| Observation {
                                 status: job.status,
                                 session_id: job.session_id.clone(),
                                 thread_id: job.thread_id.clone(),

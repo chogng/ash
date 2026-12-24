@@ -11,8 +11,8 @@ use core_api::SequenceExpectation;
 use core_api::StartThreadRequest;
 use std::time::Instant;
 
-#[test]
-fn automatic_model_routing_survives_restart_and_queued_delivery() {
+#[tokio::test]
+async fn automatic_model_routing_survives_restart_and_queued_delivery() {
     #[derive(Default)]
     struct RoutingModel(Mutex<Vec<String>>);
     impl OperationClient for RoutingModel {
@@ -243,7 +243,7 @@ maxOutputTokens = 1024
         serde_json::from_value(stored["messages"][0].clone()).unwrap();
     assert_eq!(stored, queued);
     assert!(matches!(
-        server.deliver_queued_message(&stored).unwrap(),
+        server.deliver_queued_message(&stored).await.unwrap(),
         queue::Delivery::Started(_)
     ));
     let delivered = completed(&server, &mut connection, 2);
@@ -256,8 +256,8 @@ maxOutputTokens = 1024
     server.close_connection(connection);
 }
 
-#[test]
-fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
+#[tokio::test]
+async fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
     struct RecoveryModel(std::sync::atomic::AtomicUsize);
     impl OperationClient for RecoveryModel {
         fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
@@ -323,6 +323,7 @@ fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
                     worktree_start: None,
                     execution_target: None,
                 })
+                .await
                 .unwrap(),
         );
     }
@@ -341,13 +342,19 @@ fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
                 batch_id: format!("copy-{thread_id}"),
                 thread_id: thread_id.clone(),
                 expected_sequence: 0,
-                events: runtime.history.load(&thread_id).unwrap(),
-                catalog: runtime.threads.thread_catalog_record(&thread_id).unwrap(),
+                events: runtime.history.load(&thread_id).await.unwrap(),
+                catalog: runtime
+                    .threads
+                    .thread_catalog_record(&thread_id)
+                    .await
+                    .unwrap(),
             })
+            .await
             .unwrap();
         let source = ThreadController::with_store(source_store.clone());
         source
             .create_goal(&thread_id, "finish recovered work".into(), Some(1))
+            .await
             .unwrap();
         let turn_id = source
             .start_goal_turn(
@@ -368,6 +375,7 @@ fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
                     tool_profile: None,
                 },
             )
+            .await
             .unwrap()
             .unwrap()
             .turn_id;
@@ -382,6 +390,7 @@ fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
                     binding: None,
                 },
             )
+            .await
             .unwrap();
         let mut events: Vec<_> = source_store
             .events()
@@ -411,8 +420,9 @@ fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
                 thread_id: thread_id.clone(),
                 expected_sequence: created.sequence,
                 events,
-                catalog: source.thread_catalog_record(&thread_id).unwrap(),
+                catalog: source.thread_catalog_record(&thread_id).await.unwrap(),
             })
+            .await
             .unwrap();
         recovered_turns.push((thread_id, turn_id));
     }
@@ -442,7 +452,7 @@ fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
     );
     assert!(initialized.get("result").is_some(), "{initialized}");
     let (legacy_thread, legacy_turn) = &recovered_turns[0];
-    let failed = server.threads().read_thread(legacy_thread).unwrap();
+    let failed = server.threads().read_thread(legacy_thread).await.unwrap();
     assert_eq!(failed.turns[0].turn_id, *legacy_turn);
     assert_eq!(failed.turns[0].status, TurnStatus::Failed);
     assert_eq!(
@@ -456,7 +466,7 @@ fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
     let (healthy_thread, healthy_turn) = &recovered_turns[1];
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        let healthy = server.threads().read_thread(healthy_thread).unwrap();
+        let healthy = server.threads().read_thread(healthy_thread).await.unwrap();
         assert_eq!(healthy.turns[0].turn_id, *healthy_turn);
         assert_ne!(
             healthy.turns[0].status,
@@ -481,14 +491,18 @@ fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
     server.close_connection(connection);
     drop(server);
     let restarted = open();
-    let persisted = restarted.threads().read_thread(legacy_thread).unwrap();
+    let persisted = restarted
+        .threads()
+        .read_thread(legacy_thread)
+        .await
+        .unwrap();
     assert_eq!(persisted.sequence, failed.sequence);
     assert_eq!(persisted.turns[0].status, TurnStatus::Failed);
     assert_eq!(client.0.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
-#[test]
-fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts() {
+#[tokio::test]
+async fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts() {
     let profile = tempfile::tempdir().unwrap();
     let cache = profile.path().join("cache/models");
     std::fs::create_dir_all(&cache).unwrap();
@@ -511,6 +525,7 @@ fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts() {
                 thread_id: ash_protocol::ThreadId::new(id).unwrap(),
                 title: "Idle history".into(),
             })
+            .await
             .unwrap();
     }
     drop(runtime);
@@ -545,6 +560,7 @@ fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts() {
                 )),
             },
         )
+        .await
         .unwrap();
     let server = open_app_server(
         AppServerOptions::new(profile.path())
@@ -562,8 +578,8 @@ fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts() {
     );
 }
 
-#[test]
-fn initial_directory_opens_before_recovered_tool_continuations_resume() {
+#[tokio::test]
+async fn initial_directory_opens_before_recovered_tool_continuations_resume() {
     for user_config in [false, true] {
         let profile = tempfile::tempdir().unwrap();
         let directory = tempfile::tempdir().unwrap();
@@ -589,6 +605,7 @@ fn initial_directory_opens_before_recovered_tool_continuations_resume() {
                 worktree_start: None,
                 execution_target: None,
             })
+            .await
             .unwrap();
         let turn = server
             .threads()
@@ -613,6 +630,7 @@ fn initial_directory_opens_before_recovered_tool_continuations_resume() {
                     }],
                 },
             )
+            .await
             .unwrap();
         server
             .threads()
@@ -626,11 +644,13 @@ fn initial_directory_opens_before_recovered_tool_continuations_resume() {
                     binding: None,
                 },
             )
+            .await
             .unwrap();
         assert!(
             server
                 .threads()
                 .read_thread(&thread.thread_id)
+                .await
                 .unwrap()
                 .has_resumable_tool_continuation(&turn.turn_id)
         );
@@ -639,6 +659,7 @@ fn initial_directory_opens_before_recovered_tool_continuations_resume() {
         assert_eq!(
             server
                 .switch_local_dir_root(directory.path().to_path_buf())
+                .await
                 .unwrap_err()
                 .to_string(),
             "a Turn is still active in the current Directory"
@@ -657,14 +678,18 @@ fn initial_directory_opens_before_recovered_tool_continuations_resume() {
             }),
         );
         assert!(initialized.get("result").is_some(), "{initialized}");
-        let snapshot = recovered.threads().read_thread(&thread.thread_id).unwrap();
+        let snapshot = recovered
+            .threads()
+            .read_thread(&thread.thread_id)
+            .await
+            .unwrap();
         assert_ne!(snapshot.turns[0].status, TurnStatus::Created);
         recovered.close_connection(connection);
     }
 }
 
-#[test]
-fn unavailable_keyring_allows_local_model_turns_and_queue_restart() {
+#[tokio::test]
+async fn unavailable_keyring_allows_local_model_turns_and_queue_restart() {
     struct LocalModel(std::sync::atomic::AtomicUsize);
     impl OperationClient for LocalModel {
         fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
@@ -797,10 +822,10 @@ fn unavailable_keyring_allows_local_model_turns_and_queue_restart() {
         &mut connection,
     );
     let thread_id = ash_protocol::ThreadId::new(thread).unwrap();
-    let wait = |server: &crate::AppServer, count: usize| {
+    let wait = async |server: &crate::AppServer, count: usize| {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         loop {
-            let snapshot = server.threads().read_thread(&thread_id).unwrap();
+            let snapshot = server.threads().read_thread(&thread_id).await.unwrap();
             if snapshot.turns.len() == count
                 && snapshot.turns[count - 1].status == TurnStatus::Completed
             {
@@ -817,7 +842,7 @@ fn unavailable_keyring_allows_local_model_turns_and_queue_restart() {
             std::thread::sleep(Duration::from_millis(5));
         }
     };
-    wait(&server, 1);
+    wait(&server, 1).await;
     let message: queue::QueuedMessage = serde_json::from_value(rpc(
         "queue/enqueue",
         serde_json::json!({"commandId":"local-model-queued","sessionId":session,"threadId":thread,
@@ -832,10 +857,16 @@ fn unavailable_keyring_allows_local_model_turns_and_queue_restart() {
 
     let restarted = Arc::new(open(profile_runtime()));
     let queue = restarted.start_queue().unwrap().unwrap();
-    wait(&restarted, 2);
+    wait(&restarted, 2).await;
     assert_eq!(client.0.load(std::sync::atomic::Ordering::Relaxed), 2);
     assert_eq!(
-        restarted.threads().read_thread(&thread_id).unwrap().turns[1].model,
+        restarted
+            .threads()
+            .read_thread(&thread_id)
+            .await
+            .unwrap()
+            .turns[1]
+            .model,
         Some(ModelRef::new(
             ProviderId::new("ollama").unwrap(),
             ModelId::new("local-fixture").unwrap()

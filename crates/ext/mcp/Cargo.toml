@@ -36,7 +36,7 @@ network-proxy = { workspace = true, features = ["server"] }
 tempfile.workspace = true
 url = { workspace = true }
 zeroize = { workspace = true }
-ash-async-utils = { workspace = true }
+ash-async-utils = { workspace = true, features = ["wait"] }
 ash-config = { workspace = true }
 ash-connectors = { workspace = true }
 connectors = { workspace = true }

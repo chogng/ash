@@ -106,11 +106,7 @@ impl<C: ActionClassifier> ActionPolicyEngine<C> {
             return Ok(ExecutionDecision::RunSandboxed(*policy));
         }
 
-        let assessment = match self.classifier.classify(request, cancellation) {
-            Ok(assessment) => assessment,
-            Err(error) => return Ok(self.review_failure_decision(request, error.to_string())),
-        };
-        self.apply_assessment(request, assessment)
+        self.finish_review(request, self.classifier.classify(request, cancellation))
     }
 
     /// Applies classifier review after another authoritative policy already returned `AskUser`.
@@ -123,7 +119,26 @@ impl<C: ActionClassifier> ActionPolicyEngine<C> {
         cancellation: &CancellationToken,
     ) -> Result<ExecutionDecision, PolicyError> {
         self.ensure_revision(request)?;
-        let assessment = match self.classifier.classify(request, cancellation) {
+        self.finish_review(request, self.classifier.classify(request, cancellation))
+    }
+
+    /// Async counterpart with the same revision check and assessment validation.
+    pub async fn review_after_authoritative_ask_user_async(
+        &self,
+        request: &ActionReviewRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<ExecutionDecision, PolicyError> {
+        self.ensure_revision(request)?;
+        let assessment = self.classifier.classify_async(request, cancellation).await;
+        self.finish_review(request, assessment)
+    }
+
+    fn finish_review(
+        &self,
+        request: &ActionReviewRequest,
+        outcome: Result<ClassifierAssessment, C::Error>,
+    ) -> Result<ExecutionDecision, PolicyError> {
+        let assessment = match outcome {
             Ok(assessment) => assessment,
             Err(error) => return Ok(self.review_failure_decision(request, error.to_string())),
         };

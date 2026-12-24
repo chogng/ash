@@ -342,24 +342,24 @@ fn run_local_git(root: &Path, arguments: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
-#[test]
-fn local_composition_starts_memories_with_a_legacy_profile() {
+#[tokio::test]
+async fn local_composition_starts_memories_with_a_legacy_profile() {
     let profile = tempfile::tempdir().unwrap();
     let state = ash_state::StateRuntime::open(profile.path()).unwrap();
-    let legacy = ash_state::open_sqlite_database(
-        state.database_path(),
-        ash_state::SqliteDurability::Durable,
-    )
-    .unwrap();
-    legacy
-        .execute_batch(
-            "CREATE TABLE ash_schema_migrations (
+    let legacy =
+        ash_sqlite::Database::open(state.database_path(), ash_sqlite::SqliteDurability::Durable)
+            .await
+            .unwrap();
+    sqlx::raw_sql(
+        "CREATE TABLE ash_schema_migrations (
                  component TEXT PRIMARY KEY,
                  version INTEGER NOT NULL
              );
              INSERT INTO ash_schema_migrations VALUES ('memories', 3);",
-        )
-        .unwrap();
+    )
+    .execute(&mut *legacy.lock().await)
+    .await
+    .unwrap();
 
     let server = open_app_server(
         AppServerOptions::new(profile.path())
@@ -392,34 +392,35 @@ fn local_composition_starts_memories_with_a_legacy_profile() {
         serde_json::json!([]),
         "{listed}"
     );
-    let version: u32 = legacy
-        .query_row(
-            "SELECT version FROM ash_schema_migrations WHERE component = 'memories'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let version: u32 = sqlx::query_scalar(
+        "SELECT version FROM ash_schema_migrations WHERE component = 'memories'",
+    )
+    .fetch_one(&mut *legacy.lock().await)
+    .await
+    .unwrap();
     assert_eq!(version, 3);
 }
 
-#[test]
-fn local_composition_starts_with_an_unsupported_memories_database() {
+#[tokio::test]
+async fn local_composition_starts_with_an_unsupported_memories_database() {
     let profile = tempfile::tempdir().unwrap();
     let state = ash_state::StateRuntime::open(profile.path()).unwrap();
-    let memories = ash_state::open_sqlite_database(
+    let memories = ash_sqlite::Database::open(
         state.memories_database_path(),
-        ash_state::SqliteDurability::Durable,
+        ash_sqlite::SqliteDurability::Durable,
     )
+    .await
     .unwrap();
-    memories
-        .execute_batch(
-            "CREATE TABLE ash_schema_migrations (
+    sqlx::raw_sql(
+        "CREATE TABLE ash_schema_migrations (
                  component TEXT PRIMARY KEY,
                  version INTEGER NOT NULL
              );
              INSERT INTO ash_schema_migrations VALUES ('memories', 4294967295);",
-        )
-        .unwrap();
+    )
+    .execute(&mut *memories.lock().await)
+    .await
+    .unwrap();
 
     let server = open_app_server(
         AppServerOptions::new(profile.path())
@@ -448,13 +449,12 @@ fn local_composition_starts_with_an_unsupported_memories_database() {
         listed["error"]["data"]["kind"], "MemoryUnavailable",
         "{listed}"
     );
-    let version: u32 = memories
-        .query_row(
-            "SELECT version FROM ash_schema_migrations WHERE component = 'memories'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let version: u32 = sqlx::query_scalar(
+        "SELECT version FROM ash_schema_migrations WHERE component = 'memories'",
+    )
+    .fetch_one(&mut *memories.lock().await)
+    .await
+    .unwrap();
     assert_eq!(version, u32::MAX);
 }
 
@@ -1087,7 +1087,7 @@ fn kimi_discovered_catalog_tracks_the_active_connection_and_persists_by_vendor()
         provider_configs: registry,
         models_manager: runtime.models_manager(),
         catalog_provider: runtime.clone(),
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(ModelProviderSnapshotResolver {
             model_provider: runtime,
         }),
@@ -1322,8 +1322,8 @@ fn local_codex_expiration_reports_external_login_and_reconnects_after_renewal() 
     assert!(client.requests.lock().unwrap().is_empty());
 }
 
-#[test]
-fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
     let profile = tempfile::tempdir().unwrap();
     let dir = tempfile::tempdir().unwrap();
     run_local_git(dir.path(), &["init", "--quiet", "--initial-branch=main"]);
@@ -1423,6 +1423,7 @@ fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
         let completed = server
             .threads()
             .read_thread(&thread_id_typed)
+            .await
             .unwrap()
             .turns
             .last()
@@ -1433,7 +1434,11 @@ fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
         assert!(
             std::time::Instant::now() < completion_deadline,
             "shell Turn did not complete: {:?}",
-            server.threads().read_thread(&thread_id_typed).unwrap()
+            server
+                .threads()
+                .read_thread(&thread_id_typed)
+                .await
+                .unwrap()
         );
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -1456,7 +1461,11 @@ fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
         assert!(
             std::time::Instant::now() < seal_deadline,
             "ChangeSet did not seal: {listed}; thread: {:#?}",
-            server.threads().read_thread(&thread_id_typed).unwrap()
+            server
+                .threads()
+                .read_thread(&thread_id_typed)
+                .await
+                .unwrap()
         );
         std::thread::sleep(Duration::from_millis(10));
     };
@@ -1464,7 +1473,11 @@ fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
         change_set["statistics"]["files"],
         2,
         "unexpected ChangeSet: {change_set}; thread: {:#?}",
-        server.threads().read_thread(&thread_id_typed).unwrap()
+        server
+            .threads()
+            .read_thread(&thread_id_typed)
+            .await
+            .unwrap()
     );
     assert_eq!(change_set["messageState"], "unconfigured");
     let change_set_id = change_set["changeSetId"].as_str().unwrap();
@@ -1563,8 +1576,8 @@ fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
     // Review records outlive the linked checkout. Reads use retained objects, including after GC.
     let worktrees =
         worktree::WorktreeManager::new(worktree::WorktreeSettings::defaults(profile.path()));
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    let directories = runtime.block_on(worktrees.list(dir.path())).unwrap();
+
+    let directories = worktrees.list(dir.path()).await.unwrap();
     let checkout = directories
         .iter()
         .find(|directory| directory.owner_thread_id() == Some(thread_id))
@@ -1911,8 +1924,8 @@ fn windows_shell_turn_enforces_isolation_through_rpc(backend: WindowsShellSandbo
 }
 
 #[cfg(target_os = "macos")]
-#[test]
-fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
+#[tokio::test]
+async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
     use std::io::Read;
     use std::io::Write;
     use std::net::TcpListener;
@@ -2028,11 +2041,15 @@ fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
         }),
     );
     assert!(subscribed["result"].is_object(), "{subscribed}");
-    let wait_for_approval = |connection: &mut _| {
+    let wait_for_approval = async |connection: &mut _| {
         let deadline = Instant::now() + Duration::from_secs(8);
         let mut offers = Vec::new();
         loop {
-            let snapshot = server.threads().read_thread(&thread_id_typed).unwrap();
+            let snapshot = server
+                .threads()
+                .read_thread(&thread_id_typed)
+                .await
+                .unwrap();
             offers.extend(server.drain_notifications(connection));
             if let Some(pending) = &snapshot.turns.last().unwrap().pending_interaction
                 && offers.iter().any(|notice| {
@@ -2052,7 +2069,11 @@ fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
         }
     };
     for (index, decision, expected_status) in [(0, "approveOnce", 0), (1, "decline", 22)] {
-        let before = server.threads().read_thread(&thread_id_typed).unwrap();
+        let before = server
+            .threads()
+            .read_thread(&thread_id_typed)
+            .await
+            .unwrap();
         let started = local_call(
             &server,
             &mut connection,
@@ -2069,7 +2090,7 @@ fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
             .unwrap_or_else(|| panic!("{started}"));
         // The compound shell invocation needs a launch approval before the running
         // process can reach the independent network approval at the proxy.
-        let launch = wait_for_approval(&mut connection);
+        let launch = wait_for_approval(&mut connection).await;
         let ash_protocol::AgentRequest::Approval { request } = &launch.1.request else {
             panic!("expected shell launch approval");
         };
@@ -2085,7 +2106,7 @@ fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
             }),
         );
         assert!(launched["result"].is_object(), "{launched}");
-        let pending = wait_for_approval(&mut connection);
+        let pending = wait_for_approval(&mut connection).await;
         let ash_protocol::AgentRequest::Approval { request } = &pending.1.request else {
             panic!("expected network approval");
         };
@@ -2112,7 +2133,11 @@ fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
         // The two sequential curl calls can wait for up to 10 and 3 seconds.
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
-            let snapshot = server.threads().read_thread(&thread_id_typed).unwrap();
+            let snapshot = server
+                .threads()
+                .read_thread(&thread_id_typed)
+                .await
+                .unwrap();
             if snapshot.turns.last().unwrap().status == ash_protocol::TurnStatus::Completed {
                 assert!(snapshot.items.iter().any(|item| matches!(item, ash_protocol::ThreadItem::ToolResult { text, .. } if text.contains(&format!("status={expected_status}|attempts=run")) && !text.contains("attempts=runrun"))), "{snapshot:#?}");
                 break;
@@ -2132,8 +2157,8 @@ fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
     upstream.join().unwrap();
 }
 
-#[test]
-fn non_git_turns_keep_their_isolated_dir_without_creating_change_sets() {
+#[tokio::test]
+async fn non_git_turns_keep_their_isolated_dir_without_creating_change_sets() {
     let profile = tempfile::tempdir().unwrap();
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("README.md"), "plain directory\n").unwrap();
@@ -2221,6 +2246,7 @@ fn non_git_turns_keep_their_isolated_dir_without_creating_change_sets() {
         if server
             .threads()
             .read_thread(&thread_id_typed)
+            .await
             .unwrap()
             .turns
             .last()
@@ -3069,8 +3095,8 @@ fn local_composition_installs_models_before_dir_activation() {
     assert!(server.codebase_semantic_service().is_some());
 }
 
-#[test]
-fn local_composition_restores_codebase_generation_after_reopen() {
+#[tokio::test]
+async fn local_composition_restores_codebase_generation_after_reopen() {
     let profile = tempfile::tempdir().unwrap();
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join(".git")).unwrap();
@@ -3117,12 +3143,13 @@ fn local_composition_restores_codebase_generation_after_reopen() {
         let store = ash_codebase_store::CodebaseStore::open(&state, &dir_root.id()).unwrap();
         let persisted_index = store
             .open_codebase(dir_root, ash_codebase::CodebaseLimits::default())
+            .await
             .unwrap();
         drop(connection);
         drop(server);
         // Shutdown joins the watcher worker, which may publish a pending rebuild after the RPC.
         // Capture that final publication before closing the existing database reader.
-        let final_snapshot = persisted_index.snapshot().unwrap();
+        let final_snapshot = persisted_index.snapshot().await.unwrap();
         assert!(final_snapshot.generation >= generation);
         assert_eq!(final_snapshot.indexed_file_count, 1);
         final_snapshot
@@ -3134,8 +3161,10 @@ fn local_composition_restores_codebase_generation_after_reopen() {
         let store = ash_codebase_store::CodebaseStore::open(&state, &dir_root.id()).unwrap();
         let restored = store
             .open_codebase(dir_root, ash_codebase::CodebaseLimits::default())
+            .await
             .unwrap()
             .snapshot()
+            .await
             .unwrap();
         assert_eq!(restored, final_snapshot);
     }
@@ -3200,6 +3229,7 @@ fn initial_dir_without_permissions_remains_restricted() {
 
 struct UnusedSearchBackend;
 
+#[async_trait::async_trait]
 impl WebSearchBackend for UnusedSearchBackend {
     fn service_name(&self) -> &str {
         "test search"
@@ -3213,7 +3243,7 @@ impl WebSearchBackend for UnusedSearchBackend {
         None
     }
 
-    fn search(
+    async fn search(
         &self,
         _: &WebSearchRequest,
         _: &ash_async_utils::CancellationToken,
@@ -3389,7 +3419,7 @@ fn configured_model_context_enables_core_managed_compaction() {
         provider_configs,
         models_manager: catalog_provider.models_manager(),
         catalog_provider,
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
@@ -3558,7 +3588,7 @@ fn catalog_retirement_survives_without_a_model_availability_preflight() {
         provider_configs: registry,
         models_manager: runtime.models_manager(),
         catalog_provider: runtime,
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
@@ -3610,8 +3640,8 @@ fn catalog_retirement_survives_without_a_model_availability_preflight() {
     );
 }
 
-#[test]
-fn missing_context_blocks_execution_until_the_exact_model_is_configured() {
+#[tokio::test]
+async fn missing_context_blocks_execution_until_the_exact_model_is_configured() {
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.json")).unwrap());
     let revision = configure_test_provider(&config, ConfigRevision::INITIAL);
@@ -3625,7 +3655,7 @@ fn missing_context_blocks_execution_until_the_exact_model_is_configured() {
         provider_configs: registry,
         models_manager: runtime.models_manager(),
         catalog_provider: runtime,
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver { gate: gate.clone() }),
     };
     service.list().unwrap();
@@ -3671,8 +3701,9 @@ fn missing_context_blocks_execution_until_the_exact_model_is_configured() {
             thread_id: thread_id.clone(),
             title: "Context test".into(),
         })
+        .await
         .unwrap();
-    let start = |id: &str| {
+    let start = async |id: &str| {
         threads
             .start_turn(
                 &thread_id,
@@ -3701,13 +3732,15 @@ fn missing_context_blocks_execution_until_the_exact_model_is_configured() {
                     }],
                 },
             )
+            .await
             .unwrap()
             .turn_id
     };
-    let wait_for_status = |turn: &ash_protocol::TurnId, expected: ash_protocol::TurnStatus| {
+    let wait_for_status = async |turn: &ash_protocol::TurnId,
+                                 expected: ash_protocol::TurnStatus| {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         loop {
-            let snapshot = threads.read_thread(&thread_id).unwrap();
+            let snapshot = threads.read_thread(&thread_id).await.unwrap();
             if snapshot
                 .turns
                 .iter()
@@ -3722,13 +3755,14 @@ fn missing_context_blocks_execution_until_the_exact_model_is_configured() {
             thread::sleep(Duration::from_millis(1));
         }
     };
-    let turn = start("missing-budget");
+    let turn = start("missing-budget").await;
     let executor = ash_core::TurnExecutor::without_tools(threads.clone(), frozen.clone());
-    executor.start(&thread_id, &turn).unwrap();
-    wait_for_status(&turn, ash_protocol::TurnStatus::Failed);
+    executor.start(&thread_id, &turn).await.unwrap();
+    wait_for_status(&turn, ash_protocol::TurnStatus::Failed).await;
     assert_eq!(
         threads
             .read_thread(&thread_id)
+            .await
             .unwrap()
             .turns
             .last()
@@ -3779,11 +3813,11 @@ fn missing_context_blocks_execution_until_the_exact_model_is_configured() {
         .snapshot(ModelSelection::ConfiguredDefault)
         .unwrap()
         .unwrap();
-    let turn = start("configured-budget");
+    let turn = start("configured-budget").await;
     gate.release();
     let executor = ash_core::TurnExecutor::without_tools(threads.clone(), ready);
-    executor.start(&thread_id, &turn).unwrap();
-    wait_for_status(&turn, ash_protocol::TurnStatus::Completed);
+    executor.start(&thread_id, &turn).await.unwrap();
+    wait_for_status(&turn, ash_protocol::TurnStatus::Completed).await;
     assert!(gate.state.lock().unwrap().entered);
     assert_eq!(gate.state.lock().unwrap().max_output_tokens, Some(2_048));
 }
@@ -3826,7 +3860,7 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
         provider_configs,
         models_manager: catalog_provider.models_manager(),
         catalog_provider,
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
@@ -4380,7 +4414,7 @@ fn model_invocations_and_image_limits_keep_an_in_flight_snapshot() {
         provider_configs: provider_configs.clone(),
         models_manager: ModelsManager::new(provider_configs),
         catalog_provider,
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver { gate: gate.clone() }),
     });
     let frozen = model
@@ -4470,7 +4504,7 @@ model = "dir-model"
         provider_configs: provider_configs.clone(),
         models_manager: ModelsManager::new(provider_configs),
         catalog_provider,
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
@@ -4550,7 +4584,7 @@ fn local_model_resolution_rechecks_directory_config_permissions() {
         provider_configs: provider_configs.clone(),
         models_manager: ModelsManager::new(provider_configs.clone()),
         catalog_provider: Arc::new(ModelProviderRuntime::new(provider_configs)),
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
@@ -4686,8 +4720,8 @@ fn directory_config_watcher_applies_late_grants_and_revocation() {
     }
 }
 
-#[test]
-fn directory_edit_before_watcher_start_is_applied_without_another_event() {
+#[tokio::test]
+async fn directory_edit_before_watcher_start_is_applied_without_another_event() {
     let profile = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
@@ -4790,7 +4824,7 @@ fn built_in_catalog_excludes_configured_custom_models() {
         provider_configs: provider_configs.clone(),
         models_manager: ModelsManager::new(provider_configs),
         catalog_provider,
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
@@ -4927,7 +4961,7 @@ fn custom_provider_discovery_controls_discovered_view_without_mutating_config() 
         provider_configs,
         models_manager: catalog_provider.models_manager(),
         catalog_provider,
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
@@ -5094,7 +5128,7 @@ fn local_catalog_includes_models_installed_in_configured_ollama() {
         provider_configs,
         models_manager: catalog_provider.models_manager(),
         catalog_provider,
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
@@ -5249,8 +5283,8 @@ fn missing_model_or_provider_is_a_configuration_failure_before_invocation() {
     }
 }
 
-#[test]
-fn message_restore_points_preserve_git_versions_after_restart() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn message_restore_points_preserve_git_versions_after_restart() {
     let profile = tempfile::tempdir().unwrap();
     let repo = tempfile::tempdir().unwrap();
     run_local_git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
@@ -5324,6 +5358,7 @@ fn message_restore_points_preserve_git_versions_after_restart() {
             server
                 .threads()
                 .read_thread(&ash_protocol::ThreadId::new(thread_id.clone()).unwrap())
+                .await
                 .unwrap()
         );
         std::thread::sleep(Duration::from_millis(10));
@@ -5344,7 +5379,7 @@ fn message_restore_points_preserve_git_versions_after_restart() {
     );
     let before_item = points[0]["itemId"].as_str().unwrap().to_string();
     let after_item = points[1]["itemId"].as_str().unwrap().to_string();
-    let runtime = tokio::runtime::Runtime::new().unwrap();
+
     let worktrees =
         worktree::WorktreeManager::new(worktree::WorktreeSettings::defaults(profile.path()));
     for (id, item, boundary, expected) in [
@@ -5360,7 +5395,7 @@ fn message_restore_points_preserve_git_versions_after_restart() {
         );
         assert!(restored.get("error").is_none(), "{restored}");
         let restored_id = restored["result"]["value"]["threadId"].as_str().unwrap();
-        let directories = runtime.block_on(worktrees.list(repo.path())).unwrap();
+        let directories = worktrees.list(repo.path()).await.unwrap();
         let directory = directories
             .iter()
             .find(|directory| directory.owner_thread_id() == Some(restored_id))
@@ -5403,7 +5438,7 @@ fn message_restore_points_preserve_git_versions_after_restart() {
     // Remove test-owned linked directories, leaving only retained message refs and history.
     // Recovery must not consult an old Thread binding or a surviving checkout.
     for owner in [&thread_id, "restore:after"] {
-        let directories = runtime.block_on(worktrees.list(repo.path())).unwrap();
+        let directories = worktrees.list(repo.path()).await.unwrap();
         let directory = directories
             .iter()
             .find(|directory| directory.owner_thread_id() == Some(owner))
@@ -5423,7 +5458,7 @@ fn message_restore_points_preserve_git_versions_after_restart() {
         "request":{"type":"restoreMessage","threadId":"restore:after","itemId":before_item,"boundary":"before","title":"after restart"}}}),
     );
     assert!(restored.get("error").is_none(), "{restored}");
-    let directories = runtime.block_on(worktrees.list(repo.path())).unwrap();
+    let directories = worktrees.list(repo.path()).await.unwrap();
     let directory = directories
         .iter()
         .find(|directory| directory.owner_thread_id() == Some("restore:after-restart"))
@@ -5590,7 +5625,7 @@ fn xai_subscription_catalog_drives_model_selection_context_and_invocation() {
         provider_configs: registry,
         models_manager: runtime.models_manager(),
         catalog_provider: runtime.clone(),
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(ModelProviderSnapshotResolver {
             model_provider: runtime,
         }),
@@ -5777,7 +5812,7 @@ fn glm_connections_use_distinct_endpoints_keys_and_billing_without_changing_the_
         provider_configs: registry,
         models_manager: runtime.models_manager(),
         catalog_provider: runtime.clone(),
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(ModelProviderSnapshotResolver {
             model_provider: runtime,
         }),
@@ -5969,7 +6004,7 @@ fn model_preferences_survive_unready_connections_and_reject_stale_or_invalid_upd
         provider_configs: registry,
         models_manager: runtime.models_manager(),
         catalog_provider: runtime,
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
@@ -6178,7 +6213,7 @@ fn model_preferences_follow_chatgpt_ultrafast_permission_and_allow_clearing_revo
         provider_configs: registry,
         models_manager: runtime.models_manager(),
         catalog_provider: runtime,
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
@@ -6293,7 +6328,7 @@ fn model_settings_snapshot_passes_effective_catalog_metadata_to_the_provider() {
         provider_configs: registry.clone(),
         models_manager: ModelsManager::new(registry.clone()),
         catalog_provider: Arc::new(ModelProviderRuntime::new(registry)),
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(ModelProviderSnapshotResolver {
             model_provider: provider.clone(),
         }),
@@ -6491,7 +6526,7 @@ fn external_kimi_snapshot_reads_only_the_current_cached_scope_without_network() 
             provider_configs: registry,
             models_manager: runtime.models_manager(),
             catalog_provider: runtime.clone(),
-            catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+            catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
             resolver: Arc::new(ModelProviderSnapshotResolver {
                 model_provider: runtime,
             }),
@@ -6657,7 +6692,7 @@ fn kimi_subscription_requests_prefer_desktop_for_the_same_observed_model() {
         provider_configs: registry,
         models_manager: runtime.models_manager(),
         catalog_provider: runtime.clone(),
-        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(ModelProviderSnapshotResolver {
             model_provider: runtime.clone(),
         }),
@@ -7196,7 +7231,7 @@ fn production_review_model_bridge_preserves_streaming_for_guardian_metrics() {
         ash_protocol::ActionPolicyRevision::new("test"),
     );
     registry
-        .review(&request, &CancellationSource::new().token())
+        .review(&request, &CancellationSource::new().token(), None)
         .unwrap();
     let snapshot = metrics.snapshot();
     assert!(

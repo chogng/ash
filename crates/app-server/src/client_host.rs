@@ -19,12 +19,12 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::Weak;
-use std::sync::mpsc;
 use std::time::Duration;
 use std::time::Instant;
+use tokio::sync::oneshot;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-const CANCELLATION_POLL: Duration = Duration::from_millis(50);
+
 const RETIRED_REQUEST_LIMIT: usize = 1_024;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -125,7 +125,7 @@ impl ClientHostState {
 
 struct PendingRequest {
     connection_id: u64,
-    sender: mpsc::SyncSender<Result<Value, ClientHostError>>,
+    sender: oneshot::Sender<Result<Value, ClientHostError>>,
 }
 
 // A response removes the registration before waking the caller. Every other exit must retire
@@ -146,6 +146,7 @@ impl Drop for PendingRequestGuard<'_> {
 /// Browser and text-document domains keep their own state and consume this transport boundary.
 #[derive(Default)]
 pub(crate) struct ClientHost {
+    admission: tokio::sync::Mutex<()>,
     state: Mutex<ClientHostState>,
     turns: Mutex<BTreeMap<(ash_protocol::ThreadId, ash_protocol::TurnId), Option<TurnHostBinding>>>,
 }
@@ -449,22 +450,25 @@ impl ClientHost {
         document_mode: TextDocumentMode,
         submit: impl FnOnce() -> Result<TurnReceipt, CoreError>,
     ) -> Result<TurnReceipt, CoreError> {
-        self.submit_turn_with_ide(thread, connection, document_mode, None, submit)
+        ash_async_utils::block_on(self.submit_turn_with_ide(
+            thread,
+            connection,
+            document_mode,
+            None,
+            async || submit(),
+        ))
     }
 
-    pub(crate) fn submit_turn_with_ide(
+    pub(crate) async fn submit_turn_with_ide(
         &self,
         thread: &ash_protocol::ThreadId,
         connection: Option<u64>,
         document_mode: TextDocumentMode,
         expected_ide: Option<&str>,
-        submit: impl FnOnce() -> Result<TurnReceipt, CoreError>,
+        submit: impl AsyncFnOnce() -> Result<TurnReceipt, CoreError>,
     ) -> Result<TurnReceipt, CoreError> {
-        // Tool workers cannot resolve a host before the receipt is bound to its originating client.
-        let mut turns = self
-            .turns
-            .lock()
-            .map_err(|_| CoreError::Execution("client Turn binding lock poisoned".into()))?;
+        // Dispatch starts after publication. Serialize replay with the original admission.
+        let _admission = self.admission.lock().await;
         let binding = connection
             .map(|connection_id| -> Result<TurnHostBinding, CoreError> {
                 let (attachment, text_documents, automations) = {
@@ -507,8 +511,10 @@ impl ClientHost {
                 })
             })
             .transpose()?;
-        let receipt = submit()?;
-        turns
+        let receipt = submit().await?;
+        self.turns
+            .lock()
+            .map_err(|_| CoreError::Execution("client Turn binding lock poisoned".into()))?
             .entry((thread.clone(), receipt.turn_id.clone()))
             .or_insert(binding);
         Ok(receipt)
@@ -564,35 +570,38 @@ impl ClientHost {
             .ok_or(ClientHostError::CapabilityUnavailable)?)
     }
 
-    pub(crate) fn submit_agent_turn(
+    pub(crate) async fn submit_agent_turn(
         &self,
         parent_thread: &ash_protocol::ThreadId,
         parent_turn: &ash_protocol::TurnId,
         child_thread: &ash_protocol::ThreadId,
         replayed_turn: Option<&ash_protocol::TurnId>,
         document_mode: TextDocumentMode,
-        submit: impl FnOnce() -> Result<ash_core::StartTurnResult, CoreError>,
+        submit: impl AsyncFnOnce() -> Result<ash_core::StartTurnResult, CoreError>,
     ) -> Result<ash_core::StartTurnResult, CoreError> {
-        let mut turns = self
-            .turns
-            .lock()
-            .map_err(|_| CoreError::Execution("client Turn binding lock poisoned".into()))?;
-        let mut binding = match replayed_turn
-            .and_then(|turn| turns.get(&(child_thread.clone(), turn.clone())))
-        {
-            Some(binding) => binding.clone(),
-            None => match document_mode {
-                TextDocumentMode::Client => turns
-                    .get(&(parent_thread.clone(), parent_turn.clone()))
-                    .ok_or_else(|| {
-                        CoreError::Execution("parent Turn execution context is unavailable".into())
-                    })?
-                    .clone(),
-                TextDocumentMode::FileSystem => turns
-                    .get(&(parent_thread.clone(), parent_turn.clone()))
-                    .cloned()
-                    .flatten(),
-            },
+        let _admission = self.admission.lock().await;
+        let mut binding = {
+            let turns = self
+                .turns
+                .lock()
+                .map_err(|_| CoreError::Execution("client Turn binding lock poisoned".into()))?;
+            match replayed_turn.and_then(|turn| turns.get(&(child_thread.clone(), turn.clone()))) {
+                Some(binding) => binding.clone(),
+                None => match document_mode {
+                    TextDocumentMode::Client => turns
+                        .get(&(parent_thread.clone(), parent_turn.clone()))
+                        .ok_or_else(|| {
+                            CoreError::Execution(
+                                "parent Turn execution context is unavailable".into(),
+                            )
+                        })?
+                        .clone(),
+                    TextDocumentMode::FileSystem => turns
+                        .get(&(parent_thread.clone(), parent_turn.clone()))
+                        .cloned()
+                        .flatten(),
+                },
+            }
         };
         if document_mode == TextDocumentMode::FileSystem {
             if let Some(binding) = &mut binding {
@@ -601,8 +610,10 @@ impl ClientHost {
             }
         }
         // Keep selection and admission under the same gate: child workers may start immediately.
-        let receipt = submit()?;
-        turns
+        let receipt = submit().await?;
+        self.turns
+            .lock()
+            .map_err(|_| CoreError::Execution("client Turn binding lock poisoned".into()))?
             .entry((child_thread.clone(), receipt.turn_id.clone()))
             .or_insert(binding);
         Ok(receipt)
@@ -683,13 +694,43 @@ impl ClientHost {
         cancellation: &CancellationToken,
         timeout: Duration,
     ) -> Result<M::Response, ClientHostError> {
-        let value = self.request_wire(owner, M::METHOD, params, cancellation, timeout)?;
+        ash_async_utils::block_on(self.request_with_timeout_async(
+            owner,
+            _method,
+            params,
+            cancellation,
+            timeout,
+        ))
+    }
+
+    pub(crate) async fn request_async<M: HostRequest>(
+        &self,
+        owner: u64,
+        method: M,
+        params: &M::Params,
+        cancellation: &CancellationToken,
+    ) -> Result<M::Response, ClientHostError> {
+        self.request_with_timeout_async(owner, method, params, cancellation, REQUEST_TIMEOUT)
+            .await
+    }
+
+    pub(crate) async fn request_with_timeout_async<M: HostRequest>(
+        &self,
+        owner: u64,
+        _method: M,
+        params: &M::Params,
+        cancellation: &CancellationToken,
+        timeout: Duration,
+    ) -> Result<M::Response, ClientHostError> {
+        let value = self
+            .request_wire(owner, M::METHOD, params, cancellation, timeout)
+            .await?;
         serde_json::from_value(value).map_err(|error| {
             ClientHostError::Failed(format!("invalid {} result: {error}", M::METHOD.as_str()))
         })
     }
 
-    fn request_wire(
+    async fn request_wire(
         &self,
         owner: u64,
         method: HostMethod,
@@ -705,7 +746,7 @@ impl ClientHost {
             .map_err(|signal| ClientHostError::Cancelled(signal.reason().to_string()))?;
         let params = serde_json::to_value(params)
             .map_err(|error| ClientHostError::Failed(error.to_string()))?;
-        let (sender, receiver) = mpsc::sync_channel(1);
+        let (sender, receiver) = oneshot::channel();
         let (request_id, outbound) = {
             let mut state = self
                 .state
@@ -752,22 +793,12 @@ impl ClientHost {
             _ => REQUEST_TIMEOUT,
         };
         let deadline = Instant::now() + timeout.min(max_timeout);
-        loop {
-            match receiver.recv_timeout(
-                CANCELLATION_POLL.min(deadline.saturating_duration_since(Instant::now())),
-            ) {
-                Ok(result) => return result,
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(ClientHostError::CapabilityUnavailable);
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
+        match ash_async_utils::wait_until(receiver, deadline, cancellation).await {
+            Ok(ash_async_utils::WaitOutcome::Ready(result)) => {
+                result.unwrap_or(Err(ClientHostError::CapabilityUnavailable))
             }
-            if let Err(signal) = cancellation.check() {
-                return Err(ClientHostError::Cancelled(signal.reason().to_string()));
-            }
-            if Instant::now() >= deadline {
-                return Err(ClientHostError::TimedOut);
-            }
+            Ok(ash_async_utils::WaitOutcome::TimedOut) => Err(ClientHostError::TimedOut),
+            Err(signal) => Err(ClientHostError::Cancelled(signal.reason().to_string())),
         }
     }
 

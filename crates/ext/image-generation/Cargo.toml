@@ -9,6 +9,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+async-trait = { workspace = true }
 image = { workspace = true, features = ["png", "jpeg", "webp"] }
 tempfile = { workspace = true }
 client = { package = "ash-client", path = "../../ash-client" }
@@ -18,7 +19,7 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 url = { workspace = true }
 http-client = { package = "ash-http-client", path = "../../http-client" }
-async-utils = { package = "ash-async-utils", path = "../../async-utils" }
+async-utils = { package = "ash-async-utils", path = "../../async-utils", features = ["wait"] }
 extension-api = { package = "ash-extension-api", path = "../extension-api" }
 tools = { package = "ash-tools", path = "../../tools" }
 protocol = { package = "ash-protocol", path = "../../protocol" }

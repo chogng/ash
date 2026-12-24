@@ -470,6 +470,29 @@ impl ToolService for McpMetaToolService {
         )
     }
 
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        authorization: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        facts: &'a ToolExecutionFacts,
+        interactions: Arc<dyn ToolInteractionService>,
+        sink: &'a mut dyn ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            self.tools
+                .execute_async(
+                    &self.selected_nested_call(call, facts)?,
+                    authorization,
+                    cancellation,
+                    facts,
+                    interactions,
+                    sink,
+                )
+                .await
+        })
+    }
+
     fn execute_streaming_with_facts_and_interactions(
         &self,
         call: &ToolCall,
@@ -479,14 +502,14 @@ impl ToolService for McpMetaToolService {
         interactions: Arc<dyn ToolInteractionService>,
         sink: &mut dyn ToolOutputSink,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        self.tools.execute_streaming_with_facts_and_interactions(
-            &self.selected_nested_call(call, facts)?,
+        ash_async_utils::block_on(self.execute_async(
+            call,
             authorization,
             cancellation,
             facts,
             interactions,
             sink,
-        )
+        ))
     }
 }
 

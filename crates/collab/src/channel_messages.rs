@@ -86,29 +86,27 @@ pub(crate) fn validate_page(page: &ChannelMessagePage) -> Result<(), ChannelErro
     Ok(())
 }
 
-fn message(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChannelMessage> {
+fn message(row: sqlx::sqlite::SqliteRow) -> sqlx::Result<ChannelMessage> {
     Ok(ChannelMessage {
-        sequence: row.get::<_, i64>(0)?.cast_unsigned(),
-        member_id: row.get(1)?,
-        author: row.get(2)?,
-        bot: row.get(3)?,
-        text: row.get(4)?,
-        timestamp: row.get::<_, i64>(5)?.cast_unsigned(),
+        sequence: row.try_get::<i64, _>(0)?.cast_unsigned(),
+        member_id: row.try_get(1)?,
+        author: row.try_get(2)?,
+        bot: row.try_get(3)?,
+        text: row.try_get(4)?,
+        timestamp: row.try_get::<i64, _>(5)?.cast_unsigned(),
     })
 }
 
 /// One indexed lookup per visible channel in the existing snapshot transaction.
 /// Sending messages does not advance the revision used for membership edits.
-pub(super) fn summarize(
-    tx: &Connection,
+pub(super) async fn summarize(
+    tx: &mut SqliteConnection,
     channels: &mut [Channel],
     members: &[ChannelMember],
     actor: &str,
 ) -> Result<(), ChannelError> {
-    let mut last = tx.prepare(
-        "SELECT sequence,member_id,author,bot,substr(body,1,120),timestamp
-        FROM collaboration_channel_messages WHERE channel_id=?1 ORDER BY sequence DESC LIMIT 1",
-    )?;
+    let last = "SELECT sequence,member_id,author,bot,substr(body,1,120),timestamp
+        FROM collaboration_channel_messages WHERE channel_id=?1 ORDER BY sequence DESC LIMIT 1";
     for channel in channels {
         if channel.direct == Some(true) && !archived_direct(channel) {
             let peer = members
@@ -117,26 +115,32 @@ pub(super) fn summarize(
                 .ok_or(ChannelError::Storage)?;
             channel.name.clone_from(&peer.name);
         }
-        channel.latest = last.query_row([&channel.id], message).optional()?;
+        channel.latest = sqlx::query(last)
+            .bind(&channel.id)
+            .try_map(message)
+            .fetch_optional(&mut *tx)
+            .await?;
     }
     Ok(())
 }
 
 impl ChannelStore {
-    pub fn messages(
+    pub async fn messages(
         &self,
         credential: &ChannelCredential,
         params: ChannelMessagesParams,
     ) -> Result<ChannelMessagePage, ChannelError> {
-        let mut connection = self.connection.lock().map_err(|_| ChannelError::Storage)?;
-        let tx = connection.transaction_with_behavior(
-            if matches!(params.action, ChannelMessageAction::Send { .. }) {
-                TransactionBehavior::Immediate
-            } else {
-                TransactionBehavior::Deferred
-            },
-        )?;
-        let (space, actor) = load(&tx, credential)?;
+        let mut connection = self.connection.lock().await;
+        let mut tx = connection
+            .begin_with(
+                if matches!(params.action, ChannelMessageAction::Send { .. }) {
+                    "BEGIN IMMEDIATE"
+                } else {
+                    "BEGIN"
+                },
+            )
+            .await?;
+        let (space, actor) = load(&mut tx, credential).await?;
         if space.id != params.space_id || actor != params.member_id {
             return Err(ChannelError::Denied);
         }
@@ -174,16 +178,19 @@ impl ChannelStore {
                     return Err(ChannelError::Invalid);
                 }
                 // A retried send must return the original receipt, even after a lost HTTP response.
-                tx.execute("INSERT INTO collaboration_channel_messages(channel_id,member_id,request_id,author,bot,body,timestamp)
+                sqlx::query(
+                    "INSERT INTO collaboration_channel_messages(channel_id,member_id,request_id,author,bot,body,timestamp)
                     VALUES(?1,?2,?3,?4,?5,?6,CAST(unixepoch('subsec') * 1000 AS INTEGER))
                     ON CONFLICT(channel_id,member_id,request_id) DO NOTHING",
-                    params![channel.id, actor, request_id, member.name, bot, text])?;
-                let sent = tx.query_row("SELECT sequence,member_id,author,bot,body,timestamp FROM collaboration_channel_messages
-                    WHERE channel_id=?1 AND member_id=?2 AND request_id=?3", params![channel.id,actor,request_id], message)?;
+                ).bind(&channel.id).bind(&actor).bind(&request_id).bind(&member.name).bind(&bot).bind(&text).execute(&mut *tx).await.map(|result| result.rows_affected())?;
+                let sent = sqlx::query(
+                    "SELECT sequence,member_id,author,bot,body,timestamp FROM collaboration_channel_messages
+                    WHERE channel_id=?1 AND member_id=?2 AND request_id=?3",
+                ).bind(&channel.id).bind(&actor).bind(&request_id).try_map(message).fetch_one(&mut *tx).await?;
                 if sent.text != text || sent.bot != bot {
                     return Err(ChannelError::Conflict);
                 }
-                tx.commit()?;
+                tx.commit().await?;
                 return Ok(ChannelMessagePage {
                     messages: vec![sent],
                     has_more: false,
@@ -193,19 +200,19 @@ impl ChannelStore {
         if sequence > MAX_SEQUENCE {
             return Err(ChannelError::Invalid);
         }
-        let mut statement = tx.prepare(if after {
+        let mut messages = sqlx::query(if after {
             "SELECT sequence,member_id,author,bot,body,timestamp FROM collaboration_channel_messages
              WHERE channel_id=?1 AND sequence>?2 ORDER BY sequence LIMIT ?3"
         } else {
             "SELECT sequence,member_id,author,bot,body,timestamp FROM collaboration_channel_messages
              WHERE channel_id=?1 AND sequence<?2 ORDER BY sequence DESC LIMIT ?3"
-        })?;
-        let mut messages = statement
-            .query_map(
-                params![channel.id, sequence as i64, (PAGE_SIZE + 1) as i64],
-                message,
-            )?
-            .collect::<Result<Vec<_>, _>>()?;
+        })
+        .bind(&channel.id)
+        .bind(sequence as i64)
+        .bind((PAGE_SIZE + 1) as i64)
+        .try_map(message)
+        .fetch_all(&mut *tx)
+        .await?;
         let has_more = messages.len() > PAGE_SIZE;
         messages.truncate(PAGE_SIZE);
         if !after {

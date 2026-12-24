@@ -99,17 +99,34 @@ impl ModelCatalogSource for ChatGptCatalogSource {
             let cancellation = CancellationSource::new();
             let token = cancellation.token();
             let cancel_on_drop = cancellation.cancel_on_drop();
-            let result = tokio::task::spawn_blocking(move || {
-                auth.refresh_speed_access(&token).map_err(|error| {
-                    CatalogSourceError::new(CatalogSourceErrorKind::Permission, error.to_string())
-                })?;
-                ensure_account(&auth, &account_id)?;
-                if let Some(models) = auth
-                    .codex_model_cache_path()
-                    .and_then(|path| local_models(&path))
-                {
-                    let models = normalize_models(models)?;
+            let result = async {
+                let preflight = auth.clone();
+                let identity = account_id.clone();
+                let cancel = token.clone();
+                let cached = tokio::task::spawn_blocking(move || {
+                    let auth = preflight;
+                    let account_id = identity;
+                    let token = cancel;
+                    auth.refresh_speed_access(&token).map_err(|error| {
+                        CatalogSourceError::new(
+                            CatalogSourceErrorKind::Permission,
+                            error.to_string(),
+                        )
+                    })?;
                     ensure_account(&auth, &account_id)?;
+                    if let Some(models) = auth
+                        .codex_model_cache_path()
+                        .and_then(|path| local_models(&path))
+                    {
+                        let models = normalize_models(models)?;
+                        ensure_account(&auth, &account_id)?;
+                        return Ok(Some(models));
+                    }
+                    Ok::<_, CatalogSourceError>(None)
+                })
+                .await
+                .map_err(|_| catalog_stopped())??;
+                if let Some(models) = cached {
                     return Ok(CatalogDiscoveryOutcome::Modified(
                         DiscoveredCatalog::new(
                             scope,
@@ -120,7 +137,7 @@ impl ModelCatalogSource for ChatGptCatalogSource {
                         .with_cache_hint(catalog_cache_hint()),
                     ));
                 }
-                let target = auth.api_target().map_err(|error| {
+                let target = auth.api_target_async().await.map_err(|error| {
                     CatalogSourceError::new(
                         CatalogSourceErrorKind::Authentication,
                         error.to_string(),
@@ -151,7 +168,8 @@ impl ModelCatalogSource for ChatGptCatalogSource {
                         )
                     })?;
                 let response = request_client
-                    .execute_with_cancellation(&request, &token)
+                    .execute_async(&request, &token, None)
+                    .await
                     .map_err(|error| {
                         CatalogSourceError::new(
                             match error {
@@ -198,20 +216,16 @@ impl ModelCatalogSource for ChatGptCatalogSource {
                     )
                 })?;
                 let models = normalize_models(catalog.models)?;
-                ensure_account(&auth, &account_id)?;
+                tokio::task::spawn_blocking(move || ensure_account(&auth, &account_id))
+                    .await
+                    .map_err(|_| catalog_stopped())??;
                 Ok(CatalogDiscoveryOutcome::Modified(
                     DiscoveredCatalog::new(scope, DiscoveryCoverage::Partial, SystemTime::now())
                         .with_models(models)
                         .with_cache_hint(catalog_cache_hint()),
                 ))
-            })
-            .await
-            .map_err(|_| {
-                CatalogSourceError::new(
-                    CatalogSourceErrorKind::Transient,
-                    "ChatGPT catalog worker stopped",
-                )
-            })?;
+            }
+            .await;
             cancel_on_drop.disarm();
             diagnostic.finish_with(match &result {
                 Ok(_) => DiagnosticOutcome::Succeeded,
@@ -415,4 +429,11 @@ impl CatalogEntry {
             ..ash_protocol::ModelSettings::default()
         }
     }
+}
+
+fn catalog_stopped() -> CatalogSourceError {
+    CatalogSourceError::new(
+        CatalogSourceErrorKind::Transient,
+        "ChatGPT catalog worker stopped",
+    )
 }

@@ -4,18 +4,15 @@ use crate::QueueInput;
 use crate::QueueStatus;
 use crate::QueuedMessage;
 use crate::ReferenceReadScope;
+use ash_sqlite::Database;
 use protocol::CommandId;
 use protocol::SessionId;
 use protocol::ThreadId;
-use rusqlite::Connection;
-use rusqlite::ErrorCode;
-use rusqlite::OptionalExtension;
-use rusqlite::TransactionBehavior;
-use rusqlite::params;
+use sqlx::Connection;
+use sqlx::Row;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
-use std::time::Instant;
 
 // Version 5 is already recorded in current profiles. Its request rewrite has been removed.
 const QUEUE_SCHEMA_VERSION: u32 = 6;
@@ -55,27 +52,8 @@ pub struct QueueChange {
     pub thread_id: Option<ThreadId>,
 }
 
-fn enable_wal(connection: &Connection) -> rusqlite::Result<()> {
-    // The first WAL switch can report contention before SQLite invokes its busy handler.
-    let retry_until = Instant::now() + Duration::from_secs(1);
-    loop {
-        match connection.pragma_update(None, "journal_mode", "WAL") {
-            Err(rusqlite::Error::SqliteFailure(error, _))
-                if Instant::now() < retry_until
-                    && matches!(
-                        error.code,
-                        ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked
-                    ) =>
-            {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            result => return result,
-        }
-    }
-}
-
 pub struct QueueStore {
-    connection: Mutex<Connection>,
+    connection: Database,
     wake: std::sync::Condvar,
     signal: Mutex<u64>,
 }
@@ -99,24 +77,21 @@ impl QueueStore {
         );
     }
 
-    pub fn open(path: &Path) -> Result<Self, QueueError> {
-        let mut connection = Connection::open(path)?;
-        connection.busy_timeout(Duration::from_secs(5))?;
-        enable_wal(&connection)?;
-        connection.pragma_update(None, "synchronous", "FULL")?;
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        transaction.execute_batch(
+    pub async fn open(path: &Path) -> Result<Self, QueueError> {
+        let db = Database::open(path, ash_sqlite::SqliteDurability::Durable)
+            .await
+            .map_err(QueueError::Storage)?;
+        let mut connection = db.lock().await;
+        let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::raw_sql(
             "CREATE TABLE IF NOT EXISTS queue_metadata (
                  id INTEGER PRIMARY KEY CHECK(id = 1), version INTEGER NOT NULL, revision INTEGER NOT NULL
              );",
-        )?;
-        let version: Option<u32> = transaction
-            .query_row(
-                "SELECT version FROM queue_metadata WHERE id = 1",
-                [],
-                |row| row.get(0),
-            )
-            .optional()?;
+        ).execute(&mut *transaction).await?;
+        let version: Option<u32> =
+            sqlx::query_scalar("SELECT version FROM queue_metadata WHERE id = 1")
+                .fetch_optional(&mut *transaction)
+                .await?;
         if let Some(version) = version
             && !(1..=QUEUE_SCHEMA_VERSION).contains(&version)
         {
@@ -129,70 +104,69 @@ impl QueueStore {
             .iter()
             .skip_while(|(target, _)| *target <= installed_version)
         {
-            transaction.execute_batch(sql)?;
+            sqlx::raw_sql(sql).execute(&mut *transaction).await?;
         }
         if version != Some(QUEUE_SCHEMA_VERSION) {
-            transaction.execute(
-                "INSERT INTO queue_metadata (id, version, revision) VALUES (1, ?1, 0)
-                 ON CONFLICT(id) DO UPDATE SET version = excluded.version",
-                [QUEUE_SCHEMA_VERSION],
-            )?;
+            sqlx::query(
+                "INSERT INTO queue_metadata (id, version, revision) VALUES (1, ?1, 0) ON
+                 CONFLICT(id) DO UPDATE SET version = excluded.version",
+            )
+            .bind(QUEUE_SCHEMA_VERSION)
+            .execute(&mut *transaction)
+            .await?;
         }
-        transaction.commit()?;
+        transaction.commit().await?;
+        drop(connection);
         Ok(Self {
-            connection: Mutex::new(connection),
+            connection: db,
             wake: std::sync::Condvar::new(),
             signal: Mutex::new(0),
         })
     }
 
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>, QueueError> {
-        self.connection
-            .lock()
-            .map_err(|_| QueueError::Storage("queue lock poisoned".into()))
-    }
-
-    pub fn delete_session(&self, session: &SessionId) -> Result<(), QueueError> {
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if transaction.execute(
-            "DELETE FROM queued_messages WHERE session_id=?1",
-            [session.as_str()],
-        )? > 0
+    pub async fn delete_session(&self, session: &SessionId) -> Result<(), QueueError> {
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+        if sqlx::query("DELETE FROM queued_messages WHERE session_id=?1")
+            .bind(session.as_str())
+            .execute(&mut *transaction)
+            .await?
+            .rows_affected()
+            > 0
         {
-            next_revision(&transaction, session, None)?;
+            next_revision(&mut transaction, session, None).await?;
         }
-        transaction.commit()?;
+        transaction.commit().await?;
         self.wake();
         Ok(())
     }
 
-    pub fn get(&self, id: &CommandId) -> Result<Option<QueuedMessage>, QueueError> {
-        read(&*self.lock()?, id)
+    pub async fn get(&self, id: &CommandId) -> Result<Option<QueuedMessage>, QueueError> {
+        read(&mut *self.connection.lock().await, id).await
     }
 
     /// Read the authority stored with this exact revision, including after a worker restart.
-    pub fn reference_read_scope(
+    pub async fn reference_read_scope(
         &self,
         message: &QueuedMessage,
     ) -> Result<Option<ReferenceReadScope>, QueueError> {
-        self.lock()?
-            .query_row(
-                "SELECT profile_reference_reads FROM queued_messages WHERE id=?1 AND revision=?2",
-                params![message.request.command_id.as_str(), message.revision],
-                |row| {
-                    Ok(if row.get(0)? {
-                        ReferenceReadScope::Profile
-                    } else {
-                        ReferenceReadScope::Workspace
-                    })
-                },
-            )
-            .optional()
-            .map_err(Into::into)
+        Ok(sqlx::query_scalar::<_, bool>(
+            "SELECT profile_reference_reads FROM queued_messages WHERE id=?1 AND revision=?2",
+        )
+        .bind(message.request.command_id.as_str())
+        .bind(message.revision)
+        .fetch_optional(&mut *self.connection.lock().await)
+        .await?
+        .map(|profile| {
+            if profile {
+                ReferenceReadScope::Profile
+            } else {
+                ReferenceReadScope::Workspace
+            }
+        }))
     }
 
-    pub fn edit(
+    pub async fn edit(
         &self,
         session: &SessionId,
         thread: &ThreadId,
@@ -208,9 +182,10 @@ impl QueueStore {
             edit,
             ReferenceReadScope::Workspace,
         )
+        .await
     }
 
-    pub fn edit_scoped(
+    pub async fn edit_scoped(
         &self,
         session: &SessionId,
         thread: &ThreadId,
@@ -219,9 +194,11 @@ impl QueueStore {
         edit: &crate::QueueEdit,
         scope: ReferenceReadScope,
     ) -> Result<QueuedMessage, QueueError> {
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut message = read(&transaction, id)?.ok_or(QueueError::NotFound)?;
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+        let mut message = read(&mut transaction, id)
+            .await?
+            .ok_or(QueueError::NotFound)?;
         if &message.request.session_id != session || &message.request.thread_id != thread {
             return Err(QueueError::NotFound);
         }
@@ -234,7 +211,7 @@ impl QueueStore {
         ) {
             return Err(QueueError::Busy);
         }
-        let revision = next_revision(&transaction, session, Some(thread))?;
+        let revision = next_revision(&mut transaction, session, Some(thread)).await?;
         let mut status = match message.status {
             QueueStatus::Paused => "paused",
             QueueStatus::Rejected => "rejected",
@@ -319,11 +296,11 @@ impl QueueStore {
                 status = "pending";
             }
             crate::QueueEdit::Move { direction } => {
-                let position: i64 = transaction.query_row(
-                    "SELECT sort_key FROM queued_messages WHERE id=?1",
-                    [id.as_str()],
-                    |row| row.get(0),
-                )?;
+                let position: i64 =
+                    sqlx::query_scalar("SELECT sort_key FROM queued_messages WHERE id=?1")
+                        .bind(id.as_str())
+                        .fetch_one(&mut *transaction)
+                        .await?;
                 let query = match direction {
                     crate::QueueMove::Up => {
                         "SELECT id,sort_key FROM queued_messages WHERE thread_id=?1 AND sort_key<?2 AND status IN ('pending','paused','rejected') ORDER BY sort_key DESC LIMIT 1"
@@ -332,20 +309,23 @@ impl QueueStore {
                         "SELECT id,sort_key FROM queued_messages WHERE thread_id=?1 AND sort_key>?2 AND status IN ('pending','paused','rejected') ORDER BY sort_key LIMIT 1"
                     }
                 };
-                if let Some((other, key)) = transaction
-                    .query_row(query, params![thread.as_str(), position], |row| {
-                        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-                    })
-                    .optional()?
+                if let Some((other, key)) = sqlx::query_as::<_, (String, i64)>(query)
+                    .bind(thread.as_str())
+                    .bind(position)
+                    .fetch_optional(&mut *transaction)
+                    .await?
                 {
-                    transaction.execute(
-                        "UPDATE queued_messages SET sort_key=?2,revision=?3 WHERE id=?1",
-                        params![other, position, revision],
-                    )?;
-                    transaction.execute(
-                        "UPDATE queued_messages SET sort_key=?2 WHERE id=?1",
-                        params![id.as_str(), key],
-                    )?;
+                    sqlx::query("UPDATE queued_messages SET sort_key=?2,revision=?3 WHERE id=?1")
+                        .bind(other)
+                        .bind(position)
+                        .bind(revision)
+                        .execute(&mut *transaction)
+                        .await?;
+                    sqlx::query("UPDATE queued_messages SET sort_key=?2 WHERE id=?1")
+                        .bind(id.as_str())
+                        .bind(key)
+                        .execute(&mut *transaction)
+                        .await?;
                 }
             }
         }
@@ -366,10 +346,11 @@ impl QueueStore {
                         | crate::QueueEdit::ReplaceTextWithDelivery { .. }
                 ))
         {
-            transaction.execute(
-                "UPDATE queued_messages SET profile_reference_reads=?2 WHERE id=?1",
-                params![id.as_str(), matches!(scope, ReferenceReadScope::Profile)],
-            )?;
+            sqlx::query("UPDATE queued_messages SET profile_reference_reads=?2 WHERE id=?1")
+                .bind(id.as_str())
+                .bind(matches!(scope, ReferenceReadScope::Profile))
+                .execute(&mut *transaction)
+                .await?;
         }
         // Steering targets the active Turn, so an older queued Turn must not block it.
         // Move it with its frozen text and delivery target in the same transaction.
@@ -382,35 +363,48 @@ impl QueueStore {
                     ..
                 }
         ) {
-            let first: i64 = transaction.query_row(
-                "SELECT min(sort_key) FROM queued_messages WHERE thread_id=?1",
-                [thread.as_str()],
-                |row| row.get(0),
-            )?;
+            let first: i64 =
+                sqlx::query_scalar("SELECT min(sort_key) FROM queued_messages WHERE thread_id=?1")
+                    .bind(thread.as_str())
+                    .fetch_one(&mut *transaction)
+                    .await?;
             let position = first
                 .checked_sub(1)
                 .ok_or_else(|| QueueError::Storage("queue ordering exhausted".into()))?;
-            transaction.execute(
-                "UPDATE queued_messages SET sort_key=?2 WHERE id=?1",
-                params![id.as_str(), position],
-            )?;
+            sqlx::query("UPDATE queued_messages SET sort_key=?2 WHERE id=?1")
+                .bind(id.as_str())
+                .bind(position)
+                .execute(&mut *transaction)
+                .await?;
         }
         let encoded = serde_json::to_string(&message.request)?;
         if encoded.len() > 1024 * 1024 {
             return Err(QueueError::Invalid("input exceeds 1 MiB".into()));
         }
-        transaction.execute("UPDATE queued_messages SET request=?2,status=?3,revision=?4,error=NULL,ready_at=0 WHERE id=?1", params![id.as_str(),encoded,status,revision])?;
-        let result = read(&transaction, id)?.ok_or(QueueError::NotFound)?;
-        transaction.commit()?;
+        sqlx::query(
+            "UPDATE queued_messages SET
+             request=?2,status=?3,revision=?4,error=NULL,ready_at=0 WHERE id=?1",
+        )
+        .bind(id.as_str())
+        .bind(encoded)
+        .bind(status)
+        .bind(revision)
+        .execute(&mut *transaction)
+        .await?;
+        let result = read(&mut transaction, id)
+            .await?
+            .ok_or(QueueError::NotFound)?;
+        transaction.commit().await?;
         self.wake();
         Ok(result)
     }
 
-    pub fn enqueue(&self, input: &QueueInput) -> Result<QueuedMessage, QueueError> {
+    pub async fn enqueue(&self, input: &QueueInput) -> Result<QueuedMessage, QueueError> {
         self.enqueue_scoped(input, ReferenceReadScope::Workspace)
+            .await
     }
 
-    pub fn enqueue_scoped(
+    pub async fn enqueue_scoped(
         &self,
         input: &QueueInput,
         scope: ReferenceReadScope,
@@ -425,66 +419,78 @@ impl QueueStore {
                 "input must be nonempty and at most 1 MiB".into(),
             ));
         }
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some(existing) = read(&transaction, &input.command_id)? {
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+        if let Some(existing) = read(&mut transaction, &input.command_id).await? {
             return if existing.request == *input {
                 Ok(existing)
             } else {
                 Err(QueueError::Conflict)
             };
         }
-        let count: i64 = transaction.query_row("SELECT count(*) FROM queued_messages WHERE thread_id=?1 AND status IN ('pending','paused','rejected','delivering')", [input.thread_id.as_str()], |row| row.get(0))?;
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM queued_messages WHERE thread_id=?1 AND status IN
+             ('pending','paused','rejected','delivering')",
+        )
+        .bind(input.thread_id.as_str())
+        .fetch_one(&mut *transaction)
+        .await?;
         if count >= 128 {
             return Err(QueueError::Invalid(
                 "a Thread can retain at most 128 pending messages".into(),
             ));
         }
-        let revision = next_revision(&transaction, &input.session_id, Some(&input.thread_id))?;
-        transaction.execute("INSERT INTO queued_messages(id,session_id,thread_id,request,status,revision,profile_reference_reads) VALUES(?1,?2,?3,?4,'pending',?5,?6)",
-            params![input.command_id.as_str(), input.session_id.as_str(), input.thread_id.as_str(), encoded, revision, matches!(scope, ReferenceReadScope::Profile)])?;
-        transaction.execute(
-            "UPDATE queued_messages SET sort_key=position WHERE id=?1",
-            [input.command_id.as_str()],
-        )?;
-        let result = read(&transaction, &input.command_id)?.ok_or(QueueError::NotFound)?;
-        transaction.commit()?;
+        let revision =
+            next_revision(&mut transaction, &input.session_id, Some(&input.thread_id)).await?;
+        sqlx::query(
+            "INSERT INTO
+             queued_messages(id,session_id,thread_id,request,status,revision,profile_reference_reads)
+             VALUES(?1,?2,?3,?4,'pending',?5,?6)",
+        ).bind(input.command_id.as_str()).bind(input.session_id.as_str()).bind(input.thread_id.as_str()).bind(encoded).bind(revision).bind(matches!(scope, ReferenceReadScope::Profile)).execute(&mut *transaction).await?;
+        sqlx::query("UPDATE queued_messages SET sort_key=position WHERE id=?1")
+            .bind(input.command_id.as_str())
+            .execute(&mut *transaction)
+            .await?;
+        let result = read(&mut transaction, &input.command_id)
+            .await?
+            .ok_or(QueueError::NotFound)?;
+        transaction.commit().await?;
         self.wake();
         Ok(result)
     }
 
-    pub fn list(
+    pub async fn list(
         &self,
         session: &SessionId,
         thread: &ThreadId,
     ) -> Result<Vec<QueuedMessage>, QueueError> {
-        let connection = self.lock()?;
+        let mut connection = self.connection.lock().await;
         // Select the bounded window by key before reading potentially large requests.
-        let mut statement = connection.prepare_cached(
-            "SELECT request,status,turn_id,error,revision FROM queued_messages
-             WHERE position IN (
-                 SELECT position FROM queued_messages WHERE session_id=?1 AND thread_id=?2
-                 ORDER BY CASE WHEN status IN ('pending','paused','rejected','delivering')
-                    THEN 0 ELSE 1 END, position DESC LIMIT 256)
-             ORDER BY sort_key,position",
-        )?;
-        let mut rows = statement.query(params![session.as_str(), thread.as_str()])?;
-        let mut messages = Vec::new();
-        while let Some(row) = rows.next()? {
-            messages.push(decode_message(row)?);
-        }
-        Ok(messages)
+        let query = sqlx::query(
+            "SELECT request,status,turn_id,error,revision FROM queued_messages WHERE
+             position IN ( SELECT position FROM queued_messages WHERE session_id=?1 AND
+             thread_id=?2 ORDER BY CASE WHEN status IN
+             ('pending','paused','rejected','delivering') THEN 0 ELSE 1 END, position DESC
+             LIMIT 256) ORDER BY sort_key,position",
+        );
+        query
+            .bind(session.as_str())
+            .bind(thread.as_str())
+            .fetch_all(&mut *connection)
+            .await?
+            .iter()
+            .map(decode_message)
+            .collect()
     }
-
-    pub fn revision(&self) -> Result<i64, QueueError> {
-        Ok(self
-            .lock()?
-            .prepare_cached("SELECT revision FROM queue_metadata WHERE id=1")?
-            .query_row([], |row| row.get(0))?)
+    pub async fn revision(&self) -> Result<i64, QueueError> {
+        Ok(
+            sqlx::query_scalar("SELECT revision FROM queue_metadata WHERE id=1")
+                .fetch_one(&mut *self.connection.lock().await)
+                .await?,
+        )
     }
-
     /// None requests a full refresh when a reader has fallen behind the retained history.
-    pub(crate) fn changes_since(
+    pub(crate) async fn changes_since(
         &self,
         previous: i64,
         revision: i64,
@@ -492,53 +498,56 @@ impl QueueStore {
         if previous < revision.saturating_sub(INVALIDATION_HISTORY) {
             return Ok(None);
         }
-        let connection = self.lock()?;
-        let mut statement = connection.prepare_cached(
+        let mut connection = self.connection.lock().await;
+        // Include newer external changes even if they committed after the revision sample.
+        sqlx::query_as::<_, (String, String)>(
             "SELECT session_id, thread_id FROM queue_invalidations WHERE revision > ?1",
-        )?;
-        // A newer external writer can update a matching scope between reading the
-        // revision and querying the index. Include it now rather than skip it.
-        let changes = statement.query_map([previous], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
-        changes
-            .map(|value| {
-                let (session, thread) = value?;
-                let session_id = SessionId::new(session)
-                    .map_err(|error| QueueError::Storage(error.to_string()))?;
-                let thread_id = if thread.is_empty() {
-                    None
-                } else {
-                    Some(
-                        ThreadId::new(thread)
-                            .map_err(|error| QueueError::Storage(error.to_string()))?,
-                    )
-                };
-                Ok(QueueChange {
-                    session_id,
-                    thread_id,
-                })
+        )
+        .bind(previous)
+        .fetch_all(&mut *connection)
+        .await?
+        .into_iter()
+        .map(|(session, thread)| {
+            let session_id =
+                SessionId::new(session).map_err(|error| QueueError::Storage(error.to_string()))?;
+            let thread_id = if thread.is_empty() {
+                None
+            } else {
+                Some(
+                    ThreadId::new(thread)
+                        .map_err(|error| QueueError::Storage(error.to_string()))?,
+                )
+            };
+            Ok(QueueChange {
+                session_id,
+                thread_id,
             })
-            .collect::<Result<Vec<_>, _>>()
-            .map(Some)
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
     }
 
-    pub fn needs_host(&self) -> Result<bool, QueueError> {
-        Ok(self.lock()?.prepare_cached(
-            "SELECT EXISTS(SELECT 1 FROM queued_messages WHERE status IN ('pending','delivering'))",
-        )?.query_row([], |row| row.get(0))?)
+    pub async fn needs_host(&self) -> Result<bool, QueueError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM queued_messages WHERE status IN
+             ('pending','delivering'))",
+        )
+        .fetch_one(&mut *self.connection.lock().await)
+        .await?)
     }
 
-    pub fn cancel(
+    pub async fn cancel(
         &self,
         session: &SessionId,
         thread: &ThreadId,
         id: &CommandId,
         expected_revision: Option<i64>,
     ) -> Result<QueuedMessage, QueueError> {
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let message = read(&transaction, id)?.ok_or(QueueError::NotFound)?;
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+        let message = read(&mut transaction, id)
+            .await?
+            .ok_or(QueueError::NotFound)?;
         if &message.request.session_id != session || &message.request.thread_id != thread {
             return Err(QueueError::NotFound);
         }
@@ -550,43 +559,53 @@ impl QueueStore {
             QueueStatus::Delivering | QueueStatus::Started => return Err(QueueError::Busy),
             QueueStatus::Rejected | QueueStatus::Paused | QueueStatus::Pending => {}
         }
-        let revision = next_revision(&transaction, session, Some(thread))?;
-        transaction.execute(
-            "UPDATE queued_messages SET status='cancelled', revision=?2 WHERE id=?1",
-            params![id.as_str(), revision],
-        )?;
-        let result = read(&transaction, id)?.ok_or(QueueError::NotFound)?;
-        transaction.commit()?;
+        let revision = next_revision(&mut transaction, session, Some(thread)).await?;
+        sqlx::query("UPDATE queued_messages SET status='cancelled', revision=?2 WHERE id=?1")
+            .bind(id.as_str())
+            .bind(revision)
+            .execute(&mut *transaction)
+            .await?;
+        let result = read(&mut transaction, id)
+            .await?
+            .ok_or(QueueError::NotFound)?;
+        transaction.commit().await?;
         self.wake();
         Ok(result)
     }
 
-    pub(crate) fn candidate_page(
+    pub(crate) async fn candidate_page(
         &self,
         now: i64,
         after: Option<CandidateCursor>,
     ) -> Result<CandidatePage, QueueError> {
         const PAGE_SIZE: usize = 128;
-        let connection = self.lock()?;
-        let mut statement = connection.prepare_cached(concat!(
+        let mut connection = self.connection.lock().await;
+        let query = sqlx::query(concat!(
             "SELECT request,status,turn_id,error,revision,sort_key,position
              FROM queued_messages q
              WHERE (q.sort_key,q.position) > (?2,?3) AND ",
             include_str!("delivery_eligibility.sql"),
             " ORDER BY q.sort_key,q.position LIMIT ?4",
-        ))?;
+        ));
         let (key, position) = after.map_or((i64::MIN, 0), |c| (c.sort_key, c.position));
-        let mut rows = statement.query(params![now, key, position, (PAGE_SIZE + 1) as i64])?;
+        let rows = query
+            .bind(now)
+            .bind(key)
+            .bind(position)
+            .bind((PAGE_SIZE + 1) as i64)
+            .fetch_all(&mut *connection)
+            .await?;
+        let mut rows = rows.iter();
         let mut messages = Vec::new();
-        while let Some(row) = rows.next()? {
+        while let Some(row) = rows.next() {
             messages.push(decode_message(row)?);
             // Probe the extra row without deserializing it or advancing past it.
             if messages.len() == PAGE_SIZE {
                 let last = CandidateCursor {
-                    sort_key: row.get(5)?,
-                    position: row.get(6)?,
+                    sort_key: row.try_get(5)?,
+                    position: row.try_get(6)?,
                 };
-                let next = rows.next()?.map(|_| last);
+                let next = rows.next().map(|_| last);
                 return Ok(CandidatePage { messages, next });
             }
         }
@@ -596,119 +615,133 @@ impl QueueStore {
         })
     }
 
-    pub(crate) fn claim(
+    pub(crate) async fn claim(
         &self,
         message: &QueuedMessage,
         now: i64,
     ) -> Result<Option<QueuedMessage>, QueueError> {
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
         // A second connection can promote a different message while the executor
         // checks readiness. The former head's own revision does not change in that case.
-        let changed = transaction.execute(
-            concat!(
-                "UPDATE queued_messages AS q SET status='delivering', lease_until=?4
+        let changed = sqlx::query(concat!(
+            "UPDATE queued_messages AS q SET status='delivering', lease_until=?4
                  WHERE q.id=?2 AND q.revision=?3 AND ",
-                include_str!("delivery_eligibility.sql"),
-            ),
-            params![
-                now,
-                message.request.command_id.as_str(),
-                message.revision,
-                now.saturating_add(60_000),
-            ],
-        )?;
-        if changed == 0 {
+            include_str!("delivery_eligibility.sql"),
+        ))
+        .bind(now)
+        .bind(message.request.command_id.as_str())
+        .bind(message.revision)
+        .bind(now.saturating_add(60_000))
+        .execute(&mut *transaction)
+        .await?;
+        if changed.rows_affected() == 0 {
             return Ok(None);
         }
         let revision = next_revision(
-            &transaction,
+            &mut transaction,
             &message.request.session_id,
             Some(&message.request.thread_id),
-        )?;
-        transaction.execute(
-            "UPDATE queued_messages SET revision=?2 WHERE id=?1",
-            params![message.request.command_id.as_str(), revision],
-        )?;
-        let result = read(&transaction, &message.request.command_id)?;
-        transaction.commit()?;
+        )
+        .await?;
+        sqlx::query("UPDATE queued_messages SET revision=?2 WHERE id=?1")
+            .bind(message.request.command_id.as_str())
+            .bind(revision)
+            .execute(&mut *transaction)
+            .await?;
+        let result = read(&mut transaction, &message.request.command_id).await?;
+        transaction.commit().await?;
         Ok(result)
     }
 
-    pub(crate) fn finish(
+    pub(crate) async fn finish(
         &self,
         message: &QueuedMessage,
         delivery: &Delivery,
         now: i64,
     ) -> Result<(), QueueError> {
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
         let (status, turn, error) = match delivery {
             Delivery::Waiting => ("pending", None, None),
             Delivery::Started(id) => ("started", Some(id.as_str()), None),
             Delivery::Rejected(reason) => ("rejected", None, Some(reason.as_str())),
         };
-        let changed = transaction.execute("UPDATE queued_messages SET status=?3,turn_id=?4,error=?5,lease_until=0,ready_at=?6 WHERE id=?1 AND revision=?2 AND status='delivering'",
-            params![message.request.command_id.as_str(), message.revision, status, turn, error, now.saturating_add(500)])?;
-        if changed == 1 {
+        let changed = sqlx::query(
+            "UPDATE queued_messages SET
+             status=?3,turn_id=?4,error=?5,lease_until=0,ready_at=?6 WHERE id=?1 AND
+             revision=?2 AND status='delivering'",
+        )
+        .bind(message.request.command_id.as_str())
+        .bind(message.revision)
+        .bind(status)
+        .bind(turn)
+        .bind(error)
+        .bind(now.saturating_add(500))
+        .execute(&mut *transaction)
+        .await?;
+        if changed.rows_affected() == 1 {
             let revision = next_revision(
-                &transaction,
+                &mut transaction,
                 &message.request.session_id,
                 Some(&message.request.thread_id),
-            )?;
-            transaction.execute(
-                "UPDATE queued_messages SET revision=?2 WHERE id=?1",
-                params![message.request.command_id.as_str(), revision],
-            )?;
+            )
+            .await?;
+            sqlx::query("UPDATE queued_messages SET revision=?2 WHERE id=?1")
+                .bind(message.request.command_id.as_str())
+                .bind(revision)
+                .execute(&mut *transaction)
+                .await?;
         }
-        transaction.commit()?;
+        transaction.commit().await?;
         Ok(())
     }
 }
 
-fn next_revision(
-    connection: &Connection,
+async fn next_revision(
+    connection: &mut sqlx::SqliteConnection,
     session: &SessionId,
     thread: Option<&ThreadId>,
 ) -> Result<i64, QueueError> {
-    connection.execute(
-        "UPDATE queue_metadata SET revision=revision+1 WHERE id=1",
-        [],
-    )?;
-    let revision: i64 = connection.query_row(
-        "SELECT revision FROM queue_metadata WHERE id=1",
-        [],
-        |row| row.get(0),
-    )?;
-    connection.execute(
+    sqlx::query("UPDATE queue_metadata SET revision=revision+1 WHERE id=1")
+        .execute(&mut *connection)
+        .await?;
+    let revision: i64 = sqlx::query_scalar("SELECT revision FROM queue_metadata WHERE id=1")
+        .fetch_one(&mut *connection)
+        .await?;
+    sqlx::query(
         "INSERT INTO queue_invalidations(session_id, thread_id, revision) VALUES(?1, ?2, ?3)
          ON CONFLICT(session_id, thread_id) DO UPDATE SET revision = excluded.revision",
-        params![
-            session.as_str(),
-            thread.map_or("", ThreadId::as_str),
-            revision
-        ],
-    )?;
+    )
+    .bind(session.as_str())
+    .bind(thread.map_or("", ThreadId::as_str))
+    .bind(revision)
+    .execute(&mut *connection)
+    .await?;
     if revision % 256 == 0 {
-        connection.execute(
-            "DELETE FROM queue_invalidations WHERE revision <= ?1",
-            [revision - INVALIDATION_HISTORY],
-        )?;
+        sqlx::query("DELETE FROM queue_invalidations WHERE revision <= ?1")
+            .bind(revision - INVALIDATION_HISTORY)
+            .execute(&mut *connection)
+            .await?;
     }
     Ok(revision)
 }
-fn read(connection: &Connection, id: &CommandId) -> Result<Option<QueuedMessage>, QueueError> {
-    let mut statement = connection.prepare_cached(
-        "SELECT request,status,turn_id,error,revision FROM queued_messages WHERE id=?1",
-    )?;
-    let mut rows = statement.query([id.as_str()])?;
-    rows.next()?.map(decode_message).transpose()
+async fn read(
+    connection: &mut sqlx::SqliteConnection,
+    id: &CommandId,
+) -> Result<Option<QueuedMessage>, QueueError> {
+    sqlx::query("SELECT request,status,turn_id,error,revision FROM queued_messages WHERE id=?1")
+        .bind(id.as_str())
+        .fetch_optional(connection)
+        .await?
+        .as_ref()
+        .map(decode_message)
+        .transpose()
 }
-
-fn decode_message(row: &rusqlite::Row<'_>) -> Result<QueuedMessage, QueueError> {
-    let status: String = row.get(1)?;
+fn decode_message(row: &sqlx::sqlite::SqliteRow) -> Result<QueuedMessage, QueueError> {
+    let status: String = row.try_get(1)?;
     Ok(QueuedMessage {
-        request: serde_json::from_str(&row.get::<_, String>(0)?)?,
+        request: serde_json::from_str(&row.try_get::<String, _>(0)?)?,
         status: match status.as_str() {
             "pending" => QueueStatus::Pending,
             "paused" => QueueStatus::Paused,
@@ -719,12 +752,12 @@ fn decode_message(row: &rusqlite::Row<'_>) -> Result<QueuedMessage, QueueError> 
             _ => return Err(QueueError::Storage("unknown queue status".into())),
         },
         turn_id: row
-            .get::<_, Option<String>>(2)?
+            .try_get::<Option<String>, _>(2)?
             .map(protocol::TurnId::new)
             .transpose()
             .map_err(|error| QueueError::Storage(format!("{error}")))?,
-        error: row.get(3)?,
-        revision: row.get(4)?,
+        error: row.try_get(3)?,
+        revision: row.try_get(4)?,
     })
 }
 

@@ -113,13 +113,15 @@ fn concurrent_open_adopts_legacy_connector_events() {
             let authority = ConnectorAuthority::open_sqlite(&path, [connector.clone()]).unwrap();
             let generation = connect(&authority);
             drop(authority);
-            rusqlite::Connection::open(&path)
-                .unwrap()
-                .execute(
-                    "DELETE FROM ash_schema_migrations WHERE component = 'connectors'",
-                    [],
-                )
-                .unwrap();
+            ash_async_utils::block_on(async {
+                let db = ash_sqlite::Database::open(&path, ash_sqlite::SqliteDurability::Durable)
+                    .await
+                    .unwrap();
+                sqlx::query("DELETE FROM ash_schema_migrations WHERE component = 'connectors'")
+                    .execute(&mut *db.lock().await)
+                    .await
+                    .unwrap();
+            });
             generation
         });
         let barrier = std::sync::Barrier::new(4);

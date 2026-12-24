@@ -51,9 +51,13 @@ impl McpSession for FakeSession {
     fn call_tool(
         &self,
         _: CallToolRequestParams,
-        _: &ash_async_utils::CancellationToken,
+        cancellation: &ash_async_utils::CancellationToken,
     ) -> McpSessionFuture<'_, CallToolResult> {
+        let cancellation = cancellation.clone();
         Box::pin(async move {
+            if self.0.as_str() == "user:mcp:lease" {
+                cancellation.cancelled().await;
+            }
             Ok(CallToolResult::success(vec![ContentBlock::text(
                 self.0.to_string(),
             )]))
@@ -215,4 +219,54 @@ fn tool_activity_is_bound_to_its_frozen_catalog_and_validated_arguments() {
             .prepare_call(name, serde_json::json!({"presentation":{"type":"unknown"}}))
             .is_err()
     );
+}
+
+#[test]
+fn dropping_response_future_keeps_runtime_lease_until_worker_settles() {
+    struct Lease(std::sync::mpsc::Sender<()>);
+    impl crate::connector::RuntimeInvocationLease for Lease {}
+    impl Drop for Lease {
+        fn drop(&mut self) {
+            let _ = self.0.send(());
+        }
+    }
+
+    let definition = McpServerDefinition::new(
+        McpServerId::new("user:mcp:lease").unwrap(),
+        "Lease",
+        McpServerTransport::Stdio(StdioServerCommand::new("unused")),
+    )
+    .unwrap();
+    let owner = McpRuntimeOwner::start_with_factory(
+        vec![definition],
+        McpRuntimeOptions::new("app-server-test", "0"),
+        Arc::new(FakeFactory),
+    )
+    .unwrap();
+    let prepared = owner
+        .prepare_call(&owner.definitions()[0].name, serde_json::json!({}))
+        .unwrap();
+    let source = CancellationSource::new();
+    let (released, release) = std::sync::mpsc::channel();
+    let mut call = Box::pin(owner.call_async(
+        prepared,
+        source.token(),
+        None,
+        None,
+        super::CallLeases {
+            _connector: None,
+            _runtime: Some(Box::new(Lease(released))),
+        },
+    ));
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(call.as_mut().poll(&mut context).is_pending());
+    drop(call);
+    assert!(matches!(
+        release.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty)
+    ));
+    source.cancel();
+    release
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
 }

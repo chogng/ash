@@ -39,14 +39,14 @@ pub(super) trait SearchRequestProcessorContext: Send + Sync {
         &self,
         dir_id: Option<&str>,
     ) -> Result<std::sync::Arc<search::Jobs>, super::RpcError>;
-    fn content_search_service_for_session_directory(
+    async fn content_search_service_for_session_directory(
         &self,
         selector: &ash_app_server_protocol::protocol::environment::SessionDirSelector,
     ) -> Result<std::sync::Arc<search::Jobs>, super::RpcError>;
     fn grep_index_context(
         &self,
     ) -> Result<(std::sync::Arc<search::Service>, ash_file_access::Dir), super::RpcError>;
-    fn session_dir_authorization(
+    async fn session_dir_authorization(
         &self,
         session_id: &ash_protocol::SessionId,
         root: &std::path::Path,
@@ -78,16 +78,16 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
 }
 
 impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ctx, C> {
-    pub(super) fn file_fuzzy(
+    pub(super) async fn file_fuzzy(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: FileFuzzyParams = decode(params)?;
-        result(&self.file_fuzzy_query(params, cancellation)?)
+        result(&self.file_fuzzy_query(params, cancellation).await?)
     }
 
-    pub(super) fn file_fuzzy_query(
+    pub(super) async fn file_fuzzy_query(
         &self,
         params: FileFuzzyParams,
         cancellation: &CancellationToken,
@@ -100,9 +100,11 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
             },
             max_results: params.max_results,
         };
-        let found = self.with_file_search(params.target, |service, dir| {
-            service.fuzzy(dir, &query, cancellation)
-        })?;
+        let found = self
+            .with_file_search(params.target, |service, dir| {
+                service.fuzzy(dir, &query, cancellation)
+            })
+            .await?;
         Ok(FileFuzzyResult {
             matches: found
                 .matches
@@ -126,7 +128,7 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
         })
     }
 
-    pub(super) fn file_glob(
+    pub(super) async fn file_glob(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
@@ -139,9 +141,11 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
             required_pattern: params.required_pattern,
             max_results: params.max_results,
         };
-        let found = self.with_file_search(params.target, |service, dir| {
-            service.glob(dir, &query, cancellation)
-        })?;
+        let found = self
+            .with_file_search(params.target, |service, dir| {
+                service.glob(dir, &query, cancellation)
+            })
+            .await?;
         let paths = found
             .paths
             .into_iter()
@@ -158,7 +162,7 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
         })
     }
 
-    fn with_file_search<T>(
+    async fn with_file_search<T>(
         &self,
         target: FileGlobTarget,
         run: impl FnOnce(&search::Service, &ash_file_access::Dir) -> Result<T, search::Error>,
@@ -182,6 +186,7 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
                 let authorization = self
                     .context
                     .session_dir_authorization(&session_id, &path, Permission::SearchFiles)
+                    .await
                     .map_err(|error| {
                         if error.code == -32064 {
                             RpcError::new(-32043, AppServerErrorName::PermissionRequired)
@@ -243,30 +248,32 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
         result(&grep_status(snapshot))
     }
 
-    pub(super) fn content_search_start(
+    pub(super) async fn content_search_start(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: ContentSearchStartParams = decode(params)?;
         let dir_id = params.dir_id.clone();
-        let search =
-            self.search_service_for_request(dir_id.as_deref(), params.session_directory.as_ref())?;
+        let search = self
+            .search_service_for_request(dir_id.as_deref(), params.session_directory.as_ref())
+            .await?;
         let search_id = search
             .start(search_owner(connection), search_query(params))
             .map_err(search_error)?;
         result(&ContentSearchStartResult { search_id })
     }
 
-    pub(super) fn content_search_read(
+    pub(super) async fn content_search_read(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: ContentSearchReadParams = decode(params)?;
         let dir_id = params.dir_id;
-        let search =
-            self.search_service_for_request(dir_id.as_deref(), params.session_directory.as_ref())?;
+        let search = self
+            .search_service_for_request(dir_id.as_deref(), params.session_directory.as_ref())
+            .await?;
         let search_id = params.search_id;
         let page = search
             .read(
@@ -279,7 +286,7 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
         result(&search_page(search_id, page))
     }
 
-    pub(super) fn content_search_cancel(
+    pub(super) async fn content_search_cancel(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -288,13 +295,14 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
         self.search_service_for_request(
             params.dir_id.as_deref(),
             params.session_directory.as_ref(),
-        )?
+        )
+        .await?
         .cancel(search_owner(connection), &params.search_id)
         .map_err(search_error)?;
         result(&())
     }
 
-    fn search_service_for_request(
+    async fn search_service_for_request(
         &self,
         dir_id: Option<&str>,
         session_directory: Option<
@@ -303,9 +311,11 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
     ) -> Result<std::sync::Arc<search::Jobs>, RpcError> {
         match (dir_id, session_directory) {
             (Some(_), Some(_)) => Err(RpcError::new(-32602, AppServerErrorName::InvalidParams)),
-            (_, Some(selector)) => self
-                .context
-                .content_search_service_for_session_directory(selector),
+            (_, Some(selector)) => {
+                self.context
+                    .content_search_service_for_session_directory(selector)
+                    .await
+            }
             (_, None) => self.context.content_search_service_for(dir_id),
         }
     }

@@ -14,15 +14,15 @@ use memories::Memories;
 use memories::MemoryReadMode;
 use memories::UpdateMemoryPolicyRequest;
 
-#[test]
-fn automatic_memories_follow_session_projects_and_current_directory_grants() {
+#[tokio::test]
+async fn automatic_memories_follow_session_projects_and_current_directory_grants() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("state.sqlite");
     let memories = Arc::new(Memories::new(Arc::new(
-        ash_state::SqliteMemoryStore::open(&path).unwrap(),
+        ash_state::SqliteMemoryStore::open(&path).await.unwrap(),
     )));
     let projects = Arc::new(ProjectCoordinator::new(Arc::new(
-        ash_projects::SqliteProjectStore::open(&path).unwrap(),
+        ash_projects::SqliteProjectStore::open(&path).await.unwrap(),
     )));
     let dirs = Arc::new(DirGrants::default());
     let threads = Arc::new(ash_core::ThreadController::with_store(Arc::new(
@@ -30,7 +30,7 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
     )));
     let work = tempfile::tempdir().unwrap();
     let dir = Dir::open_local(work.path()).unwrap();
-    let create = |title: &str, access, execution_target| {
+    let create = async |title: &str, access, execution_target| {
         threads
             .start_thread(
                 &ash_core::NoThreadWorktreeBinder,
@@ -45,17 +45,19 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
                     execution_target,
                 },
             )
+            .await
             .unwrap()
     };
-    let chat = create("memory-chat", ash_protocol::SessionAccess::Profile, None);
+    let chat = create("memory-chat", ash_protocol::SessionAccess::Profile, None).await;
     let code = create(
         "memory-code",
         ash_protocol::SessionAccess::Workspace,
         Some(ash_protocol::SessionExecutionTarget::Local {
             root: work.path().to_str().unwrap().into(),
         }),
-    );
-    let separate = create("memory-other", ash_protocol::SessionAccess::Workspace, None);
+    )
+    .await;
+    let separate = create("memory-other", ash_protocol::SessionAccess::Workspace, None).await;
     let second_work = tempfile::tempdir().unwrap();
     let linked = create(
         "memory-linked",
@@ -63,7 +65,8 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
         Some(ash_protocol::SessionExecutionTarget::Local {
             root: second_work.path().to_str().unwrap().into(),
         }),
-    );
+    )
+    .await;
     let (session, thread) = (code.session_id, code.thread_id);
     let turn = TurnId::new("turn").unwrap();
     let project = ProjectId::new("project").unwrap();
@@ -143,6 +146,7 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
                 },
                 &CancellationSource::new().token(),
             )
+            .await
             .unwrap();
         memories
             .update_policy(UpdateMemoryPolicyRequest {
@@ -152,6 +156,7 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
                 automatic_read: MemoryReadMode::FirstInvocation,
                 model_write: memories::MemoryWriteMode::Disabled,
             })
+            .await
             .unwrap();
     }
     let mut builder = ExtensionRegistryBuilder::new();
@@ -177,9 +182,10 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
         query: "Rust",
     };
     let cancellation = CancellationSource::new();
-    let read_ids = |request: &ContextSourceRequest<'_>| {
+    let read_ids = async |request: &ContextSourceRequest<'_>| {
         let mut ids = source
             .collect_context(request, &cancellation.token())
+            .await
             .unwrap()
             .into_iter()
             .map(|entry| {
@@ -193,7 +199,7 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
         ids
     };
     assert_eq!(
-        read_ids(&request),
+        read_ids(&request).await,
         ["chat-project", "dir", "profile", "project"]
     );
     assert_eq!(
@@ -212,7 +218,7 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
         thread_id: &chat.thread_id,
         ..request
     };
-    assert_eq!(read_ids(&chat_request), ["chat-project", "project"]);
+    assert_eq!(read_ids(&chat_request).await, ["chat-project", "project"]);
     config
         .apply(ash_config::ConfigCommandRequest {
             command_id: CommandId::new("disable-chat-memory").unwrap(),
@@ -232,37 +238,38 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
             ),
         })
         .unwrap();
-    assert!(read_ids(&chat_request).is_empty());
+    assert!(read_ids(&chat_request).await.is_empty());
     assert!(
         scopes
             .scopes(&chat.session_id, &chat.thread_id)
             .unwrap()
             .is_empty()
     );
-    assert_eq!(read_ids(&request), ["dir", "profile", "project"]);
+    assert_eq!(read_ids(&request).await, ["dir", "profile", "project"]);
     let other = ContextSourceRequest {
         session_id: &separate.session_id,
         thread_id: &separate.thread_id,
         turn_id: &turn,
         query: "Rust",
     };
-    assert_eq!(read_ids(&other), ["profile"]);
+    assert_eq!(read_ids(&other).await, ["profile"]);
     let vague_query = ContextSourceRequest {
         session_id: &linked.session_id,
         thread_id: &linked.thread_id,
         turn_id: &turn,
         query: "按以前说的处理",
     };
-    assert_eq!(read_ids(&vague_query), ["project"]);
+    assert_eq!(read_ids(&vague_query).await, ["project"]);
     assert!(
         read_ids(&ContextSourceRequest {
             query: vague_query.query,
             ..other
         })
+        .await
         .is_empty()
     );
     dirs.unbind_thread_dir(&thread);
-    assert_eq!(read_ids(&request), ["profile", "project"]);
+    assert_eq!(read_ids(&request).await, ["profile", "project"]);
     dirs.add_dir(
         session.clone(),
         Grant::for_session_tree(
@@ -273,7 +280,7 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
         ),
     )
     .unwrap();
-    assert_eq!(read_ids(&request), ["dir", "profile", "project"]);
+    assert_eq!(read_ids(&request).await, ["dir", "profile", "project"]);
     dirs.remove_dir(&session, work.path());
     projects
         .apply(ash_projects::ProjectCommandRequest {
@@ -285,8 +292,8 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
             },
         })
         .unwrap();
-    assert_eq!(read_ids(&request), ["profile"]);
-    assert_eq!(read_ids(&vague_query), ["project"]);
+    assert_eq!(read_ids(&request).await, ["profile"]);
+    assert_eq!(read_ids(&vague_query).await, ["project"]);
     memories
         .delete(memories::DeleteMemoryRequest {
             command_id: CommandId::new("delete-project-note").unwrap(),
@@ -296,8 +303,9 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
             },
             expected_revision: 1,
         })
+        .await
         .unwrap();
-    assert!(read_ids(&vague_query).is_empty());
+    assert!(read_ids(&vague_query).await.is_empty());
 }
 
 struct RevokingModel {
@@ -333,15 +341,14 @@ impl core_api::ModelService for RevokingModel {
         let mut measured = self.measured.lock().unwrap();
         measured.push(serde_json::to_string(request).unwrap());
         if measured.len() == 1 {
-            self.memories
-                .update_policy(UpdateMemoryPolicyRequest {
-                    command_id: CommandId::new("revoke-during-prepare").unwrap(),
-                    scope: MemoryScope::Profile,
-                    expected_revision: 1,
-                    automatic_read: MemoryReadMode::Disabled,
-                    model_write: memories::MemoryWriteMode::Disabled,
-                })
-                .unwrap();
+            ash_async_utils::block_on(self.memories.update_policy(UpdateMemoryPolicyRequest {
+                command_id: CommandId::new("revoke-during-prepare").unwrap(),
+                scope: MemoryScope::Profile,
+                expected_revision: 1,
+                automatic_read: MemoryReadMode::Disabled,
+                model_write: memories::MemoryWriteMode::Disabled,
+            }))
+            .unwrap();
         }
         let count = if measured.len() == 1 { 12_000 } else { 1_000 };
         Ok(ash_core::ContextTokenMeasurementOutcome::Measured(
@@ -382,11 +389,13 @@ impl core_api::ModelService for RevokingModel {
     }
 }
 
-#[test]
-fn memories_are_recollected_after_preflight_compaction_and_revocation() {
+#[tokio::test]
+async fn memories_are_recollected_after_preflight_compaction_and_revocation() {
     let root = tempfile::tempdir().unwrap();
     let memories = Arc::new(Memories::new(Arc::new(
-        ash_state::SqliteMemoryStore::open(root.path().join("memories.sqlite")).unwrap(),
+        ash_state::SqliteMemoryStore::open(root.path().join("memories.sqlite"))
+            .await
+            .unwrap(),
     )));
     memories
         .add_user_memory(
@@ -400,6 +409,7 @@ fn memories_are_recollected_after_preflight_compaction_and_revocation() {
             },
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
     memories
         .update_policy(UpdateMemoryPolicyRequest {
@@ -409,9 +419,12 @@ fn memories_are_recollected_after_preflight_compaction_and_revocation() {
             automatic_read: MemoryReadMode::FirstInvocation,
             model_write: memories::MemoryWriteMode::Disabled,
         })
+        .await
         .unwrap();
     let threads = Arc::new(ash_core::ThreadController::with_store(Arc::new(
-        ash_state::SqliteThreadStore::open(root.path().join("threads.sqlite")).unwrap(),
+        ash_state::SqliteThreadStore::open(root.path().join("threads.sqlite"))
+            .await
+            .unwrap(),
     )));
     let thread = threads
         .start_thread(
@@ -427,8 +440,9 @@ fn memories_are_recollected_after_preflight_compaction_and_revocation() {
                 agent: None,
             },
         )
+        .await
         .unwrap();
-    let start = |id: &str, text: &str| {
+    let start = async |id: &str, text: &str| {
         threads
             .start_turn(
                 &thread.thread_id,
@@ -455,14 +469,16 @@ fn memories_are_recollected_after_preflight_compaction_and_revocation() {
                     input: vec![ash_protocol::UserInput::Text { text: text.into() }],
                 },
             )
+            .await
             .unwrap()
             .turn_id
     };
-    let seed = start("seed", "old request");
+    let seed = start("seed", "old request").await;
     threads
         .complete_turn(&thread.thread_id, &seed, "a".repeat(32_000))
+        .await
         .unwrap();
-    let current = start("current", "Rust current input");
+    let current = start("current", "Rust current input").await;
     let mut builder = ExtensionRegistryBuilder::new();
     memories_extension::install(
         &mut builder,
@@ -484,10 +500,11 @@ fn memories_are_recollected_after_preflight_compaction_and_revocation() {
     ash_core::TurnExecutor::without_tools(threads.clone(), model.clone())
         .with_extensions(Arc::new(builder.build()))
         .start(&thread.thread_id, &current)
+        .await
         .unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
-        let snapshot = threads.read_thread(&thread.thread_id).unwrap();
+        let snapshot = threads.read_thread(&thread.thread_id).await.unwrap();
         let turn = snapshot.turns.last().unwrap();
         if turn.status == ash_protocol::TurnStatus::Completed {
             break;
@@ -518,6 +535,7 @@ fn memories_are_recollected_after_preflight_compaction_and_revocation() {
     assert_eq!(
         threads
             .read_thread(&thread.thread_id)
+            .await
             .unwrap()
             .context_checkpoints
             .len(),
@@ -553,8 +571,8 @@ fn enabled_memories(path: &std::path::Path) -> Arc<ash_config::ConfigStore> {
     config
 }
 
-#[test]
-fn config_master_switch_stops_model_access_and_keeps_scope_permissions() {
+#[tokio::test]
+async fn config_master_switch_stops_model_access_and_keeps_scope_permissions() {
     let root = tempfile::tempdir().unwrap();
     let config = enabled_memories(root.path());
     let threads = Arc::new(ash_core::ThreadController::with_store(Arc::new(
@@ -581,6 +599,7 @@ fn config_master_switch_stops_model_access_and_keeps_scope_permissions() {
                 execution_target: None,
             },
         )
+        .await
         .unwrap();
     let session = created.session_id;
     let thread = created.thread_id;

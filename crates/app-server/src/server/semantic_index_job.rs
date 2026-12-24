@@ -106,9 +106,9 @@ pub(super) struct SemanticIndexJobController {
 }
 
 impl SemanticIndexJobController {
-    pub(super) fn start(service: Arc<CodebaseSemanticService>) -> Result<Arc<Self>, String> {
-        let target_generation = service.lexical_generation().unwrap_or(0);
-        let published_generation = service.published_generation().unwrap_or(None);
+    pub(super) async fn start(service: Arc<CodebaseSemanticService>) -> Result<Arc<Self>, String> {
+        let target_generation = service.lexical_generation().await.unwrap_or(0);
+        let published_generation = service.published_generation().await.unwrap_or(None);
         let initial_state = match published_generation {
             Some(generation) if generation == target_generation && generation > 0 => {
                 SemanticIndexJobState::Ready
@@ -145,7 +145,7 @@ impl SemanticIndexJobController {
             .spawn(move || {
                 while receiver.recv().is_ok() {
                     while worker_inner.pending.swap(false, Ordering::AcqRel) {
-                        worker_inner.run_once();
+                        ash_async_utils::block_on(worker_inner.run_once());
                     }
                 }
             })
@@ -159,7 +159,8 @@ impl SemanticIndexJobController {
     }
 
     /// Coalesces refreshes and cancels an obsolete in-flight generation.
-    pub(super) fn schedule(&self) {
+    pub(super) async fn schedule(&self) {
+        let generation = self.inner.service.lexical_generation().await.unwrap_or(0);
         let _control = self
             .control
             .lock()
@@ -173,7 +174,7 @@ impl SemanticIndexJobController {
                 .state
                 .write()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            state.target_generation = self.inner.service.lexical_generation().unwrap_or(0);
+            state.target_generation = generation;
             if state.state != SemanticIndexJobState::Syncing {
                 state.state = SemanticIndexJobState::Stale;
             }
@@ -235,11 +236,11 @@ impl Drop for SemanticIndexJobController {
 }
 
 impl SemanticIndexJobInner {
-    fn run_once(self: &Arc<Self>) {
+    async fn run_once(self: &Arc<Self>) {
         let operation_id = self.next_operation_id.fetch_add(1, Ordering::Relaxed);
         let cancellation = CancellationSource::new();
-        let target_generation = self.service.lexical_generation().unwrap_or(0);
-        let published_generation = self.service.published_generation().unwrap_or(None);
+        let target_generation = self.service.lexical_generation().await.unwrap_or(0);
+        let published_generation = self.service.published_generation().await.unwrap_or(None);
         *self
             .active
             .lock()
@@ -275,8 +276,9 @@ impl SemanticIndexJobInner {
         };
         let result = self
             .service
-            .sync_with_control(&cancellation.token(), Some(&progress));
-        let published_generation = self.service.published_generation().unwrap_or(None);
+            .sync_with_control(&cancellation.token(), Some(&progress))
+            .await;
+        let published_generation = self.service.published_generation().await.unwrap_or(None);
         let mut state = self
             .state
             .write()

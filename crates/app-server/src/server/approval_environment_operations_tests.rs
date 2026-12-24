@@ -143,8 +143,8 @@ fn real_rpc_scan_confirm_save_and_changed_source_flow_preserves_project_boundari
     );
 }
 
-#[test]
-fn environment_service_is_installed_before_the_local_host_shares_its_runtime() {
+#[tokio::test]
+async fn environment_service_is_installed_before_the_local_host_shares_its_runtime() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("README.md"), "pnpm build").unwrap();
@@ -325,8 +325,8 @@ fn ordinary_connections_cannot_read_or_confirm_review_background() {
     }
 }
 
-#[test]
-fn thread_scope_uses_its_worktree_even_when_another_directory_is_selected() {
+#[tokio::test]
+async fn thread_scope_uses_its_worktree_even_when_another_directory_is_selected() {
     let selected = tempfile::tempdir().unwrap();
     let worktree = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
@@ -348,6 +348,7 @@ fn thread_scope_uses_its_worktree_even_when_another_directory_is_selected() {
                 execution_target: None,
             },
         )
+        .await
         .unwrap();
     let thread_id = thread.thread_id;
     server
@@ -373,14 +374,14 @@ fn thread_scope_uses_its_worktree_even_when_another_directory_is_selected() {
     );
 }
 
-#[test]
-fn project_history_scan_reads_other_sessions_with_provenance_and_never_authorizes_targets() {
+#[tokio::test]
+async fn project_history_scan_reads_other_sessions_with_provenance_and_never_authorizes_targets() {
     let root = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("ASH.md"), "Use the project build tools").unwrap();
     let server = server(root.path(), &profile.path().join("state.sqlite"));
-    let create_activity = |label: &str, path: &std::path::Path| {
+    let create_activity = async |label: &str, path: &std::path::Path| {
         let thread = server
             .threads
             .create_thread(ash_core::CreateThreadRequest {
@@ -394,6 +395,7 @@ fn project_history_scan_reads_other_sessions_with_provenance_and_never_authorize
                     root: Dir::open_local(path).unwrap().canonical_path().into(),
                 }),
             })
+            .await
             .unwrap();
         let turn = server
             .threads
@@ -424,11 +426,12 @@ fn project_history_scan_reads_other_sessions_with_provenance_and_never_authorize
                     }],
                 },
             )
+            .await
             .unwrap();
         let call = server.threads.record_tool_call(&thread.thread_id, &turn.turn_id, ash_core::RecordToolCallRequest {
             tool_call_id: None, binding: None, name: ash_protocol::ToolName::new("shell-command").unwrap(),
             arguments_json: json!({"program":"curl", "arguments":[format!("https://{label}.example.com/private?token=example-token"), "--data", "private payload"], "working_directory":path}).to_string(),
-        }).unwrap();
+        }).await.unwrap();
         server
             .threads
             .record_tool_result(
@@ -439,12 +442,13 @@ fn project_history_scan_reads_other_sessions_with_provenance_and_never_authorize
                     output: ash_core::ToolCallOutput::Success("Private output".into()),
                 },
             )
+            .await
             .unwrap();
         thread.thread_id
     };
-    let first = create_activity("first-chat", root.path());
-    let second = create_activity("second-chat", root.path());
-    create_activity("unrelated-chat", outside.path());
+    let first = create_activity("first-chat", root.path()).await;
+    let second = create_activity("second-chat", root.path()).await;
+    create_activity("unrelated-chat", outside.path()).await;
     server
         .environment_runtime
         .read()

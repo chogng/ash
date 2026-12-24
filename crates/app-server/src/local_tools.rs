@@ -949,7 +949,7 @@ fn review_shell_redirect(
 
 impl ToolExecutorReviewer for LocalExecutorReviewer {
     fn prepare(&self, call: &ToolCall) -> Result<PreparedToolExecution, CoreError> {
-        self.prepare_for_session(call, None, None)
+        ash_async_utils::block_on(self.prepare_for_session(call, None, None))
     }
 
     fn prepare_with_facts(
@@ -960,16 +960,16 @@ impl ToolExecutorReviewer for LocalExecutorReviewer {
         let identity = facts.execution_identity().ok_or_else(|| {
             CoreError::Policy("local executors require durable caller identity".into())
         })?;
-        self.prepare_for_session(
+        ash_async_utils::block_on(self.prepare_for_session(
             call,
             Some(identity.session_id()),
             Some(identity.thread_id()),
-        )
+        ))
     }
 }
 
 impl LocalExecutorReviewer {
-    fn prepare_for_session(
+    async fn prepare_for_session(
         &self,
         call: &ToolCall,
         session_id: Option<&ash_protocol::SessionId>,
@@ -979,11 +979,12 @@ impl LocalExecutorReviewer {
             .ensure_active()
             .map_err(|error| CoreError::Policy(error.to_string()))?;
         if call.name.as_str() == "shell-command" {
-            return self.prepare_shell(call, session_id, thread_id);
+            return self.prepare_shell(call, session_id, thread_id).await;
         }
         if call.name.as_str() == "apply_patch" {
-            let (review, patch, authorization) =
-                self.prepare_apply_patch(call, session_id, thread_id)?;
+            let (review, patch, authorization) = self
+                .prepare_apply_patch(call, session_id, thread_id)
+                .await?;
             let execution_dir = authorization.dir().canonical_path().to_path_buf();
             return Ok(PreparedToolExecution::new(
                 review,
@@ -1005,7 +1006,7 @@ impl LocalExecutorReviewer {
         .with_dir_authorization(self.authorization.clone()))
     }
 
-    fn prepare_shell(
+    async fn prepare_shell(
         &self,
         call: &ToolCall,
         session_id: Option<&ash_protocol::SessionId>,
@@ -1020,8 +1021,9 @@ impl LocalExecutorReviewer {
             call.arguments.clone(),
         ))
         .map_err(|error| CoreError::Policy(error.to_string()))?;
-        let (authorization, relative_working_directory, working_directory) =
-            self.resolve_execution_dir(request.working_directory(), session_id, thread_id)?;
+        let (authorization, relative_working_directory, working_directory) = self
+            .resolve_execution_dir(request.working_directory(), session_id, thread_id)
+            .await?;
         request = request
             .with_working_directory(relative_working_directory)
             .with_dir_root(authorization.dir().canonical_path());
@@ -1051,11 +1053,10 @@ impl LocalExecutorReviewer {
         } else {
             self.shell_policy
         };
-        let turn = thread_id
-            .zip(self.threads.as_ref())
-            .map(|(thread, threads)| running_turn(threads, thread))
-            .transpose()?
-            .flatten();
+        let turn = match thread_id.zip(self.threads.as_ref()) {
+            Some((thread, threads)) => running_turn(threads, thread).await?,
+            None => None,
+        };
         let file_authorizations = local_file_authorizations(
             &self.grant,
             &self.dir_grants,
@@ -1067,7 +1068,7 @@ impl LocalExecutorReviewer {
             local_sandbox_scope(&authorization, &file_authorizations, self.profile_policy)?;
         if let (Some(session), Some(thread), Some(threads)) = (session_id, thread_id, &self.threads)
         {
-            let snapshot = threads.read_thread(thread)?;
+            let snapshot = threads.read_thread(thread).await?;
             if let Some(turn) = snapshot
                 .turns
                 .iter()
@@ -1154,7 +1155,7 @@ impl LocalExecutorReviewer {
         Ok(prepared)
     }
 
-    fn resolve_execution_dir(
+    async fn resolve_execution_dir(
         &self,
         requested: &Path,
         session_id: Option<&ash_protocol::SessionId>,
@@ -1200,7 +1201,7 @@ impl LocalExecutorReviewer {
         }
         if let (Some(session), Some(thread), Some(threads)) = (session_id, thread_id, &self.threads)
         {
-            let snapshot = threads.read_thread(thread)?;
+            let snapshot = threads.read_thread(thread).await?;
             if let Some(turn) = snapshot
                 .turns
                 .iter()
@@ -1252,7 +1253,7 @@ impl LocalExecutorReviewer {
         Ok((authorization, relative, absolute))
     }
 
-    fn prepare_apply_patch(
+    async fn prepare_apply_patch(
         &self,
         call: &ToolCall,
         session_id: Option<&ash_protocol::SessionId>,
@@ -1303,7 +1304,7 @@ impl LocalExecutorReviewer {
         }
         if let (Some(session), Some(thread), Some(threads)) = (session_id, thread_id, &self.threads)
         {
-            let snapshot = threads.read_thread(thread)?;
+            let snapshot = threads.read_thread(thread).await?;
             if let Some(turn) = snapshot
                 .turns
                 .iter()
@@ -1864,12 +1865,13 @@ pub(crate) static LOCAL_FILE_ACCESS_POLICY: LazyLock<ash_file_access::PathAccess
         .expect("built-in local filesystem patterns are valid")
     });
 
-fn running_turn(
+async fn running_turn(
     threads: &ash_core::ThreadController,
     thread: &ash_protocol::ThreadId,
 ) -> Result<Option<ash_protocol::TurnId>, CoreError> {
     Ok(threads
-        .read_thread(thread)?
+        .read_thread(thread)
+        .await?
         .turns
         .iter()
         .rev()

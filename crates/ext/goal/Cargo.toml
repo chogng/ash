@@ -9,11 +9,12 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+async-trait.workspace = true
 core-api = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 action-policy = { package = "ash-action-policy", path = "../../action-policy" }
-async-utils = { package = "ash-async-utils", path = "../../async-utils" }
+async-utils = { package = "ash-async-utils", path = "../../async-utils", features = ["wait"] }
 ash-core = { workspace = true }
 extension-api = { package = "ash-extension-api", path = "../extension-api" }
 prompts = { package = "ash-prompts", path = "../../prompts" }
@@ -22,6 +23,9 @@ utils-template = { package = "ash-utils-template", path = "../../utils/template"
 
 [build-dependencies]
 ash-tool-catalog.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

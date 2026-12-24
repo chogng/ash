@@ -97,24 +97,28 @@ impl Drop for MediaServer {
     }
 }
 
-#[test]
-fn recovery_completes_failed_rotations_without_another_client_request() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn recovery_completes_failed_rotations_without_another_client_request() {
     for failed_method in ["DeleteRoom", "CreateRoom"] {
         let server = MediaServer::start();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("rooms.sqlite3");
-        let calls = CallRuntime::open(&path, server.service.clone()).unwrap();
+        let calls = CallRuntime::open(&path, server.service.clone())
+            .await
+            .unwrap();
         let owner = MemberCredential::generate();
         let guest = MemberCredential::generate();
-        let call = calls.store.create(&owner, "create").unwrap();
-        let call = calls.reconcile(call).ok().unwrap();
+        let call = calls.store.create(&owner, "create").await.unwrap();
+        let call = calls.reconcile(call).await.ok().unwrap();
         let call = calls
             .store
             .invite(&owner, "invite", call.revision, &guest, CallRole::Speaker)
+            .await
             .unwrap();
         let guest_id = calls
             .store
             .read(&guest)
+            .await
             .unwrap()
             .members
             .into_iter()
@@ -124,15 +128,16 @@ fn recovery_completes_failed_rotations_without_another_client_request() {
         let rotating = calls
             .store
             .set_role(&owner, "role", call.revision, &guest_id, CallRole::Listener)
+            .await
             .unwrap();
         *server.fail.lock().unwrap() = Some(failed_method.into());
-        assert!(calls.reconcile(rotating.clone()).is_err());
+        assert!(calls.reconcile(rotating.clone()).await.is_err());
         assert_eq!(
-            calls.store.read(&owner).unwrap().media_state,
+            calls.store.read(&owner).await.unwrap().media_state,
             rotating.media_state
         );
         assert!(matches!(
-            calls.store.join(&guest, "device"),
+            calls.store.join(&guest, "device").await,
             Err(CallError::NotReady)
         ));
         let options = crate::CollaborationServerOptions::new(
@@ -140,7 +145,9 @@ fn recovery_completes_failed_rotations_without_another_client_request() {
             path.clone(),
             "0123456789abcdef0123456789abcdef",
         );
-        let mut host = HttpRuntime::new(SqliteRoomStore::open_at(&path).unwrap(), options).unwrap();
+        let mut host = HttpRuntime::new(SqliteRoomStore::open_at(&path).await.unwrap(), options)
+            .await
+            .unwrap();
         host.calls = Some(calls);
         let host = Arc::new(host);
         let generation = host.updates.current();
@@ -152,11 +159,11 @@ fn recovery_completes_failed_rotations_without_another_client_request() {
                 .wait_for_change(generation, Duration::from_millis(50));
         }
         let calls = host.calls.as_ref().unwrap();
-        let recovered = calls.store.read(&owner).unwrap();
+        let recovered = calls.store.read(&owner).await.unwrap();
         assert_eq!(recovered.media_state, MediaState::Ready);
         assert_eq!(recovered.media_epoch, rotating.media_epoch);
         assert_eq!(recovered.revision, rotating.revision + 1);
-        assert!(!calls.store.join(&guest, "device").unwrap().microphone);
+        assert!(!calls.store.join(&guest, "device").await.unwrap().microphone);
         assert!(
             server
                 .requests
@@ -166,7 +173,7 @@ fn recovery_completes_failed_rotations_without_another_client_request() {
                 .any(|(method, failed)| method == failed_method && *failed)
         );
         let count = server.requests.lock().unwrap().len();
-        calls.recover(&host.updates).ok().unwrap();
+        calls.recover(&host.updates).await.ok().unwrap();
         assert_eq!(
             server.requests.lock().unwrap().len(),
             count,
@@ -176,22 +183,24 @@ fn recovery_completes_failed_rotations_without_another_client_request() {
     }
 }
 
-#[test]
-fn startup_keeps_pending_rooms_unjoinable_until_media_recovers() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn startup_keeps_pending_rooms_unjoinable_until_media_recovers() {
     let server = MediaServer::start();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rooms.sqlite3");
     let owner = MemberCredential::generate();
     {
-        let store = CallStore::open(&path).unwrap();
-        store.create(&owner, "create").unwrap();
+        let store = CallStore::open(&path).await.unwrap();
+        store.create(&owner, "create").await.unwrap();
     }
     *server.fail.lock().unwrap() = Some("CreateRoom".into());
-    let calls = CallRuntime::open(&path, server.service.clone()).unwrap();
+    let calls = CallRuntime::open(&path, server.service.clone())
+        .await
+        .unwrap();
     let updates = super::super::UpdateSignal::default();
-    calls.recover(&updates).ok().unwrap();
+    calls.recover(&updates).await.ok().unwrap();
     assert!(matches!(
-        calls.store.join(&owner, "device"),
+        calls.store.join(&owner, "device").await,
         Err(CallError::NotReady)
     ));
     // Recovery is a background retry loop. A slow or interrupted HTTP attempt must
@@ -201,13 +210,15 @@ fn startup_keeps_pending_rooms_unjoinable_until_media_recovers() {
         path.clone(),
         "0123456789abcdef0123456789abcdef",
     );
-    let mut host = HttpRuntime::new(SqliteRoomStore::open_at(&path).unwrap(), options).unwrap();
+    let mut host = HttpRuntime::new(SqliteRoomStore::open_at(&path).await.unwrap(), options)
+        .await
+        .unwrap();
     host.calls = Some(calls);
     let host = Arc::new(host);
     let recovery = Recovery::start(&host).unwrap();
     let calls = host.calls.as_ref().unwrap();
     let started = Instant::now();
-    while calls.store.read(&owner).unwrap().media_state != MediaState::Ready {
+    while calls.store.read(&owner).await.unwrap().media_state != MediaState::Ready {
         assert!(
             started.elapsed() < Duration::from_secs(10),
             "media recovery did not complete"
@@ -216,7 +227,7 @@ fn startup_keeps_pending_rooms_unjoinable_until_media_recovers() {
         host.updates
             .wait_for_change(generation, Duration::from_millis(50));
     }
-    assert!(calls.store.join(&owner, "device").unwrap().microphone);
+    assert!(calls.store.join(&owner, "device").await.unwrap().microphone);
     assert!(
         server
             .requests
@@ -228,26 +239,31 @@ fn startup_keeps_pending_rooms_unjoinable_until_media_recovers() {
     drop(recovery);
 }
 
-#[test]
-fn document_links_notify_call_members_without_granting_document_access() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn document_links_notify_call_members_without_granting_document_access() {
     let media = MediaServer::start();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rooms.sqlite3");
-    let calls = CallRuntime::open(&path, media.service.clone()).unwrap();
+    let calls = CallRuntime::open(&path, media.service.clone())
+        .await
+        .unwrap();
     let owner = MemberCredential::generate();
     let guest = MemberCredential::generate();
-    let call = calls.store.create(&owner, "create").unwrap();
-    let call = calls.reconcile(call).ok().unwrap();
+    let call = calls.store.create(&owner, "create").await.unwrap();
+    let call = calls.reconcile(call).await.ok().unwrap();
     let call = calls
         .store
         .invite(&owner, "invite", call.revision, &guest, CallRole::Listener)
+        .await
         .unwrap();
     let options = crate::CollaborationServerOptions::new(
         "127.0.0.1:0".parse().unwrap(),
         path.clone(),
         "0123456789abcdef0123456789abcdef",
     );
-    let mut host = HttpRuntime::new(SqliteRoomStore::open_at(&path).unwrap(), options).unwrap();
+    let mut host = HttpRuntime::new(SqliteRoomStore::open_at(&path).await.unwrap(), options)
+        .await
+        .unwrap();
     host.calls = Some(calls);
     let host = Arc::new(host);
     let document_owner = ash_collab::RoomPrincipal {
@@ -266,6 +282,7 @@ fn document_links_notify_call_members_without_granting_document_access() {
                 document: r#"{"format":"ash.arkdown.crdt","version":1,"update":"AAA="}"#.into(),
             },
         )
+        .await
         .unwrap();
     let invitation = host
         .rooms
@@ -275,6 +292,7 @@ fn document_links_notify_call_members_without_granting_document_access() {
             "Document viewer",
             ash_collab::RoomRole::Viewer,
         )
+        .await
         .unwrap();
     let document = json!({"serverUrl":"https://documents.example","roomId":room.snapshot.room_id,"schemaId":"arkdown-markdown-v1","contentType":"application/test-document","title":"Shared notes"});
     let body = json!({"operationId":"share","revision":call.revision,"change":{"type":"share","document":document}});
@@ -347,7 +365,9 @@ fn http_call(
     let host = host.clone();
     let worker = thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
-        super::super::handle_connection(stream, &host).unwrap();
+        host.executor
+            .block_on(super::super::handle_connection(stream, &host))
+            .unwrap();
     });
     let mut stream = TcpStream::connect(address).unwrap();
     stream
@@ -367,17 +387,17 @@ fn http_call(
     (status, serde_json::from_str(body).unwrap_or(Value::Null))
 }
 
-#[test]
-fn channel_calls_converge_and_retire_media_permissions_after_membership_changes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn channel_calls_converge_and_retire_media_permissions_after_membership_changes() {
     use ash_collab::channels::*;
     let media = MediaServer::start();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("channels.sqlite");
-    let channels = ChannelStore::open(&path).unwrap();
+    let channels = ChannelStore::open(&path).await.unwrap();
     let owner = ChannelCredential::generate().unwrap();
     let editor = ChannelCredential::generate().unwrap();
     let viewer = ChannelCredential::generate().unwrap();
-    let mut state = channels.create(&owner, "Team", "Alice").unwrap();
+    let mut state = channels.create(&owner, "Team", "Alice").await.unwrap();
     state = channels
         .edit(
             &owner,
@@ -390,6 +410,7 @@ fn channel_calls_converge_and_retire_media_permissions_after_membership_changes(
                 },
             },
         )
+        .await
         .unwrap();
     for (credential, role) in [
         (&editor, ChannelRole::Editor),
@@ -408,35 +429,43 @@ fn channel_calls_converge_and_retire_media_permissions_after_membership_changes(
                     credential: credential.expose().into(),
                 },
             )
+            .await
             .unwrap();
     }
     let target = ChannelResourceParams {
         space_id: state.id.clone(),
         channel_id: state.channels[0].id.clone(),
     };
-    let access = |credential| {
+    let access = async |credential| {
         channels
             .resource(credential, target.clone(), ChannelResourceKind::Call)
+            .await
             .unwrap()
     };
-    let owner_key = MemberCredential::parse(access(&owner).credential).unwrap();
-    let editor_key = MemberCredential::parse(access(&editor).credential).unwrap();
-    let viewer_key = MemberCredential::parse(access(&viewer).credential).unwrap();
-    let calls = CallRuntime::open(&path, media.service.clone()).unwrap();
+    let owner_key = MemberCredential::parse(access(&owner).await.credential).unwrap();
+    let editor_key = MemberCredential::parse(access(&editor).await.credential).unwrap();
+    let viewer_key = MemberCredential::parse(access(&viewer).await.credential).unwrap();
+    let calls = CallRuntime::open(&path, media.service.clone())
+        .await
+        .unwrap();
     assert!(matches!(
-        calls.store.open_channel(&viewer_key),
+        calls.store.open_channel(&viewer_key).await,
         Err(CallError::Denied)
     ));
     // Two independent database connections race to create the same channel room.
-    let other = CallRuntime::open(&path, media.service.clone()).unwrap();
-    let (first, second) = thread::scope(|scope| {
-        let first = scope.spawn(|| calls.store.open_channel(&editor_key).unwrap());
-        let second = scope.spawn(|| other.store.open_channel(&owner_key).unwrap());
-        (first.join().unwrap(), second.join().unwrap())
-    });
+    let other = CallRuntime::open(&path, media.service.clone())
+        .await
+        .unwrap();
+    let (first, second) = {
+        let (first, second) = tokio::join!(
+            calls.store.open_channel(&editor_key),
+            other.store.open_channel(&owner_key)
+        );
+        (first.unwrap(), second.unwrap())
+    };
     assert_eq!(first.id, second.id);
     assert_eq!(first.media_room, second.media_room);
-    let editor_id = channels.read(&editor).unwrap().member_id;
+    let editor_id = channels.read(&editor).await.unwrap().member_id;
     let owner_id = state.member_id.clone();
     // The preparing media snapshot still has the original owner. Channel roles
     // must revoke control even before this media transition can be completed.
@@ -456,10 +485,14 @@ fn channel_calls_converge_and_retire_media_permissions_after_membership_changes(
                     },
                 },
             )
+            .await
             .unwrap();
     }
     assert!(matches!(
-        calls.store.end(&owner_key, "demoted-owner", first.revision),
+        calls
+            .store
+            .end(&owner_key, "demoted-owner", first.revision)
+            .await,
         Err(CallError::Denied)
     ));
     state = channels
@@ -474,6 +507,7 @@ fn channel_calls_converge_and_retire_media_permissions_after_membership_changes(
                 },
             },
         )
+        .await
         .unwrap();
     state = channels
         .edit(
@@ -487,12 +521,14 @@ fn channel_calls_converge_and_retire_media_permissions_after_membership_changes(
                 },
             },
         )
+        .await
         .unwrap();
-    let ready = calls.reconcile(first).ok().unwrap();
+    let ready = calls.reconcile(first).await.ok().unwrap();
     assert!(
         calls
             .store
             .join(&editor_key, "editor-device")
+            .await
             .unwrap()
             .microphone
     );
@@ -500,17 +536,21 @@ fn channel_calls_converge_and_retire_media_permissions_after_membership_changes(
         !calls
             .store
             .join(&viewer_key, "viewer-device")
+            .await
             .unwrap()
             .microphone
     );
     assert!(matches!(
-        calls.store.invite(
-            &owner_key,
-            "bypass",
-            ready.revision,
-            &MemberCredential::generate(),
-            CallRole::Speaker
-        ),
+        calls
+            .store
+            .invite(
+                &owner_key,
+                "bypass",
+                ready.revision,
+                &MemberCredential::generate(),
+                CallRole::Speaker
+            )
+            .await,
         Err(CallError::Denied)
     ));
     state = channels
@@ -525,16 +565,18 @@ fn channel_calls_converge_and_retire_media_permissions_after_membership_changes(
                 },
             },
         )
+        .await
         .unwrap();
     let updates = super::super::UpdateSignal::default();
-    calls.recover(&updates).ok().unwrap();
-    let reduced = calls.store.read(&editor_key).unwrap();
+    calls.recover(&updates).await.ok().unwrap();
+    let reduced = calls.store.read(&editor_key).await.unwrap();
     assert_ne!(reduced.media_room, ready.media_room);
     assert!(reduced.media_epoch > ready.media_epoch);
     assert!(
         !calls
             .store
             .join(&editor_key, "editor-device")
+            .await
             .unwrap()
             .microphone
     );
@@ -549,37 +591,41 @@ fn channel_calls_converge_and_retire_media_permissions_after_membership_changes(
                 },
             },
         )
+        .await
         .unwrap();
     assert!(matches!(
-        calls.store.read(&editor_key),
+        calls.store.read(&editor_key).await,
         Err(CallError::Denied)
     ));
     *media.fail.lock().unwrap() = Some("DeleteRoom".into());
-    calls.recover(&updates).ok().unwrap();
+    calls.recover(&updates).await.ok().unwrap();
     assert!(matches!(
-        calls.store.join(&owner_key, "owner-device"),
+        calls.store.join(&owner_key, "owner-device").await,
         Err(CallError::NotReady)
     ));
     drop(calls);
-    let restored = CallRuntime::open(&path, media.service.clone()).unwrap();
-    restored.recover(&updates).ok().unwrap();
-    let live = restored.store.read(&owner_key).unwrap();
+    let restored = CallRuntime::open(&path, media.service.clone())
+        .await
+        .unwrap();
+    restored.recover(&updates).await.ok().unwrap();
+    let live = restored.store.read(&owner_key).await.unwrap();
     assert_eq!(live.media_state, MediaState::Ready);
     assert_ne!(live.media_room, reduced.media_room);
     let closing = restored
         .store
         .end(&owner_key, "finish-channel-call", live.revision)
+        .await
         .unwrap();
-    let closed = restored.reconcile(closing).ok().unwrap();
+    let closed = restored.reconcile(closing).await.ok().unwrap();
     assert_eq!(closed.media_state, MediaState::Closed);
     assert!(matches!(
-        restored.store.open_channel(&viewer_key),
+        restored.store.open_channel(&viewer_key).await,
         Err(CallError::Denied)
     ));
-    let restarted = restored.store.open_channel(&owner_key).unwrap();
+    let restarted = restored.store.open_channel(&owner_key).await.unwrap();
     assert_eq!(restarted.id, live.id);
     assert!(restarted.media_epoch > live.media_epoch);
-    restored.reconcile(restarted).ok().unwrap();
+    restored.reconcile(restarted).await.ok().unwrap();
     channels
         .edit(
             &owner,
@@ -591,13 +637,14 @@ fn channel_calls_converge_and_retire_media_permissions_after_membership_changes(
                 },
             },
         )
+        .await
         .unwrap();
-    restored.recover(&updates).ok().unwrap();
+    restored.recover(&updates).await.ok().unwrap();
     assert!(matches!(
-        restored.store.read(&owner_key),
+        restored.store.read(&owner_key).await,
         Err(CallError::Denied)
     ));
-    assert!(restored.store.pending_media().unwrap().is_empty());
+    assert!(restored.store.pending_media().await.unwrap().is_empty());
     assert!(
         media
             .requests

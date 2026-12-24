@@ -6,11 +6,11 @@ use ash_async_utils::CancellationToken;
 /// Supplies project-bound background after action preparation. Implementations must resolve the
 /// exact Thread's directory authority, recheck provenance, and never turn observations into grants.
 pub trait ReviewEnvironmentService: Send + Sync {
-    fn evidence(
-        &self,
-        thread: &ash_protocol::ThreadId,
-        request: &ActionReviewRequest,
-    ) -> Result<Vec<ash_protocol::ReviewEvidence>, CoreError>;
+    fn evidence<'a>(
+        &'a self,
+        thread: &'a ash_protocol::ThreadId,
+        request: &'a ActionReviewRequest,
+    ) -> PolicyFuture<'a, Vec<ash_protocol::ReviewEvidence>>;
 }
 
 /// Durable caller facts needed to scope temporary grants and reused approvals.
@@ -26,6 +26,10 @@ pub enum ApprovalRecordEffect {
     Recorded,
     PolicyChanged,
 }
+
+/// An object-safe policy operation borrowing the exact reviewed action.
+pub type PolicyFuture<'a, T> =
+    std::pin::Pin<Box<dyn Future<Output = Result<T, CoreError>> + Send + 'a>>;
 
 /// Evaluates one fully resolved action without executing it or mutating durable Thread state.
 ///
@@ -92,6 +96,57 @@ pub trait ActionPolicyService: Send + Sync {
         }
     }
 
+    /// Persist a user decision to completion even if the surrounding turn is cancelled.
+    fn record_approval_async<'a>(
+        &'a self,
+        context: &'a ActionPolicyContext<'_>,
+        request: &'a ActionReviewRequest,
+        decision: ash_protocol::ActionApprovalDecision,
+    ) -> PolicyFuture<'a, ApprovalRecordEffect> {
+        Box::pin(async move {
+            crate::run_sync_callback(|| self.record_approval(context, request, decision))
+        })
+    }
+
+    fn validate_execution_async<'a>(
+        &'a self,
+        context: &'a ActionPolicyContext<'_>,
+        request: &'a ActionReviewRequest,
+        authority: ash_protocol::ToolExecutionAuthority,
+        cancellation: &'a CancellationToken,
+    ) -> PolicyFuture<'a, ()> {
+        Box::pin(async move {
+            crate::run_sync_callback(|| {
+                self.validate_execution_in_context(context, request, authority, cancellation)
+            })
+        })
+    }
+
+    fn decide_async<'a>(
+        &'a self,
+        context: Option<&'a ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            crate::run_sync_callback(|| match context {
+                Some(context) => self.decide_in_context(context, request, cancellation),
+                None => self.decide(request, cancellation),
+            })
+        })
+    }
+
+    fn review_approval_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+        execution: Option<ash_utils_critical_path::ReviewExecution>,
+    ) -> PolicyFuture<'a, Option<ExecutionDecision>> {
+        Box::pin(async move {
+            crate::run_sync_callback(|| self.review_approval(request, cancellation, execution))
+        })
+    }
+
     /// Rechecks hard constraints immediately before I/O, including after an approval wait.
     fn validate_execution(
         &self,
@@ -135,6 +190,7 @@ pub trait ActionPolicyService: Send + Sync {
         &self,
         _: &ActionReviewRequest,
         _: &CancellationToken,
+        _: Option<ash_utils_critical_path::ReviewExecution>,
     ) -> Result<Option<ExecutionDecision>, CoreError> {
         Ok(None)
     }

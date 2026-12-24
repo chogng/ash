@@ -157,9 +157,9 @@ fn a_late_snapshot_from_the_same_worker_cannot_replace_a_newer_candidate() {
     );
 }
 
-#[test]
-fn immutable_binding_intent_is_durable_and_delegation_replay_is_exact() {
-    let store = Store::in_memory().unwrap();
+#[tokio::test]
+async fn immutable_binding_intent_is_durable_and_delegation_replay_is_exact() {
+    let store = Store::in_memory().await.unwrap();
     let session = SessionId::new("parallel-session").unwrap();
     let root = ThreadId::new("parallel-root").unwrap();
     let delegation = DelegationId::new("parallel-run-worker-a").unwrap();
@@ -171,6 +171,7 @@ fn immutable_binding_intent_is_durable_and_delegation_replay_is_exact() {
             &CommandId::new("parallel-start").unwrap(),
             run.clone(),
         )
+        .await
         .unwrap();
     let intent = ParallelBindingIntent {
         run_id: run.run_id().into(),
@@ -183,13 +184,16 @@ fn immutable_binding_intent_is_durable_and_delegation_replay_is_exact() {
     };
     store
         .put_parallel_binding_intent(&session, &root, &delegation, &intent)
+        .await
         .unwrap();
     store
         .put_parallel_binding_intent(&session, &root, &delegation, &intent)
+        .await
         .unwrap();
     assert_eq!(
         store
             .read_parallel_binding_intent(&session, &root, &delegation)
+            .await
             .unwrap(),
         Some(intent.clone())
     );
@@ -197,7 +201,9 @@ fn immutable_binding_intent_is_durable_and_delegation_replay_is_exact() {
     let mut conflicting = intent;
     conflicting.snapshot_id = "other-snapshot".into();
     assert!(matches!(
-        store.put_parallel_binding_intent(&session, &root, &delegation, &conflicting),
+        store
+            .put_parallel_binding_intent(&session, &root, &delegation, &conflicting)
+            .await,
         Err(core_api::CoreError::Policy(_))
     ));
 }
@@ -479,11 +485,11 @@ fn failed_or_incomplete_check_cannot_be_promoted_to_a_pass() {
     );
 }
 
-#[test]
-fn store_reopens_and_replays_exact_command_receipts_with_revision_cas() {
+#[tokio::test]
+async fn store_reopens_and_replays_exact_command_receipts_with_revision_cas() {
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("state.db");
-    let store = Store::open(&database).unwrap();
+    let store = Store::open(&database).await.unwrap();
     let session = SessionId::new("session-1").unwrap();
     let root = ThreadId::new("root-1").unwrap();
     let created = store
@@ -493,12 +499,14 @@ fn store_reopens_and_replays_exact_command_receipts_with_revision_cas() {
             &CommandId::new("parallel-start").unwrap(),
             development(),
         )
+        .await
         .unwrap();
     assert_eq!(created.development.revision(), 1);
     assert_eq!(created.outcome, ParallelMutationOutcome::Created);
     assert_eq!(
         store
             .read_latest_parallel_development(&session, &root)
+            .await
             .unwrap(),
         created.development
     );
@@ -509,6 +517,7 @@ fn store_reopens_and_replays_exact_command_receipts_with_revision_cas() {
             &CommandId::new("parallel-start").unwrap(),
             development(),
         )
+        .await
         .unwrap();
     assert!(replayed_start.replayed);
     assert_eq!(replayed_start.development, created.development);
@@ -521,6 +530,7 @@ fn store_reopens_and_replays_exact_command_receipts_with_revision_cas() {
             &CommandId::new("parallel-start").unwrap(),
             retry_with_new_run_id,
         )
+        .await
         .unwrap();
     assert!(replayed_after_lost_start_response.replayed);
     assert_eq!(
@@ -530,12 +540,14 @@ fn store_reopens_and_replays_exact_command_receipts_with_revision_cas() {
     let mut conflicting_run = development();
     conflicting_run.goal = "different goal".into();
     assert!(matches!(
-        store.create_parallel_development(
-            &session,
-            &root,
-            &CommandId::new("parallel-start").unwrap(),
-            conflicting_run,
-        ),
+        store
+            .create_parallel_development(
+                &session,
+                &root,
+                &CommandId::new("parallel-start").unwrap(),
+                conflicting_run,
+            )
+            .await,
         Err(CoreError::CommandConflict)
     ));
     let updated = store
@@ -550,6 +562,7 @@ fn store_reopens_and_replays_exact_command_receipts_with_revision_cas() {
                 attempt: worker("worker-a", "turn-a", "delegation-a"),
             },
         )
+        .await
         .unwrap();
     assert_eq!(updated.development.revision(), 2);
     assert_eq!(updated.outcome, ParallelMutationOutcome::Applied);
@@ -558,7 +571,7 @@ fn store_reopens_and_replays_exact_command_receipts_with_revision_cas() {
         1
     );
 
-    let reopened = Store::open(&database).unwrap();
+    let reopened = Store::open(&database).await.unwrap();
     let replayed = reopened
         .mutate_parallel_development(
             &session,
@@ -571,6 +584,7 @@ fn store_reopens_and_replays_exact_command_receipts_with_revision_cas() {
                 attempt: worker("worker-a", "turn-a", "delegation-a"),
             },
         )
+        .await
         .unwrap();
     assert!(replayed.replayed);
     assert_eq!(replayed.development.revision(), 2);
@@ -578,32 +592,37 @@ fn store_reopens_and_replays_exact_command_receipts_with_revision_cas() {
     assert_eq!(
         reopened
             .read_parallel_development(&session, &root, "run-1")
+            .await
             .unwrap(),
         updated.development,
     );
     assert!(matches!(
-        reopened.mutate_parallel_development(
-            &session,
-            &root,
-            "run-1",
-            &CommandId::new("stale-command").unwrap(),
-            1,
-            ParallelMutation::Cancel,
-        ),
+        reopened
+            .mutate_parallel_development(
+                &session,
+                &root,
+                "run-1",
+                &CommandId::new("stale-command").unwrap(),
+                1,
+                ParallelMutation::Cancel,
+            )
+            .await,
         Err(CoreError::InvalidInput(_))
     ));
     assert!(matches!(
-        reopened.mutate_parallel_development(
-            &session,
-            &root,
-            "run-1",
-            &CommandId::new("worker-a-start").unwrap(),
-            1,
-            ParallelMutation::StartWorker {
-                task_id: "task-a".into(),
-                attempt: worker("worker-a-alt", "turn-a-alt", "delegation-a-alt"),
-            },
-        ),
+        reopened
+            .mutate_parallel_development(
+                &session,
+                &root,
+                "run-1",
+                &CommandId::new("worker-a-start").unwrap(),
+                1,
+                ParallelMutation::StartWorker {
+                    task_id: "task-a".into(),
+                    attempt: worker("worker-a-alt", "turn-a-alt", "delegation-a-alt"),
+                },
+            )
+            .await,
         Err(CoreError::CommandConflict)
     ));
 
@@ -616,6 +635,7 @@ fn store_reopens_and_replays_exact_command_receipts_with_revision_cas() {
             2,
             ParallelMutation::Cancel,
         )
+        .await
         .unwrap();
     assert_eq!(cancelling.development.status(), ParallelStatus::Cancelling);
     let cancelled = reopened
@@ -631,6 +651,7 @@ fn store_reopens_and_replays_exact_command_receipts_with_revision_cas() {
                 status: WorkerStatus::Cancelled,
             },
         )
+        .await
         .unwrap();
     assert_eq!(cancelled.development.status(), ParallelStatus::Cancelled);
     let mut next_run = development();
@@ -642,11 +663,13 @@ fn store_reopens_and_replays_exact_command_receipts_with_revision_cas() {
             &CommandId::new("parallel-start-2").unwrap(),
             next_run,
         )
+        .await
         .unwrap();
     assert_eq!(created_next.development.run_id(), "run-2");
     assert_eq!(
         reopened
             .list_parallel_developments(&session, &root)
+            .await
             .unwrap()
             .len(),
         2
@@ -654,6 +677,7 @@ fn store_reopens_and_replays_exact_command_receipts_with_revision_cas() {
     assert_eq!(
         reopened
             .read_latest_parallel_development(&session, &root)
+            .await
             .unwrap()
             .run_id(),
         "run-2"
@@ -661,53 +685,50 @@ fn store_reopens_and_replays_exact_command_receipts_with_revision_cas() {
     assert_eq!(
         reopened
             .read_parallel_development(&session, &root, "run-1")
+            .await
             .unwrap()
             .status(),
         ParallelStatus::Cancelled
     );
 }
 
-#[test]
-fn concurrent_open_installs_an_empty_workflow_store() {
+#[tokio::test]
+async fn concurrent_open_installs_an_empty_workflow_store() {
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("workflows.sqlite3");
-    open_workflow_store_concurrently(&database);
-    let connection = rusqlite::Connection::open(database).unwrap();
-    let version: u32 = connection
-        .query_row(
-            "SELECT version FROM ash_schema_migrations WHERE component = 'workflows'",
-            [],
-            |row| row.get(0),
-        )
+    open_workflow_store_concurrently(&database).await;
+    let connection = ash_sqlite::Database::open(&database, ash_sqlite::SqliteDurability::Durable)
+        .await
         .unwrap();
+    let version: u32 = {
+        sqlx::query_scalar(
+            "SELECT version FROM ash_schema_migrations WHERE component = 'workflows'",
+        )
+        .fetch_one(&mut *connection.lock().await)
+        .await
+        .unwrap()
+    };
     assert_eq!(version, 2);
 }
 
-fn open_workflow_store_concurrently(path: &std::path::Path) {
-    let barrier = std::sync::Barrier::new(4);
-    std::thread::scope(|scope| {
-        for _ in 0..4 {
-            scope.spawn(|| {
-                barrier.wait();
-                Store::open(path).unwrap();
-            });
-        }
-    });
+async fn open_workflow_store_concurrently(path: &std::path::Path) {
+    let open = async || Store::open(path).await.unwrap();
+    tokio::join!(open(), open(), open(), open());
 }
 
-#[test]
-fn legacy_single_run_tables_migrate_without_losing_state_or_receipts() {
+#[tokio::test]
+async fn legacy_single_run_tables_migrate_without_losing_state_or_receipts() {
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("state.db");
-    let connection = rusqlite::Connection::open(&database).unwrap();
-    connection
-        .execute_batch(
-            "CREATE TABLE agent_workflows (session TEXT NOT NULL, root TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(session, root));
+    let connection = ash_sqlite::Database::open(&database, ash_sqlite::SqliteDurability::Durable)
+        .await
+        .unwrap();
+    {
+        sqlx::raw_sql("CREATE TABLE agent_workflows (session TEXT NOT NULL, root TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(session, root));
              CREATE TABLE agent_workflow_commands (session TEXT NOT NULL, root TEXT NOT NULL, command TEXT NOT NULL, request TEXT NOT NULL, plan TEXT NOT NULL, finished INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session, root, command));
              CREATE TABLE agent_parallel_developments (session TEXT NOT NULL, root TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(session, root));
-             CREATE TABLE agent_parallel_commands (session TEXT NOT NULL, root TEXT NOT NULL, command TEXT NOT NULL, request TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(session, root, command));",
-        )
-        .unwrap();
+             CREATE TABLE agent_parallel_commands (session TEXT NOT NULL, root TEXT NOT NULL, command TEXT NOT NULL, request TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(session, root, command));").execute(&mut *connection.lock().await).await.unwrap()
+    };
     let session = SessionId::new("session-legacy").unwrap();
     let root = ThreadId::new("root-legacy").unwrap();
     let command = CommandId::new("legacy-start").unwrap();
@@ -717,24 +738,29 @@ fn legacy_single_run_tables_migrate_without_losing_state_or_receipts() {
     let mut persisted = initial.clone();
     persisted.set_revision(1);
     let state = serde_json::to_string(&persisted).unwrap();
-    connection
-        .execute(
+    {
+        sqlx::query(
             "INSERT INTO agent_parallel_developments(session, root, state) VALUES (?1, ?2, ?3)",
-            rusqlite::params![session.as_str(), root.as_str(), state],
         )
-        .unwrap();
-    connection
-        .execute(
-            "INSERT INTO agent_parallel_commands(session, root, command, request, receipt) VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![session.as_str(), root.as_str(), command.as_str(), request, serde_json::to_string(&persisted).unwrap()],
-        )
-        .unwrap();
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(state)
+        .execute(&mut *connection.lock().await)
+        .await
+        .unwrap()
+    };
+    {
+        sqlx::query(
+"INSERT INTO agent_parallel_commands(session, root, command, request, receipt) VALUES (?1, ?2, ?3, ?4, ?5)",
+).bind(session.as_str()).bind(root.as_str()).bind(command.as_str()).bind(request).bind(serde_json::to_string(&persisted).unwrap()).execute(&mut *connection.lock().await).await.unwrap()
+    };
     drop(connection);
-    open_workflow_store_concurrently(&database);
+    open_workflow_store_concurrently(&database).await;
 
-    let store = Store::open(&database).unwrap();
+    let store = Store::open(&database).await.unwrap();
     let replayed = store
         .create_parallel_development(&session, &root, &command, initial)
+        .await
         .unwrap();
     assert!(replayed.replayed);
     assert_eq!(replayed.development, persisted);
@@ -742,24 +768,25 @@ fn legacy_single_run_tables_migrate_without_losing_state_or_receipts() {
     assert_eq!(
         store
             .read_parallel_development(&session, &root, "run-1")
+            .await
             .unwrap(),
         persisted
     );
 }
 
-#[test]
-fn run_keyed_intermediate_schema_migrates_creation_order_and_start_receipts() {
+#[tokio::test]
+async fn run_keyed_intermediate_schema_migrates_creation_order_and_start_receipts() {
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("state.db");
-    let connection = rusqlite::Connection::open(&database).unwrap();
-    connection
-        .execute_batch(
-            "CREATE TABLE agent_workflows (session TEXT NOT NULL, root TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(session, root));
+    let connection = ash_sqlite::Database::open(&database, ash_sqlite::SqliteDurability::Durable)
+        .await
+        .unwrap();
+    {
+        sqlx::raw_sql("CREATE TABLE agent_workflows (session TEXT NOT NULL, root TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(session, root));
              CREATE TABLE agent_workflow_commands (session TEXT NOT NULL, root TEXT NOT NULL, command TEXT NOT NULL, request TEXT NOT NULL, plan TEXT NOT NULL, finished INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session, root, command));
              CREATE TABLE agent_parallel_developments (session TEXT NOT NULL, root TEXT NOT NULL, run_id TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(session, root, run_id));
-             CREATE TABLE agent_parallel_commands (session TEXT NOT NULL, root TEXT NOT NULL, run_id TEXT NOT NULL, command TEXT NOT NULL, request TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(session, root, run_id, command));",
-        )
-        .unwrap();
+             CREATE TABLE agent_parallel_commands (session TEXT NOT NULL, root TEXT NOT NULL, run_id TEXT NOT NULL, command TEXT NOT NULL, request TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(session, root, run_id, command));").execute(&mut *connection.lock().await).await.unwrap()
+    };
     let session = SessionId::new("session-intermediate").unwrap();
     let root = ThreadId::new("root-intermediate").unwrap();
     let start_command = CommandId::new("start-run-1").unwrap();
@@ -769,19 +796,17 @@ fn run_keyed_intermediate_schema_migrates_creation_order_and_start_receipts() {
     let mut cancelled = active.clone();
     ParallelMutation::Cancel.apply(&mut cancelled).unwrap();
     cancelled.set_revision(2);
-    connection
-        .execute(
-            "INSERT INTO agent_parallel_developments(session, root, run_id, state) VALUES (?1, ?2, ?3, ?4)",
-            rusqlite::params![session.as_str(), root.as_str(), active.run_id(), serde_json::to_string(&cancelled).unwrap()],
-        )
-        .unwrap();
+    {
+        sqlx::query(
+"INSERT INTO agent_parallel_developments(session, root, run_id, state) VALUES (?1, ?2, ?3, ?4)",
+).bind(session.as_str()).bind(root.as_str()).bind(active.run_id()).bind(serde_json::to_string(&cancelled).unwrap()).execute(&mut *connection.lock().await).await.unwrap()
+    };
     // The run-keyed prototype also serialized the aggregate as the create request key.
-    connection
-        .execute(
-            "INSERT INTO agent_parallel_commands(session, root, run_id, command, request, receipt) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            rusqlite::params![session.as_str(), root.as_str(), active.run_id(), start_command.as_str(), serde_json::to_string(&initial).unwrap(), serde_json::to_string(&active).unwrap()],
-        )
-        .unwrap();
+    {
+        sqlx::query(
+"INSERT INTO agent_parallel_commands(session, root, run_id, command, request, receipt) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+).bind(session.as_str()).bind(root.as_str()).bind(active.run_id()).bind(start_command.as_str()).bind(serde_json::to_string(&initial).unwrap()).bind(serde_json::to_string(&active).unwrap()).execute(&mut *connection.lock().await).await.unwrap()
+    };
     let mut other_initial = initial.clone();
     other_initial.run_id = "run-2".into();
     other_initial.goal = "A different historical start request".into();
@@ -792,50 +817,50 @@ fn run_keyed_intermediate_schema_migrates_creation_order_and_start_receipts() {
         .apply(&mut other_cancelled)
         .unwrap();
     other_cancelled.set_revision(2);
-    connection
-        .execute(
-            "INSERT INTO agent_parallel_developments(session, root, run_id, state) VALUES (?1, ?2, ?3, ?4)",
-            rusqlite::params![session.as_str(), root.as_str(), other_active.run_id(), serde_json::to_string(&other_cancelled).unwrap()],
-        )
-        .unwrap();
+    {
+        sqlx::query(
+"INSERT INTO agent_parallel_developments(session, root, run_id, state) VALUES (?1, ?2, ?3, ?4)",
+).bind(session.as_str()).bind(root.as_str()).bind(other_active.run_id()).bind(serde_json::to_string(&other_cancelled).unwrap()).execute(&mut *connection.lock().await).await.unwrap()
+    };
     // The old composite key allowed the same command id to be reused on another run.
-    connection
-        .execute(
-            "INSERT INTO agent_parallel_commands(session, root, run_id, command, request, receipt) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            rusqlite::params![session.as_str(), root.as_str(), other_active.run_id(), start_command.as_str(), serde_json::to_string(&other_initial).unwrap(), serde_json::to_string(&other_active).unwrap()],
-        )
-        .unwrap();
+    {
+        sqlx::query(
+"INSERT INTO agent_parallel_commands(session, root, run_id, command, request, receipt) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+).bind(session.as_str()).bind(root.as_str()).bind(other_active.run_id()).bind(start_command.as_str()).bind(serde_json::to_string(&other_initial).unwrap()).bind(serde_json::to_string(&other_active).unwrap()).execute(&mut *connection.lock().await).await.unwrap()
+    };
     drop(connection);
-    open_workflow_store_concurrently(&database);
+    open_workflow_store_concurrently(&database).await;
 
-    let store = Store::open(&database).unwrap();
+    let store = Store::open(&database).await.unwrap();
     let mut regenerated = initial;
     regenerated.run_id = "newly-generated-retry-id".into();
     let replayed = store
         .create_parallel_development(&session, &root, &start_command, regenerated)
+        .await
         .unwrap();
     assert!(replayed.replayed);
     assert_eq!(replayed.development, active);
     assert_eq!(
         store
             .read_latest_parallel_development(&session, &root)
+            .await
             .unwrap()
             .run_id(),
         "run-2"
     );
 }
 
-#[test]
-fn ambiguous_historical_start_receipts_fail_closed() {
+#[tokio::test]
+async fn ambiguous_historical_start_receipts_fail_closed() {
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("state.db");
-    let connection = rusqlite::Connection::open(&database).unwrap();
-    connection
-        .execute_batch(
-            "CREATE TABLE agent_parallel_developments (session TEXT NOT NULL, root TEXT NOT NULL, run_id TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(session, root, run_id));
-             CREATE TABLE agent_parallel_commands (session TEXT NOT NULL, root TEXT NOT NULL, run_id TEXT NOT NULL, command TEXT NOT NULL, request TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(session, root, run_id, command));",
-        )
+    let connection = ash_sqlite::Database::open(&database, ash_sqlite::SqliteDurability::Durable)
+        .await
         .unwrap();
+    {
+        sqlx::raw_sql("CREATE TABLE agent_parallel_developments (session TEXT NOT NULL, root TEXT NOT NULL, run_id TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(session, root, run_id));
+             CREATE TABLE agent_parallel_commands (session TEXT NOT NULL, root TEXT NOT NULL, run_id TEXT NOT NULL, command TEXT NOT NULL, request TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(session, root, run_id, command));").execute(&mut *connection.lock().await).await.unwrap()
+    };
     let session = SessionId::new("session-ambiguous").unwrap();
     let root = ThreadId::new("root-ambiguous").unwrap();
     let command = CommandId::new("reused-start").unwrap();
@@ -847,26 +872,25 @@ fn ambiguous_historical_start_receipts_fail_closed() {
         let mut cancelled = active.clone();
         ParallelMutation::Cancel.apply(&mut cancelled).unwrap();
         cancelled.set_revision(2);
-        connection
-            .execute(
-                "INSERT INTO agent_parallel_developments(session, root, run_id, state) VALUES (?1, ?2, ?3, ?4)",
-                rusqlite::params![session.as_str(), root.as_str(), run_id, serde_json::to_string(&cancelled).unwrap()],
-            )
-            .unwrap();
-        connection
-            .execute(
-                "INSERT INTO agent_parallel_commands(session, root, run_id, command, request, receipt) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                rusqlite::params![session.as_str(), root.as_str(), run_id, command.as_str(), serde_json::to_string(&requested).unwrap(), serde_json::to_string(&active).unwrap()],
-            )
-            .unwrap();
+        {
+            sqlx::query(
+"INSERT INTO agent_parallel_developments(session, root, run_id, state) VALUES (?1, ?2, ?3, ?4)",
+).bind(session.as_str()).bind(root.as_str()).bind(run_id).bind(serde_json::to_string(&cancelled).unwrap()).execute(&mut *connection.lock().await).await.unwrap()
+        };
+        {
+            sqlx::query(
+"INSERT INTO agent_parallel_commands(session, root, run_id, command, request, receipt) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+).bind(session.as_str()).bind(root.as_str()).bind(run_id).bind(command.as_str()).bind(serde_json::to_string(&requested).unwrap()).bind(serde_json::to_string(&active).unwrap()).execute(&mut *connection.lock().await).await.unwrap()
+        };
     }
     drop(connection);
 
-    let store = Store::open(&database).unwrap();
+    let store = Store::open(&database).await.unwrap();
     let mut retry = development();
     retry.run_id = "new-retry-id".into();
     let error = store
         .create_parallel_development(&session, &root, &command, retry)
+        .await
         .unwrap_err();
     assert!(format!("{error:?}").contains("More than one historical parallel command receipt"));
 }

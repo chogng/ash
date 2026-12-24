@@ -15,7 +15,7 @@ const MAX_UPLOAD_BYTES: usize = 4 * 1024 * 1024;
 /// Materializes uploads through the same revocable directory proofs used by file tools.
 /// Built-in sensitive-path denials accompany the final read; hard-link checks use its snapshot.
 /// The returned bytes cannot cause the browser host to reopen a different local path.
-pub(super) fn read(
+pub(super) async fn read(
     runtime: &RwLock<EnvironmentRuntime>,
     config: &RwLock<super::environment_runtime::EnvironmentRuntimeConfig>,
     threads: &ash_core::ThreadController,
@@ -35,7 +35,7 @@ pub(super) fn read(
         .file_access_policy()
         .map_err(|_| denied())?
         .intersect(&crate::local_tools::LOCAL_FILE_ACCESS_POLICY);
-    let snapshot = threads.read_thread(thread).map_err(|_| denied())?;
+    let snapshot = threads.read_thread(thread).await.map_err(|_| denied())?;
     if matches!(
         snapshot.execution_target,
         Some(

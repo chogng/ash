@@ -21,8 +21,8 @@ use std::time::Instant;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 
-#[test]
-fn blocked_call_host_is_rejected_before_starting_local_devices() {
+#[tokio::test]
+async fn blocked_call_host_is_rejected_before_starting_local_devices() {
     let calls = Calls::new(OutboundNetworkPolicy::new(NetworkAccess::Hosts(
         BTreeSet::new(),
     )));
@@ -41,6 +41,7 @@ fn blocked_call_host_is_rejected_before_starting_local_devices() {
             Path::new("."),
             NotificationQueue::default(),
         )
+        .await
         .unwrap_err();
     assert!(error.contains("blocked by application network policy"));
 }
@@ -175,7 +176,7 @@ struct RunningCall {
 }
 
 impl RunningCall {
-    fn start(calls: &Calls, owner: u64) -> Self {
+    async fn start(calls: &Calls, owner: u64) -> Self {
         let snapshot = call::CallSnapshot {
             channel_id: None,
             documents: vec![],
@@ -249,6 +250,7 @@ impl RunningCall {
         );
         calls
             .control(owner, "resource", Some(call::CallControl::Unmute))
+            .await
             .unwrap();
         calls
             .control(
@@ -258,6 +260,7 @@ impl RunningCall {
                     target: call::ScreenTarget::Display("1".into()),
                 }),
             )
+            .await
             .unwrap();
         assert!(microphone.active.load(Ordering::SeqCst));
         assert!(screen.active.load(Ordering::SeqCst));
@@ -278,15 +281,15 @@ impl RunningCall {
     }
 }
 
-#[test]
-fn connection_close_waits_for_capture_release_with_backend_and_other_owner_alive() {
+#[tokio::test]
+async fn connection_close_waits_for_capture_release_with_backend_and_other_owner_alive() {
     let server = Arc::new(crate::tests::server());
     let owner = server.product_host_connection();
     let owner_id = owner.connection_id;
     let other = server.product_host_connection();
     let other_id = other.connection_id;
-    let mut call = RunningCall::start(&server.calls, owner_id);
-    let mut other_call = RunningCall::start(&server.calls, other_id);
+    let mut call = RunningCall::start(&server.calls, owner_id).await;
+    let mut other_call = RunningCall::start(&server.calls, other_id).await;
     let (finished, completed) = std::sync::mpsc::channel();
     let closing_server = server.clone();
     let closing = std::thread::spawn(move || {
@@ -317,20 +320,34 @@ fn connection_close_waits_for_capture_release_with_backend_and_other_owner_alive
     );
     assert!(server.calls.has_active_audio());
     // Repeated cleanup is harmless and does not stop another connection's call.
-    server.calls.close(owner_id);
+    server.calls.close(owner_id).await;
     assert!(other_call.microphone.active.load(Ordering::SeqCst));
     other_call.release.take().unwrap().send(()).unwrap();
-    server.close_connection(other);
+    tokio::task::spawn_blocking({
+        let server = server.clone();
+        move || server.close_connection(other)
+    })
+    .await
+    .unwrap();
     other_call.assert_released();
     assert!(!server.calls.has_active_audio());
     // The shared executor remains available after both owning interfaces disappear.
-    assert_eq!(server.calls.executor().unwrap().block_on(async { 42 }), 42);
+    assert_eq!(
+        server
+            .calls
+            .executor()
+            .unwrap()
+            .spawn(async { 42 })
+            .await
+            .unwrap(),
+        42
+    );
 }
 
-#[test]
-fn dropping_session_cancels_worker_instead_of_detaching_active_capture() {
+#[tokio::test]
+async fn dropping_session_cancels_worker_instead_of_detaching_active_capture() {
     let calls = Calls::default();
-    let call = RunningCall::start(&calls, 1);
+    let call = RunningCall::start(&calls, 1).await;
     let session = calls
         .sessions
         .lock()
@@ -339,7 +356,7 @@ fn dropping_session_cancels_worker_instead_of_detaching_active_capture() {
         .unwrap();
     let worker = session.worker.abort_handle();
     drop(session);
-    calls.executor().unwrap().block_on(async {
+    {
         tokio::time::timeout(Duration::from_secs(5), async {
             while !worker.is_finished() {
                 tokio::time::sleep(Duration::from_millis(1)).await;
@@ -347,32 +364,35 @@ fn dropping_session_cancels_worker_instead_of_detaching_active_capture() {
         })
         .await
         .unwrap();
-    });
+    }
     for capture in [&call.microphone, &call.screen] {
         assert!(!capture.active.load(Ordering::SeqCst));
         assert!(capture.dropped.load(Ordering::SeqCst));
     }
 }
 
-#[test]
-fn close_cancels_stalled_cleanup_and_waits_for_capture_adapters_to_drop() {
+#[tokio::test]
+async fn close_cancels_stalled_cleanup_and_waits_for_capture_adapters_to_drop() {
     let calls = Arc::new(Calls::default());
-    let call = RunningCall::start(&calls, 1);
+    let call = RunningCall::start(&calls, 1).await;
     let (finished, completed) = std::sync::mpsc::channel();
     let closing_calls = calls.clone();
-    let closing = std::thread::spawn(move || {
-        closing_calls.close(1);
+    let closing = calls.executor().unwrap().spawn(async move {
+        closing_calls.close(1).await;
         finished.send(()).unwrap();
     });
     call.closing.recv_timeout(Duration::from_secs(5)).unwrap();
     // Do not release the room close operation. Exercise the production cleanup deadline.
     completed.recv_timeout(Duration::from_secs(35)).unwrap();
-    closing.join().unwrap();
+    closing.await.unwrap();
     for capture in [&call.microphone, &call.screen] {
         assert!(!capture.closed.load(Ordering::SeqCst));
         assert!(!capture.active.load(Ordering::SeqCst));
         assert!(capture.dropped.load(Ordering::SeqCst));
     }
     assert!(calls.sessions.lock().unwrap().is_empty());
-    assert_eq!(calls.executor().unwrap().block_on(async { 42 }), 42);
+    assert_eq!(
+        calls.executor().unwrap().spawn(async { 42 }).await.unwrap(),
+        42
+    );
 }

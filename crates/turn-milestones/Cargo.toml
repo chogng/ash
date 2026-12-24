@@ -9,6 +9,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+ash-direct-tool-timing.workspace = true
 ash-utils-critical-path.workspace = true
 ash-protocol.workspace = true
 

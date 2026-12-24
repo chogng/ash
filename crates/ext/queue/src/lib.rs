@@ -38,8 +38,8 @@ pub enum QueueError {
     Storage(String),
 }
 
-impl From<rusqlite::Error> for QueueError {
-    fn from(error: rusqlite::Error) -> Self {
+impl From<sqlx::Error> for QueueError {
+    fn from(error: sqlx::Error) -> Self {
         Self::Storage(error.to_string())
     }
 }

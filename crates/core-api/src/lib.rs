@@ -75,12 +75,15 @@ pub use hooks::HookService;
 pub use hooks::NoHookExecutionObserver;
 pub use hooks::ToolExecutionOutcome;
 pub use hooks::TurnCompletedHookRequest;
+pub use model::MeasurementFuture;
+pub use model::ModelFuture;
 pub use model::ModelSelection;
 pub use model::ModelService;
 pub use model::ModelStreamSink;
 pub use policy::ActionPolicyContext;
 pub use policy::ActionPolicyService;
 pub use policy::ApprovalRecordEffect;
+pub use policy::PolicyFuture;
 pub use policy::ReviewEnvironmentService;
 pub use runtime::AgentRuntime;
 pub use runtime::AgentToolCatalog;
@@ -117,3 +120,29 @@ pub use view::TurnView;
 pub use worktree::ThreadWorktreeBinder;
 pub use worktree::ThreadWorktreeBindingRequest;
 pub use worktree::WorktreeStart;
+
+/// Let Tokio move other tasks off this worker while a borrowed synchronous
+/// host callback runs. Legacy callers outside the worker pool run inline.
+pub fn run_sync_callback<T>(operation: impl FnOnce() -> T) -> T {
+    if tokio::runtime::Handle::try_current()
+        .is_ok_and(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
+    {
+        tokio::task::block_in_place(operation)
+    } else {
+        operation()
+    }
+}
+
+/// Isolate owned work against synchronous storage and model providers.
+/// Outside Tokio the synchronous compatibility entry point runs inline.
+pub async fn run_blocking_task<T: Send + 'static>(
+    operation: impl FnOnce() -> Result<T, CoreError> + Send + 'static,
+) -> Result<T, CoreError> {
+    if tokio::runtime::Handle::try_current().is_ok() {
+        tokio::task::spawn_blocking(operation)
+            .await
+            .map_err(|error| CoreError::Execution(error.to_string()))?
+    } else {
+        operation()
+    }
+}

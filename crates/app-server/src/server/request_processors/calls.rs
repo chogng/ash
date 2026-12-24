@@ -21,7 +21,7 @@ pub(super) struct CallRequestProcessor<'a> {
     calls: &'a super::Arc<super::call_runtime::Calls>,
     dictation: &'a realtime_voice::DictationManager,
     home: &'a Option<super::Arc<ash_home::AshHome>>,
-    microphone_gate: &'a super::Mutex<()>,
+    microphone_gate: &'a tokio::sync::Mutex<()>,
 }
 
 impl<'a> CallRequestProcessor<'a> {
@@ -29,7 +29,7 @@ impl<'a> CallRequestProcessor<'a> {
         calls: &'a super::Arc<super::call_runtime::Calls>,
         dictation: &'a realtime_voice::DictationManager,
         home: &'a Option<super::Arc<ash_home::AshHome>>,
-        microphone_gate: &'a super::Mutex<()>,
+        microphone_gate: &'a tokio::sync::Mutex<()>,
     ) -> Self {
         Self {
             calls,
@@ -41,7 +41,7 @@ impl<'a> CallRequestProcessor<'a> {
 }
 
 impl<'a> CallRequestProcessor<'a> {
-    pub(super) fn call_operation(
+    pub(super) async fn call_operation(
         &self,
         connection: &ConnectionState,
         method: ClientMethod,
@@ -128,10 +128,7 @@ impl<'a> CallRequestProcessor<'a> {
             }
             ClientMethod::CallStart => {
                 let params: CallStartParams = decode(params)?;
-                let _microphone = self
-                    .microphone_gate
-                    .lock()
-                    .map_err(|_| failure("Microphone state unavailable".into()))?;
+                let _microphone = self.microphone_gate.lock().await;
                 if self.dictation.is_active() {
                     return Err(failure(
                         "The microphone is already in use for dictation".into(),
@@ -150,6 +147,7 @@ impl<'a> CallRequestProcessor<'a> {
                             home.root(),
                             connection.outbound_notifications.clone(),
                         )
+                        .await
                         .map_err(failure)?,
                 )
             }
@@ -159,6 +157,7 @@ impl<'a> CallRequestProcessor<'a> {
                     &self
                         .calls
                         .control(owner, &params.resource_id, Some(params.control))
+                        .await
                         .map_err(failure)?,
                 )
             }
@@ -168,6 +167,7 @@ impl<'a> CallRequestProcessor<'a> {
                     &self
                         .calls
                         .control(owner, &params.resource_id, None)
+                        .await
                         .map_err(failure)?,
                 )
             }
@@ -208,6 +208,7 @@ impl<'a> CallRequestProcessor<'a> {
                         &self
                             .calls
                             .control(owner, &params.resource_id, None)
+                            .await
                             .map_err(failure)?,
                     )
                 } else {

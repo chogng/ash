@@ -19,29 +19,36 @@ pub(super) fn spawn_message_job(
     updates: Arc<UpdateBroker>,
     change_set_id: git_turn_changes::ChangeSetId,
 ) {
-    let _ = std::thread::Builder::new()
-        .name("ash-commit-message".into())
-        .spawn(move || {
-            if let Err(error) = generate_message(
-                &store,
-                &threads,
-                model.as_ref(),
-                &config,
-                &dir_id,
-                &updates,
-                &change_set_id,
-            ) {
-                if let Err(state_error) =
-                    fail_pending_message(&store, &updates, &change_set_id, error.clone())
-                {
-                    log::warn!("failed to record commit-message failure: {state_error}");
-                }
-                log::warn!("commit-message generation failed: {error}");
+    let runtime = match super::request_dispatch::runtime() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            log::error!("failed to schedule commit message: {error}");
+            return;
+        }
+    };
+    runtime.spawn(async move {
+        if let Err(error) = generate_message(
+            &store,
+            &threads,
+            model.as_ref(),
+            &config,
+            &dir_id,
+            &updates,
+            &change_set_id,
+        )
+        .await
+        {
+            if let Err(state_error) =
+                fail_pending_message(&store, &updates, &change_set_id, error.clone()).await
+            {
+                log::warn!("failed to record commit-message failure: {state_error}");
             }
-        });
+            log::warn!("commit-message generation failed: {error}");
+        }
+    });
 }
 
-fn fail_pending_message(
+async fn fail_pending_message(
     store: &SqliteTurnChangeStore,
     updates: &UpdateBroker,
     change_set_id: &git_turn_changes::ChangeSetId,
@@ -49,6 +56,7 @@ fn fail_pending_message(
 ) -> Result<(), String> {
     let mut record = store
         .load(change_set_id)
+        .await
         .map_err(|store_error| store_error.to_string())?;
     if !matches!(
         record.message_state,
@@ -62,12 +70,13 @@ fn fail_pending_message(
         .map_err(|state_error| state_error.to_string())?;
     store
         .compare_and_swap(expected, &record)
+        .await
         .map_err(|store_error| store_error.to_string())?;
     publish_records(updates, &[record]);
     Ok(())
 }
 
-fn generate_message(
+async fn generate_message(
     store: &SqliteTurnChangeStore,
     threads: &ThreadController,
     model: &dyn ModelService,
@@ -78,6 +87,7 @@ fn generate_message(
 ) -> Result<(), String> {
     let mut record = store
         .load(change_set_id)
+        .await
         .map_err(|error| error.to_string())?;
     let snapshot = config.read_snapshot().map_err(|error| error.0)?;
     let selected_model = selected_message_model(
@@ -85,7 +95,8 @@ fn generate_message(
         &snapshot.values,
         &record.thread_id,
         &record.turn_id,
-    )?;
+    )
+    .await?;
     snapshot
         .values
         .commit_messages
@@ -98,44 +109,44 @@ fn generate_message(
             .map_err(|error| error.to_string())?;
         store
             .compare_and_swap(expected, &record)
+            .await
             .map_err(|error| error.to_string())?;
         publish_records(updates, &[record.clone()]);
     } else if record.message_state != MessageState::Generating {
         return Ok(());
     }
 
-    let outcome = (|| {
+    let outcome = async {
         let updates = threads
             .thread_updates_after(&record.thread_id, 0)
+            .await
             .map_err(|error| error.to_string())?;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| error.to_string())?;
-        let request = runtime
-            .block_on(
-                record
-                    .commit_message_request(updates, &snapshot.values.commit_message_instructions),
-            )
+        let request = record
+            .commit_message_request(updates, &snapshot.values.commit_message_instructions)
+            .await
             .map_err(|error| error.to_string())?;
         let cancellation_source = ash_async_utils::CancellationSource::new();
         let cancellation = cancellation_source.token();
         let response = model
-            .invoke(
+            .execute_async(
                 ModelSelection::Session(&selected_model),
                 &request,
                 &cancellation,
+                None,
             )
+            .await
             .map_err(|error| error.to_string())?;
         let message = response.text().trim().to_string();
         if message.is_empty() {
             return Err("commit-message model returned no text".into());
         }
         Ok(message)
-    })();
+    }
+    .await;
 
     let mut latest = store
         .load(change_set_id)
+        .await
         .map_err(|error| error.to_string())?;
     let expected = latest.revision;
     match outcome {
@@ -148,13 +159,14 @@ fn generate_message(
     }
     store
         .compare_and_swap(expected, &latest)
+        .await
         .map_err(|error| error.to_string())?;
     publish_records(updates, &[latest]);
     Ok(())
 }
 
 /// Inheritance is tied to the originating Turn, never the current Thread selection or user default.
-pub(super) fn selected_message_model(
+pub(super) async fn selected_message_model(
     threads: &ThreadController,
     config: &ash_config::ResolvedConfig,
     thread_id: &ash_protocol::ThreadId,
@@ -165,6 +177,7 @@ pub(super) fn selected_message_model(
     }
     threads
         .read_thread(thread_id)
+        .await
         .map_err(|error| error.to_string())?
         .turns
         .iter()

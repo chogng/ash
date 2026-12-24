@@ -80,8 +80,8 @@ fn arguments_accept_snake_case_status_and_reject_unknown_fields() {
     );
 }
 
-#[test]
-fn tool_call_durably_updates_the_running_turn_plan() {
+#[tokio::test]
+async fn tool_call_durably_updates_the_running_turn_plan() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -96,6 +96,7 @@ fn tool_call_durably_updates_the_running_turn_plan() {
             thread_id: thread_id.clone(),
             title: "plan".into(),
         })
+        .await
         .unwrap();
     let turn_id = threads
         .start_turn(
@@ -119,6 +120,7 @@ fn tool_call_durably_updates_the_running_turn_plan() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let model = Arc::new(PlanModel::default());
@@ -133,10 +135,10 @@ fn tool_call_durably_updates_the_running_turn_plan() {
         Arc::new(PlanPolicy),
     );
 
-    executor.start(&thread_id, &turn_id).unwrap();
+    executor.start(&thread_id, &turn_id).await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(1);
     let snapshot = loop {
-        let snapshot = threads.read_thread(&thread_id).unwrap();
+        let snapshot = threads.read_thread(&thread_id).await.unwrap();
         if snapshot.turns[0].status == TurnStatus::Completed {
             break snapshot;
         }

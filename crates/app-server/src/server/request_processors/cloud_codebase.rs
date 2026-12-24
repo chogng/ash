@@ -55,14 +55,14 @@ impl<'ctx, C: CloudCodebaseRequestProcessorContext + ?Sized>
 impl<'ctx, C: CloudCodebaseRequestProcessorContext + ?Sized>
     CloudCodebaseRequestProcessor<'ctx, C>
 {
-    pub(super) fn cloud_codebase_status(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn cloud_codebase_status(&self, params: &Value) -> Result<Value, RpcError> {
         let _: EmptyParams = decode(params)?;
         let controller = self.context.cloud_codebase_service()?;
-        let status = controller.status().map_err(cloud_codebase_error)?;
+        let status = controller.status().await.map_err(cloud_codebase_error)?;
         result(&project_status(&status, controller.root_id().as_str()))
     }
 
-    pub(super) fn cloud_codebase_preview(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn cloud_codebase_preview(&self, params: &Value) -> Result<Value, RpcError> {
         let params: CloudCodebasePreviewParams = decode(params)?;
         let selection = selection(params.selection)?;
         let max_egress_bytes = NonZeroU64::new(params.max_egress_bytes)
@@ -70,11 +70,12 @@ impl<'ctx, C: CloudCodebaseRequestProcessorContext + ?Sized>
         let controller = self.context.cloud_codebase_service()?;
         let preview = controller
             .preview(&selection, max_egress_bytes)
+            .await
             .map_err(cloud_codebase_error)?;
         result(&project_preview(preview))
     }
 
-    pub(super) fn cloud_codebase_authorize(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn cloud_codebase_authorize(&self, params: &Value) -> Result<Value, RpcError> {
         let params: CloudCodebaseAuthorizeParams = decode(params)?;
         let controller = self.context.cloud_codebase_service()?;
         let max_egress_bytes = NonZeroU64::new(params.grant.max_egress_bytes)
@@ -95,21 +96,24 @@ impl<'ctx, C: CloudCodebaseRequestProcessorContext + ?Sized>
             selection: selection(params.grant.selection)?,
             max_egress_bytes,
         };
-        let status = controller.authorize(grant).map_err(cloud_codebase_error)?;
+        let status = controller
+            .authorize(grant)
+            .await
+            .map_err(cloud_codebase_error)?;
         result(&project_status(&status, controller.root_id().as_str()))
     }
 
-    pub(super) fn cloud_codebase_sync(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn cloud_codebase_sync(&self, params: &Value) -> Result<Value, RpcError> {
         let _: EmptyParams = decode(params)?;
         let controller = self.context.cloud_codebase_service()?;
-        let status = controller.sync().map_err(cloud_codebase_error)?;
+        let status = controller.sync().await.map_err(cloud_codebase_error)?;
         result(&project_status(&status, controller.root_id().as_str()))
     }
 
-    pub(super) fn cloud_codebase_revoke(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn cloud_codebase_revoke(&self, params: &Value) -> Result<Value, RpcError> {
         let _: EmptyParams = decode(params)?;
         let controller = self.context.cloud_codebase_service()?;
-        let status = controller.revoke().map_err(cloud_codebase_error)?;
+        let status = controller.revoke().await.map_err(cloud_codebase_error)?;
         result(&project_status(&status, controller.root_id().as_str()))
     }
 }

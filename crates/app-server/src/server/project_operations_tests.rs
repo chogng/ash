@@ -343,10 +343,11 @@ fn symphony_display_defaults_are_validated_and_shared_between_hosts() {
         edited["result"]["project"]["defaultDisplay"], display,
         "{edited}"
     );
-    let reopened =
-        ash_symphony::project_catalog::Catalog(Arc::new(ash_projects::ProjectCoordinator::new(
-            Arc::new(ash_projects::SqliteProjectStore::open(&database).unwrap()),
-        )));
+    let reopened = ash_symphony::project_catalog::Catalog(Arc::new(
+        ash_projects::ProjectCoordinator::new(Arc::new(
+            ash_async_utils::block_on(ash_projects::SqliteProjectStore::open(&database)).unwrap(),
+        )),
+    ));
     let persisted = reopened.list().unwrap().pop().unwrap();
     assert_eq!(persisted.details.name, "Updated");
     assert_eq!(serde_json::json!(persisted.default_display), display);
@@ -421,10 +422,10 @@ fn project_delete_rpc_is_revision_checked_retry_safe_and_notifies_other_hosts() 
     assert_eq!(denied["error"]["message"], "PermissionRequired");
 }
 
-#[test]
-fn project_rpc_keeps_catalog_associations_separate_from_directory_authority() {
+#[tokio::test]
+async fn project_rpc_keeps_catalog_associations_separate_from_directory_authority() {
     let fixture = Fixture::new();
-    let root_thread = fixture.start_root("project-root-thread");
+    let root_thread = fixture.start_root("project-root-thread").await;
     let source = tempfile::tempdir().unwrap();
     let dir = Dir::open_local(source.path()).unwrap();
     fixture.grant(&root_thread.session_id, dir.clone());
@@ -604,7 +605,7 @@ impl Fixture {
         Self { directory, server }
     }
 
-    fn start_root(&self, command_id: &str) -> ash_core::ThreadSnapshot {
+    async fn start_root(&self, command_id: &str) -> ash_core::ThreadSnapshot {
         self.server
             .start_thread(StartThreadRequest {
                 access: ash_protocol::SessionAccess::Workspace,
@@ -616,6 +617,7 @@ impl Fixture {
                 command_id: CommandId::new(command_id).unwrap(),
                 title: command_id.into(),
             })
+            .await
             .unwrap()
     }
 
@@ -811,10 +813,10 @@ fn project_materials_round_trip_without_granting_file_access() {
     );
 }
 
-#[test]
-fn session_members_follow_the_active_project_and_reject_stale_targets() {
+#[tokio::test]
+async fn session_members_follow_the_active_project_and_reject_stale_targets() {
     let fixture = Fixture::new();
-    let session = fixture.start_root("member-session").session_id;
+    let session = fixture.start_root("member-session").await.session_id;
     let server = fixture
         .server
         .with_local_teams(&fixture.directory.path().join("state.sqlite3"))
@@ -845,7 +847,7 @@ fn session_members_follow_the_active_project_and_reject_stale_targets() {
         );
         let team_id =
             ash_protocol::TeamId::new(project["defaultTeamId"].as_str().unwrap()).unwrap();
-        let team = server.teams.as_ref().unwrap().read(&team_id).unwrap();
+        let team = server.teams.as_ref().unwrap().read(&team_id).await.unwrap();
         let member = team.coordinator_id;
         assert!(resolver.member(&session, &member).is_err());
         rpc(
@@ -871,12 +873,12 @@ fn session_members_follow_the_active_project_and_reject_stale_targets() {
     }
 }
 
-#[test]
-fn project_context_follows_membership_without_reading_referenced_files() {
+#[tokio::test]
+async fn project_context_follows_membership_without_reading_referenced_files() {
     let fixture = Fixture::new();
     let mut host = fixture.server.product_host_connection();
     initialize(&fixture.server, &mut host);
-    let code = fixture.start_root("writing");
+    let code = fixture.start_root("writing").await;
     let chat = fixture
         .server
         .start_thread(StartThreadRequest {
@@ -889,6 +891,7 @@ fn project_context_follows_membership_without_reading_referenced_files() {
             command_id: CommandId::new("planning").unwrap(),
             title: "Planning".into(),
         })
+        .await
         .unwrap();
     let file = fixture.directory.path().join("private.txt");
     std::fs::write(&file, "Only a reference").unwrap();
@@ -911,7 +914,7 @@ fn project_context_follows_membership_without_reading_referenced_files() {
             ]
         }),
     );
-    let context = |thread: &ash_core::ThreadSnapshot| {
+    let context = async |thread: &ash_core::ThreadSnapshot| {
         fixture
             .server
             .agent_extension_registry()
@@ -924,6 +927,7 @@ fn project_context_follows_membership_without_reading_referenced_files() {
                 },
                 &ash_async_utils::CancellationSource::new().token(),
             )
+            .await
             .unwrap()
             .into_iter()
             .filter(|entry| entry.source == "projects")
@@ -931,7 +935,7 @@ fn project_context_follows_membership_without_reading_referenced_files() {
             .collect::<Vec<_>>()
     };
     for (index, thread) in [&chat, &code].into_iter().enumerate() {
-        assert!(context(thread).is_empty());
+        assert!(context(thread).await.is_empty());
         rpc(
             "project/session/link",
             serde_json::json!({
@@ -939,7 +943,7 @@ fn project_context_follows_membership_without_reading_referenced_files() {
                 "sessionId":thread.session_id
             }),
         );
-        assert_eq!(context(thread), ["Use metric units\n\nStyle\n简明"]);
+        assert_eq!(context(thread).await, ["Use metric units\n\nStyle\n简明"]);
     }
     rpc(
         "project/session/unlink",
@@ -947,13 +951,13 @@ fn project_context_follows_membership_without_reading_referenced_files() {
             "commandId":"unlink", "projectId":"notes", "expectedRevision":3, "sessionId":chat.session_id
         }),
     );
-    assert!(context(&chat).is_empty());
-    assert_eq!(context(&code).len(), 1);
+    assert!(context(&chat).await.is_empty());
+    assert_eq!(context(&code).await.len(), 1);
     rpc(
         "project/archive",
         serde_json::json!({
             "commandId":"archive", "projectId":"notes", "expectedRevision":4
         }),
     );
-    assert!(context(&code).is_empty());
+    assert!(context(&code).await.is_empty());
 }

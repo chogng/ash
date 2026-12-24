@@ -89,9 +89,10 @@ impl NetworkPolicy for ExecutionNetworkPolicy {
         let review = self.review(target);
         let interactions = Arc::clone(&self.interactions);
         Box::pin(async move {
-            // Core's durable interaction waiter is synchronous. Keep it off the proxy IO thread.
-            match tokio::task::spawn_blocking(move || {
-                interactions.approve_network(&review, &cancellation)
+            match tokio::spawn(async move {
+                interactions
+                    .approve_network_async(&review, &cancellation)
+                    .await
             })
             .await
             {

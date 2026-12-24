@@ -105,8 +105,9 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
             thread_id: event.thread_id.clone(),
             turn_id: event.turn_id.clone(),
             repositories,
-            commit_message_configured: self
-                .commit_message_configured(&event.thread_id, &event.turn_id),
+            commit_message_configured: ash_async_utils::block_on(
+                self.commit_message_configured(&event.thread_id, &event.turn_id),
+            ),
             opaque_dependencies: matches!(
                 event.kind,
                 TurnExecutionKind::Shell | TurnExecutionKind::Tool
@@ -156,7 +157,7 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
             .binding(&event.thread_id)
             .is_some_and(|binding| binding.kind() != ManagedDirKind::Git)
         {
-            if let Err(error) = self.enforce_cleanup_policy() {
+            if let Err(error) = ash_async_utils::block_on(self.enforce_cleanup_policy()) {
                 log::warn!("Thread worktree cleanup policy failed: {error}");
             }
             return;
@@ -217,7 +218,7 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
                 );
             }
         }
-        if let Err(error) = self.enforce_cleanup_policy() {
+        if let Err(error) = ash_async_utils::block_on(self.enforce_cleanup_policy()) {
             log::warn!("Thread worktree cleanup policy failed: {error}");
         }
     }
@@ -497,26 +498,24 @@ impl GitTurnChangesRuntime {
                 let owner = ManagedDirOwner::Thread {
                     thread_id: thread_id.to_string(),
                 };
-                let binding = self
-                    .dirs
-                    .runtime
-                    .block_on(async {
-                        if let Ok(binding) =
-                            self.dirs.switched_worktrees.recover_owner(&owner).await
-                        {
-                            return Ok(binding);
-                        }
-                        self.dirs.worktrees.recover_owner(&owner).await
-                    })
-                    .map_err(|error| format!("cannot recover Thread {thread_id} dir: {error}"))?;
-                // Profile history is shared across Directory runtimes; filesystem authority is not.
-                if binding.source_dir_id() != self.dirs.id.as_str() {
-                    return Err(format!(
-                        "Thread {thread_id} dir belongs to a different source directory"
-                    ));
-                }
-                self.bind_prepared_directory(thread_id, binding.clone())
-                    .map_err(|error| error.to_string())?;
+                let binding = self.dirs.runtime.block_on(async {
+                    let binding =
+                        match self.dirs.switched_worktrees.recover_owner(&owner).await {
+                            Ok(binding) => binding,
+                            Err(_) => self.dirs.worktrees.recover_owner(&owner).await.map_err(
+                                |error| format!("cannot recover Thread {thread_id} dir: {error}"),
+                            )?,
+                        };
+                    if binding.source_dir_id() != self.dirs.id.as_str() {
+                        return Err(format!(
+                            "Thread {thread_id} dir belongs to a different source directory"
+                        ));
+                    }
+                    self.bind_prepared_directory(thread_id, binding.clone())
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    Ok::<_, String>(binding)
+                })?;
                 binding
             }
         };

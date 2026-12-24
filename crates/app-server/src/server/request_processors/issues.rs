@@ -17,6 +17,7 @@ use serde_json::Value;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tokio_util::context::RuntimeExt as _;
 
 /// Directory-specific Issue adapter. Persistent cache and configuration stay with
 /// their domain stores; remote work runs on the shared request executor.
@@ -26,7 +27,7 @@ pub(super) struct IssueRequestProcessor {
 }
 
 impl IssueRequestProcessor {
-    pub(super) fn request_blocking(
+    pub(super) async fn dispatch(
         processor: Option<&Self>,
         method: ClientMethod,
         params: &Value,
@@ -37,7 +38,7 @@ impl IssueRequestProcessor {
         let processor = processor.ok_or_else(|| issue_error("Issue runtime unavailable".into()))?;
         super::request_dispatch::runtime()
             .map_err(|error| issue_error(error.to_string()))?
-            .block_on(
+            .wrap(
                 processor.request(
                     method,
                     params,
@@ -49,6 +50,7 @@ impl IssueRequestProcessor {
                     config,
                 ),
             )
+            .await
     }
 
     pub(super) fn open(
@@ -128,19 +130,20 @@ impl IssueRequestProcessor {
                 return Err(issue_error("Clear cache must start at page 1".into()));
             }
             if let Some(cache) = &self.cache {
-                cache.clear(&key).map_err(issue_error)?;
+                cache.clear(&key).await.map_err(issue_error)?;
             }
         }
-        let fresh = self
-            .cache
-            .as_ref()
-            .filter(|_| matches!(params.mode, IssueListMode::Cached | IssueListMode::Auto))
-            .and_then(|cache| cache.read(&key, now).ok().flatten())
-            .filter(|entry| {
-                params.mode == IssueListMode::Cached
-                    || interval == 0
-                    || now.saturating_sub(entry.fetched_at) < u64::from(interval)
-            });
+        let fresh = match &self.cache {
+            Some(cache) if matches!(params.mode, IssueListMode::Cached | IssueListMode::Auto) => {
+                cache.read(&key, now).await.ok().flatten()
+            }
+            _ => None,
+        }
+        .filter(|entry| {
+            params.mode == IssueListMode::Cached
+                || interval == 0
+                || now.saturating_sub(entry.fetched_at) < u64::from(interval)
+        });
         let (page, fetched_at, cached) = if let Some(entry) = fresh {
             (entry.page, entry.fetched_at, true)
         } else {
@@ -165,7 +168,7 @@ impl IssueRequestProcessor {
                 .validate_authorization()
                 .map_err(github_authentication_error)?;
             if let Some(cache) = &self.cache {
-                let _ = cache.write(&key, &page, fetched_at);
+                let _ = cache.write(&key, &page, fetched_at).await;
             }
             (page, fetched_at, false)
         };

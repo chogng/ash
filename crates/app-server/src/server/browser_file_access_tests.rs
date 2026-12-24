@@ -20,7 +20,7 @@ pub(super) fn before_read_snapshot() {
     }
 }
 
-fn task(server: &crate::AppServer, name: &str) -> (ThreadId, TurnId) {
+async fn task(server: &crate::AppServer, name: &str) -> (ThreadId, TurnId) {
     let created = server
         .threads
         .start_thread(
@@ -36,6 +36,7 @@ fn task(server: &crate::AppServer, name: &str) -> (ThreadId, TurnId) {
                 title: name.into(),
             },
         )
+        .await
         .unwrap();
     let turn = server
         .threads
@@ -60,13 +61,14 @@ fn task(server: &crate::AppServer, name: &str) -> (ThreadId, TurnId) {
                 }],
             },
         )
+        .await
         .unwrap();
     (created.thread_id, turn.turn_id)
 }
 
 #[cfg(unix)]
-#[test]
-fn browser_upload_denies_sensitive_symlink_replacement_before_snapshot() {
+#[tokio::test]
+async fn browser_upload_denies_sensitive_symlink_replacement_before_snapshot() {
     for (alias, allowed, denied) in [
         ("upload.txt", "allowed.txt", ".env"),
         ("alias/file.txt", "allowed", ".env"),
@@ -91,10 +93,10 @@ fn browser_upload_denies_sensitive_symlink_replacement_before_snapshot() {
             GrantSource::ExplicitUser,
             Permissions::new([Permission::ReadFiles]),
         ));
-        let (thread, turn) = task(&server, "sensitive-race");
+        let (thread, turn) = task(&server, "sensitive-race").await;
         let paths = [root_path.join(alias).to_str().unwrap().to_owned()];
         let source = CancellationSource::new();
-        let upload = || {
+        let upload = async || {
             read(
                 &server.environment_runtime,
                 &server.environment_config,
@@ -104,8 +106,9 @@ fn browser_upload_denies_sensitive_symlink_replacement_before_snapshot() {
                 &paths,
                 &source.token(),
             )
+            .await
         };
-        let files = upload().unwrap();
+        let files = upload().await.unwrap();
         assert_eq!(
             base64::engine::general_purpose::STANDARD
                 .decode(&files[0].data_base64)
@@ -125,17 +128,16 @@ fn browser_upload_denies_sensitive_symlink_replacement_before_snapshot() {
                     .unwrap();
             }));
         });
-        let result = std::thread::scope(|scope| {
-            scope.spawn(move || {
-                ready_rx
-                    .recv_timeout(std::time::Duration::from_secs(10))
-                    .unwrap();
-                std::fs::remove_file(&replaced).unwrap();
-                std::os::unix::fs::symlink(denied, &replaced).unwrap();
-                replaced_tx.send(()).unwrap();
-            });
-            upload()
+        let replacement = std::thread::spawn(move || {
+            ready_rx
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap();
+            std::fs::remove_file(&replaced).unwrap();
+            std::os::unix::fs::symlink(denied, &replaced).unwrap();
+            replaced_tx.send(()).unwrap();
         });
+        let result = upload().await;
+        replacement.join().unwrap();
         assert!(
             result.is_err(),
             "uploaded sensitive replacement for {alias}"
@@ -143,8 +145,8 @@ fn browser_upload_denies_sensitive_symlink_replacement_before_snapshot() {
     }
 }
 
-#[test]
-fn browser_upload_denies_hard_link_replacement_before_snapshot() {
+#[tokio::test]
+async fn browser_upload_denies_hard_link_replacement_before_snapshot() {
     let mut server = crate::tests::server();
     let root = tempfile::tempdir().unwrap();
     let root_path = root.path().canonicalize().unwrap();
@@ -157,7 +159,7 @@ fn browser_upload_denies_hard_link_replacement_before_snapshot() {
         GrantSource::ExplicitUser,
         Permissions::new([Permission::ReadFiles]),
     ));
-    let (thread, turn) = task(&server, "hard-link-race");
+    let (thread, turn) = task(&server, "hard-link-race").await;
     let paths = [path.to_str().unwrap().to_owned()];
     let source = CancellationSource::new();
     let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(0);
@@ -170,30 +172,31 @@ fn browser_upload_denies_hard_link_replacement_before_snapshot() {
                 .unwrap();
         }));
     });
-    let result = std::thread::scope(|scope| {
-        scope.spawn(move || {
-            ready_rx
-                .recv_timeout(std::time::Duration::from_secs(10))
-                .unwrap();
-            std::fs::remove_file(&path).unwrap();
-            std::fs::hard_link(&secret, &path).unwrap();
-            replaced_tx.send(()).unwrap();
-        });
-        read(
-            &server.environment_runtime,
-            &server.environment_config,
-            &server.threads,
-            &thread,
-            &turn,
-            &paths,
-            &source.token(),
-        )
+    let replacement = std::thread::spawn(move || {
+        ready_rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::hard_link(&secret, &path).unwrap();
+        replaced_tx.send(()).unwrap();
     });
+    let result = read(
+        &server.environment_runtime,
+        &server.environment_config,
+        &server.threads,
+        &thread,
+        &turn,
+        &paths,
+        &source.token(),
+    )
+    .await;
+    replacement.join().unwrap();
     assert!(result.is_err(), "uploaded a multiply linked replacement");
 }
 
-#[test]
-fn browser_upload_uses_live_path_permissions_and_denies_escapes_sensitive_files_and_revocation() {
+#[tokio::test]
+async fn browser_upload_uses_live_path_permissions_and_denies_escapes_sensitive_files_and_revocation()
+ {
     let mut server = crate::tests::server();
     let root = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
@@ -226,9 +229,9 @@ fn browser_upload_uses_live_path_permissions_and_denies_escapes_sensitive_files_
         .unwrap(),
     );
     server.environment_runtime_mut().selected_grant = Some(grant.clone());
-    let (thread, turn) = task(&server, "first");
+    let (thread, turn) = task(&server, "first").await;
     let source = CancellationSource::new();
-    let read_paths = |paths: Vec<std::path::PathBuf>| {
+    let read_paths = async |paths: Vec<std::path::PathBuf>| {
         read(
             &server.environment_runtime,
             &server.environment_config,
@@ -241,8 +244,11 @@ fn browser_upload_uses_live_path_permissions_and_denies_escapes_sensitive_files_
                 .collect::<Vec<_>>(),
             &source.token(),
         )
+        .await
     };
-    let allowed = read_paths(vec![root_path.join("allowed.txt")]).unwrap();
+    let allowed = read_paths(vec![root_path.join("allowed.txt")])
+        .await
+        .unwrap();
     assert_eq!(allowed[0].name, "allowed.txt");
     assert_eq!(
         base64::engine::general_purpose::STANDARD
@@ -250,7 +256,7 @@ fn browser_upload_uses_live_path_permissions_and_denies_escapes_sensitive_files_
             .unwrap(),
         b"allowed bytes"
     );
-    assert!(read_paths(vec![root_path.join(".env.local")]).is_ok());
+    assert!(read_paths(vec![root_path.join(".env.local")]).await.is_ok());
     for path in [
         outside_path.join("secret.txt"),
         root_path.join("denied.txt"),
@@ -259,7 +265,7 @@ fn browser_upload_uses_live_path_permissions_and_denies_escapes_sensitive_files_
         root_path.join("../secret.txt"),
         root_path.clone(),
     ] {
-        assert!(read_paths(vec![path]).is_err());
+        assert!(read_paths(vec![path]).await.is_err());
     }
     // A mixed batch never publishes its allowed subset if another path fails authorization.
     assert!(
@@ -267,6 +273,7 @@ fn browser_upload_uses_live_path_permissions_and_denies_escapes_sensitive_files_
             root_path.join("allowed.txt"),
             outside_path.join("secret.txt")
         ])
+        .await
         .is_err()
     );
     #[cfg(unix)]
@@ -275,25 +282,33 @@ fn browser_upload_uses_live_path_permissions_and_denies_escapes_sensitive_files_
             .unwrap();
         std::os::unix::fs::symlink(root_path.join("denied.txt"), root_path.join("alias")).unwrap();
         std::os::unix::fs::symlink(root_path.join(".env"), root_path.join("secret-alias")).unwrap();
-        assert!(read_paths(vec![root_path.join("escape")]).is_err());
-        assert!(read_paths(vec![root_path.join("alias")]).is_err());
-        assert!(read_paths(vec![root_path.join("secret-alias")]).is_err());
+        assert!(read_paths(vec![root_path.join("escape")]).await.is_err());
+        assert!(read_paths(vec![root_path.join("alias")]).await.is_err());
+        assert!(
+            read_paths(vec![root_path.join("secret-alias")])
+                .await
+                .is_err()
+        );
         std::fs::hard_link(outside_path.join("secret.txt"), root_path.join("hardlink")).unwrap();
-        assert!(read_paths(vec![root_path.join("hardlink")]).is_err());
+        assert!(read_paths(vec![root_path.join("hardlink")]).await.is_err());
     }
     grant.revoke();
-    assert!(read_paths(vec![root_path.join("allowed.txt")]).is_err());
+    assert!(
+        read_paths(vec![root_path.join("allowed.txt")])
+            .await
+            .is_err()
+    );
 }
 
-#[test]
-fn browser_upload_cannot_borrow_another_thread_directory_or_outlive_cancellation() {
+#[tokio::test]
+async fn browser_upload_cannot_borrow_another_thread_directory_or_outlive_cancellation() {
     let server = crate::tests::server();
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
     std::fs::write(first.path().join("file"), "first").unwrap();
     std::fs::write(second.path().join("file"), "second").unwrap();
-    let (thread, turn) = task(&server, "first");
-    let (other, _) = task(&server, "second");
+    let (thread, turn) = task(&server, "first").await;
+    let (other, _) = task(&server, "second").await;
     let dirs = server
         .environment_runtime
         .read()
@@ -303,7 +318,7 @@ fn browser_upload_cannot_borrow_another_thread_directory_or_outlive_cancellation
     dirs.bind_thread_dir(thread.clone(), Dir::open_local(first.path()).unwrap());
     dirs.bind_thread_dir(other, Dir::open_local(second.path()).unwrap());
     let source = CancellationSource::new();
-    let read_path = |path: &Path| {
+    let read_path = async |path: &Path| {
         read(
             &server.environment_runtime,
             &server.environment_config,
@@ -313,15 +328,16 @@ fn browser_upload_cannot_borrow_another_thread_directory_or_outlive_cancellation
             &[path.to_str().unwrap().into()],
             &source.token(),
         )
+        .await
     };
-    assert!(read_path(&first.path().join("file")).is_ok());
-    assert!(read_path(&second.path().join("file")).is_err());
+    assert!(read_path(&first.path().join("file")).await.is_ok());
+    assert!(read_path(&second.path().join("file")).await.is_err());
     source.cancel();
-    assert!(read_path(&first.path().join("file")).is_err());
+    assert!(read_path(&first.path().join("file")).await.is_err());
 }
 
-#[test]
-fn browser_upload_observes_live_profile_rules_and_batch_limits() {
+#[tokio::test]
+async fn browser_upload_observes_live_profile_rules_and_batch_limits() {
     let mut server = crate::tests::server();
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("file.txt");
@@ -331,10 +347,10 @@ fn browser_upload_observes_live_profile_rules_and_batch_limits() {
         GrantSource::ExplicitUser,
         Permissions::new([Permission::ReadFiles]),
     ));
-    let (thread, turn) = task(&server, "profile");
+    let (thread, turn) = task(&server, "profile").await;
     let source = CancellationSource::new();
     let paths = [path.to_str().unwrap().to_owned()];
-    let read_paths = |paths: &[String]| {
+    let read_paths = async |paths: &[String]| {
         read(
             &server.environment_runtime,
             &server.environment_config,
@@ -344,11 +360,16 @@ fn browser_upload_observes_live_profile_rules_and_batch_limits() {
             paths,
             &source.token(),
         )
+        .await
     };
-    assert!(read_paths(&paths).is_ok());
-    assert!(read_paths(&vec![paths[0].clone(); 17]).is_err());
+    assert!(read_paths(&paths).await.is_ok());
+    assert!(read_paths(&vec![paths[0].clone(); 17]).await.is_err());
     std::fs::write(root.path().join("large.bin"), vec![0; MAX_UPLOAD_BYTES + 1]).unwrap();
-    assert!(read_paths(&[root.path().join("large.bin").to_str().unwrap().into()]).is_err());
+    assert!(
+        read_paths(&[root.path().join("large.bin").to_str().unwrap().into()])
+            .await
+            .is_err()
+    );
     let mut config = ash_config::ResolvedConfig::default();
     config.permissions.default_profile = Some("limited".into());
     config.permissions.profiles.insert(
@@ -364,11 +385,11 @@ fn browser_upload_observes_live_profile_rules_and_batch_limits() {
     );
     server.environment_config.write().unwrap().tools =
         crate::local_tools::LocalToolConfig::from_resolved(&config);
-    assert!(read_paths(&paths).is_err());
+    assert!(read_paths(&paths).await.is_err());
 }
 
-#[test]
-fn browser_upload_authorizes_before_host_dispatch_and_transports_only_approved_file_bytes() {
+#[tokio::test]
+async fn browser_upload_authorizes_before_host_dispatch_and_transports_only_approved_file_bytes() {
     use ash_app_server_protocol::protocol::common::BrowserCapability as HostCapability;
     use core_api::BrowserCapability;
     use serde_json::json;
@@ -382,7 +403,7 @@ fn browser_upload_authorizes_before_host_dispatch_and_transports_only_approved_f
         GrantSource::ExplicitUser,
         Permissions::new([Permission::ReadFiles]),
     ));
-    let (thread, turn) = task(&server, "upload");
+    let (thread, turn) = task(&server, "upload").await;
     let outbound = crate::server::notification_queue::NotificationQueue::default();
     server.browser_host.register(
         7,

@@ -1312,11 +1312,15 @@ fn create_thread(
     )
 }
 
-pub(crate) fn wait_for_latest_turn(server: &AppServer, thread_id: &str, expected: TurnStatus) {
+pub(crate) async fn wait_for_latest_turn(
+    server: &AppServer,
+    thread_id: &str,
+    expected: TurnStatus,
+) {
     let thread_id = ash_protocol::ThreadId::new(thread_id).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let snapshot = server.threads().read_thread(&thread_id).unwrap();
+        let snapshot = server.threads().read_thread(&thread_id).await.unwrap();
         if snapshot
             .turns
             .last()
@@ -2831,8 +2835,8 @@ fn initialize_advertises_the_server_slash_command_snapshot() {
     );
 }
 
-#[test]
-fn session_request_starts_and_replays_manual_context_compaction() {
+#[tokio::test]
+async fn session_request_starts_and_replays_manual_context_compaction() {
     let backend = Arc::new(CountingStartBackend::default());
     let selected = model_ref("gpt-6-astra");
     let server = server()
@@ -2866,7 +2870,11 @@ fn session_request_starts_and_replays_manual_context_compaction() {
     let started = call(&server, &mut connection, request(4));
     let replayed = call(&server, &mut connection, request(5));
     let protocol_thread_id = ash_protocol::ThreadId::new(thread_id).unwrap();
-    let snapshot = server.threads().read_thread(&protocol_thread_id).unwrap();
+    let snapshot = server
+        .threads()
+        .read_thread(&protocol_thread_id)
+        .await
+        .unwrap();
 
     assert_eq!(started["result"]["type"], "turn");
     assert_eq!(replayed["result"], started["result"]);
@@ -2961,8 +2969,8 @@ fn session_first_flow_exposes_derived_session_and_canonical_thread_models() {
     );
 }
 
-#[test]
-fn session_trace_pages_preserve_real_turns_forks_and_incremental_history_without_execution() {
+#[tokio::test]
+async fn session_trace_pages_preserve_real_turns_forks_and_incremental_history_without_execution() {
     let model = Arc::new(RecordingModel::default());
     let server = server_with_model(model.clone());
     let mut connection = server.connection();
@@ -2980,7 +2988,7 @@ fn session_trace_pages_preserve_real_turns_forks_and_incremental_history_without
         }),
     );
     assert!(started.get("result").is_some(), "{started}");
-    wait_for_latest_turn(&server, root_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, root_id, TurnStatus::Completed).await;
     let fork = call(
         &server,
         &mut connection,
@@ -2991,7 +2999,11 @@ fn session_trace_pages_preserve_real_turns_forks_and_incremental_history_without
     );
     assert!(fork.get("result").is_some(), "{fork}");
     let identity = ash_protocol::SessionId::new(session_id).unwrap();
-    let expected = server.trace_reader().read_session_trace(&identity).unwrap();
+    let expected = server
+        .trace_reader()
+        .read_session_trace(&identity)
+        .await
+        .unwrap();
     let calls_before = model.requests().len();
     let mut cursors = serde_json::json!({});
     let mut events = std::collections::BTreeMap::<String, Vec<serde_json::Value>>::new();
@@ -3053,7 +3065,11 @@ fn session_trace_pages_preserve_real_turns_forks_and_incremental_history_without
         );
     }
     assert_eq!(
-        server.trace_reader().read_session_trace(&identity).unwrap(),
+        server
+            .trace_reader()
+            .read_session_trace(&identity)
+            .await
+            .unwrap(),
         expected
     );
     assert_eq!(model.requests().len(), calls_before);
@@ -3100,7 +3116,7 @@ fn session_trace_pages_preserve_real_turns_forks_and_incremental_history_without
         }),
     );
     assert!(started.get("result").is_some(), "{started}");
-    wait_for_latest_turn(&server, root_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, root_id, TurnStatus::Completed).await;
     let page = call(
         &server,
         &mut connection,
@@ -3126,8 +3142,8 @@ fn session_trace_pages_preserve_real_turns_forks_and_incremental_history_without
     }
 }
 
-#[test]
-fn session_trace_diagnostics_rpc_pages_payloads_and_graph_preserve_attempt_identity() {
+#[tokio::test]
+async fn session_trace_diagnostics_rpc_pages_payloads_and_graph_preserve_attempt_identity() {
     let root = tempfile::tempdir().unwrap();
     let model = Arc::new(RecordingModel::default());
     let recorder = Arc::new(ash_rollout_trace::TraceRecorder::new(Some(
@@ -3152,7 +3168,7 @@ fn session_trace_diagnostics_rpc_pages_payloads_and_graph_preserve_attempt_ident
         serde_json::json!({ "jsonrpc": "2.0", "id": 4, "method": "session/request", "params": { "commandId": "diagnostic-turn", "sessionId": session, "request": { "type": "startTurn", "threadId": thread, "expectedSequence": 1, "input": [{ "type": "text", "text": "saved request input" }] } } }),
     );
     assert!(started.get("result").is_some(), "{started}");
-    wait_for_latest_turn(&server, thread, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread, TurnStatus::Completed).await;
     // Turn completion does not guarantee the asynchronous trace writer has drained.
     assert_eq!(
         recorder.flush(Duration::from_secs(10)),
@@ -3573,8 +3589,8 @@ fn agent_capabilities_read_reports_unconfigured_local_execution() {
     assert_eq!(response["result"]["directoryGrantsReadable"], false);
 }
 
-#[test]
-fn start_turn_model_and_reasoning_effort_are_scoped_to_their_thread() {
+#[tokio::test]
+async fn start_turn_model_and_reasoning_effort_are_scoped_to_their_thread() {
     let default = model_ref("gpt-default");
     let alternate = model_ref("gpt-alternate");
     let models = [default.clone(), alternate.clone()]
@@ -3614,10 +3630,11 @@ fn start_turn_model_and_reasoning_effort_are_scoped_to_their_thread() {
         }),
     );
     assert!(first_turn.get("error").is_none(), "{first_turn}");
-    wait_for_latest_turn(&server, first_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, first_id, TurnStatus::Completed).await;
     let first_snapshot = server
         .threads()
         .read_thread(&ash_protocol::ThreadId::new(first_id).unwrap())
+        .await
         .unwrap();
     assert_eq!(
         first_snapshot.turns.last().unwrap().model,
@@ -3676,10 +3693,11 @@ fn start_turn_model_and_reasoning_effort_are_scoped_to_their_thread() {
         }),
     );
     assert!(second_turn.get("error").is_none(), "{second_turn}");
-    wait_for_latest_turn(&server, second_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, second_id, TurnStatus::Completed).await;
     let second_snapshot = server
         .threads()
         .read_thread(&ash_protocol::ThreadId::new(second_id).unwrap())
+        .await
         .unwrap();
     assert_eq!(second_snapshot.turns.last().unwrap().model, Some(default));
     assert_eq!(second_snapshot.turns.last().unwrap().reasoning_effort, None);
@@ -3709,8 +3727,8 @@ fn typed_commands_replay_and_reject_payload_conflicts() {
     assert_eq!(conflict["error"]["message"], "CommandConflict");
 }
 
-#[test]
-fn fork_preserves_parent_context_without_calling_the_model() {
+#[tokio::test]
+async fn fork_preserves_parent_context_without_calling_the_model() {
     let model = Arc::new(RecordingModel::default());
     let server = server_with_model(model.clone());
     let mut connection = server.connection();
@@ -3730,7 +3748,7 @@ fn fork_preserves_parent_context_without_calling_the_model() {
             }
         }),
     );
-    wait_for_latest_turn(&server, root_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, root_id, TurnStatus::Completed).await;
     assert_eq!(model.requests().len(), 1);
 
     let fork = call(
@@ -3781,7 +3799,7 @@ fn fork_preserves_parent_context_without_calling_the_model() {
             }
         }),
     );
-    wait_for_latest_turn(&server, child_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, child_id, TurnStatus::Completed).await;
     let requests = model.requests();
     assert_eq!(requests.len(), 2);
     assert!(model_request_contains_text(&requests[1], "parent prompt"));
@@ -3802,8 +3820,8 @@ fn fork_preserves_parent_context_without_calling_the_model() {
     }));
 }
 
-#[test]
-fn rewind_endpoint_imports_only_history_before_the_selected_turn() {
+#[tokio::test]
+async fn rewind_endpoint_imports_only_history_before_the_selected_turn() {
     let server = server();
     let mut connection = server.connection();
     initialize(&server, &mut connection);
@@ -3823,7 +3841,7 @@ fn rewind_endpoint_imports_only_history_before_the_selected_turn() {
             }
         }),
     );
-    wait_for_latest_turn(&server, root_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, root_id, TurnStatus::Completed).await;
     let after_first = call(
         &server,
         &mut connection,
@@ -3842,7 +3860,7 @@ fn rewind_endpoint_imports_only_history_before_the_selected_turn() {
             }
         }),
     );
-    wait_for_latest_turn(&server, root_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, root_id, TurnStatus::Completed).await;
     let rewound = call(
         &server,
         &mut connection,
@@ -3881,8 +3899,8 @@ fn rewind_endpoint_imports_only_history_before_the_selected_turn() {
     assert_eq!(child_view["forkedFromId"], root_id);
 }
 
-#[test]
-fn rewrite_endpoint_replays_one_child_and_one_replacement_turn() {
+#[tokio::test]
+async fn rewrite_endpoint_replays_one_child_and_one_replacement_turn() {
     let server = server();
     let mut connection = server.connection();
     initialize(&server, &mut connection);
@@ -3902,7 +3920,7 @@ fn rewrite_endpoint_replays_one_child_and_one_replacement_turn() {
             }
         }),
     );
-    wait_for_latest_turn(&server, root_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, root_id, TurnStatus::Completed).await;
     let root_snapshot = call(
         &server,
         &mut connection,
@@ -3922,7 +3940,7 @@ fn rewrite_endpoint_replays_one_child_and_one_replacement_turn() {
             }
         }),
     );
-    wait_for_latest_turn(&server, root_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, root_id, TurnStatus::Completed).await;
 
     let rewrite_request = serde_json::json!({
         "jsonrpc":"2.0","id":7,"method":"session/request",
@@ -3944,7 +3962,7 @@ fn rewrite_endpoint_replays_one_child_and_one_replacement_turn() {
     let replacement_turn_id = rewritten["result"]["value"]["turn"]["turnId"]
         .as_str()
         .unwrap();
-    wait_for_latest_turn(&server, child_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, child_id, TurnStatus::Completed).await;
 
     let mut replay_request = rewrite_request.clone();
     replay_request["id"] = serde_json::json!(8);
@@ -3966,6 +3984,7 @@ fn rewrite_endpoint_replays_one_child_and_one_replacement_turn() {
     let child = server
         .threads()
         .read_thread(&ash_protocol::ThreadId::new(child_id).unwrap())
+        .await
         .unwrap();
     assert_eq!(child.turns.len(), 2);
     assert_eq!(
@@ -4013,8 +4032,8 @@ fn rewrite_endpoint_replays_one_child_and_one_replacement_turn() {
     assert_eq!(conflict["error"]["message"], "CommandConflict");
 }
 
-#[test]
-fn thread_read_returns_a_bounded_latest_history_window() {
+#[tokio::test]
+async fn thread_read_returns_a_bounded_latest_history_window() {
     let server = server();
     let mut connection = server.connection();
     initialize(&server, &mut connection);
@@ -4034,7 +4053,7 @@ fn thread_read_returns_a_bounded_latest_history_window() {
             }
         }),
     );
-    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     let full_after_first = call(
         &server,
         &mut connection,
@@ -4054,7 +4073,7 @@ fn thread_read_returns_a_bounded_latest_history_window() {
             }
         }),
     );
-    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
 
     let page = call(
         &server,
@@ -4213,13 +4232,18 @@ struct CountingStartBackend {
     starts: AtomicUsize,
 }
 
+#[async_trait::async_trait]
 impl ash_core::TurnExecutionBackend for CountingStartBackend {
-    fn start(&self, _: &ash_protocol::ThreadId, _: &ash_protocol::TurnId) -> Result<(), CoreError> {
+    async fn start(
+        &self,
+        _: &ash_protocol::ThreadId,
+        _: &ash_protocol::TurnId,
+    ) -> Result<(), CoreError> {
         self.starts.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
 
-    fn resume(
+    async fn resume(
         &self,
         _: &ash_protocol::ThreadId,
         _: &ash_protocol::TurnId,
@@ -4228,12 +4252,17 @@ impl ash_core::TurnExecutionBackend for CountingStartBackend {
     }
 }
 
+#[async_trait::async_trait]
 impl ash_core::TurnExecutionBackend for FailingSteerBackend {
-    fn start(&self, _: &ash_protocol::ThreadId, _: &ash_protocol::TurnId) -> Result<(), CoreError> {
+    async fn start(
+        &self,
+        _: &ash_protocol::ThreadId,
+        _: &ash_protocol::TurnId,
+    ) -> Result<(), CoreError> {
         Ok(())
     }
 
-    fn resume(
+    async fn resume(
         &self,
         _: &ash_protocol::ThreadId,
         _: &ash_protocol::TurnId,
@@ -4337,8 +4366,8 @@ fn shell_test_sandbox() -> SandboxPolicy {
     SandboxPolicy::new(FileSystemAccess::DirectoryWrite, NetworkAccess::Denied)
 }
 
-#[test]
-fn shell_turn_runs_without_a_model_and_publishes_typed_output() {
+#[tokio::test]
+async fn shell_turn_runs_without_a_model_and_publishes_typed_output() {
     let model = Arc::new(CountingModel::default());
     let terminal_root = tempfile::tempdir().unwrap();
     let server = server_with_model(model.clone())
@@ -4381,11 +4410,12 @@ fn shell_turn_runs_without_a_model_and_publishes_typed_output() {
     );
 
     assert!(response["result"]["value"]["turnId"].is_string());
-    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     assert_eq!(model.calls.load(Ordering::Relaxed), 0);
     let snapshot = server
         .threads()
         .read_thread(&ash_protocol::ThreadId::new(thread_id).unwrap())
+        .await
         .unwrap();
     assert!(snapshot.items.iter().any(|item| {
         matches!(
@@ -4469,8 +4499,8 @@ impl ModelService for AppServerSteeringModel {
     }
 }
 
-#[test]
-fn completed_turn_replays_without_invoking_the_model_twice() {
+#[tokio::test]
+async fn completed_turn_replays_without_invoking_the_model_twice() {
     let model = Arc::new(CountingModel::default());
     let home = tempfile::tempdir().unwrap();
     let diagnostics = diagnostics::Diagnostics::default();
@@ -4514,7 +4544,7 @@ fn completed_turn_replays_without_invoking_the_model_twice() {
         first["result"]["value"]["turnId"],
         replayed["result"]["value"]["turnId"]
     );
-    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     assert_eq!(model.calls.load(Ordering::Relaxed), 1);
     assert!(
         !home.path().join("capabilities").exists(),
@@ -4658,13 +4688,13 @@ fn model_request_contains_text(request: &ModelRequest, expected: &str) -> bool {
     })
 }
 
-#[test]
-fn review_turn_freezes_review_rubric_and_renders_the_requested_target() {
-    check_review_turn("review-fixture");
-    check_review_turn("gpt-6-astra");
+#[tokio::test]
+async fn review_turn_freezes_review_rubric_and_renders_the_requested_target() {
+    check_review_turn("review-fixture").await;
+    check_review_turn("gpt-6-astra").await;
 }
 
-fn check_review_turn(model_id: &str) {
+async fn check_review_turn(model_id: &str) {
     let model = Arc::new(RecordingModel::default());
     let profile = tempfile::tempdir().unwrap();
     let config_path = profile.path().join("config.toml");
@@ -4709,10 +4739,11 @@ fn check_review_turn(model_id: &str) {
     );
 
     assert!(started["result"]["value"]["turnId"].is_string());
-    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     let snapshot = server
         .threads()
         .read_thread(&ash_protocol::ThreadId::new(thread_id).unwrap())
+        .await
         .unwrap();
     let turn = &snapshot.turns[0];
     let selected = model_ref(model_id);
@@ -4794,8 +4825,8 @@ fn check_review_turn(model_id: &str) {
     assert_eq!(instructions.shared(), expected);
 }
 
-#[test]
-fn explicit_skill_flows_through_core_extension_lifecycle() {
+#[tokio::test]
+async fn explicit_skill_flows_through_core_extension_lifecycle() {
     let root = std::env::temp_dir().join(format!(
         "ash-app-server-extension-skill-{}-{}",
         std::process::id(),
@@ -4848,10 +4879,11 @@ fn explicit_skill_flows_through_core_extension_lifecycle() {
     );
 
     assert!(started["result"]["value"]["turnId"].is_string());
-    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     let snapshot = server
         .threads()
         .read_thread(&ash_protocol::ThreadId::new(thread_id).unwrap())
+        .await
         .unwrap();
     assert_eq!(snapshot.turns[0].activated_skills.len(), 1);
     let requests = model.requests.lock().unwrap();
@@ -4896,8 +4928,8 @@ fn explicit_skill_flows_through_core_extension_lifecycle() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[test]
-fn create_instructions_skill_uses_normal_activation() {
+#[tokio::test]
+async fn create_instructions_skill_uses_normal_activation() {
     let home_root = tempfile::tempdir().unwrap();
     let home = Arc::new(ash_home::AshHome::new(
         ash_utils_absolute_path::AbsolutePathBuf::from_absolute(home_root.path()).unwrap(),
@@ -4978,10 +5010,11 @@ fn create_instructions_skill_uses_normal_activation() {
         started["result"]["value"]["turnId"].is_string(),
         "{started}"
     );
-    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     let snapshot = server
         .threads()
         .read_thread(&ash_protocol::ThreadId::new(thread_id).unwrap())
+        .await
         .unwrap();
     assert_eq!(snapshot.turns[0].activated_skills.len(), 1);
     assert_eq!(
@@ -4996,8 +5029,8 @@ fn create_instructions_skill_uses_normal_activation() {
     );
 }
 
-#[test]
-fn init_command_freezes_ash_md_guidance_without_skill_activation() {
+#[tokio::test]
+async fn init_command_freezes_ash_md_guidance_without_skill_activation() {
     let home_root = tempfile::tempdir().unwrap();
     let home = Arc::new(ash_home::AshHome::new(
         ash_utils_absolute_path::AbsolutePathBuf::from_absolute(home_root.path()).unwrap(),
@@ -5030,10 +5063,11 @@ fn init_command_freezes_ash_md_guidance_without_skill_activation() {
         started["result"]["value"]["turnId"].is_string(),
         "{started}"
     );
-    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     let snapshot = server
         .threads()
         .read_thread(&ash_protocol::ThreadId::new(thread_id).unwrap())
+        .await
         .unwrap();
     let instructions = snapshot.turns[0].instructions.as_ref().unwrap();
     assert_eq!(instructions.id(), "instructions/init");
@@ -5048,8 +5082,8 @@ fn init_command_freezes_ash_md_guidance_without_skill_activation() {
     );
 }
 
-#[test]
-fn session_request_routes_thread_mutations_and_freezes_turn_approval_mode() {
+#[tokio::test]
+async fn session_request_routes_thread_mutations_and_freezes_turn_approval_mode() {
     let server = server();
     let mut connection = server.connection();
     initialize(&server, &mut connection);
@@ -5094,10 +5128,11 @@ fn session_request_routes_thread_mutations_and_freezes_turn_approval_mode() {
     );
     assert_eq!(turn["result"]["type"], "turn");
     assert!(turn["result"]["value"]["turnId"].is_string());
-    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     let snapshot = server
         .threads()
         .read_thread(&ash_protocol::ThreadId::new(thread_id).unwrap())
+        .await
         .unwrap();
     assert_eq!(
         snapshot.turns.last().unwrap().approval_mode,
@@ -5105,8 +5140,8 @@ fn session_request_routes_thread_mutations_and_freezes_turn_approval_mode() {
     );
 }
 
-#[test]
-fn session_request_steers_a_running_turn_retry_safely_and_replans() {
+#[tokio::test]
+async fn session_request_steers_a_running_turn_retry_safely_and_replans() {
     let model = Arc::new(AppServerSteeringModel::default());
     let _release_on_drop = ReleaseSteeringModel(Arc::clone(&model));
     let selected = model_ref("steering");
@@ -5229,7 +5264,11 @@ fn session_request_steers_a_running_turn_retry_safely_and_replans() {
     assert_eq!(conflict["error"]["message"], "CommandConflict");
 
     let protocol_thread_id = ash_protocol::ThreadId::new(thread_id).unwrap();
-    let snapshot = server.threads().read_thread(&protocol_thread_id).unwrap();
+    let snapshot = server
+        .threads()
+        .read_thread(&protocol_thread_id)
+        .await
+        .unwrap();
     assert_eq!(
         snapshot
             .items
@@ -5244,7 +5283,7 @@ fn session_request_steers_a_running_turn_retry_safely_and_replans() {
     );
 
     model.release_first_call();
-    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     let requests = model.requests();
     assert_eq!(requests.len(), 2);
     assert!(requests[1].input.iter().any(|item| {
@@ -5252,7 +5291,11 @@ fn session_request_steers_a_running_turn_retry_safely_and_replans() {
             |part| matches!(part, ContentPart::Text(text) if text == "focus on the failing test")
         ))
     }));
-    let snapshot = server.threads().read_thread(&protocol_thread_id).unwrap();
+    let snapshot = server
+        .threads()
+        .read_thread(&protocol_thread_id)
+        .await
+        .unwrap();
     assert!(snapshot.items.iter().any(|item| matches!(
         item,
         ash_protocol::ThreadItem::AgentMessage { text, .. } if text == "response-1"
@@ -5268,13 +5311,18 @@ struct FailingStartBackend {
     starts: AtomicUsize,
 }
 
+#[async_trait::async_trait]
 impl ash_core::TurnExecutionBackend for FailingStartBackend {
-    fn start(&self, _: &ash_protocol::ThreadId, _: &ash_protocol::TurnId) -> Result<(), CoreError> {
+    async fn start(
+        &self,
+        _: &ash_protocol::ThreadId,
+        _: &ash_protocol::TurnId,
+    ) -> Result<(), CoreError> {
         self.starts.fetch_add(1, Ordering::Relaxed);
         Err(CoreError::Execution("backend start failed".into()))
     }
 
-    fn resume(
+    async fn resume(
         &self,
         _: &ash_protocol::ThreadId,
         _: &ash_protocol::TurnId,
@@ -5350,8 +5398,8 @@ fn failed_backend_start_publishes_terminal_state_and_does_not_repeat_on_rpc_retr
     );
 }
 
-#[test]
-fn failed_backend_steer_is_not_replayed_across_rpc_retry() {
+#[tokio::test]
+async fn failed_backend_steer_is_not_replayed_across_rpc_retry() {
     let backend = Arc::new(FailingSteerBackend::default());
     let server = server().with_turn_backend(backend.clone());
     let mut connection = server.connection();
@@ -5407,6 +5455,7 @@ fn failed_backend_steer_is_not_replayed_across_rpc_retry() {
     let snapshot = server
         .threads()
         .read_thread(&ash_protocol::ThreadId::new(thread_id).unwrap())
+        .await
         .unwrap();
     assert_eq!(snapshot.turns[0].status, TurnStatus::Failed);
     assert!(
@@ -5483,8 +5532,8 @@ fn session_read_returns_the_same_agent_tree_as_subscription_without_subscribing(
     );
 }
 
-#[test]
-fn updates_are_broadcast_to_other_subscribed_connections() {
+#[tokio::test]
+async fn updates_are_broadcast_to_other_subscribed_connections() {
     let server = server();
     let mut writer = server.connection();
     initialize(&server, &mut writer);
@@ -5543,7 +5592,7 @@ fn updates_are_broadcast_to_other_subscribed_connections() {
             }
         }),
     );
-    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
 
     // A completed turn can be visible just before its final notification is published.
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -6068,8 +6117,8 @@ fn exec_policy_rule_rpc_round_trips_typed_user_rules() {
     assert_eq!(read["result"]["execPolicyRules"], serde_json::json!([]));
 }
 
-#[test]
-fn mcp_runtime_intent_rpc_does_not_mutate_config_revision() {
+#[tokio::test]
+async fn mcp_runtime_intent_rpc_does_not_mutate_config_revision() {
     let path = std::env::temp_dir().join(format!(
         "ash-app-server-mcp-intent-{}.sqlite3",
         SystemTime::now()
@@ -6249,7 +6298,7 @@ fn provider_context_budget_metadata_round_trips_through_the_rpc() {
     let _ = std::fs::remove_file(format!("{}-wal", path.display()));
 }
 
-fn wait_for_offered_approval(
+async fn wait_for_offered_approval(
     server: &AppServer,
     connection: &mut ConnectionState,
     thread_id: &ash_protocol::ThreadId,
@@ -6265,7 +6314,7 @@ fn wait_for_offered_approval(
                 offered.insert(request_id.to_owned());
             }
         }
-        let snapshot = server.threads().read_thread(thread_id).unwrap();
+        let snapshot = server.threads().read_thread(thread_id).await.unwrap();
         let turn = snapshot.turns.last().unwrap();
         // The durable snapshot can precede the connection's ownership offer.
         if turn.status == TurnStatus::WaitingForApproval
@@ -6284,8 +6333,8 @@ fn wait_for_offered_approval(
     }
 }
 
-#[test]
-fn protected_file_approval_is_reused_by_the_running_app_server() {
+#[tokio::test]
+async fn protected_file_approval_is_reused_by_the_running_app_server() {
     struct FileModel(AtomicUsize);
     impl ModelService for FileModel {
         fn invoke(
@@ -6374,7 +6423,7 @@ fn protected_file_approval_is_reused_by_the_running_app_server() {
     );
     assert!(started.get("error").is_none(), "{started}");
     let typed_thread_id = ash_protocol::ThreadId::new(thread_id).unwrap();
-    let snapshot = wait_for_offered_approval(&server, &mut connection, &typed_thread_id);
+    let snapshot = wait_for_offered_approval(&server, &mut connection, &typed_thread_id).await;
     let turn = snapshot.turns.last().unwrap();
     let first = turn.pending_interaction.as_ref().unwrap();
     let AgentRequest::Approval { request } = &first.request else {
@@ -6401,7 +6450,7 @@ fn protected_file_approval_is_reused_by_the_running_app_server() {
         }),
     );
     assert!(resolved.get("error").is_none(), "{resolved}");
-    let snapshot = wait_for_offered_approval(&server, &mut connection, &typed_thread_id);
+    let snapshot = wait_for_offered_approval(&server, &mut connection, &typed_thread_id).await;
     let pending = snapshot
         .turns
         .last()
@@ -6434,8 +6483,8 @@ fn protected_file_approval_is_reused_by_the_running_app_server() {
 }
 
 #[cfg(unix)]
-#[test]
-fn shell_review_session_prefix_reuses_git_status_but_waits_for_the_next_subcommand() {
+#[tokio::test]
+async fn shell_review_session_prefix_reuses_git_status_but_waits_for_the_next_subcommand() {
     struct ShellModel(AtomicUsize);
     impl ModelService for ShellModel {
         fn invoke(
@@ -6511,7 +6560,7 @@ fn shell_review_session_prefix_reuses_git_status_but_waits_for_the_next_subcomma
     );
     assert!(started.get("error").is_none(), "{started}");
     let typed_thread_id = ash_protocol::ThreadId::new(thread_id).unwrap();
-    let first = wait_for_offered_approval(&server, &mut connection, &typed_thread_id);
+    let first = wait_for_offered_approval(&server, &mut connection, &typed_thread_id).await;
     let turn = first.turns.last().unwrap();
     let pending = turn.pending_interaction.as_ref().unwrap();
     let AgentRequest::Approval { request } = &pending.request else {
@@ -6535,7 +6584,7 @@ fn shell_review_session_prefix_reuses_git_status_but_waits_for_the_next_subcomma
         }),
     );
     assert!(approved.get("error").is_none(), "{approved}");
-    let later = wait_for_offered_approval(&server, &mut connection, &typed_thread_id);
+    let later = wait_for_offered_approval(&server, &mut connection, &typed_thread_id).await;
     let pending = later
         .turns
         .last()
@@ -6570,8 +6619,8 @@ fn shell_review_session_prefix_reuses_git_status_but_waits_for_the_next_subcomma
     );
 }
 
-#[test]
-fn interaction_resolution_uses_the_durable_identity_and_resumes_the_turn() {
+#[tokio::test]
+async fn interaction_resolution_uses_the_durable_identity_and_resumes_the_turn() {
     let server = server();
     let mut connection = server.connection();
     initialize_with_capabilities(
@@ -6610,6 +6659,7 @@ fn interaction_resolution_uses_the_durable_identity_and_resumes_the_turn() {
                 }],
             },
         )
+        .await
         .unwrap();
     server
         .threads()
@@ -6628,6 +6678,7 @@ fn interaction_resolution_uses_the_durable_identity_and_resumes_the_turn() {
                 deadline: None,
             },
         )
+        .await
         .unwrap();
 
     let subscribed = call(
@@ -6666,7 +6717,7 @@ fn interaction_resolution_uses_the_durable_identity_and_resumes_the_turn() {
     assert_eq!(resolved["result"]["value"]["sequence"], 6);
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
-        let snapshot = server.threads().read_thread(&thread_id).unwrap();
+        let snapshot = server.threads().read_thread(&thread_id).await.unwrap();
         assert!(snapshot.turns[0].pending_interaction.is_none());
         if snapshot.turns[0].status == ash_core::TurnStatus::Completed {
             assert!(snapshot.items.iter().any(|item| {
@@ -6790,22 +6841,23 @@ struct CountingResumeBackend {
     resumes: Arc<AtomicUsize>,
 }
 
+#[async_trait::async_trait]
 impl ash_core::TurnExecutionBackend for CountingResumeBackend {
-    fn start(
+    async fn start(
         &self,
         thread_id: &ash_protocol::ThreadId,
         turn_id: &ash_protocol::TurnId,
     ) -> Result<(), CoreError> {
-        self.delegate.start(thread_id, turn_id)
+        self.delegate.start(thread_id, turn_id).await
     }
 
-    fn resume(
+    async fn resume(
         &self,
         thread_id: &ash_protocol::ThreadId,
         turn_id: &ash_protocol::TurnId,
     ) -> Result<(), CoreError> {
         self.resumes.fetch_add(1, Ordering::Relaxed);
-        self.delegate.resume(thread_id, turn_id)
+        self.delegate.resume(thread_id, turn_id).await
     }
 
     fn steer(
@@ -6819,19 +6871,19 @@ impl ash_core::TurnExecutionBackend for CountingResumeBackend {
     }
 }
 
-#[test]
-fn live_tool_interaction_resolution_wakes_execution_without_duplicate_backend_resume() {
-    live_tool_interaction_finishes(LiveInteractionDelivery::Response);
+#[tokio::test]
+async fn live_tool_interaction_resolution_wakes_execution_without_duplicate_backend_resume() {
+    live_tool_interaction_finishes(LiveInteractionDelivery::Response).await;
 }
 
-#[test]
-fn live_tool_question_can_be_cancelled_without_interrupting_the_turn() {
-    live_tool_interaction_finishes(LiveInteractionDelivery::Cancel);
+#[tokio::test]
+async fn live_tool_question_can_be_cancelled_without_interrupting_the_turn() {
+    live_tool_interaction_finishes(LiveInteractionDelivery::Cancel).await;
 }
 
-#[test]
-fn ide_desktop_handoff_moves_live_input_and_finishes_the_same_turn() {
-    live_tool_interaction_finishes(LiveInteractionDelivery::Desktop);
+#[tokio::test]
+async fn ide_desktop_handoff_moves_live_input_and_finishes_the_same_turn() {
+    live_tool_interaction_finishes(LiveInteractionDelivery::Desktop).await;
 }
 
 enum LiveInteractionDelivery {
@@ -6840,7 +6892,7 @@ enum LiveInteractionDelivery {
     Desktop,
 }
 
-fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
+async fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
     let model = Arc::new(AppServerInteractiveModel::default());
     let handoff = matches!(delivery, LiveInteractionDelivery::Desktop);
     let cancel = matches!(delivery, LiveInteractionDelivery::Cancel);
@@ -6928,6 +6980,7 @@ fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
     let sequence = server
         .threads()
         .read_thread(&protocol_thread_id)
+        .await
         .unwrap()
         .sequence;
     let started = call(
@@ -6954,7 +7007,11 @@ fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
     let deadline = Instant::now() + Duration::from_secs(timeout);
     let mut notifications = Vec::new();
     let (sequence, request_id) = loop {
-        let snapshot = server.threads().read_thread(&protocol_thread_id).unwrap();
+        let snapshot = server
+            .threads()
+            .read_thread(&protocol_thread_id)
+            .await
+            .unwrap();
         // A durable snapshot can become visible before its update reaches the connection.
         // Resolve only after observing the matching request on the actual protocol queue.
         notifications.extend(server.drain_notifications(&mut connection));
@@ -7146,10 +7203,14 @@ fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
         }),
     );
     assert!(resolved["result"]["value"]["sequence"].is_number());
-    wait_for_latest_turn(&server, &thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, &thread_id, TurnStatus::Completed).await;
     assert_eq!(resumes.load(Ordering::Relaxed), 0);
     assert_eq!(model.calls.load(Ordering::Relaxed), 2);
-    let snapshot = server.threads().read_thread(&protocol_thread_id).unwrap();
+    let snapshot = server
+        .threads()
+        .read_thread(&protocol_thread_id)
+        .await
+        .unwrap();
     assert!(snapshot.items.iter().any(|item| matches!(
         item,
         ash_protocol::ThreadItem::ToolResult { text, is_error, .. }
@@ -7157,8 +7218,8 @@ fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
     )));
 }
 
-#[test]
-fn expired_interaction_is_cancelled_and_fails_the_turn() {
+#[tokio::test]
+async fn expired_interaction_is_cancelled_and_fails_the_turn() {
     let server = server();
     let mut connection = server.connection();
     initialize_with_capabilities(
@@ -7197,6 +7258,7 @@ fn expired_interaction_is_cancelled_and_fails_the_turn() {
                 }],
             },
         )
+        .await
         .unwrap();
     let expires_at_unix_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -7220,6 +7282,7 @@ fn expired_interaction_is_cancelled_and_fails_the_turn() {
                 deadline: Some(InteractionDeadline { expires_at_unix_ms }),
             },
         )
+        .await
         .unwrap();
     let subscribed = call(
         &server,
@@ -7235,7 +7298,7 @@ fn expired_interaction_is_cancelled_and_fails_the_turn() {
 
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
-        let snapshot = server.threads().read_thread(&thread_id).unwrap();
+        let snapshot = server.threads().read_thread(&thread_id).await.unwrap();
         if snapshot.turns[0].status == TurnStatus::Failed {
             assert!(snapshot.turns[0].pending_interaction.is_none());
             assert_eq!(
@@ -7252,8 +7315,8 @@ fn expired_interaction_is_cancelled_and_fails_the_turn() {
     }
 }
 
-#[test]
-fn approval_interaction_resolves_through_the_typed_app_server_contract() {
+#[tokio::test]
+async fn approval_interaction_resolves_through_the_typed_app_server_contract() {
     let server = server();
     let mut connection = server.connection();
     initialize_with_capabilities(
@@ -7292,6 +7355,7 @@ fn approval_interaction_resolves_through_the_typed_app_server_contract() {
                 }],
             },
         )
+        .await
         .unwrap();
     server
         .threads()
@@ -7323,6 +7387,7 @@ fn approval_interaction_resolves_through_the_typed_app_server_contract() {
                 deadline: None,
             },
         )
+        .await
         .unwrap();
 
     let subscribed = call(
@@ -7409,6 +7474,7 @@ fn approval_interaction_resolves_through_the_typed_app_server_contract() {
     let events = server
         .threads()
         .thread_updates_after(&thread_id, 5)
+        .await
         .unwrap();
     assert_eq!(
         events
@@ -7433,8 +7499,8 @@ fn approval_interaction_resolves_through_the_typed_app_server_contract() {
     ));
 }
 
-#[test]
-fn interaction_response_is_rejected_from_a_capable_non_owner_connection() {
+#[tokio::test]
+async fn interaction_response_is_rejected_from_a_capable_non_owner_connection() {
     let server = server();
     let mut owner = server.connection();
     let mut other = server.connection();
@@ -7472,6 +7538,7 @@ fn interaction_response_is_rejected_from_a_capable_non_owner_connection() {
                 }],
             },
         )
+        .await
         .unwrap();
     server
         .threads()
@@ -7503,6 +7570,7 @@ fn interaction_response_is_rejected_from_a_capable_non_owner_connection() {
                 deadline: None,
             },
         )
+        .await
         .unwrap();
 
     for connection in [&mut owner, &mut other] {
@@ -7551,7 +7619,12 @@ fn interaction_response_is_rejected_from_a_capable_non_owner_connection() {
 
     assert_eq!(rejected["error"]["message"], "AgentInteractionNotOwner");
     assert!(
-        server.threads().read_thread(&thread_id).unwrap().turns[0]
+        server
+            .threads()
+            .read_thread(&thread_id)
+            .await
+            .unwrap()
+            .turns[0]
             .pending_interaction
             .is_some()
     );
@@ -8863,8 +8936,8 @@ fn assert_stale_amend_target_is_rejected(change: &str) {
     }
 }
 
-#[test]
-fn restricted_dir_exposes_git_status_but_rejects_mutations() {
+#[tokio::test]
+async fn restricted_dir_exposes_git_status_but_rejects_mutations() {
     let root = std::env::temp_dir().join(format!(
         "ash-app-server-restricted-git-{}-{}",
         std::process::id(),
@@ -8886,7 +8959,7 @@ fn restricted_dir_exposes_git_status_but_rejects_mutations() {
         .with_local_environment_host(None, crate::server::DirGrantPolicy::InspectOnly)
         .unwrap();
     assert_eq!(
-        server.switch_local_dir_root(root.clone()),
+        server.switch_local_dir_root(root.clone()).await,
         Ok(dunce::canonicalize(&root).unwrap())
     );
     let mut connection = server.connection();
@@ -10064,15 +10137,15 @@ fn agent_identity_spans_tasks_forks_and_replacement_through_rpc() {
     assert!(unknown.get("error").is_some());
 }
 
-#[test]
-fn message_restore_interrupts_the_source_and_replays_without_interrupting_later_work() {
+#[tokio::test]
+async fn message_restore_interrupts_the_source_and_replays_without_interrupting_later_work() {
     let server = server();
     let mut connection = server.connection();
     initialize(&server, &mut connection);
     let created = create_session(&server, &mut connection, 2, "restore-session");
     let session = created["result"]["session"]["sessionId"].as_str().unwrap();
     let source = ash_protocol::ThreadId::new(session).unwrap();
-    let start = |command: &str| {
+    let start = async |command: &str| {
         server
             .threads()
             .start_turn(
@@ -10096,9 +10169,10 @@ fn message_restore_interrupts_the_source_and_replays_without_interrupting_later_
                     }],
                 },
             )
+            .await
             .unwrap()
     };
-    let first = start("active");
+    let first = start("active").await;
     let checkpoints = call(
         &server,
         &mut connection,
@@ -10110,7 +10184,7 @@ fn message_restore_interrupts_the_source_and_replays_without_interrupting_later_
     let restore = |id| serde_json::json!({"jsonrpc":"2.0","id":id,"method":"session/request","params":{"sessionId":session,"commandId":"restore-active","request":{"type":"restoreMessage","threadId":source,"itemId":item,"boundary":"after","title":"restored"}}});
     let restored = call(&server, &mut connection, restore(4));
     assert!(restored.get("error").is_none(), "{restored}");
-    let current = server.threads().read_thread(&source).unwrap();
+    let current = server.threads().read_thread(&source).await.unwrap();
     assert_eq!(current.turns[0].turn_id, first.turn_id);
     assert_eq!(current.turns[0].status, TurnStatus::Interrupted);
     let branch = server
@@ -10119,11 +10193,12 @@ fn message_restore_interrupts_the_source_and_replays_without_interrupting_later_
             &ash_protocol::ThreadId::new(restored["result"]["value"]["threadId"].as_str().unwrap())
                 .unwrap(),
         )
+        .await
         .unwrap();
     assert_eq!(branch.agent_id, current.agent_id);
     assert_eq!(branch.items, current.items);
     assert_eq!(branch.turns[0].status, TurnStatus::Interrupted);
-    let later = start("later work");
+    let later = start("later work").await;
     let replay = call(&server, &mut connection, restore(5));
     assert!(replay.get("error").is_none(), "{replay}");
     assert_eq!(
@@ -10134,6 +10209,7 @@ fn message_restore_interrupts_the_source_and_replays_without_interrupting_later_
         server
             .threads()
             .read_thread(&source)
+            .await
             .unwrap()
             .turns
             .iter()
@@ -10213,8 +10289,8 @@ fn filesystem_rpc_enforces_file_permissions_and_revocation() {
     }
 }
 
-#[test]
-fn instruction_list_and_explicit_attachment_use_current_authorized_files() {
+#[tokio::test]
+async fn instruction_list_and_explicit_attachment_use_current_authorized_files() {
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("instructions")).unwrap();
     let path = root.path().join("instructions/review.md");
@@ -10247,7 +10323,7 @@ fn instruction_list_and_explicit_attachment_use_current_authorized_files() {
         preview["result"]["instructions"].as_array().unwrap().len(),
         1
     );
-    assert!(server.threads.list_sessions().unwrap().is_empty());
+    assert!(server.threads.list_sessions().await.unwrap().is_empty());
     let session = create_session(&server, &mut connection, 2, "instruction-list-session");
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let listed = call(
@@ -10292,7 +10368,7 @@ fn instruction_list_and_explicit_attachment_use_current_authorized_files() {
         started["result"]["value"]["turnId"].is_string(),
         "{started}"
     );
-    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     assert!(model.requests.lock().unwrap()[0].input.iter().any(|item| matches!(item, InputItem::Message(message) if message.content.iter().any(|part| matches!(part, ContentPart::Text(text) if text.contains("Check public API compatibility."))))));
     {
         let requests = model.requests.lock().unwrap();
@@ -10329,8 +10405,8 @@ fn instruction_list_and_explicit_attachment_use_current_authorized_files() {
 #[path = "execution_environment_tests.rs"]
 mod execution_environment_tests;
 
-#[test]
-fn advisor_requests_are_typed_retry_safe_and_separate_from_worker_turns() {
+#[tokio::test]
+async fn advisor_requests_are_typed_retry_safe_and_separate_from_worker_turns() {
     let backend = Arc::new(CountingStartBackend::default());
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
@@ -10397,6 +10473,7 @@ fn advisor_requests_are_typed_retry_safe_and_separate_from_worker_turns() {
                 }),
             },
         )
+        .await
         .unwrap();
     let replayed = call(
         &server,
@@ -10422,6 +10499,7 @@ fn advisor_requests_are_typed_retry_safe_and_separate_from_worker_turns() {
             core_api::SequenceExpectation::Any,
             ash_protocol::AdvisorSelection::Off,
         )
+        .await
         .unwrap();
     let mut disabled = ash_protocol::AdvisorConfig::new(ModelRef::new(
         ProviderId::new("openai").unwrap(),
@@ -10480,6 +10558,7 @@ fn advisor_requests_are_typed_retry_safe_and_separate_from_worker_turns() {
                 )),
             },
         )
+        .await
         .unwrap();
     let ordinary = call(
         &server,
@@ -10493,7 +10572,11 @@ fn advisor_requests_are_typed_retry_safe_and_separate_from_worker_turns() {
         }),
     );
     assert_eq!(ordinary["result"]["type"], "turn", "{ordinary}");
-    let ordinary_thread = server.threads().read_thread(&explicit_thread_id).unwrap();
+    let ordinary_thread = server
+        .threads()
+        .read_thread(&explicit_thread_id)
+        .await
+        .unwrap();
     assert!(ordinary_thread.turns[0].advisor.is_none());
     config
         .apply(ash_config::ConfigCommandRequest {
@@ -10523,7 +10606,7 @@ fn advisor_requests_are_typed_retry_safe_and_separate_from_worker_turns() {
         accepted["result"]
     );
     assert_eq!(backend.starts.load(Ordering::Relaxed), 2);
-    let state = server.threads().read_thread(&id).unwrap();
+    let state = server.threads().read_thread(&id).await.unwrap();
     assert_eq!(state.turns[0].kind, ash_protocol::TurnKind::Advisor);
     assert_eq!(
         state.turns[0]
@@ -10976,8 +11059,8 @@ fn start_plan_rate_limits_report_the_current_plan_and_token_bucket_for_both_regi
     }
 }
 
-#[test]
-fn typed_tool_selection_freezes_the_model_surface_and_replays_through_rpc() {
+#[tokio::test]
+async fn typed_tool_selection_freezes_the_model_surface_and_replays_through_rpc() {
     let model = Arc::new(RecordingModel::default());
     let server = server_with_model(model.clone())
         .with_tool_service(Arc::new(ShellTestTool), Arc::new(ShellTestPolicy));
@@ -10995,7 +11078,7 @@ fn typed_tool_selection_freezes_the_model_surface_and_replays_through_rpc() {
     });
     let started = call(&server, &mut connection, request.clone());
     assert!(started.get("error").is_none(), "{started}");
-    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     assert!(model.requests()[0].tools.is_empty());
     assert!(!model_request_contains_text(
         &model.requests()[0],
@@ -11004,6 +11087,7 @@ fn typed_tool_selection_freezes_the_model_surface_and_replays_through_rpc() {
     let snapshot = server
         .threads()
         .read_thread(&ash_protocol::ThreadId::new(thread_id).unwrap())
+        .await
         .unwrap();
     assert_eq!(
         snapshot.turns[0]
@@ -11046,14 +11130,15 @@ fn typed_tool_selection_freezes_the_model_surface_and_replays_through_rpc() {
         server
             .threads()
             .read_thread(&ash_protocol::ThreadId::new(thread_id).unwrap())
+            .await
             .unwrap()
             .sequence,
         snapshot.sequence
     );
 }
 
-#[test]
-fn execution_defaults_are_shared_and_turn_overrides_are_frozen() {
+#[tokio::test]
+async fn execution_defaults_are_shared_and_turn_overrides_are_frozen() {
     let root = tempfile::tempdir().unwrap();
     let store = Arc::new(ConfigStore::open(&root.path().join("config.db")).unwrap());
     let server = server().with_config_store(store);
@@ -11093,10 +11178,11 @@ fn execution_defaults_are_shared_and_turn_overrides_are_frozen() {
             serde_json::json!({"jsonrpc":"2.0","id":6+index*2,"method":"session/request","params":{"commandId":format!("defaults-turn-{index}"),"sessionId":session_id,"request":request}}),
         );
         assert_eq!(started["result"]["type"], "turn", "{started}");
-        wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+        wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
         let snapshot = server
             .threads()
             .read_thread(&ash_protocol::ThreadId::new(thread_id).unwrap())
+            .await
             .unwrap();
         assert_eq!(snapshot.turns.last().unwrap().approval_mode, expected);
     }
@@ -11202,7 +11288,7 @@ fn debug_workspace_rpc_shares_revisions_and_preserves_migration_across_connectio
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("state.sqlite");
     let server = server().with_debug_workspace_store(Arc::new(
-        ash_debug_manager::DebugWorkspaceStore::open(&path).unwrap(),
+        ash_async_utils::block_on(ash_debug_manager::DebugWorkspaceStore::open(&path)).unwrap(),
     ));
     let mut first = server.connection();
     let mut second = server.connection();
@@ -11394,8 +11480,8 @@ fn browser_tcp_half_close_keeps_the_response_readable() {
     server.close_connection(owner);
 }
 
-#[test]
-fn browser_tcp_revokes_existing_streams_without_revoking_other_hosts() {
+#[tokio::test]
+async fn browser_tcp_revokes_existing_streams_without_revoking_other_hosts() {
     use ash_http_client::NetworkAccess;
     use ash_http_client::OutboundNetworkPolicy;
     use std::io::Read;

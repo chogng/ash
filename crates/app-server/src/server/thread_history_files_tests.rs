@@ -81,8 +81,8 @@ fn conversation_changes(
     )
 }
 
-#[test]
-fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
+#[tokio::test]
+async fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
     use core_api::ModelService;
     use git_turn_changes::TurnCommitStore;
     use std::sync::Arc;
@@ -179,7 +179,7 @@ fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
     );
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
-        let snapshot = server.threads().read_thread(&thread).unwrap();
+        let snapshot = server.threads().read_thread(&thread).await.unwrap();
         if snapshot.turns.last().is_some_and(|turn| {
             matches!(
                 turn.status,
@@ -207,13 +207,14 @@ fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
         std::fs::read_to_string(binding.dir().join("note")).unwrap(),
         "nested edit\n",
         "{:?}",
-        server.threads().read_thread(&thread).unwrap().items
+        server.threads().read_thread(&thread).await.unwrap().items
     );
     // Turn completion is published before the observer seals its immutable trees.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let records = loop {
         let records = runtime
             .list(&ash_protocol::SessionId::new(session).unwrap(), &thread)
+            .await
             .unwrap();
         if records.len() == 1 && records[0].capture_state == git_turn_changes::CaptureState::Sealed
         {
@@ -252,6 +253,7 @@ fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
         let commit = runtime
             .store
             .load_commit(preview["commitId"].as_str().unwrap())
+            .await
             .unwrap();
         match commit.state {
             git_turn_changes::TurnCommitState::Committed { .. } => break,
@@ -277,8 +279,8 @@ fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
     );
 }
 
-#[test]
-fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_restart() {
+#[tokio::test]
+async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_restart() {
     for git in [true, false] {
         let profile = tempfile::tempdir().unwrap();
         let source = tempfile::tempdir().unwrap();
@@ -368,6 +370,7 @@ fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_restar
             let snapshot = server
                 .threads()
                 .read_thread(&ash_protocol::ThreadId::new(&thread_id).unwrap())
+                .await
                 .unwrap();
             let completed = snapshot
                 .turns
@@ -415,11 +418,17 @@ fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_restar
             let runtime = server.git_turn_changes.as_ref().unwrap();
             let owner = ash_protocol::SessionId::new(&session_id).unwrap();
             let thread = ash_protocol::ThreadId::new(&thread_id).unwrap();
-            let (summary, _) = runtime.checkpoint_summary(&owner, &thread, None).unwrap();
-            let (file_summary, _) = runtime
-                .checkpoint_summary(&owner, &thread, Some(&summary.revision))
-                .unwrap();
-            assert!(std::sync::Arc::ptr_eq(&summary, &file_summary));
+            {
+                let (summary, _) = runtime
+                    .checkpoint_summary(&owner, &thread, None)
+                    .await
+                    .unwrap();
+                let (file_summary, _) = runtime
+                    .checkpoint_summary(&owner, &thread, Some(&summary.revision))
+                    .await
+                    .unwrap();
+                assert!(std::sync::Arc::ptr_eq(&summary, &file_summary));
+            };
         } else {
             assert!(original_summary.get("worktreePath").is_none());
         }
@@ -562,7 +571,7 @@ fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_restar
         let intent_path = runtime.history_intent_path(&thread);
         std::fs::create_dir_all(&runtime.history_restorations).unwrap();
         std::fs::write(&intent_path, serde_json::to_vec(&intent).unwrap()).unwrap();
-        runtime.recover_history_restorations().unwrap();
+        runtime.recover_history_restorations().await.unwrap();
         assert_eq!(
             std::fs::read_to_string(directory.join("note"))
                 .unwrap()
@@ -584,7 +593,7 @@ fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_restar
             .unwrap(),
         )
         .unwrap();
-        runtime.recover_history_restorations().unwrap();
+        runtime.recover_history_restorations().await.unwrap();
         let blocked = rpc(
             &server,
             &mut connection,
@@ -619,7 +628,7 @@ fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_restar
             directory_backup: None,
         };
         std::fs::write(&intent_path, serde_json::to_vec(&committed).unwrap()).unwrap();
-        runtime.recover_history_restorations().unwrap();
+        runtime.recover_history_restorations().await.unwrap();
         assert!(!intent_path.exists());
         assert_eq!(
             std::fs::read_to_string(directory.join("note")).unwrap(),
@@ -780,19 +789,19 @@ fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_restar
 }
 
 #[cfg(unix)]
-#[test]
-fn startup_resumes_published_turn_checkout_and_index_from_the_production_store() {
-    published_turn_checkout_resumes(true);
+#[tokio::test]
+async fn startup_resumes_published_turn_checkout_and_index_from_the_production_store() {
+    published_turn_checkout_resumes(true).await;
 }
 
 #[cfg(unix)]
-#[test]
-fn retry_resumes_the_original_published_turn_checkout() {
-    published_turn_checkout_resumes(false);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn retry_resumes_the_original_published_turn_checkout() {
+    published_turn_checkout_resumes(false).await;
 }
 
 #[cfg(unix)]
-fn published_turn_checkout_resumes(restart: bool) {
+async fn published_turn_checkout_resumes(restart: bool) {
     use git_turn_changes::TurnChangeStore;
     use git_turn_changes::TurnCommitStore;
     use std::os::unix::fs::PermissionsExt;
@@ -878,7 +887,7 @@ fn published_turn_checkout_resumes(restart: bool) {
     let runtime = server.git_turn_changes.as_ref().unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let capture = loop {
-        let records = runtime.list(&session, &thread).unwrap();
+        let records = runtime.list(&session, &thread).await.unwrap();
         if let Some(capture) = records
             .into_iter()
             .find(|capture| capture.capture_state == git_turn_changes::CaptureState::Sealed)
@@ -892,11 +901,7 @@ fn published_turn_checkout_resumes(restart: bool) {
         std::thread::sleep(std::time::Duration::from_millis(10));
     };
     let client = ash_git::GitClient::system();
-    let async_runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let (capture_id, object_id, journal) = async_runtime.block_on(async {
+    let (capture_id, object_id, journal) = async {
         let target = client.open_repository(source.path()).await.unwrap();
         let preview = git_turn_changes::prepare_selection(
             &client,
@@ -921,10 +926,12 @@ fn published_turn_checkout_resumes(restart: bool) {
         runtime
             .store
             .save_preview(&preview, "startup-preview", "preview", "{}")
+            .await
             .unwrap();
         runtime
             .store
             .queue_publication("startup-commit", "startup-queue", "queue", "{}")
+            .await
             .unwrap();
         std::fs::write(source.path().join("local"), "staged local\n").unwrap();
         git(&["add", "local"]);
@@ -961,7 +968,12 @@ exec "$real_git" "$@"
         .await
         .unwrap();
         assert_eq!(
-            runtime.store.load_commit("startup-commit").unwrap().state,
+            runtime
+                .store
+                .load_commit("startup-commit")
+                .await
+                .unwrap()
+                .state,
             git_turn_changes::TurnCommitState::Recovering {
                 paths: vec!["note".into()],
                 error: None
@@ -974,7 +986,8 @@ exec "$real_git" "$@"
             .join("ash/commit-transactions/startup-commit.json");
         assert!(journal.exists());
         (capture.change_set_id, object_id, journal)
-    });
+    }
+    .await;
     let server = if restart {
         drop(connection);
         drop(server);
@@ -1000,7 +1013,12 @@ exec "$real_git" "$@"
     let runtime = server.git_turn_changes.as_ref().unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
-        let state = runtime.store.load_commit("startup-commit").unwrap().state;
+        let state = runtime
+            .store
+            .load_commit("startup-commit")
+            .await
+            .unwrap()
+            .state;
         if state
             == (git_turn_changes::TurnCommitState::Committed {
                 object_id: object_id.clone(),
@@ -1023,7 +1041,7 @@ exec "$real_git" "$@"
         "unstaged local\n"
     );
     assert!(matches!(
-        runtime.store.load(&capture_id).unwrap().commit_state,
+        runtime.store.load(&capture_id).await.unwrap().commit_state,
         git_turn_changes::CommitState::Committed { .. }
     ));
     // The receipt is stored immediately before acknowledgement; wait for the worker to finish it.

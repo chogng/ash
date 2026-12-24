@@ -74,7 +74,15 @@ impl AuthMaintenance {
         client: &dyn OperationClient,
         reason: RefreshReason,
     ) -> Result<Option<TokenCredential>, ChatGptError> {
-        let Some(observed) = store.load()? else {
+        ash_async_utils::block_on(self.resolve_async(store, client, reason))
+    }
+    pub(crate) async fn resolve_async(
+        &self,
+        store: &CodexAuthStore,
+        client: &dyn OperationClient,
+        reason: RefreshReason,
+    ) -> Result<Option<TokenCredential>, ChatGptError> {
+        let Some(observed) = store.load_async().await? else {
             return Ok(None);
         };
         let owner = observed.identity()?;
@@ -98,9 +106,9 @@ impl AuthMaintenance {
         {
             return Ok(Some(observed));
         }
-        let guard = store.lock_updates()?;
-        let mut snapshot = store
-            .snapshot()?
+        let guard = store.lock_updates_async().await?;
+        let snapshot = store.snapshot_async().await?;
+        let mut snapshot = snapshot
             .ok_or_else(|| ChatGptError::new("ChatGPT credentials were removed before refresh"))?;
         if snapshot.credential.identity()? != owner {
             return Err(ChatGptError::new(
@@ -129,14 +137,15 @@ impl AuthMaintenance {
                 Err(reauthenticate())
             };
         };
-        match request_refresh(client, token) {
+        match request_refresh(client, token).await {
             Ok(mut response) => store
-                .save_refresh(&guard, &mut snapshot, &mut response)
+                .save_refresh(guard, &mut snapshot, &mut response)
+                .await
                 .map(Some),
             Err(failure) => {
                 // Another credential owner may have completed rotation while our request
                 // was in flight. Adopt only a changed record for the same account.
-                if let Some(latest) = store.load()? {
+                if let Some(latest) = store.load_async().await? {
                     if latest.identity()? != snapshot.credential.identity()? {
                         return Err(ChatGptError::new("ChatGPT account changed during refresh"));
                     }
@@ -205,7 +214,7 @@ struct RefreshRequest<'a> {
     refresh_token: &'a str,
 }
 
-fn request_refresh(
+async fn request_refresh(
     client: &dyn OperationClient,
     token: &str,
 ) -> Result<RefreshResponse, RefreshFailure> {
@@ -229,7 +238,12 @@ fn request_refresh(
     .map_err(|_| RefreshFailure::Transient)?
     .without_redirects();
     let response = client
-        .execute(&request)
+        .execute_async(
+            &request,
+            &ash_async_utils::CancellationSource::new().token(),
+            None,
+        )
+        .await
         .map_err(|_| RefreshFailure::Transient)?;
     if response.is_success() {
         return serde_json::from_slice(response.body()).map_err(|_| RefreshFailure::Transient);
@@ -336,3 +350,11 @@ fn codex_installed() -> bool {
 #[cfg(test)]
 #[path = "maintenance_tests.rs"]
 mod tests;
+
+pub(crate) async fn credential_io<T: Send + 'static>(
+    operation: impl FnOnce() -> Result<T, ChatGptError> + Send + 'static,
+) -> Result<T, ChatGptError> {
+    blocking::unblock(move || std::panic::catch_unwind(std::panic::AssertUnwindSafe(operation)))
+        .await
+        .map_err(|_| ChatGptError::new("credential storage task stopped"))?
+}

@@ -26,13 +26,22 @@ use crate::status::McpServerRuntimeStatus;
 
 const MCP_COMMAND_QUEUE_CAPACITY: usize = 64;
 
+/// The runtime owns both leases while the call is in flight, even if the
+/// caller drops its response future. Return them with the result for review.
+#[derive(Default)]
+pub(crate) struct CallLeases {
+    pub(crate) _connector: Option<connectors::ConnectorInvocationLease>,
+    pub(crate) _runtime: Option<Box<dyn crate::connector::RuntimeInvocationLease>>,
+}
+
 enum RuntimeCommand {
     Call {
         prepared: Box<McpPreparedCall>,
         cancellation: CancellationToken,
         interactions: Option<Arc<dyn ToolInteractionService>>,
         hook_scope: Option<HookEventScope>,
-        response: mpsc::Sender<Result<ToolOutput, McpCallError>>,
+        leases: CallLeases,
+        response: tokio::sync::oneshot::Sender<(Result<ToolOutput, McpCallError>, CallLeases)>,
     },
     ReadResource {
         binding: McpToolBinding,
@@ -110,10 +119,10 @@ impl McpPreparedCall {
     }
 }
 
-/// Synchronous extension handle for one continuously driven async MCP runtime.
+/// Extension handle for one continuously driven MCP runtime.
 ///
-/// The worker thread owns the Tokio runtime and all live MCP sessions. Callers may block on the
-/// response channel, while cancellation remains independently wakeable on the worker.
+/// The worker owns all live sessions. Tool tasks await their own response
+/// channels while synchronous callers use the same queue through a bridge.
 pub(crate) struct McpRuntimeOwner {
     commands: Option<tokio::sync::mpsc::Sender<RuntimeCommand>>,
     app_definitions: Vec<ToolDefinition>,
@@ -344,7 +353,25 @@ impl McpRuntimeOwner {
         interactions: Option<Arc<dyn ToolInteractionService>>,
         hook_scope: Option<HookEventScope>,
     ) -> Result<ToolOutput, McpCallError> {
-        let (response, receiver) = mpsc::channel();
+        ash_async_utils::block_on(self.call_async(
+            prepared,
+            cancellation,
+            interactions,
+            hook_scope,
+            CallLeases::default(),
+        ))?
+        .0
+    }
+
+    pub(crate) async fn call_async(
+        &self,
+        prepared: McpPreparedCall,
+        cancellation: CancellationToken,
+        interactions: Option<Arc<dyn ToolInteractionService>>,
+        hook_scope: Option<HookEventScope>,
+        leases: CallLeases,
+    ) -> Result<(Result<ToolOutput, McpCallError>, CallLeases), McpCallError> {
+        let (response, receiver) = tokio::sync::oneshot::channel();
         self.commands
             .as_ref()
             .ok_or_else(|| McpCallError::NotStarted("MCP runtime is shutting down".into()))?
@@ -353,6 +380,7 @@ impl McpRuntimeOwner {
                 cancellation,
                 interactions,
                 hook_scope,
+                leases,
                 response,
             })
             .map_err(|error| match error {
@@ -363,11 +391,11 @@ impl McpRuntimeOwner {
                     McpCallError::NotStarted("MCP runtime worker is unavailable".into())
                 }
             })?;
-        receiver.recv().map_err(|_| {
+        receiver.await.map_err(|_| {
             McpCallError::OutcomeUncertain(
                 "MCP runtime worker stopped before reporting an outcome".into(),
             )
-        })?
+        })
     }
 }
 
@@ -484,6 +512,7 @@ fn run_worker(
                             cancellation,
                             interactions,
                             hook_scope,
+                            leases,
                             response,
                         }) => {
                             let mcp = Arc::clone(&mcp);
@@ -505,7 +534,7 @@ fn run_worker(
                                     }
                                     None => call.await,
                                 };
-                                let _ = response.send(result);
+                                let _ = response.send((result, leases));
                             });
                         }
                         Some(RuntimeCommand::ReadResource { binding, uri, cancellation, response }) => {

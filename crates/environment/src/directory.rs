@@ -47,7 +47,7 @@ impl LocalFileDriver {
 pub struct Directory {
     handle: Arc<cap_std::fs::Dir>,
     object: [u64; 2],
-    writes: Arc<std::sync::Mutex<()>>,
+    writes: Arc<async_lock::Mutex<bool>>,
     active: Arc<std::sync::atomic::AtomicBool>,
     env: EnvironmentId,
     requested: AbsolutePathBuf,
@@ -161,8 +161,11 @@ impl Directory {
     }
 
     /// Serializes conditional writes for every handle referring to this physical root.
-    pub fn lock_writes(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, ()>> {
-        self.writes.lock()
+    pub fn lock_writes(&self) -> std::sync::LockResult<DirectoryWriteGuard> {
+        DirectoryWriteGuard::acquire(self.writes.lock_arc_blocking())
+    }
+    pub async fn lock_writes_async(&self) -> std::sync::LockResult<DirectoryWriteGuard> {
+        DirectoryWriteGuard::acquire(self.writes.lock_arc().await)
     }
 
     /// Resolves an existing relative path after following symlinks and proving containment.
@@ -310,8 +313,8 @@ fn object_identity(handle: &cap_std::fs::Dir) -> std::io::Result<[u64; 2]> {
     Ok([information.volume_serial_number(), information.file_index()])
 }
 
-fn directory_write_lock(object: [u64; 2]) -> Arc<std::sync::Mutex<()>> {
-    type Locks = std::collections::BTreeMap<[u64; 2], std::sync::Weak<std::sync::Mutex<()>>>;
+fn directory_write_lock(object: [u64; 2]) -> Arc<async_lock::Mutex<bool>> {
+    type Locks = std::collections::BTreeMap<[u64; 2], std::sync::Weak<async_lock::Mutex<bool>>>;
     static LOCKS: std::sync::OnceLock<std::sync::Mutex<Locks>> = std::sync::OnceLock::new();
     let mut locks = LOCKS
         .get_or_init(Default::default)
@@ -321,7 +324,27 @@ fn directory_write_lock(object: [u64; 2]) -> Arc<std::sync::Mutex<()>> {
     if let Some(lock) = locks.get(&object).and_then(std::sync::Weak::upgrade) {
         return lock;
     }
-    let lock = Arc::new(std::sync::Mutex::new(()));
+    let lock = Arc::new(async_lock::Mutex::new(false));
     locks.insert(object, Arc::downgrade(&lock));
     lock
+}
+
+/// Preserve poisoning across synchronous and asynchronous directory mutations.
+#[derive(Debug)]
+pub struct DirectoryWriteGuard(async_lock::MutexGuardArc<bool>);
+impl DirectoryWriteGuard {
+    fn acquire(guard: async_lock::MutexGuardArc<bool>) -> std::sync::LockResult<Self> {
+        if *guard {
+            Err(std::sync::PoisonError::new(Self(guard)))
+        } else {
+            Ok(Self(guard))
+        }
+    }
+}
+impl Drop for DirectoryWriteGuard {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            *self.0 = true;
+        }
+    }
 }

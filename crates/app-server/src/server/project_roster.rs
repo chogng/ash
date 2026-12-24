@@ -32,14 +32,14 @@ impl Roster {
         CommandId::new(self.id("team-link")).expect("valid roster command ID")
     }
 
-    pub(super) fn ensure(
+    pub(super) async fn ensure(
         &self,
         teams: &TeamCoordinator,
         name: String,
         responsibility: String,
     ) -> Result<TeamId, RpcError> {
         let team_id = TeamId::new(self.id("team")).expect("valid roster Team ID");
-        match teams.read(&team_id) {
+        match teams.read(&team_id).await {
             Ok(_) => {}
             Err(TeamError::NotFound(_)) => {
                 let ash = self.ash_member(responsibility);
@@ -56,6 +56,7 @@ impl Roster {
                             members: vec![ash],
                         },
                     })
+                    .await
                     .map_err(team_error)?;
             }
             Err(error) => return Err(team_error(error)),
@@ -63,7 +64,7 @@ impl Roster {
         Ok(team_id)
     }
 
-    pub(super) fn remove_member(
+    pub(super) async fn remove_member(
         &self,
         teams: &TeamCoordinator,
         team_id: &TeamId,
@@ -72,7 +73,7 @@ impl Roster {
         command_id: CommandId,
         responsibility: String,
     ) -> Result<(), RpcError> {
-        let team = teams.read(team_id).map_err(team_error)?;
+        let team = teams.read(team_id).await.map_err(team_error)?;
         if team.revision != expected_revision {
             return Err(team_error(TeamError::RevisionConflict));
         }
@@ -83,16 +84,17 @@ impl Roster {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
         self.remove_members(teams, team, vec![member_id], command_id, responsibility)
+            .await
     }
 
-    pub(super) fn remove_user_definition(
+    pub(super) async fn remove_user_definition(
         &self,
         teams: &TeamCoordinator,
         team_id: &TeamId,
         name: &str,
         responsibility: &str,
     ) -> Result<(), RpcError> {
-        let team = match teams.read(team_id) {
+        let team = match teams.read(team_id).await {
             Ok(team) => team,
             Err(TeamError::NotFound(_)) => return Ok(()),
             Err(error) => return Err(team_error(error)),
@@ -113,9 +115,10 @@ impl Roster {
         let command_id = CommandId::new(format!("{}:{}", self.id("bot-delete"), team.revision))
             .expect("valid roster command ID");
         self.remove_members(teams, team, members, command_id, responsibility.to_owned())
+            .await
     }
 
-    fn remove_members(
+    async fn remove_members(
         &self,
         teams: &TeamCoordinator,
         team: Team,
@@ -140,6 +143,7 @@ impl Roster {
                     fallback,
                 },
             })
+            .await
             .map_err(team_error)?;
         Ok(())
     }

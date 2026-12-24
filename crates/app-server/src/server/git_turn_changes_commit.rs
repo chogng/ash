@@ -17,19 +17,20 @@ pub(super) fn spawn_commit_job(
         .name("ash-turn-commit".into())
         .spawn(move || {
             let outcome = (|| {
-                let commit = store
-                    .load_commit(&commit_id)
-                    .map_err(|error| error.to_string())?;
-                let target = binding
-                    .repositories()
-                    .iter()
-                    .find(|repository| repository.repository_id() == commit.repository_id)
-                    .ok_or("Thread binding omitted commit repository")?;
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|error| error.to_string())?;
+                // The repository lease includes a thread-bound OS lock. Keep its
+                // guard on this worker while the host drives Git I/O.
+                let runtime =
+                    super::request_dispatch::runtime().map_err(|error| error.to_string())?;
                 runtime.block_on(async {
+                    let commit = store
+                        .load_commit(&commit_id)
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    let target = binding
+                        .repositories()
+                        .iter()
+                        .find(|repository| repository.repository_id() == commit.repository_id)
+                        .ok_or("Thread binding omitted commit repository")?;
                     let git = ash_git::GitClient::system();
                     let repository = git
                         .open_repository(target.source_repository_root())

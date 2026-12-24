@@ -17,7 +17,7 @@ fn directory_picker_lists_names_outside_the_current_workspace() {
     assert_eq!(listing.directories[0].name, "project");
 }
 
-fn workspace_control_fixture() -> (
+async fn workspace_control_fixture() -> (
     tempfile::TempDir,
     Arc<ProfileAppServerRegistry>,
     ConnectionOptions,
@@ -40,7 +40,7 @@ fn workspace_control_fixture() -> (
     let registry =
         Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
     let server = registry.open_web_workspace(&options).unwrap();
-    let id = server.browser_workspace_id(&root).unwrap();
+    let id = server.browser_workspace_id(&root).await.unwrap();
     let session = Mutex::new(WebWorkspaceSession {
         current: WebWorkspaceState {
             id: id.clone(),
@@ -64,19 +64,22 @@ fn update_body(root: &Path, second: &Path, transaction: &str) -> String {
     serde_json::json!({ "operation": "apply", "transaction": transaction, "configuration": url::Url::from_file_path(root.join("team.ash-workspace")).unwrap(), "folders": [{ "path": root, "name": "First" }, { "path": second, "name": "Second" }], "approved": true }).to_string()
 }
 
-#[test]
-fn browser_workspace_control_requires_host_approval_and_rolls_back_without_touching_desktop() {
-    let (temporary, registry, options, server, session) = workspace_control_fixture();
+#[tokio::test]
+async fn browser_workspace_control_requires_host_approval_and_rolls_back_without_touching_desktop()
+{
+    let (temporary, registry, options, server, session) = workspace_control_fixture().await;
     let root = options.dir_root().unwrap();
     let second = dunce::canonicalize(temporary.path().join("second")).unwrap();
     let cached = registry.server_for(options.clone()).unwrap();
-    cached.browser_workspace_id(root).unwrap();
-    assert!(cached.resolve_file_path(root).is_ok());
+    cached.browser_workspace_id(root).await.unwrap();
+    assert!(cached.resolve_file_path(root).await.is_ok());
     assert!(!Arc::ptr_eq(&cached, &server));
-    let active = Mutex::new(true);
+    let active = tokio::sync::Mutex::new(true);
     let transaction = "11111111-1111-4111-8111-111111111111";
     let body = update_body(root, &second, transaction);
-    let denied = update_workspace_state(&server, &session, &active, &body, |_| false).unwrap_err();
+    let denied = update_workspace_state(&server, &session, &active, &body, async |_| false)
+        .await
+        .unwrap_err();
     assert_eq!(denied.kind(), io::ErrorKind::PermissionDenied);
     assert!(
         !server.web_workspace_authorizes_directory(
@@ -85,18 +88,27 @@ fn browser_workspace_control_requires_host_approval_and_rolls_back_without_touch
     );
     let mut approvals = Vec::new();
     let next: WebWorkspaceState = serde_json::from_str(
-        &update_workspace_state(&server, &session, &active, &body, |path| {
+        &update_workspace_state(&server, &session, &active, &body, async |path| {
             approvals.push(path.to_path_buf());
             true
         })
+        .await
         .unwrap(),
     )
     .unwrap();
     assert_eq!(approvals, [second.clone()]);
     assert_eq!(next.folders.len(), 2);
     assert_eq!(session.lock().unwrap().current.folders.len(), 1);
-    assert!(cached.resolve_file_path(&second.join("file.txt")).is_err());
-    let retained = server.resolve_file_path(&second.join("file.txt")).unwrap();
+    assert!(
+        cached
+            .resolve_file_path(&second.join("file.txt"))
+            .await
+            .is_err()
+    );
+    let retained = server
+        .resolve_file_path(&second.join("file.txt"))
+        .await
+        .unwrap();
     let ash_app_server_protocol::protocol::fs::FsDirectoryTarget::Environment { dir_id } =
         retained.target
     else {
@@ -105,7 +117,8 @@ fn browser_workspace_control_requires_host_approval_and_rolls_back_without_touch
     // A different transaction cannot replace unacknowledged authorization.
     let competing = update_body(root, &second, "22222222-2222-4222-8222-222222222222");
     assert_eq!(
-        update_workspace_state(&server, &session, &active, &competing, |_| true)
+        update_workspace_state(&server, &session, &active, &competing, async |_| true)
+            .await
             .unwrap_err()
             .kind(),
         io::ErrorKind::WouldBlock
@@ -113,60 +126,68 @@ fn browser_workspace_control_requires_host_approval_and_rolls_back_without_touch
     let rollback =
         serde_json::json!({ "operation": "finish", "transaction": transaction, "accepted": false })
             .to_string();
-    update_workspace_state(&server, &session, &active, &rollback, |_| {
+    update_workspace_state(&server, &session, &active, &rollback, async |_| {
         panic!("rollback does not prompt")
     })
+    .await
     .unwrap();
-    assert!(server.resolve_file_path(&second.join("file.txt")).is_err());
+    assert!(
+        server
+            .resolve_file_path(&second.join("file.txt"))
+            .await
+            .is_err()
+    );
     assert!(!dir_id.is_empty());
     assert_eq!(session.lock().unwrap().current.folders.len(), 1);
-    assert!(cached.resolve_file_path(root).is_ok());
-    update_workspace_state(&server, &session, &active, &rollback, |_| unreachable!()).unwrap();
+    assert!(cached.resolve_file_path(root).await.is_ok());
+    update_workspace_state(
+        &server,
+        &session,
+        &active,
+        &rollback,
+        async |_| unreachable!(),
+    )
+    .await
+    .unwrap();
     let opposite =
         serde_json::json!({ "operation": "finish", "transaction": transaction, "accepted": true })
             .to_string();
     assert_eq!(
-        update_workspace_state(&server, &session, &active, &opposite, |_| unreachable!())
-            .unwrap_err()
-            .kind(),
+        update_workspace_state(
+            &server,
+            &session,
+            &active,
+            &opposite,
+            async |_| unreachable!()
+        )
+        .await
+        .unwrap_err()
+        .kind(),
         io::ErrorKind::WouldBlock
     );
     server.close_web_workspace();
 }
 
-#[test]
-fn browser_workspace_close_during_host_approval_rejects_the_late_result() {
-    let (temporary, _registry, options, server, session) = workspace_control_fixture();
+#[tokio::test]
+async fn browser_workspace_close_during_host_approval_rejects_the_late_result() {
+    let (temporary, _registry, options, server, session) = workspace_control_fixture().await;
     let body = update_body(
         options.dir_root().unwrap(),
         &temporary.path().join("second"),
         "33333333-3333-4333-8333-333333333333",
     );
-    let active = Arc::new(Mutex::new(true));
-    let (entered, waiting) = std::sync::mpsc::channel();
-    let (release, resume) = std::sync::mpsc::channel();
-    let worker_server = Arc::clone(&server);
-    let worker_active = Arc::clone(&active);
-    let result = std::thread::spawn(move || {
-        update_workspace_state(&worker_server, &session, &worker_active, &body, |_| {
-            entered.send(()).unwrap();
-            resume.recv().unwrap();
-            true
-        })
-    });
-    waiting
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .unwrap();
-    *active.lock().unwrap() = false;
-    server.close_web_workspace();
-    release.send(()).unwrap();
-    assert_eq!(
-        result.join().unwrap().unwrap_err().kind(),
-        io::ErrorKind::Interrupted
-    );
+    let active = Arc::new(tokio::sync::Mutex::new(true));
+    let result = update_workspace_state(&server, &session, &active, &body, async |_| {
+        *active.lock().await = false;
+        server.close_web_workspace();
+        true
+    })
+    .await;
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
     assert!(
         server
             .resolve_file_path(&temporary.path().join("second/file.txt"))
+            .await
             .is_err()
     );
 }
@@ -185,17 +206,28 @@ fn workspace_rpc(server: &AppServer, method: &str, params: serde_json::Value) ->
     result
 }
 
-#[test]
-fn native_web_approval_grants_session_file_writes_without_persisting_trust() {
-    let (temporary, registry, options, server, session) = workspace_control_fixture();
+#[tokio::test]
+async fn native_web_approval_grants_session_file_writes_without_persisting_trust() {
+    let (temporary, registry, options, server, session) = workspace_control_fixture().await;
     let second = dunce::canonicalize(temporary.path().join("second")).unwrap();
     let body = update_body(
         options.dir_root().unwrap(),
         &second,
         "44444444-4444-4444-8444-444444444444",
     );
-    update_workspace_state(&server, &session, &Mutex::new(true), &body, |_| true).unwrap();
-    let route = server.resolve_file_path(&second.join("saved.txt")).unwrap();
+    update_workspace_state(
+        &server,
+        &session,
+        &tokio::sync::Mutex::new(true),
+        &body,
+        async |_| true,
+    )
+    .await
+    .unwrap();
+    let route = server
+        .resolve_file_path(&second.join("saved.txt"))
+        .await
+        .unwrap();
     let ash_app_server_protocol::protocol::fs::FsDirectoryTarget::Environment { dir_id } =
         route.target
     else {
@@ -248,9 +280,9 @@ fn native_web_approval_grants_session_file_writes_without_persisting_trust() {
     );
 }
 
-#[test]
-fn native_web_open_installs_only_the_approved_proof_before_startup() {
-    let (temporary, registry, options, server, _session) = workspace_control_fixture();
+#[tokio::test]
+async fn native_web_open_installs_only_the_approved_proof_before_startup() {
+    let (temporary, registry, options, server, _session) = workspace_control_fixture().await;
     let second = dunce::canonicalize(temporary.path().join("second")).unwrap();
     let directory = ash_file_access::Dir::open_local(&second).unwrap();
     let grant = server.approve_web_directory(directory).unwrap();
@@ -270,7 +302,7 @@ fn native_web_open_installs_only_the_approved_proof_before_startup() {
     let opened = registry
         .open_native_web_workspace(&selected, grant, revision)
         .unwrap();
-    let id = opened.browser_workspace_id(&second).unwrap();
+    let id = opened.browser_workspace_id(&second).await.unwrap();
     let permissions = workspace_rpc(&opened, "env/dir/read", serde_json::json!({"dirId":id}));
     assert!(
         permissions["result"]["permissions"]

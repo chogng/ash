@@ -44,7 +44,7 @@ impl AppServer {
 }
 
 impl ThreadRecaps {
-    pub(super) fn manual(&self, thread_id: &ThreadId) -> Result<String, CoreError> {
+    pub(super) async fn manual(&self, thread_id: &ThreadId) -> Result<String, CoreError> {
         let source = CancellationSource::new();
         let timeout = super::request_dispatch::runtime()
             .map_err(|error| CoreError::Execution(error.to_string()))?
@@ -55,7 +55,7 @@ impl ThreadRecaps {
                     source.cancel_with(ash_async_utils::CancellationReason::DeadlineExceeded);
                 }
             });
-        let result = self.generate(thread_id, false, &source.token());
+        let result = self.generate(thread_id, false, &source.token()).await;
         timeout.abort();
         result?.ok_or_else(|| {
             CoreError::InvalidInput(
@@ -65,7 +65,7 @@ impl ThreadRecaps {
         })
     }
 
-    fn generate(
+    async fn generate(
         &self,
         thread_id: &ThreadId,
         automatic: bool,
@@ -81,22 +81,24 @@ impl ThreadRecaps {
         if (automatic && !config.values.thread_recap_enabled) || cancellation.is_cancelled() {
             return Ok(None);
         }
-        let mut in_flight = updates
-            .recap_presence
-            .in_flight
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !in_flight.insert(thread_id.clone()) {
-            return Err(CoreError::InvalidInput(
-                "A recap is already being generated.".into(),
-            ));
+        {
+            let mut in_flight = updates
+                .recap_presence
+                .in_flight
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if !in_flight.insert(thread_id.clone()) {
+                return Err(CoreError::InvalidInput(
+                    "A recap is already being generated.".into(),
+                ));
+            }
         }
-        drop(in_flight);
         let _release = InFlight {
             threads: &updates.recap_presence.in_flight,
             thread_id,
         };
-        let Some(request) = ThreadRecapRequest::prepare(&self.threads, thread_id, automatic)?
+        let Some(request) =
+            ThreadRecapRequest::prepare(&self.threads, thread_id, automatic).await?
         else {
             return Ok(None);
         };
@@ -108,7 +110,10 @@ impl ThreadRecaps {
         ) else {
             return Ok(None);
         };
-        if let Some(update) = request.generate(&self.threads, &selected, cancellation)? {
+        if let Some(update) = request
+            .generate(&self.threads, &selected, cancellation)
+            .await?
+        {
             let ThreadUpdate::Committed {
                 event: ThreadEvent::ThreadRecapUpdated { text, .. },
             } = &update.update
@@ -267,9 +272,9 @@ impl RecapPresence {
             {
                 let work_thread = thread.clone();
                 let work_token = token.clone();
-                let mut task = tokio::task::spawn_blocking(move || {
+                let mut task = tokio::spawn(async move {
                     let _slot = slot;
-                    if let Err(error) = worker.generate(&work_thread, true, &work_token) {
+                    if let Err(error) = worker.generate(&work_thread, true, &work_token).await {
                         log::debug!("automatic conversation recap failed: {error}");
                     }
                 });

@@ -11,6 +11,7 @@ name = "ash_apply_patch"
 path = "src/lib.rs"
 
 [dependencies]
+blocking = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 ash-file-access = { workspace = true }
@@ -18,7 +19,7 @@ ash-file-system = { workspace = true }
 ash-tools = { workspace = true }
 
 [dev-dependencies]
-ash-async-utils = { workspace = true }
+ash-async-utils = { workspace = true, features = ["wait"] }
 ash-protocol = { workspace = true }
 
 [build-dependencies]

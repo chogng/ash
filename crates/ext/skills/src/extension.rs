@@ -77,21 +77,22 @@ impl SkillActivationContributor for SkillRuntime {
 }
 
 impl TurnInputContributor for SkillRuntime {
-    fn contribute(
-        &self,
-        input: TurnInputContext<'_>,
-    ) -> Result<Vec<PromptFragment>, ExtensionError> {
-        let snapshot = input
-            .session_id()
-            .map_or_else(
-                || self.list(crate::SkillCatalogReload::Cached),
-                |session_id| self.list_context_for_session(session_id),
-            )
-            .map_err(ExtensionError::new)?;
-        let mut fragments = catalog_prompt(snapshot.as_ref())
-            .into_iter()
-            .collect::<Vec<_>>();
-        let activated = input
+    fn contribute<'a>(
+        &'a self,
+        input: TurnInputContext<'a>,
+    ) -> ash_extension_api::TurnInputFuture<'a> {
+        Box::pin(async move {
+            let snapshot = input
+                .session_id()
+                .map_or_else(
+                    || self.list(crate::SkillCatalogReload::Cached),
+                    |session_id| self.list_context_for_session(session_id),
+                )
+                .map_err(ExtensionError::new)?;
+            let mut fragments = catalog_prompt(snapshot.as_ref())
+                .into_iter()
+                .collect::<Vec<_>>();
+            let activated = input
             .activated_skills()
             .iter()
             .map(|frozen| {
@@ -121,8 +122,9 @@ impl TurnInputContributor for SkillRuntime {
                 ))
             })
             .collect::<Result<Vec<_>, ExtensionError>>()?;
-        fragments.extend(activated);
-        Ok(fragments)
+            fragments.extend(activated);
+            Ok(fragments)
+        })
     }
 }
 

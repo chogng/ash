@@ -88,6 +88,7 @@ impl ToolExecutor for WebSearchTool {
             match self
                 .backend
                 .search(&request, invocation.context().cancellation())
+                .await
             {
                 Ok(response) => {
                     let item = extension_items::ExtensionItem {

@@ -156,11 +156,11 @@ impl Fixture {
         }
     }
     fn request(&self, request: GitHubRequest) -> github::Result<GitHubResponse> {
-        self.provider.call(
+        futures::executor::block_on(self.provider.call(
             Some(self.credentials.authorization().unwrap()),
             request,
             &CancellationSource::new().token(),
-        )
+        ))
     }
     fn set_enabled(&self, enabled: bool, revision: u64) {
         self.policy
@@ -268,17 +268,17 @@ fn managed_settings_history_is_shared_by_consumers_of_the_real_extension_process
     let other = f
         .runtime
         .provider(Some(f.credentials.clone()), f.http.clone());
-    let request = |provider: &dyn GitHubProvider, mode| match provider
-        .call(
+    let request =
+        |provider: &dyn GitHubProvider, mode| match futures::executor::block_on(provider.call(
             Some(grant.clone()),
             GitHubRequest::ManagedSettings { mode },
             &source.token(),
-        )
+        ))
         .unwrap()
-    {
-        GitHubResponse::ManagedSettings(snapshot) => snapshot,
-        _ => panic!("unexpected managed settings response"),
-    };
+        {
+            GitHubResponse::ManagedSettings(snapshot) => snapshot,
+            _ => panic!("unexpected managed settings response"),
+        };
     let ready = request(f.provider.as_ref(), ManagedSettingsReadMode::Automatic);
     assert_eq!(ready.settings, Some(serde_json::json!({"model":"managed"})));
     assert_eq!(
@@ -312,13 +312,13 @@ fn managed_settings_history_is_shared_by_consumers_of_the_real_extension_process
     );
     f.credentials.revoked.store(true, Ordering::Release);
     assert!(matches!(
-        f.provider.call(
+        futures::executor::block_on(f.provider.call(
             Some(grant),
             GitHubRequest::ManagedSettings {
                 mode: ManagedSettingsReadMode::Automatic,
             },
             &source.token()
-        ),
+        )),
         Err(Error::AuthenticationRequired)
     ));
     assert_eq!(f.http.requests.lock().unwrap().len(), 3);
@@ -330,11 +330,11 @@ fn cancelled_reads_join_the_original_host_http_attempt() {
     let source = CancellationSource::new();
     std::thread::scope(|scope| {
         let call = scope.spawn(|| {
-            f.provider.call(
+            futures::executor::block_on(f.provider.call(
                 Some(f.credentials.authorization().unwrap()),
                 read(),
                 &source.token(),
-            )
+            ))
         });
         f.wait_for_http();
         source.cancel();
@@ -404,11 +404,12 @@ fn public_labels_page_through_the_executable_without_credentials() {
     let list = || GitHubRequest::IssueLabels {
         repository: repository(),
     };
-    let response = provider.call(None, list(), &source.token()).unwrap();
+    let response =
+        futures::executor::block_on(provider.call(None, list(), &source.token())).unwrap();
     assert!(matches!(response, GitHubResponse::IssueLabels(rows)
         if rows.len() == 101 && rows[100].name == "docs"));
     assert!(matches!(
-        provider.call(None, list(), &source.token()),
+        futures::executor::block_on(provider.call(None, list(), &source.token())),
         Err(Error::RateLimited)
     ));
     let mut enterprise = repository();
@@ -421,7 +422,7 @@ fn public_labels_page_through_the_executable_without_credentials() {
         },
     ] {
         assert!(matches!(
-            provider.call(None, request, &source.token()),
+            futures::executor::block_on(provider.call(None, request, &source.token())),
             Err(Error::AuthenticationRequired)
         ));
     }
@@ -464,19 +465,21 @@ fn public_issues_use_only_the_requested_repository_without_credentials() {
         labels: vec!["good first issue".into()],
         page: 2,
     };
-    let response = provider
-        .call(None, list(repository()), &source.token())
-        .unwrap();
+    let response =
+        futures::executor::block_on(provider.call(None, list(repository()), &source.token()))
+            .unwrap();
     assert!(matches!(response, GitHubResponse::Issues(page)
         if page.issues.len() == 1 && page.issues[0].number == 7));
     let single = GitHubRequest::IssueMetadata {
         repository: repository(),
         number: 7,
     };
-    assert!(matches!(provider.call(None, single, &source.token()),
-        Ok(GitHubResponse::IssueMetadata(metadata)) if metadata.node_id == "I7"));
+    assert!(
+        matches!(futures::executor::block_on(provider.call(None, single, &source.token())),
+        Ok(GitHubResponse::IssueMetadata(metadata)) if metadata.node_id == "I7")
+    );
     assert!(matches!(
-        provider.call(None, list(repository()), &source.token()),
+        futures::executor::block_on(provider.call(None, list(repository()), &source.token())),
         Err(Error::RateLimited)
     ));
     let mut enterprise = repository();
@@ -490,7 +493,7 @@ fn public_issues_use_only_the_requested_repository_without_credentials() {
         write(),
     ] {
         assert!(matches!(
-            provider.call(None, request, &source.token()),
+            futures::executor::block_on(provider.call(None, request, &source.token())),
             Err(Error::AuthenticationRequired)
         ));
     }
@@ -574,24 +577,23 @@ fn a_crashed_real_provider_recovers_without_replaying_an_in_flight_write() {
     let http = Arc::new(Http::default());
     let provider = runtime.provider(Some(credentials.clone()), http.clone());
     assert!(
-        provider
-            .call(
-                Some(credentials.authorization().unwrap()),
-                read(),
-                &CancellationSource::new().token()
-            )
-            .is_ok()
+        futures::executor::block_on(provider.call(
+            Some(credentials.authorization().unwrap()),
+            read(),
+            &CancellationSource::new().token()
+        ))
+        .is_ok()
     );
     let first_pid = std::fs::read_to_string(&pid_file).unwrap();
     http.entered.store(false, Ordering::Release);
     http.block.store(true, Ordering::Release);
     std::thread::scope(|scope| {
         let call = scope.spawn(|| {
-            provider.call(
+            futures::executor::block_on(provider.call(
                 Some(credentials.authorization().unwrap()),
                 write(),
                 &CancellationSource::new().token(),
-            )
+            ))
         });
         let until = Instant::now() + Duration::from_secs(5);
         while !http.entered.load(Ordering::Acquire) {
@@ -616,13 +618,12 @@ fn a_crashed_real_provider_recovers_without_replaying_an_in_flight_write() {
         ));
     });
     assert!(
-        provider
-            .call(
-                Some(credentials.authorization().unwrap()),
-                read(),
-                &CancellationSource::new().token()
-            )
-            .is_ok()
+        futures::executor::block_on(provider.call(
+            Some(credentials.authorization().unwrap()),
+            read(),
+            &CancellationSource::new().token()
+        ))
+        .is_ok()
     );
     assert_ne!(first_pid, std::fs::read_to_string(pid_file).unwrap());
     assert_eq!(
@@ -668,21 +669,20 @@ fn new_repository_operations_cross_the_real_provider_and_share_links_need_no_gra
     );
     f.credentials.revoked.store(true, Ordering::Release);
     let anonymous = f.runtime.provider(None, f.http.clone());
-    let response = anonymous
-        .call(
-            None,
-            GitHubRequest::ShareLink(ShareLink {
-                repository: repository(),
-                reference: ShareReference::Commit("a".repeat(40)),
-                target: ShareTarget::GitHub,
-                path: Some("src/file.rs".into()),
-                path_kind: SharePathKind::File,
-                lines: None,
-                notebook_cell: None,
-            }),
-            &CancellationSource::new().token(),
-        )
-        .unwrap();
+    let response = futures::executor::block_on(anonymous.call(
+        None,
+        GitHubRequest::ShareLink(ShareLink {
+            repository: repository(),
+            reference: ShareReference::Commit("a".repeat(40)),
+            target: ShareTarget::GitHub,
+            path: Some("src/file.rs".into()),
+            path_kind: SharePathKind::File,
+            lines: None,
+            notebook_cell: None,
+        }),
+        &CancellationSource::new().token(),
+    ))
+    .unwrap();
     assert!(
         matches!(response,GitHubResponse::ShareLink(url) if url==format!("https://github.com/team/repo/blob/{}/src/file.rs","a".repeat(40)))
     );
@@ -701,7 +701,7 @@ fn public_sync_binds_the_incremental_url_and_tracked_issue_to_the_invocation() {
         .unwrap()
         .extend([(304, serde_json::json!(null)), (404, serde_json::json!({}))]);
     let sync = |query| {
-        provider.call(
+        futures::executor::block_on(provider.call(
             None,
             GitHubRequest::SyncIssues {
                 repository: repository(),
@@ -709,7 +709,7 @@ fn public_sync_binds_the_incremental_url_and_tracked_issue_to_the_invocation() {
                 page: 1,
             },
             &source.token(),
-        )
+        ))
     };
     let delta = sync(github::IssueSyncQuery::Changes {
         since_ms: 1_767_225_600_000,

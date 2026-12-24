@@ -83,27 +83,29 @@ pub fn install(
     builder.turn_input_contributor("git-attribution", Arc::new(GitAttributionExtension(source)));
 }
 impl TurnInputContributor for GitAttributionExtension {
-    fn contribute(
-        &self,
-        context: TurnInputContext<'_>,
-    ) -> Result<Vec<PromptFragment>, ExtensionError> {
-        let policy = self.0.policy(&context)?;
-        policy.validate()?;
-        let GitAttributionPolicy::Enabled {
-            co_author,
-            pull_request_notice,
-        } = policy
-        else {
-            return Ok(Vec::new());
-        };
-        Ok(vec![PromptFragment::new(
-            PromptFragmentSource::new("git-attribution", "authorship", "v1"),
-            PromptFragmentLayer::Product,
-            PromptFragmentRetention::Required,
-            format!(
-                "When the user authorizes creating a Git commit, include the exact trailer: Co-authored-by: {co_author}\nWhen the user authorizes creating a pull request, include this notice in its description: {pull_request_notice}\nThis policy does not authorize creating commits, pushing, or opening pull requests."
-            ),
-        )])
+    fn contribute<'a>(
+        &'a self,
+        context: TurnInputContext<'a>,
+    ) -> extension_api::TurnInputFuture<'a> {
+        Box::pin(async move {
+            let policy = self.0.policy(&context)?;
+            policy.validate()?;
+            let GitAttributionPolicy::Enabled {
+                co_author,
+                pull_request_notice,
+            } = policy
+            else {
+                return Ok(Vec::new());
+            };
+            Ok(vec![PromptFragment::new(
+                PromptFragmentSource::new("git-attribution", "authorship", "v1"),
+                PromptFragmentLayer::Product,
+                PromptFragmentRetention::Required,
+                format!(
+                    "When the user authorizes creating a Git commit, include the exact trailer: Co-authored-by: {co_author}\nWhen the user authorizes creating a pull request, include this notice in its description: {pull_request_notice}\nThis policy does not authorize creating commits, pushing, or opening pull requests."
+                ),
+            )])
+        })
     }
 }
 

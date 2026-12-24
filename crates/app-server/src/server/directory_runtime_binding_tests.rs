@@ -48,7 +48,7 @@ impl ModelService for BindingModel {
     }
 }
 
-fn run_directory_binding(kind: DirectoryKind, creation: CreationRuntime) {
+async fn run_directory_binding(kind: DirectoryKind, creation: CreationRuntime) {
     let profile = tempfile::Builder::new()
         .prefix("ash-a-binding-repro-profile-")
         .tempdir()
@@ -191,6 +191,7 @@ fn run_directory_binding(kind: DirectoryKind, creation: CreationRuntime) {
             executing
                 .threads()
                 .read_thread(&thread_id)
+                .await
                 .unwrap()
                 .turns
                 .is_empty()
@@ -225,7 +226,7 @@ fn run_directory_binding(kind: DirectoryKind, creation: CreationRuntime) {
     assert!(started.get("result").is_some(), "{started}");
     let deadline = Instant::now() + Duration::from_secs(10);
     let snapshot = loop {
-        let snapshot = executing.threads().read_thread(&thread_id).unwrap();
+        let snapshot = executing.threads().read_thread(&thread_id).await.unwrap();
         if snapshot.turns.last().is_some_and(|turn| {
             matches!(
                 turn.status,
@@ -278,29 +279,29 @@ fn run_directory_binding(kind: DirectoryKind, creation: CreationRuntime) {
     creator.close_connection(seed);
 }
 
-#[test]
-fn shared_profile_directory_binding_same_runtime_git() {
-    run_directory_binding(DirectoryKind::Git, CreationRuntime::Executing);
+#[tokio::test]
+async fn shared_profile_directory_binding_same_runtime_git() {
+    run_directory_binding(DirectoryKind::Git, CreationRuntime::Executing).await;
 }
 
-#[test]
-fn shared_profile_directory_binding_cross_runtime_git() {
-    run_directory_binding(DirectoryKind::Git, CreationRuntime::TrustedNode);
+#[tokio::test]
+async fn shared_profile_directory_binding_cross_runtime_git() {
+    run_directory_binding(DirectoryKind::Git, CreationRuntime::TrustedNode).await;
 }
 
-#[test]
-fn shared_profile_directory_binding_same_runtime_plain() {
-    run_directory_binding(DirectoryKind::Plain, CreationRuntime::Executing);
+#[tokio::test]
+async fn shared_profile_directory_binding_same_runtime_plain() {
+    run_directory_binding(DirectoryKind::Plain, CreationRuntime::Executing).await;
 }
 
-#[test]
-fn shared_profile_directory_binding_cross_runtime_plain() {
-    run_directory_binding(DirectoryKind::Plain, CreationRuntime::TrustedNode);
+#[tokio::test]
+async fn shared_profile_directory_binding_cross_runtime_plain() {
+    run_directory_binding(DirectoryKind::Plain, CreationRuntime::TrustedNode).await;
 }
 
-#[test]
-fn shared_profile_directory_binding_rejects_foreign_scope() {
+#[tokio::test]
+async fn shared_profile_directory_binding_rejects_foreign_scope() {
     for kind in [DirectoryKind::Git, DirectoryKind::Plain] {
-        run_directory_binding(kind, CreationRuntime::ForeignDirectory);
+        run_directory_binding(kind, CreationRuntime::ForeignDirectory).await;
     }
 }

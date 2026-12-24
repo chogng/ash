@@ -56,46 +56,77 @@ impl InputTokenCountEndpoint {
         client: &dyn OperationClient,
         cancellation: &CancellationToken,
     ) -> Result<InputTokenCount, ApiError> {
+        ash_async_utils::block_on(self.count_with_client_and_cancellation_async(
+            target,
+            model,
+            request,
+            client,
+            cancellation,
+        ))
+    }
+    pub async fn count_with_client_and_cancellation_async(
+        self,
+        target: &ResolvedApiTarget,
+        model: &str,
+        request: &ModelRequest,
+        client: &dyn OperationClient,
+        cancellation: &CancellationToken,
+    ) -> Result<InputTokenCount, ApiError> {
         target.require_purpose(ash_client::RequestPurpose::InputTokenCount)?;
         validate_request(model, request)?;
         match self {
-            Self::OpenAiResponses => endpoint::responses::count_input_tokens(
-                ApiEndpoint::OpenAiResponses,
-                target,
-                model,
-                request,
-                client,
-                cancellation,
-            ),
-            Self::AnthropicMessages => endpoint::anthropic::count_input_tokens(
-                ApiEndpoint::AnthropicMessages,
-                target,
-                model,
-                request,
-                client,
-                cancellation,
-            ),
-            Self::GoogleGenerateContent => requests::google_count_tokens::count_input_tokens(
-                target,
-                model,
-                request,
-                client,
-                cancellation,
-            ),
-            Self::KimiChatCompletions => requests::kimi_estimate_tokens::count_input_tokens(
-                target,
-                model,
-                request,
-                client,
-                cancellation,
-            ),
-            Self::ZaiChatCompletions => requests::zai_tokenizer::count_input_tokens(
-                target,
-                model,
-                request,
-                client,
-                cancellation,
-            ),
+            Self::OpenAiResponses => {
+                endpoint::responses::count_input_tokens(
+                    ApiEndpoint::OpenAiResponses,
+                    target,
+                    model,
+                    request,
+                    client,
+                    cancellation,
+                )
+                .await
+            }
+            Self::AnthropicMessages => {
+                endpoint::anthropic::count_input_tokens(
+                    ApiEndpoint::AnthropicMessages,
+                    target,
+                    model,
+                    request,
+                    client,
+                    cancellation,
+                )
+                .await
+            }
+            Self::GoogleGenerateContent => {
+                requests::google_count_tokens::count_input_tokens(
+                    target,
+                    model,
+                    request,
+                    client,
+                    cancellation,
+                )
+                .await
+            }
+            Self::KimiChatCompletions => {
+                requests::kimi_estimate_tokens::count_input_tokens(
+                    target,
+                    model,
+                    request,
+                    client,
+                    cancellation,
+                )
+                .await
+            }
+            Self::ZaiChatCompletions => {
+                requests::zai_tokenizer::count_input_tokens(
+                    target,
+                    model,
+                    request,
+                    client,
+                    cancellation,
+                )
+                .await
+            }
         }
     }
 }

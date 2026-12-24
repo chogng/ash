@@ -31,7 +31,7 @@ pub(crate) fn now_ms() -> Result<u64, CoreError> {
 }
 
 /// Groups invocations by completion time in half-open client calendar days.
-pub(crate) fn daily_model_usage(
+pub(crate) async fn daily_model_usage(
     store: &dyn UsageStore,
     boundaries: &[u64],
     access: Option<SessionAccess>,
@@ -52,6 +52,7 @@ pub(crate) fn daily_model_usage(
                 Ok(())
             },
         )
+        .await
         .map_err(|error| CoreError::Journal(error.to_string()))?;
     Ok(days
         .into_iter()
@@ -88,7 +89,7 @@ fn validate_days(boundaries: &[u64]) -> Result<(), CoreError> {
 }
 
 /// Group calls by the original opaque label. Do not reconstruct costs from current prices.
-pub(crate) fn session_usage(
+pub(crate) async fn session_usage(
     store: &dyn UsageStore,
     boundaries: &[u64],
     access: Option<SessionAccess>,
@@ -118,6 +119,7 @@ pub(crate) fn session_usage(
                 Ok(())
             },
         )
+        .await
         .map_err(|error| CoreError::Journal(error.to_string()))?;
     let mut rows = sessions.into_values().collect::<Vec<_>>();
     rows.sort_by_key(|row| {

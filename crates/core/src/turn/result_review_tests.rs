@@ -22,8 +22,12 @@ fn review() -> ToolResultReview {
     }
 }
 
-fn resolve_review(fixture: &Fixture, decision: ToolResultReviewDecision) {
-    let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+async fn resolve_review(fixture: &Fixture, decision: ToolResultReviewDecision) {
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
     let pending = snapshot
         .turns
         .last()
@@ -45,11 +49,12 @@ fn resolve_review(fixture: &Fixture, decision: ToolResultReviewDecision) {
                 },
             },
         )
+        .await
         .unwrap();
 }
 
-#[test]
-fn result_review_withholds_until_exact_reply_without_reexecuting_or_undoing() {
+#[tokio::test]
+async fn result_review_withholds_until_exact_reply_without_reexecuting_or_undoing() {
     for (decision, is_error) in [
         (ToolResultReviewDecision::Share, false),
         (ToolResultReviewDecision::Skip, false),
@@ -66,22 +71,24 @@ fn result_review_withholds_until_exact_reply_without_reexecuting_or_undoing() {
             ])),
             ..Default::default()
         });
-        let mut fixture = fixture_with(tool, Arc::new(ExecAllowPolicy::new()));
+        let mut fixture = fixture_with(tool, Arc::new(ExecAllowPolicy::new())).await;
         let (sender, updates) = std::sync::mpsc::channel();
         fixture.scheduler = fixture
             .scheduler
             .with_thread_updates(Arc::new(ResultUpdates(sender)));
         std::thread::scope(|scope| {
             let running = scope.spawn(|| {
-                fixture.scheduler.run_pending(
+                ash_async_utils::block_on(fixture.scheduler.run_pending(
                     &fixture.thread_id,
                     &fixture.turn_id,
                     &CancellationSource::new().token(),
-                )
+                ))
             });
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
             loop {
-                let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+                let snapshot =
+                    ash_async_utils::block_on(fixture.threads.read_thread(&fixture.thread_id))
+                        .unwrap();
                 if snapshot.turns.last().unwrap().pending_interaction.is_some() {
                     assert!(
                         !snapshot
@@ -96,13 +103,17 @@ fn result_review_withholds_until_exact_reply_without_reexecuting_or_undoing() {
                     .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
                     .unwrap();
             }
-            resolve_review(&fixture, decision);
+            ash_async_utils::block_on(resolve_review(&fixture, decision));
             assert_eq!(
                 running.join().unwrap().unwrap(),
                 ToolSchedulingProgress::Complete
             );
         });
-        let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+        let snapshot = fixture
+            .threads
+            .read_thread(&fixture.thread_id)
+            .await
+            .unwrap();
         let result = snapshot
             .items
             .iter()
@@ -136,8 +147,8 @@ fn result_review_withholds_until_exact_reply_without_reexecuting_or_undoing() {
     }
 }
 
-#[test]
-fn recovered_result_review_commits_retained_candidate_without_running_tool_again() {
+#[tokio::test]
+async fn recovered_result_review_commits_retained_candidate_without_running_tool_again() {
     for (decision, answered_before_restart) in [
         (ToolResultReviewDecision::Share, true),
         (ToolResultReviewDecision::Skip, true),
@@ -147,7 +158,8 @@ fn recovered_result_review_commits_retained_candidate_without_running_tool_again
         let mut fixture = fixture_with(
             Arc::new(ReviewTool::default()),
             Arc::new(ExecAllowPolicy::new()),
-        );
+        )
+        .await;
         fixture
             .threads
             .record_tool_execution_started(
@@ -161,6 +173,7 @@ fn recovered_result_review_commits_retained_candidate_without_running_tool_again
                     expected_review_sequence: None,
                 },
             )
+            .await
             .unwrap();
         fixture
             .threads
@@ -172,6 +185,7 @@ fn recovered_result_review_commits_retained_candidate_without_running_tool_again
                     item_id: fixture
                         .threads
                         .read_thread(&fixture.thread_id)
+                        .await
                         .unwrap()
                         .items
                         .iter()
@@ -189,15 +203,16 @@ fn recovered_result_review_commits_retained_candidate_without_running_tool_again
                     deadline: None,
                 },
             )
+            .await
             .unwrap();
         if answered_before_restart {
-            resolve_review(&fixture, decision);
+            resolve_review(&fixture, decision).await;
         }
         let recovered = Arc::new(ThreadController::with_store(fixture.store.clone()));
-        recovered.recover_thread(&fixture.thread_id).unwrap();
+        recovered.recover_thread(&fixture.thread_id).await.unwrap();
         if !answered_before_restart {
             fixture.threads = recovered.clone();
-            resolve_review(&fixture, decision);
+            resolve_review(&fixture, decision).await;
         }
         ToolScheduler::new(
             recovered.clone(),
@@ -209,11 +224,13 @@ fn recovered_result_review_commits_retained_candidate_without_running_tool_again
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
         assert!(fixture.tools.authorizations.lock().unwrap().is_empty());
         assert!(
             recovered
                 .read_thread(&fixture.thread_id)
+                .await
                 .unwrap()
                 .items
                 .iter()
@@ -222,13 +239,18 @@ fn recovered_result_review_commits_retained_candidate_without_running_tool_again
     }
 }
 
-#[test]
-fn result_review_rejects_unexecuted_and_completed_calls_and_oversized_evidence() {
+#[tokio::test]
+async fn result_review_rejects_unexecuted_and_completed_calls_and_oversized_evidence() {
     let fixture = fixture_with(
         Arc::new(ReviewTool::default()),
         Arc::new(ExecAllowPolicy::new()),
-    );
-    let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+    )
+    .await;
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
     let item_id = snapshot
         .items
         .iter()
@@ -253,6 +275,7 @@ fn result_review_rejects_unexecuted_and_completed_calls_and_oversized_evidence()
         fixture
             .threads
             .request_turn_interaction(&fixture.thread_id, &fixture.turn_id, request())
+            .await
             .is_err()
     );
     fixture
@@ -262,11 +285,13 @@ fn result_review_rejects_unexecuted_and_completed_calls_and_oversized_evidence()
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
     assert!(
         fixture
             .threads
             .request_turn_interaction(&fixture.thread_id, &fixture.turn_id, request())
+            .await
             .is_err()
     );
 
@@ -284,42 +309,41 @@ fn result_review_rejects_unexecuted_and_completed_calls_and_oversized_evidence()
     );
 }
 
-#[test]
-fn cancelled_result_review_does_not_disclose_or_reexecute() {
+#[tokio::test]
+async fn cancelled_result_review_does_not_disclose_or_reexecute() {
     let tool = Arc::new(ReviewTool {
         outputs: Mutex::new(VecDeque::from([
             ToolExecutionOutput::NeedsResultConfirmation(review()),
         ])),
         ..Default::default()
     });
-    let mut fixture = fixture_with(tool, Arc::new(ExecAllowPolicy::new()));
+    let mut fixture = fixture_with(tool, Arc::new(ExecAllowPolicy::new())).await;
     let (sender, updates) = std::sync::mpsc::channel();
     fixture.scheduler = fixture
         .scheduler
         .with_thread_updates(Arc::new(ResultUpdates(sender)));
     std::thread::scope(|scope| {
         let running = scope.spawn(|| {
-            fixture.scheduler.run_pending(
+            ash_async_utils::block_on(fixture.scheduler.run_pending(
                 &fixture.thread_id,
                 &fixture.turn_id,
                 &CancellationSource::new().token(),
-            )
+            ))
         });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
-            let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+            let snapshot =
+                ash_async_utils::block_on(fixture.threads.read_thread(&fixture.thread_id)).unwrap();
             if let Some(pending) = &snapshot.turns.last().unwrap().pending_interaction {
-                fixture
-                    .threads
-                    .cancel_turn_interaction(
-                        &fixture.thread_id,
-                        crate::CancelTurnInteractionRequest {
-                            turn_id: fixture.turn_id.clone(),
-                            request_id: pending.request_id.clone(),
-                            reason: ash_protocol::InteractionCancelReason::OwnerDisconnected,
-                        },
-                    )
-                    .unwrap();
+                ash_async_utils::block_on(fixture.threads.cancel_turn_interaction(
+                    &fixture.thread_id,
+                    crate::CancelTurnInteractionRequest {
+                        turn_id: fixture.turn_id.clone(),
+                        request_id: pending.request_id.clone(),
+                        reason: ash_protocol::InteractionCancelReason::OwnerDisconnected,
+                    },
+                ))
+                .unwrap();
                 break;
             }
             updates
@@ -328,7 +352,11 @@ fn cancelled_result_review_does_not_disclose_or_reexecute() {
         }
         running.join().unwrap().unwrap();
     });
-    let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
     let text = snapshot
         .items
         .iter()

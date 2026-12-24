@@ -240,10 +240,16 @@ impl AppServer {
     }
 
     pub fn handle_json(&self, connection: &mut ConnectionState, raw: &str) -> String {
-        self.handle_json_with_delivery(connection, raw, |response| response)
+        // A synchronous caller cannot yield to replenish an enclosing Tokio task's
+        // cooperative budget. The async dispatcher retains Tokio's normal scheduling.
+        ash_async_utils::block_on(tokio::task::unconstrained(self.handle_json_with_delivery(
+            connection,
+            raw,
+            std::convert::identity,
+        )))
     }
 
-    pub(crate) fn handle_json_with_delivery<R>(
+    pub(crate) async fn handle_json_with_delivery<R>(
         &self,
         connection: &mut ConnectionState,
         raw: &str,
@@ -261,10 +267,7 @@ impl AppServer {
             ) {
                 Ok(admission) => Some(admission),
                 Err(()) => {
-                    self.request_cancellations.finish(
-                        connection.connection_id,
-                        prepared.request.id.as_u64().expect("validated request ID"),
-                    );
+                    drop(prepared.registration);
                     return deliver(serialize_response(error_response(
                         prepared.request.id,
                         -32000,
@@ -279,6 +282,7 @@ impl AppServer {
             Some(scope) => self
                 .request_scheduler
                 .acquire_with_cancellation(connection.connection_id, scope, &prepared.cancellation)
+                .await
                 .map(Some),
             None => Ok(None),
         };
@@ -289,8 +293,9 @@ impl AppServer {
                 permit,
                 ready_at: Instant::now(),
             },
-            deliver,
+            async move |response| deliver(response),
         )
+        .await
     }
 
     pub(super) fn prepare_request(
@@ -423,6 +428,11 @@ impl AppServer {
             }
         };
         Ok(PreparedRequest {
+            registration: super::RequestRegistration {
+                registry: self.request_cancellations.clone(),
+                connection_id: connection.connection_id,
+                request_id,
+            },
             request,
             cancellation,
             scope: serialization_scope,
@@ -432,12 +442,12 @@ impl AppServer {
         })
     }
 
-    pub(super) fn execute_request<R>(
+    pub(super) async fn execute_request<R>(
         &self,
         connection: &mut ConnectionState,
         prepared: PreparedRequest,
         admission: request_dispatch::RequestAdmission,
-        deliver: impl FnOnce(String) -> R,
+        deliver: impl AsyncFnOnce(String) -> R,
     ) -> R {
         let mut dispatch_connection = connection.clone();
         let admitted_git_runtime = prepared.admitted_git_runtime.clone();
@@ -446,42 +456,53 @@ impl AppServer {
             prepared,
             admission,
             Instant::now(),
-            |request, cancellation| {
+            async |request, cancellation| {
                 if cancellation.is_cancelled() {
-                    None
-                } else {
-                    Some(crate::git_service::with_invocation(
-                        cancellation.clone(),
-                        || {
-                            self.dispatch(
-                                &mut dispatch_connection,
-                                request,
-                                cancellation,
-                                admitted_git_runtime.as_ref(),
-                            )
-                        },
-                    ))
+                    return None;
                 }
+                let client =
+                    if dispatch_connection.is_initialized() && request.method.starts_with("git/") {
+                        match git_operations::request_client(&request.params) {
+                            Ok(client) => client,
+                            Err(error) => return Some(Err(error)),
+                        }
+                    } else {
+                        None
+                    };
+                Some(
+                    crate::git_service::with_invocation(
+                        cancellation.clone(),
+                        client,
+                        Box::pin(self.dispatch_request(
+                            &mut dispatch_connection,
+                            request,
+                            cancellation,
+                            admitted_git_runtime.as_ref(),
+                        )),
+                    )
+                    .await,
+                )
             },
             deliver,
         )
+        .await
     }
 
-    // Network operations return to their connection's completion worker. Notification and
-    // telemetry guards are thread-local and must never live across an async suspension.
-    pub(super) fn execute_request_with<R>(
+    // Network operations return to their connection's completion worker. Delivery can await route cleanup.
+    pub(super) async fn execute_request_with<R>(
         &self,
         connection: &mut ConnectionState,
         prepared: PreparedRequest,
         admission: request_dispatch::RequestAdmission,
         execution_started: Instant,
-        dispatch: impl FnOnce(
+        dispatch: impl AsyncFnOnce(
             &mut JsonRpcRequest<Value>,
             &CancellationToken,
         ) -> Option<Result<Value, RpcError>>,
-        deliver: impl FnOnce(String) -> R,
+        deliver: impl AsyncFnOnce(String) -> R,
     ) -> R {
         let PreparedRequest {
+            registration,
             mut request,
             cancellation,
             received_at,
@@ -509,13 +530,13 @@ impl AppServer {
         let _permit = match admission.permit {
             Ok(permit) => permit,
             Err(_) => {
-                self.request_cancellations
-                    .finish(connection.connection_id, request_id);
+                drop(registration);
                 let delivered = deliver(serialize_response(error_response(
                     request.id,
                     -32800,
                     AppServerErrorName::RequestCancelled,
-                )));
+                )))
+                .await;
                 request_span.finish(diagnostics::Outcome::Cancelled);
                 return delivered;
             }
@@ -529,84 +550,98 @@ impl AppServer {
         };
         // Turn producers can publish from another thread before their start response. Delay only
         // that Session's events, while unrelated background events and host calls keep flowing.
-        let notifications = connection
-            .outbound_notifications
-            .defer_causal_notifications(session_id);
-        let (dispatch_result, processes) = if method.starts_with("git/") {
-            crate::git_service::with_process_timings(|| dispatch(&mut request, &cancellation))
-        } else {
-            (dispatch(&mut request, &cancellation), Default::default())
-        };
-        request_span.record_count(
-            "git.process.count",
-            processes.records.len() + processes.omitted,
-        );
-        request_span.record_count("git.process.omitted_count", processes.omitted);
-        for process in processes.records {
-            request_span.record_interval(process.kind.name(), process.started, process.elapsed);
-            request_span.record_interval("git.spawn", process.started, process.spawn_elapsed);
-        }
-        // A dispatched operation can own a side effect or a resource that the
-        // client must see even when cancellation races the response.
-        let preserves_outcome =
-            client_method_definition(&request.method).is_some_and(|definition| {
-                use ash_app_server_protocol::protocol::registry::CancellationDefinition;
-                matches!(
-                    definition.cancellation,
-                    CancellationDefinition::OperationIdPreserveOutcome(_)
-                        | CancellationDefinition::OptionalOperationIdPreserveOutcome(_)
-                )
-            });
-        let cancelled =
-            cancellation.is_cancelled() && (dispatch_result.is_none() || !preserves_outcome);
-        let (response, outcome) = if cancelled {
-            (
-                serialize_response(error_response(
-                    request.id,
-                    -32800,
-                    AppServerErrorName::RequestCancelled,
-                )),
-                diagnostics::Outcome::Cancelled,
-            )
-        } else {
-            match dispatch_result.expect("uncancelled request must have a dispatch result") {
-                Ok(result) => (
-                    serde_json::to_string(&JsonRpcSuccess::new(request.id, result))
-                        .expect("JSON-RPC success response must serialize"),
-                    diagnostics::Outcome::Succeeded,
-                ),
-                Err(error) => {
-                    let mut failure = AppServerError::new(error.code, error.message);
-                    if let Some(detail) = error.detail {
-                        failure.message.push_str(&format!(": {detail}"));
-                    }
+        let queue = connection.outbound_notifications.clone();
+        queue
+            .defer_causal_notifications(session_id, async {
+                let (dispatch_result, processes) = if method.starts_with("git/") {
+                    crate::git_service::observe_request(dispatch(&mut request, &cancellation)).await
+                } else {
                     (
-                        serde_json::to_string(&JsonRpcFailure::new(request.id, failure))
-                            .expect("JSON-RPC error response must serialize"),
-                        if error.message == AppServerErrorName::RequestCancelled {
-                            diagnostics::Outcome::Cancelled
-                        } else {
-                            diagnostics::Outcome::Failed
-                        },
+                        dispatch(&mut request, &cancellation).await,
+                        Default::default(),
                     )
+                };
+                request_span.record_count(
+                    "git.process.count",
+                    processes.records.len() + processes.omitted,
+                );
+                request_span.record_count("git.process.omitted_count", processes.omitted);
+                for process in processes.records {
+                    request_span.record_interval(
+                        process.kind.name(),
+                        process.started,
+                        process.elapsed,
+                    );
+                    request_span.record_interval(
+                        "git.spawn",
+                        process.started,
+                        process.spawn_elapsed,
+                    );
                 }
-            }
-        };
-        self.request_cancellations
-            .finish(connection.connection_id, request_id);
-        // State is committed before delivery. A slow connection's output queue must not retain
-        // resource admission shared with other connections.
-        drop(_permit);
-        request_span.record_duration("rpc.execution_ms", execution_started.elapsed());
-        let outbound_started = Instant::now();
-        let delivered = deliver(response);
-        if initializing && outcome == diagnostics::Outcome::Succeeded {
-            connection.outbound_notifications.initialized();
-        }
-        drop(notifications);
-        request_span.record_duration("rpc.outbound_queue_wait_ms", outbound_started.elapsed());
-        request_span.finish(outcome);
-        delivered
+                // A dispatched operation can own a side effect or a resource that the
+                // client must see even when cancellation races the response.
+                let preserves_outcome =
+                    client_method_definition(&request.method).is_some_and(|definition| {
+                        use ash_app_server_protocol::protocol::registry::CancellationDefinition;
+                        matches!(
+                            definition.cancellation,
+                            CancellationDefinition::OperationIdPreserveOutcome(_)
+                                | CancellationDefinition::OptionalOperationIdPreserveOutcome(_)
+                        )
+                    });
+                let cancelled = cancellation.is_cancelled()
+                    && (dispatch_result.is_none() || !preserves_outcome);
+                let (response, outcome) = if cancelled {
+                    (
+                        serialize_response(error_response(
+                            request.id,
+                            -32800,
+                            AppServerErrorName::RequestCancelled,
+                        )),
+                        diagnostics::Outcome::Cancelled,
+                    )
+                } else {
+                    match dispatch_result.expect("uncancelled request must have a dispatch result")
+                    {
+                        Ok(result) => (
+                            serde_json::to_string(&JsonRpcSuccess::new(request.id, result))
+                                .expect("JSON-RPC success response must serialize"),
+                            diagnostics::Outcome::Succeeded,
+                        ),
+                        Err(error) => {
+                            let mut failure = AppServerError::new(error.code, error.message);
+                            if let Some(detail) = error.detail {
+                                failure.message.push_str(&format!(": {detail}"));
+                            }
+                            (
+                                serde_json::to_string(&JsonRpcFailure::new(request.id, failure))
+                                    .expect("JSON-RPC error response must serialize"),
+                                if error.message == AppServerErrorName::RequestCancelled {
+                                    diagnostics::Outcome::Cancelled
+                                } else {
+                                    diagnostics::Outcome::Failed
+                                },
+                            )
+                        }
+                    }
+                };
+                drop(registration);
+                // State is committed before delivery. A slow connection's output queue must not retain
+                // resource admission shared with other connections.
+                drop(_permit);
+                request_span.record_duration("rpc.execution_ms", execution_started.elapsed());
+                let outbound_started = Instant::now();
+                let delivered = deliver(response).await;
+                if initializing && outcome == diagnostics::Outcome::Succeeded {
+                    connection.outbound_notifications.initialized();
+                }
+
+                request_span
+                    .record_duration("rpc.outbound_queue_wait_ms", outbound_started.elapsed());
+                request_span.finish(outcome);
+                delivered
+            })
+            .await
     }
 }
 

@@ -85,14 +85,19 @@ impl EnvironmentTools {
         })
     }
 
-    fn ids(&self, session: &ash_protocol::SessionId) -> Result<Vec<EnvironmentIdPair>, CoreError> {
+    async fn ids(
+        &self,
+        session: &ash_protocol::SessionId,
+    ) -> Result<Vec<EnvironmentIdPair>, CoreError> {
         let threads = self.threads.upgrade().ok_or_else(|| {
             CoreError::Execution("execution environment session is no longer available".into())
         })?;
-        threads.environment_ids(
-            session,
-            &self.environments.keys().cloned().collect::<Vec<_>>(),
-        )
+        threads
+            .environment_ids(
+                session,
+                &self.environments.keys().cloned().collect::<Vec<_>>(),
+            )
+            .await
     }
 
     fn permission_snapshot(
@@ -154,7 +159,7 @@ impl EnvironmentTools {
             .map_err(|error| CoreError::Policy(error.to_string()))
     }
 
-    fn materialize(
+    async fn materialize(
         &self,
         call: &ToolCall,
         facts: &ToolExecutionFacts,
@@ -164,7 +169,10 @@ impl EnvironmentTools {
         let identity = facts.execution_identity().ok_or_else(|| {
             CoreError::Policy("execution requires a durable Thread and Turn identity".into())
         })?;
-        let id = resolve_environment(self.ids(identity.session_id())?, &arguments.environment)?;
+        let id = resolve_environment(
+            self.ids(identity.session_id()).await?,
+            &arguments.environment,
+        )?;
         let environment = self.permission_snapshot(&self.environments[id.registered()])?;
         let request = match arguments.operation {
             Operation::Command {
@@ -229,14 +237,16 @@ fn resolve_environment(
         .ok_or_else(|| CoreError::Policy("unknown execution environment".into()))
 }
 
+#[async_trait::async_trait]
 impl ContextSource for EnvironmentTools {
-    fn collect(
+    async fn collect(
         &self,
         request: &ContextSourceRequest<'_>,
         _: &CancellationToken,
     ) -> Result<Vec<ContextEvidence>, CoreError> {
         Ok(self
-            .ids(request.session_id)?
+            .ids(request.session_id)
+            .await?
             .into_iter()
             .filter_map(|pair| {
                 let environment = &self.environments[pair.registered()];
@@ -371,8 +381,7 @@ impl ToolService for EnvironmentTools {
     fn bind_session_parameters(&self, catalog: &mut ash_core::ModelToolCatalogSnapshot) {
         let tools = self.clone();
         catalog.bind_session_parameters("environment", move |session, parameters| {
-            let aliases = tools
-                .ids(session)?
+            let aliases = ash_async_utils::block_on(tools.ids(session))?
                 .iter()
                 .map(|id| id.model().to_string())
                 .collect::<Vec<_>>();
@@ -392,7 +401,7 @@ impl ToolService for EnvironmentTools {
         call: &ToolCall,
         facts: &ToolExecutionFacts,
     ) -> Result<ActionReviewRequest, CoreError> {
-        let (_, environment, request) = self.materialize(call, facts)?;
+        let (_, environment, request) = ash_async_utils::block_on(self.materialize(call, facts))?;
         let kind = match &request {
             PreparedOperation::Read { .. } => CapabilityKind::FileRead,
             PreparedOperation::Write { .. } => CapabilityKind::FileWrite,
@@ -468,6 +477,25 @@ impl ToolService for EnvironmentTools {
         ))
     }
 
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ash_protocol::ToolCall,
+        authorization: &'a ash_core::ToolAuthorization,
+        cancellation: &'a ash_async_utils::CancellationToken,
+        facts: &'a ash_core::ToolExecutionFacts,
+        interactions: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        sink: &'a mut dyn ash_core::ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        crate::tool_composition::execute_legacy(
+            self.clone(),
+            call,
+            authorization,
+            cancellation,
+            facts,
+            interactions,
+            sink,
+        )
+    }
     fn execute(
         &self,
         _: &ToolCall,
@@ -503,7 +531,14 @@ impl ToolService for EnvironmentTools {
         facts: &ToolExecutionFacts,
         sink: &mut dyn ToolOutputSink,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_admitted(call, authorization, cancellation, facts, None, sink)
+        ash_async_utils::block_on(self.execute_admitted(
+            call,
+            authorization,
+            cancellation,
+            facts,
+            None,
+            sink,
+        ))
     }
 
     fn execute_streaming_with_facts_and_interactions(
@@ -515,19 +550,19 @@ impl ToolService for EnvironmentTools {
         interactions: Arc<dyn ash_core::ToolInteractionService>,
         sink: &mut dyn ToolOutputSink,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_admitted(
+        ash_async_utils::block_on(self.execute_admitted(
             call,
             authorization,
             cancellation,
             facts,
             Some(interactions),
             sink,
-        )
+        ))
     }
 }
 
 impl EnvironmentTools {
-    fn execute_admitted(
+    async fn execute_admitted(
         &self,
         call: &ToolCall,
         authorization: &ToolAuthorization,
@@ -539,7 +574,7 @@ impl EnvironmentTools {
         cancellation
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        let (id, mut environment, request) = self.materialize(call, facts)?;
+        let (id, mut environment, request) = self.materialize(call, facts).await?;
         if let ToolAuthorization::Sandboxed(policy) = authorization {
             let mut ceiling = environment.constraints();
             if policy.file_system() == ash_sandboxing::FileSystemAccess::ReadOnly {
@@ -824,8 +859,7 @@ impl ActionPolicyService for EnvironmentPolicy {
         let Some(tools) = &self.tools else {
             return Ok(vec![]);
         };
-        tools
-            .ids(session)?
+        ash_async_utils::block_on(tools.ids(session))?
             .into_iter()
             .take(32)
             .map(|id| {

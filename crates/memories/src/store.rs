@@ -71,41 +71,52 @@ pub struct MemoryStorePage {
 /// acquiring the write transaction, before reading or mutating records. That second check is the
 /// cancellation cutoff: an observed cancellation leaves records, catalog revisions, and receipts
 /// unchanged. Later cancellation does not interrupt the transaction or replace its actual result.
+#[async_trait::async_trait]
 pub trait MemoryStore: Send + Sync {
-    fn policy(&self, scope: &MemoryScope) -> Result<crate::MemoryPolicy, MemoryStoreError>;
-    fn update_policy(
+    async fn policy(&self, scope: &MemoryScope) -> Result<crate::MemoryPolicy, MemoryStoreError>;
+    async fn update_policy(
         &self,
         commit: &MemoryPolicyCommit,
     ) -> Result<crate::MemoryPolicyMutationResult, MemoryStoreError>;
     /// Reads policy, matching content, and the project index in one storage snapshot. Disabled scopes must not load
     /// bodies; deletion and consent changes committed before this snapshot are immediately visible.
-    fn context(
+    async fn context(
         &self,
         request: &MemoryStoreContextRequest,
     ) -> Result<MemoryStoreContext, MemoryStoreError>;
     /// Adds one record using the write cancellation cutoff described on this trait.
-    fn add(
+    async fn add(
         &self,
         commit: &MemoryAddCommit,
         cancellation: &CancellationToken,
     ) -> Result<MemoryMutationResult, MemoryStoreError>;
     /// Updates one exact revision using the write cancellation cutoff described on this trait.
     /// Checks model-write consent and ownership in the same transaction.
-    fn update(
+    async fn update(
         &self,
         commit: &MemoryUpdateCommit,
         cancellation: &CancellationToken,
     ) -> Result<MemoryMutationResult, MemoryStoreError>;
-    fn delete(&self, commit: &MemoryDeleteCommit) -> Result<MemoryDeleteResult, MemoryStoreError>;
-    fn read(&self, scope: &MemoryScope, memory_id: &MemoryId) -> Result<Memory, MemoryStoreError>;
-    /// Reads an opted-in Memory and its policy in one snapshot, before loading any body.
-    fn read_for_context(
+    async fn delete(
+        &self,
+        commit: &MemoryDeleteCommit,
+    ) -> Result<MemoryDeleteResult, MemoryStoreError>;
+    async fn read(
         &self,
         scope: &MemoryScope,
         memory_id: &MemoryId,
     ) -> Result<Memory, MemoryStoreError>;
-    fn list(&self, request: &MemoryStoreListRequest) -> Result<MemoryStorePage, MemoryStoreError>;
-    fn search(
+    /// Reads an opted-in Memory and its policy in one snapshot, before loading any body.
+    async fn read_for_context(
+        &self,
+        scope: &MemoryScope,
+        memory_id: &MemoryId,
+    ) -> Result<Memory, MemoryStoreError>;
+    async fn list(
+        &self,
+        request: &MemoryStoreListRequest,
+    ) -> Result<MemoryStorePage, MemoryStoreError>;
+    async fn search(
         &self,
         request: &MemoryStoreSearchRequest,
     ) -> Result<MemoryStorePage, MemoryStoreError>;

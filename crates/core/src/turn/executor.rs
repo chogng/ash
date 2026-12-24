@@ -115,6 +115,7 @@ pub struct TurnExecutor {
     context_sources: std::collections::BTreeMap<&'static str, Arc<dyn crate::ContextSource>>,
     hooks: Arc<dyn HookService>,
     execution_observer: Arc<dyn TurnExecutionObserver>,
+    tool_gate: Arc<ash_direct_tool_timing::ToolGateTiming>,
     milestones: Option<Arc<TurnMilestones>>,
     activity: Option<Arc<dyn core_api::TurnExecutionActivity>>,
     pub(super) extensions: Arc<ash_extension_api::ExtensionRegistry>,
@@ -319,7 +320,7 @@ impl TurnExecutor {
     /// The code runtime supplies only stable cell/runtime identities and canonical arguments. Core
     /// allocates the nested Tool Call identity, freezes the ordinary binding, and records the call;
     /// approval, execution, cancellation, and uncertain-outcome handling remain unchanged.
-    pub fn record_code_mode_nested_call(
+    pub async fn record_code_mode_nested_call(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -344,17 +345,19 @@ impl TurnExecutor {
                 runtime_call_id,
             },
         )?;
-        self.threads.record_tool_call(
-            thread_id,
-            turn_id,
-            crate::RecordToolCallRequest {
-                tool_call_id: Some(call_id.clone()),
-                name,
-                arguments_json: serde_json::to_string(&call.arguments)
-                    .map_err(|error| CoreError::Context(error.to_string()))?,
-                binding: Some(binding),
-            },
-        )?;
+        self.threads
+            .record_tool_call(
+                thread_id,
+                turn_id,
+                crate::RecordToolCallRequest {
+                    tool_call_id: Some(call_id.clone()),
+                    name,
+                    arguments_json: serde_json::to_string(&call.arguments)
+                        .map_err(|error| CoreError::Context(error.to_string()))?,
+                    binding: Some(binding),
+                },
+            )
+            .await?;
         Ok(call_id)
     }
 
@@ -396,6 +399,7 @@ impl TurnExecutor {
             context_sources: std::collections::BTreeMap::new(),
             hooks: Arc::new(NoHooks),
             execution_observer: Arc::new(crate::NoTurnExecutionObserver),
+            tool_gate: Arc::default(),
             milestones: None,
             activity: None,
             extensions: Arc::new(ash_extension_api::ExtensionRegistry::default()),
@@ -523,8 +527,8 @@ impl TurnExecutor {
     ///
     /// The mailbox runs model and tool I/O away from the caller and from the Thread projection
     /// lock. Completion, failure, and cancellation remain durable Core transitions.
-    pub fn start(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), CoreError> {
-        self.enqueue_turn(thread_id, turn_id, TurnStart::New)
+    pub async fn start(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), CoreError> {
+        self.enqueue_turn(thread_id, turn_id, TurnStart::New).await
     }
 
     fn freeze_turn_models(
@@ -568,7 +572,7 @@ impl TurnExecutor {
         })
     }
 
-    fn enqueue_turn(
+    async fn enqueue_turn(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -577,16 +581,18 @@ impl TurnExecutor {
         let executor = self.clone();
         let queued_thread_id = thread_id.clone();
         let queued_turn_id = turn_id.clone();
-        self.threads.enqueue_runtime_turn(
-            thread_id,
-            turn_id,
-            start,
-            |turn| self.freeze_turn_models(turn),
-            |session_id| Box::new(self.code_mode.turn_cleanup(session_id, thread_id, turn_id)),
-            move |execution| {
-                executor.run_queued_turn(&queued_thread_id, &queued_turn_id, &execution);
-            },
-        )
+        self.threads
+            .enqueue_runtime_turn(
+                thread_id,
+                turn_id,
+                start,
+                |turn| self.freeze_turn_models(turn),
+                |session_id| Box::new(self.code_mode.turn_cleanup(session_id, thread_id, turn_id)),
+                move |execution| {
+                    executor.run_queued_turn(&queued_thread_id, &queued_turn_id, &execution);
+                },
+            )
+            .await
     }
 
     fn run_queued_turn(
@@ -601,6 +607,7 @@ impl TurnExecutor {
         else {
             return;
         };
+        self.tool_gate = runtime.tool_gate.clone();
         self.milestones = runtime.milestones.clone();
         if let Some(services) = &runtime.models {
             self.model = Arc::clone(&services.model);
@@ -617,7 +624,7 @@ impl TurnExecutor {
         self.code_mode = self
             .code_mode
             .with_tool_service(Arc::clone(&self.tools), Arc::clone(&self.policy));
-        let result = self.execute(thread_id, turn_id, cancellation);
+        let result = ash_async_utils::block_on(self.execute(thread_id, turn_id, cancellation));
         // Errors before terminal notification still release the admitted resources.
         if result.is_err() {
             self.threads
@@ -626,8 +633,9 @@ impl TurnExecutor {
     }
 
     /// In-process wakeups reuse the admitted resources. Only recovery lacks a monotonic start.
-    pub fn resume(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), CoreError> {
+    pub async fn resume(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), CoreError> {
         self.enqueue_turn(thread_id, turn_id, TurnStart::Recovered)
+            .await
     }
 
     /// Enqueues every recovered running Turn that owns an unresolved durable Tool Call.
@@ -635,32 +643,38 @@ impl TurnExecutor {
     /// Hosts should call this only after installing the same tool and policy services used for
     /// normal execution. A call that crossed its durable execution-start boundary is converted
     /// into an unknown-outcome Tool failure and is never replayed.
-    pub fn resume_recovered_tool_continuations(&self) -> Result<usize, CoreError> {
+    pub async fn resume_recovered_tool_continuations(&self) -> Result<usize, CoreError> {
         self.resume_recovered_tool_continuations_matching(|_| true)
+            .await
     }
 
     /// Resumes durable Tool continuations owned by the supplied Session authorities.
-    pub fn resume_recovered_tool_continuations_in_sessions(
+    pub async fn resume_recovered_tool_continuations_in_sessions(
         &self,
         session_ids: &BTreeSet<SessionId>,
     ) -> Result<usize, CoreError> {
         self.resume_recovered_tool_continuations_matching(|session_id| {
             session_ids.contains(session_id)
         })
+        .await
     }
 
     /// Recovers durable extension work using its owning contributors.
-    pub fn resume_recovered_extension_turns_in_sessions(
+    pub async fn resume_recovered_extension_turns_in_sessions(
         &self,
         sessions: &BTreeSet<SessionId>,
     ) -> Result<usize, CoreError> {
         let turns = self
             .extensions
             .recover_turns(sessions)
+            .await
             .map_err(|error| CoreError::Execution(error.to_string()))?;
         let mut resumed = 0;
         for turn in &turns {
-            if self.resume_recovered_turn(&turn.thread_id, &turn.turn_id)? {
+            if self
+                .resume_recovered_turn(&turn.thread_id, &turn.turn_id)
+                .await?
+            {
                 resumed += 1;
             }
         }
@@ -668,8 +682,11 @@ impl TurnExecutor {
     }
 
     /// Re-evaluates extension work after an explicit user state change.
-    pub fn resume_extension_continuation(&self, thread: &ThreadId) -> Result<bool, CoreError> {
-        let snapshot = self.threads.read_thread(thread)?;
+    pub async fn resume_extension_continuation(
+        &self,
+        thread: &ThreadId,
+    ) -> Result<bool, CoreError> {
+        let snapshot = self.threads.read_thread(thread).await?;
         let Some(completed) = snapshot
             .turns
             .iter()
@@ -679,9 +696,10 @@ impl TurnExecutor {
             return Ok(false);
         };
         self.start_extension_continuation(thread, &completed.turn_id)
+            .await
     }
 
-    fn resume_recovered_tool_continuations_matching(
+    async fn resume_recovered_tool_continuations_matching(
         &self,
         matches_session: impl Fn(&SessionId) -> bool,
     ) -> Result<usize, CoreError> {
@@ -693,7 +711,9 @@ impl TurnExecutor {
             for turn in &snapshot.turns {
                 if turn.status == TurnStatus::Running
                     && snapshot.has_resumable_tool_continuation(&turn.turn_id)
-                    && self.resume_recovered_turn(&snapshot.thread_id, &turn.turn_id)?
+                    && self
+                        .resume_recovered_turn(&snapshot.thread_id, &turn.turn_id)
+                        .await?
                 {
                     resumed += 1;
                 }
@@ -702,7 +722,7 @@ impl TurnExecutor {
         Ok(resumed)
     }
 
-    fn resume_recovered_turn(
+    async fn resume_recovered_turn(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -712,8 +732,9 @@ impl TurnExecutor {
             self.updates.as_ref(),
             thread_id,
             turn_id,
-            self.resume(thread_id, turn_id),
+            self.resume(thread_id, turn_id).await,
         )
+        .await
     }
 
     fn notify_failed_turn(
@@ -737,18 +758,20 @@ impl TurnExecutor {
         );
     }
 
-    fn execute(
+    async fn execute(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         cancellation: &CancellationToken,
     ) -> Result<TurnExecutionOutcome, CoreError> {
         let _activity = self.activity.as_ref().and_then(|activity| activity.enter());
-        let (session_id, sequence_before_execution, kind) =
-            self.threads.with_thread_snapshot(thread_id, |snapshot| {
+        let (session_id, sequence_before_execution, kind) = self
+            .threads
+            .with_thread_snapshot(thread_id, |snapshot| {
                 let kind = snapshot.find_turn(turn_id)?.kind;
                 Ok((snapshot.session_id.clone(), snapshot.sequence, kind))
-            })?;
+            })
+            .await?;
         let execution = TurnExecutionStarted {
             session_id,
             thread_id: thread_id.clone(),
@@ -760,14 +783,19 @@ impl TurnExecutor {
                 TurnKind::ContextCompaction => TurnExecutionKind::ContextCompaction,
             },
         };
-        let steps = self
+        let steps = match self
             .execution_observer
             .will_execute(&execution)
             .map_err(|error| ExecutionFailure::Failed {
                 error,
                 stable: StableTurnError::change_capture_failed(),
-            })
-            .and_then(|()| self.execute_steps(thread_id, turn_id, kind, cancellation));
+            }) {
+            Ok(()) => {
+                self.execute_steps(thread_id, turn_id, kind, cancellation)
+                    .await
+            }
+            Err(error) => Err(error),
+        };
         let (result, terminal_state) = match steps {
             Ok(completion @ TurnExecutionOutcome::WaitingForApproval)
             | Ok(completion @ TurnExecutionOutcome::WaitingForCapability) => (Ok(completion), None),
@@ -790,35 +818,36 @@ impl TurnExecutor {
                 (Ok(completion), Some(TurnExecutionTerminalState::Completed))
             }
             Err(ExecutionFailure::Cancelled(error)) => {
-                self.threads.interrupt_execution(
-                    thread_id,
-                    turn_id,
-                    TurnInterruption::Cancelled,
-                )?;
+                self.threads
+                    .interrupt_execution(thread_id, turn_id, TurnInterruption::Cancelled)
+                    .await?;
                 (Err(error), Some(TurnExecutionTerminalState::Interrupted))
             }
             Err(ExecutionFailure::Interrupted { error, reason }) => {
-                self.threads.interrupt_execution(
-                    thread_id,
-                    turn_id,
-                    TurnInterruption::PolicyCircuitBreaker(reason),
-                )?;
+                self.threads
+                    .interrupt_execution(
+                        thread_id,
+                        turn_id,
+                        TurnInterruption::PolicyCircuitBreaker(reason),
+                    )
+                    .await?;
                 (Err(error), Some(TurnExecutionTerminalState::Interrupted))
             }
             Err(ExecutionFailure::Failed { error, stable }) => {
                 // Response rejection commits its failure with the decision so replay cannot
                 // resume a model result already rejected before a process exit.
-                let snapshot = self.threads.read_thread(thread_id)?;
+                let snapshot = self.threads.read_thread(thread_id).await?;
                 if !snapshot.turns.iter().any(|turn| {
                     &turn.turn_id == turn_id && turn.status == ash_protocol::TurnStatus::Failed
                 }) {
-                    self.threads.fail_turn(thread_id, turn_id, stable)?;
+                    self.threads.fail_turn(thread_id, turn_id, stable).await?;
                 }
                 self.notify_failed_turn(&execution, cancellation);
                 (Err(error), Some(TurnExecutionTerminalState::Failed))
             }
         };
-        self.publish_committed_after(thread_id, sequence_before_execution);
+        self.publish_committed_after(thread_id, sequence_before_execution)
+            .await;
         if let Some(terminal_state) = terminal_state {
             self.threads
                 .finish_turn_execution(thread_id, turn_id, terminal_state);
@@ -830,12 +859,12 @@ impl TurnExecutor {
             });
         }
         if matches!(&result, Ok(TurnExecutionOutcome::Completed(_))) {
-            let _ = self.start_extension_continuation(thread_id, turn_id);
+            let _ = self.start_extension_continuation(thread_id, turn_id).await;
         }
         result
     }
 
-    fn run_pending_tools(
+    async fn run_pending_tools(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -844,6 +873,7 @@ impl TurnExecutor {
         let progress = self
             .tool_scheduler()
             .run_pending(thread_id, turn_id, cancellation)
+            .await
             .map_err(ExecutionFailure::service)?;
         Ok(match progress {
             ToolSchedulingProgress::Complete => None,
@@ -856,7 +886,7 @@ impl TurnExecutor {
         })
     }
 
-    fn execute_steps(
+    async fn execute_steps(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -864,20 +894,28 @@ impl TurnExecutor {
         cancellation: &CancellationToken,
     ) -> Result<TurnExecutionOutcome, ExecutionFailure> {
         check_cancellation(cancellation)?;
-        self.require_running_turn(thread_id, turn_id)?;
+        self.require_running_turn(thread_id, turn_id).await?;
         if kind == TurnKind::ContextCompaction {
-            return self.execute_manual_context_compaction(thread_id, turn_id, cancellation);
+            return self
+                .execute_manual_context_compaction(thread_id, turn_id, cancellation)
+                .await;
         }
         if kind == TurnKind::Advisor {
-            return self.execute_consultation(thread_id, turn_id, cancellation);
+            return self
+                .execute_consultation(thread_id, turn_id, cancellation)
+                .await;
         }
-        if let Some(waiting) = self.run_pending_tools(thread_id, turn_id, cancellation)? {
+        if let Some(waiting) = self
+            .run_pending_tools(thread_id, turn_id, cancellation)
+            .await?
+        {
             return Ok(waiting);
         }
         if matches!(kind, TurnKind::Shell | TurnKind::Tool) {
             let sequence = self
                 .threads
                 .complete_turn_without_agent_message(thread_id, turn_id)
+                .await
                 .map_err(ExecutionFailure::persistence)?;
             return Ok(if kind == TurnKind::Tool {
                 TurnExecutionOutcome::ToolCompleted { sequence }
@@ -893,6 +931,7 @@ impl TurnExecutor {
             let step = self
                 .threads
                 .read_model_step(thread_id, turn_id)
+                .await
                 .map_err(ExecutionFailure::model)?;
             let turn = &step.turn;
             let tool_catalog = self
@@ -934,7 +973,10 @@ impl TurnExecutor {
                     turn_id,
                     query,
                 };
-                let contributed = self.extensions.collect_context(&request, cancellation);
+                let contributed = self
+                    .extensions
+                    .collect_context(&request, cancellation)
+                    .await;
                 check_cancellation(cancellation)?;
                 evidence.extend(contributed.map_err(|error| {
                     ExecutionFailure::model(CoreError::Context(error.to_string()))
@@ -943,23 +985,26 @@ impl TurnExecutor {
                 // retain evidence after its source was deleted or its read permission revoked.
                 for source in self.context_sources.values() {
                     check_cancellation(cancellation)?;
-                    evidence.extend(source.collect(&request, cancellation).map_err(|error| {
-                        match error {
+                    evidence.extend(source.collect(&request, cancellation).await.map_err(
+                        |error| match error {
                             CoreError::Cancelled(_) => ExecutionFailure::Cancelled(error),
                             error => ExecutionFailure::model(error),
-                        }
-                    })?);
+                        },
+                    )?);
                 }
             }
-            let extension_fragments = self.extensions.contribute_turn_input(
-                ash_extension_api::TurnInputContext::for_session(
-                    &step.session_id,
-                    thread_id,
-                    turn_id,
-                    &turn.activated_skills,
+            let extension_fragments = self
+                .extensions
+                .contribute_turn_input(
+                    ash_extension_api::TurnInputContext::for_session(
+                        &step.session_id,
+                        thread_id,
+                        turn_id,
+                        &turn.activated_skills,
+                    )
+                    .with_cancellation(cancellation.clone()),
                 )
-                .with_cancellation(cancellation.clone()),
-            );
+                .await;
             check_cancellation(cancellation)?;
             let mut additional_instructions = extension_fragments
                 .map_err(|error| ExecutionFailure::model(CoreError::Context(error.to_string())))?
@@ -1005,13 +1050,15 @@ impl TurnExecutor {
                         budget,
                     },
                 )
+                .await
                 .map_err(ExecutionFailure::model)?
             {
                 ModelInvocationPreparation::Ready(invocation) => invocation,
                 ModelInvocationPreparation::NeedsCompaction { model, plan } => {
                     let request = ContextCompactionRequest::from_plan(&plan, &model);
-                    let (result, source_thread_sequence) =
-                        self.compact_context(thread_id, turn_id, &request, cancellation)?;
+                    let (result, source_thread_sequence) = self
+                        .compact_context(thread_id, turn_id, &request, cancellation)
+                        .await?;
                     check_cancellation(cancellation)?;
                     self.threads
                         .commit_context_checkpoint(
@@ -1027,6 +1074,7 @@ impl TurnExecutor {
                                 generator_model: request.generator_model().cloned(),
                             },
                         )
+                        .await
                         .map_err(ExecutionFailure::persistence)?;
                     measurement_policy.note_compaction();
                     continue;
@@ -1059,11 +1107,15 @@ impl TurnExecutor {
                 .input_token_measurement_capability(model)
                 .map_err(ExecutionFailure::service)?;
             if measurement_policy.should_measure(limits, estimated_input, measurement_capability) {
-                match retry_invalid_model_response(|| {
-                    self.model.measure_input(model, &request, cancellation)
-                })
-                .map_err(ExecutionFailure::service)?
-                {
+                let measure = || {
+                    self.model
+                        .measure_input_async(model, &request, cancellation)
+                };
+                let measured = match measure().await {
+                    Err(CoreError::ModelInvalidResponse) => measure().await,
+                    result => result,
+                };
+                match measured.map_err(ExecutionFailure::service)? {
                     ContextTokenMeasurementOutcome::Unavailable => {}
                     ContextTokenMeasurementOutcome::Measured(measurement) => {
                         let disposition = measurement_policy
@@ -1100,9 +1152,11 @@ impl TurnExecutor {
             let loaded_at = self
                 .threads
                 .record_turn_skill_loads(thread_id, turn_id, request_skills)
+                .await
                 .map_err(ExecutionFailure::persistence)?;
             if loaded_at.is_some() {
-                self.publish_committed_after(thread_id, source_sequence);
+                self.publish_committed_after(thread_id, source_sequence)
+                    .await;
             }
             let stream_sequence = loaded_at.unwrap_or(source_sequence);
             let mut transient_attempt = 0;
@@ -1132,16 +1186,19 @@ impl TurnExecutor {
                 );
                 let sample = path.map(|path| path.measure(sampling));
                 let mut timing = crate::diagnostic_model::InvocationTimer::start();
-                let response = self.model.stream(
-                    model,
-                    &request,
-                    cancellation,
-                    &mut crate::diagnostic_model::DiagnosticStream {
-                        timing: &mut timing,
-                        attempt: &mut attempt,
-                        downstream: Some(&mut stream),
-                    },
-                );
+                let response = self
+                    .model
+                    .execute_async(
+                        model,
+                        &request,
+                        cancellation,
+                        Some(&mut crate::diagnostic_model::DiagnosticStream {
+                            timing: &mut timing,
+                            attempt: &mut attempt,
+                            downstream: Some(&mut stream),
+                        }),
+                    )
+                    .await;
                 let timing = timing.finish(response.as_ref().ok());
                 drop(sample);
                 sampling = Work::SamplingRetry;
@@ -1163,6 +1220,7 @@ impl TurnExecutor {
                                 current_unix_ms().map_err(ExecutionFailure::model)?,
                                 Some(timing),
                             )
+                            .await
                             .map_err(ExecutionFailure::persistence)?;
                         if let Some(attempt) = &mut attempt {
                             attempt.accounted(&receipt);
@@ -1193,7 +1251,8 @@ impl TurnExecutor {
                         invalid_response_attempt = true;
                     }
                     Err(CoreError::ModelContextOverflow) => {
-                        self.recover_context_overflow(thread_id, turn_id, cancellation)?;
+                        self.recover_context_overflow(thread_id, turn_id, cancellation)
+                            .await?;
                         measurement_policy.note_compaction();
                         continue 'model_steps;
                     }
@@ -1246,6 +1305,7 @@ impl TurnExecutor {
                     decision,
                     baseline,
                 )
+                .await
                 .map_err(ExecutionFailure::persistence)?;
             if !matches!(committed, CommitModelResponseResult::SupersededBySteer)
                 && let Some(matched) = final_text_match
@@ -1278,14 +1338,17 @@ impl TurnExecutor {
             }
             // Make parent calls observable before a long-running control tool can request
             // nested approval. Its own publisher must not advance past an unseen parent.
-            self.publish_committed_after(thread_id, step.sequence);
-            if let Some(waiting) = self.run_pending_tools(thread_id, turn_id, cancellation)? {
+            self.publish_committed_after(thread_id, step.sequence).await;
+            if let Some(waiting) = self
+                .run_pending_tools(thread_id, turn_id, cancellation)
+                .await?
+            {
                 return Ok(waiting);
             }
         }
     }
 
-    fn execute_consultation(
+    async fn execute_consultation(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -1294,6 +1357,7 @@ impl TurnExecutor {
         let snapshot = self
             .threads
             .read_thread(thread_id)
+            .await
             .map_err(ExecutionFailure::persistence)?;
         if !snapshot.items.iter().any(
             |item| matches!(item, ThreadItem::ToolCall { turn_id: owner, .. } if owner == turn_id),
@@ -1335,21 +1399,27 @@ impl TurnExecutor {
                         binding: Some(binding),
                     },
                 )
+                .await
                 .map_err(ExecutionFailure::persistence)?;
-            self.publish_committed_after(thread_id, snapshot.sequence);
+            self.publish_committed_after(thread_id, snapshot.sequence)
+                .await;
         }
-        if let Some(waiting) = self.run_pending_tools(thread_id, turn_id, cancellation)? {
+        if let Some(waiting) = self
+            .run_pending_tools(thread_id, turn_id, cancellation)
+            .await?
+        {
             return Ok(waiting);
         }
         check_cancellation(cancellation)?;
         let sequence = self
             .threads
             .complete_turn_without_agent_message(thread_id, turn_id)
+            .await
             .map_err(ExecutionFailure::persistence)?;
         Ok(TurnExecutionOutcome::AdvisorCompleted { sequence })
     }
 
-    fn execute_manual_context_compaction(
+    async fn execute_manual_context_compaction(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -1360,6 +1430,7 @@ impl TurnExecutor {
             let snapshot = self
                 .threads
                 .read_thread(thread_id)
+                .await
                 .map_err(ExecutionFailure::model)?;
             let turn = snapshot
                 .turns
@@ -1383,12 +1454,14 @@ impl TurnExecutor {
             let (model, retention_prompt, plan) = match self
                 .threads
                 .prepare_manual_context_compaction(thread_id, turn_id, budget)
+                .await
                 .map_err(ExecutionFailure::model)?
             {
                 ManualContextCompactionPreparation::Complete => {
                     let sequence = self
                         .threads
                         .complete_turn_without_agent_message(thread_id, turn_id)
+                        .await
                         .map_err(ExecutionFailure::persistence)?;
                     return Ok(TurnExecutionOutcome::ContextCompacted { sequence });
                 }
@@ -1400,8 +1473,9 @@ impl TurnExecutor {
             };
             let request =
                 ContextCompactionRequest::from_manual_plan(&plan, &model, retention_prompt);
-            let (result, source_thread_sequence) =
-                self.compact_context(thread_id, turn_id, &request, cancellation)?;
+            let (result, source_thread_sequence) = self
+                .compact_context(thread_id, turn_id, &request, cancellation)
+                .await?;
             check_cancellation(cancellation)?;
             self.threads
                 .commit_context_checkpoint(
@@ -1417,12 +1491,15 @@ impl TurnExecutor {
                         generator_model: request.generator_model().cloned(),
                     },
                 )
+                .await
                 .map_err(ExecutionFailure::persistence)?;
-            let _ = self.compaction_hook(HookEvent::PostCompact, thread_id, turn_id, cancellation);
+            let _ = self
+                .compaction_hook(HookEvent::PostCompact, thread_id, turn_id, cancellation)
+                .await;
         }
     }
 
-    fn recover_context_overflow(
+    async fn recover_context_overflow(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -1431,6 +1508,7 @@ impl TurnExecutor {
         let (model, plan) = match self
             .threads
             .prepare_context_overflow_recovery(thread_id, turn_id)
+            .await
             .map_err(ExecutionFailure::model)?
         {
             ContextOverflowRecoveryPreparation::AlreadyAttempted
@@ -1440,8 +1518,9 @@ impl TurnExecutor {
             ContextOverflowRecoveryPreparation::NeedsCompaction { model, plan } => (model, plan),
         };
         let request = ContextCompactionRequest::from_plan(&plan, &model);
-        let (result, source_thread_sequence) =
-            self.compact_context(thread_id, turn_id, &request, cancellation)?;
+        let (result, source_thread_sequence) = self
+            .compact_context(thread_id, turn_id, &request, cancellation)
+            .await?;
         check_cancellation(cancellation)?;
         self.threads
             .commit_context_overflow_recovery(
@@ -1458,12 +1537,15 @@ impl TurnExecutor {
                     generator_model: request.generator_model().cloned(),
                 },
             )
+            .await
             .map_err(ExecutionFailure::persistence)?;
-        let _ = self.compaction_hook(HookEvent::PostCompact, thread_id, turn_id, cancellation);
+        let _ = self
+            .compaction_hook(HookEvent::PostCompact, thread_id, turn_id, cancellation)
+            .await;
         Ok(())
     }
 
-    fn compaction_hook(
+    async fn compaction_hook(
         &self,
         event: HookEvent,
         thread_id: &ThreadId,
@@ -1473,6 +1555,7 @@ impl TurnExecutor {
         let session_id = self
             .threads
             .read_thread(thread_id)
+            .await
             .map_err(ExecutionFailure::persistence)?
             .session_id;
         self.hooks
@@ -1492,7 +1575,7 @@ impl TurnExecutor {
             .map_err(ExecutionFailure::service)
     }
 
-    fn compact_context(
+    async fn compact_context(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -1506,6 +1589,7 @@ impl TurnExecutor {
         let snapshot = self
             .threads
             .read_thread(thread_id)
+            .await
             .map_err(ExecutionFailure::persistence)?;
         let request = request
             .clone()
@@ -1517,8 +1601,9 @@ impl TurnExecutor {
                 model: request.generator_model().cloned(),
                 purpose: core_api::InferencePurpose::Compaction,
             });
-        if let HookEventDecision::Deny { reason } =
-            self.compaction_hook(HookEvent::PreCompact, thread_id, turn_id, cancellation)?
+        if let HookEventDecision::Deny { reason } = self
+            .compaction_hook(HookEvent::PreCompact, thread_id, turn_id, cancellation)
+            .await?
         {
             return Err(ExecutionFailure::service(CoreError::Policy(reason)));
         }
@@ -1547,7 +1632,7 @@ impl TurnExecutor {
         let started_at_unix_ms = current_unix_ms().map_err(ExecutionFailure::model)?;
         let result = {
             let mut record_model_usage = |usage, timing| {
-                let recorded = self.threads.record_model_invocation(
+                let recorded = ash_async_utils::block_on(self.threads.record_model_invocation(
                     thread_id,
                     turn_id,
                     request.generator_model(),
@@ -1559,7 +1644,7 @@ impl TurnExecutor {
                     started_at_unix_ms,
                     current_unix_ms()?,
                     timing,
-                );
+                ));
                 match recorded {
                     Ok(receipt) => {
                         usage_sequence = Some(receipt.sequence);
@@ -1586,7 +1671,7 @@ impl TurnExecutor {
         ))
     }
 
-    fn require_running_turn(
+    async fn require_running_turn(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -1602,6 +1687,7 @@ impl TurnExecutor {
                     .map(|turn| turn.status)
                     .ok_or_else(|| CoreError::NotFound(turn_id.to_string()))
             })
+            .await
             .map_err(ExecutionFailure::model)?;
         if status == TurnStatus::Running {
             Ok(())
@@ -1651,15 +1737,15 @@ impl TurnExecutor {
         }
     }
 
-    fn publish_committed_after(&self, thread_id: &ThreadId, sequence: u64) {
-        if let Ok(updates) = self.threads.thread_updates_after(thread_id, sequence) {
+    async fn publish_committed_after(&self, thread_id: &ThreadId, sequence: u64) {
+        if let Ok(updates) = self.threads.thread_updates_after(thread_id, sequence).await {
             for update in updates {
                 self.updates.publish(update);
             }
         }
     }
 
-    fn start_extension_continuation(
+    async fn start_extension_continuation(
         &self,
         thread_id: &ThreadId,
         completed: &TurnId,
@@ -1667,11 +1753,12 @@ impl TurnExecutor {
         let Some(turn) = self
             .extensions
             .next_turn(thread_id, completed)
+            .await
             .map_err(|error| CoreError::Execution(error.to_string()))?
         else {
             return Ok(false);
         };
-        self.start(&turn.thread_id, &turn.turn_id)?;
+        self.start(&turn.thread_id, &turn.turn_id).await?;
         Ok(true)
     }
 
@@ -1734,17 +1821,19 @@ impl TurnExecutor {
         .with_hooks(self.hooks.clone())
         .with_code_mode(self.code_mode.clone())
         .with_execution_observer(self.execution_observer.clone())
+        .with_tool_gate(self.tool_gate.clone())
         .with_milestones(self.milestones.clone())
     }
 }
 
+#[async_trait::async_trait]
 impl TurnExecutionBackend for TurnExecutor {
-    fn start(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), CoreError> {
-        TurnExecutor::start(self, thread_id, turn_id)
+    async fn start(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), CoreError> {
+        TurnExecutor::start(self, thread_id, turn_id).await
     }
 
-    fn resume(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), CoreError> {
-        TurnExecutor::resume(self, thread_id, turn_id)
+    async fn resume(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), CoreError> {
+        TurnExecutor::resume(self, thread_id, turn_id).await
     }
 
     fn steer(

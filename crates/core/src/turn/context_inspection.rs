@@ -18,13 +18,15 @@ use core_api::ContextInspectionScope;
 impl TurnExecutor {
     /// Reads the same host context, tool catalog and extension contributions used by execution.
     /// It performs no model I/O, evidence retrieval, compaction or durable mutation.
-    pub(crate) fn inspect_context(
+    pub(crate) async fn inspect_context(
         &self,
         request: ContextInspectionRequest<'_>,
     ) -> Result<ContextInspection, CoreError> {
         let snapshot = match request.scope {
             ContextInspectionScope::Environment => None,
-            ContextInspectionScope::Thread(thread_id) => Some(self.threads.read_thread(thread_id)?),
+            ContextInspectionScope::Thread(thread_id) => {
+                Some(self.threads.read_thread(thread_id).await?)
+            }
         };
         let latest = snapshot.as_ref().and_then(|snapshot| snapshot.turns.last());
         let context_policy = match (snapshot.as_ref(), latest) {
@@ -79,6 +81,7 @@ impl TurnExecutor {
         additional.extend(
             self.extensions
                 .contribute_turn_input(extension_context)
+                .await
                 .map_err(|error| CoreError::Context(error.to_string()))?
                 .into_iter()
                 .map(crate::context::resolve_extension_fragment)

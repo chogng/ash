@@ -1,6 +1,6 @@
-#[test]
+#[tokio::test]
 #[cfg(any(unix, windows))]
-fn invalid_profile_config_is_rejected_before_daemon_socket_is_bound() {
+async fn invalid_profile_config_is_rejected_before_daemon_socket_is_bound() {
     let profile = tempfile::tempdir().unwrap();
     std::fs::write(
         profile.path().join("config.toml"),
@@ -15,6 +15,7 @@ fn invalid_profile_config_is_rejected_before_daemon_socket_is_bound() {
         crate::TEST_ADAPTERS,
         build_info::BuildInfo::new(None, None),
     )
+    .await
     .unwrap_err();
 
     assert!(error.contains("unknown field `unknownField`"));

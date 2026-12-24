@@ -18,7 +18,7 @@ struct Cursor {
 
 impl ThreadController {
     /// Reads immutable voice revisions without loading a live Thread or its Turn history.
-    pub fn read_voice_history(
+    pub async fn read_voice_history(
         &self,
         request: &VoiceHistoryQuery,
     ) -> Result<VoiceHistoryPage, CoreError> {
@@ -53,7 +53,8 @@ impl ThreadController {
             return Err(invalid());
         }
         let session = self
-            .read_session_catalog(&request.session_id)?
+            .read_session_catalog(&request.session_id)
+            .await?
             .ok_or_else(|| CoreError::NotFound(request.session_id.to_string()))?;
         if !session
             .threads
@@ -94,13 +95,16 @@ impl ThreadController {
             .as_ref()
             .map(|cursor| cursor.snapshot)
             .or(request.snapshot_sequence);
-        let page = self.store.read_voice_events(
-            &request.thread_id,
-            after,
-            snapshot,
-            &request.filter,
-            request.limit as usize + 1,
-        )?;
+        let page = self
+            .store
+            .read_voice_events(
+                &request.thread_id,
+                after,
+                snapshot,
+                &request.filter,
+                request.limit as usize + 1,
+            )
+            .await?;
         let snapshot = snapshot.unwrap_or(page.current_sequence);
         if request.after_sequence > snapshot {
             return Err(invalid());
@@ -152,16 +156,19 @@ impl ThreadController {
         if result.entries.is_empty()
             && let Some(event_id) = &request.filter.event_id
         {
-            let exact = self.store.read_voice_events(
-                &request.thread_id,
-                0,
-                Some(snapshot),
-                &ash_protocol::VoiceHistoryFilter {
-                    event_id: Some(event_id.clone()),
-                    ..Default::default()
-                },
-                1,
-            )?;
+            let exact = self
+                .store
+                .read_voice_events(
+                    &request.thread_id,
+                    0,
+                    Some(snapshot),
+                    &ash_protocol::VoiceHistoryFilter {
+                        event_id: Some(event_id.clone()),
+                        ..Default::default()
+                    },
+                    1,
+                )
+                .await?;
             if exact.events.is_empty() {
                 result.coverage = VoiceHistoryCoverage::Pending;
             }

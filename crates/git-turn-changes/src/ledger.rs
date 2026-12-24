@@ -128,80 +128,88 @@ impl TurnChangeLedger {
                     store,
                     git: GitClient::system(),
                 };
-                while let Ok(command) = receiver.recv() {
-                    match command {
-                        LedgerCommand::CaptureMessage {
-                            event_id,
-                            repositories,
-                            refresh,
-                            response,
-                        } => {
-                            let _ = response.send(runtime.block_on(worker.capture_message(
-                                &event_id,
+                runtime.block_on(async {
+                    while let Ok(command) = receiver.recv() {
+                        match command {
+                            LedgerCommand::CaptureMessage {
+                                event_id,
                                 repositories,
                                 refresh,
-                            )));
-                        }
-                        LedgerCommand::ReleaseMessage {
-                            checkpoint,
-                            response,
-                        } => {
-                            let _ = response
-                                .send(runtime.block_on(worker.release_message(&checkpoint)));
-                        }
-                        LedgerCommand::Begin(request, response) => {
-                            let _ = response.send(runtime.block_on(worker.begin(request)));
-                        }
-                        LedgerCommand::Seal(request, response) => {
-                            let _ = response.send(runtime.block_on(worker.seal(request)));
-                        }
-                        LedgerCommand::Refresh {
-                            session_id,
-                            thread_id,
-                            turn_id,
-                            response,
-                        } => {
-                            let _ = response.send(runtime.block_on(worker.refresh(
-                                &session_id,
-                                &thread_id,
-                                &turn_id,
-                                &BTreeMap::new(),
-                            )));
-                        }
-                        LedgerCommand::RecordScope(scope, response) => {
-                            let _ = response.send(worker.record_scope(scope));
-                        }
-                        LedgerCommand::RecordAmbiguousWrite {
-                            session_id,
-                            thread_id,
-                            turn_id,
-                            warning,
-                            response,
-                        } => {
-                            let _ = response.send(worker.record_ambiguous_write(
-                                &session_id,
-                                &thread_id,
-                                &turn_id,
+                                response,
+                            } => {
+                                let _ = response.send(
+                                    worker
+                                        .capture_message(&event_id, repositories, refresh)
+                                        .await,
+                                );
+                            }
+                            LedgerCommand::ReleaseMessage {
+                                checkpoint,
+                                response,
+                            } => {
+                                let _ = response.send(worker.release_message(&checkpoint).await);
+                            }
+                            LedgerCommand::Begin(request, response) => {
+                                let _ = response.send(worker.begin(request).await);
+                            }
+                            LedgerCommand::Seal(request, response) => {
+                                let _ = response.send(worker.seal(request).await);
+                            }
+                            LedgerCommand::Refresh {
+                                session_id,
+                                thread_id,
+                                turn_id,
+                                response,
+                            } => {
+                                let _ = response.send(
+                                    worker
+                                        .refresh(
+                                            &session_id,
+                                            &thread_id,
+                                            &turn_id,
+                                            &BTreeMap::new(),
+                                        )
+                                        .await,
+                                );
+                            }
+                            LedgerCommand::RecordScope(scope, response) => {
+                                let _ = response.send(worker.record_scope(scope).await);
+                            }
+                            LedgerCommand::RecordAmbiguousWrite {
+                                session_id,
+                                thread_id,
+                                turn_id,
                                 warning,
-                            ));
-                        }
-                        LedgerCommand::MarkIncomplete {
-                            session_id,
-                            thread_id,
-                            turn_id,
-                            warning,
-                            response,
-                        } => {
-                            let _ = response.send(worker.mark_incomplete(
-                                &session_id,
-                                &thread_id,
-                                &turn_id,
+                                response,
+                            } => {
+                                let _ = response.send(
+                                    worker
+                                        .record_ambiguous_write(
+                                            &session_id,
+                                            &thread_id,
+                                            &turn_id,
+                                            warning,
+                                        )
+                                        .await,
+                                );
+                            }
+                            LedgerCommand::MarkIncomplete {
+                                session_id,
+                                thread_id,
+                                turn_id,
                                 warning,
-                            ));
+                                response,
+                            } => {
+                                let _ = response.send(
+                                    worker
+                                        .mark_incomplete(&session_id, &thread_id, &turn_id, warning)
+                                        .await,
+                                );
+                            }
+                            LedgerCommand::Shutdown => break,
                         }
-                        LedgerCommand::Shutdown => break,
                     }
-                }
+                });
             })
             .map_err(|error| TurnChangeLedgerError::Runtime(error.to_string()))?;
         Ok(Self {
@@ -502,7 +510,7 @@ impl LedgerWorker {
                 &request.turn_id,
                 &target.repository_id,
             )?;
-            match self.store.load(&change_set_id) {
+            match self.store.load(&change_set_id).await {
                 Ok(existing) => {
                     validate_owner(
                         &existing,
@@ -552,7 +560,7 @@ impl LedgerWorker {
             if request.opaque_dependencies {
                 change_set.record_tool_scope([], [], true)?;
             }
-            self.store.insert(&change_set)?;
+            self.store.insert(&change_set).await?;
             records.push(change_set);
         }
         Ok(records)
@@ -583,7 +591,7 @@ impl LedgerWorker {
         &self,
         request: TurnChangeSealRequest,
     ) -> Result<Vec<TurnChangeSet>, TurnChangeLedgerError> {
-        let all_records = self.store.list_for_thread(&request.thread_id)?;
+        let all_records = self.store.list_for_thread(&request.thread_id).await?;
         let mut sealed = Vec::new();
         for mut change_set in all_records
             .iter()
@@ -651,7 +659,8 @@ impl LedgerWorker {
                 )?;
             }
             self.store
-                .compare_and_swap(expected_revision, &change_set)?;
+                .compare_and_swap(expected_revision, &change_set)
+                .await?;
             sealed.push(change_set);
         }
         if sealed.is_empty() {
@@ -670,7 +679,7 @@ impl LedgerWorker {
         snapshots: &BTreeMap<PathBuf, (GitRepository, GitTreeId)>,
     ) -> Result<Vec<TurnChangeSet>, TurnChangeLedgerError> {
         let mut refreshed = Vec::new();
-        for mut record in self.store.list_for_thread(thread_id)? {
+        for mut record in self.store.list_for_thread(thread_id).await? {
             if &record.turn_id != turn_id {
                 continue;
             }
@@ -702,7 +711,9 @@ impl LedgerWorker {
             let expected_revision = record.revision;
             record.refresh_open_files(after_tree.as_str().to_owned(), files)?;
             if record.revision != expected_revision {
-                self.store.compare_and_swap(expected_revision, &record)?;
+                self.store
+                    .compare_and_swap(expected_revision, &record)
+                    .await?;
             }
             refreshed.push(record);
         }
@@ -742,7 +753,7 @@ impl LedgerWorker {
         Ok((repository, tree))
     }
 
-    fn record_scope(
+    async fn record_scope(
         &self,
         scope: ToolChangeScope,
     ) -> Result<Vec<TurnChangeSet>, TurnChangeLedgerError> {
@@ -763,9 +774,10 @@ impl LedgerWorker {
                 )
             },
         )
+        .await
     }
 
-    fn record_ambiguous_write(
+    async fn record_ambiguous_write(
         &self,
         session_id: &SessionId,
         thread_id: &ThreadId,
@@ -775,9 +787,10 @@ impl LedgerWorker {
         self.update_open(session_id, thread_id, turn_id, |record| {
             record.record_ambiguous_write(warning.clone())
         })
+        .await
     }
 
-    fn mark_incomplete(
+    async fn mark_incomplete(
         &self,
         session_id: &SessionId,
         thread_id: &ThreadId,
@@ -787,9 +800,10 @@ impl LedgerWorker {
         self.update_open(session_id, thread_id, turn_id, |record| {
             record.mark_incomplete(warning.clone())
         })
+        .await
     }
 
-    fn update_open(
+    async fn update_open(
         &self,
         session_id: &SessionId,
         thread_id: &ThreadId,
@@ -797,14 +811,16 @@ impl LedgerWorker {
         update: impl Fn(&mut TurnChangeSet) -> Result<(), crate::TurnChangeError>,
     ) -> Result<Vec<TurnChangeSet>, TurnChangeLedgerError> {
         let mut updated = Vec::new();
-        for mut record in self.store.list_for_thread(thread_id)? {
+        for mut record in self.store.list_for_thread(thread_id).await? {
             if &record.turn_id != turn_id || record.capture_state != CaptureState::Open {
                 continue;
             }
             validate_owner(&record, session_id, thread_id, turn_id)?;
             let expected_revision = record.revision;
             update(&mut record)?;
-            self.store.compare_and_swap(expected_revision, &record)?;
+            self.store
+                .compare_and_swap(expected_revision, &record)
+                .await?;
             updated.push(record);
         }
         if updated.is_empty() {
@@ -989,13 +1005,13 @@ pub enum TurnChangeLedgerError {
 
 /// Binding restoration upgrades legacy object locations and follows source repository relocation.
 /// This changes storage location metadata, never sealed tree/blob evidence or its digest.
-pub fn relocate_capture_objects(
+pub async fn relocate_capture_objects(
     store: &dyn TurnChangeStore,
     thread_id: &ThreadId,
     repository_id: &str,
     git_common_dir: &std::path::Path,
 ) -> Result<(), TurnChangeStoreError> {
-    for mut record in store.list_for_thread(thread_id)? {
+    for mut record in store.list_for_thread(thread_id).await? {
         if record.repository_id != repository_id || record.git_common_dir == git_common_dir {
             continue;
         }
@@ -1005,7 +1021,7 @@ pub fn relocate_capture_objects(
             .revision
             .checked_add(1)
             .ok_or_else(|| TurnChangeStoreError::Storage("Turn revision overflow".into()))?;
-        store.compare_and_swap(expected, &record)?;
+        store.compare_and_swap(expected, &record).await?;
     }
     Ok(())
 }

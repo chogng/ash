@@ -97,46 +97,47 @@ impl Codebase {
     }
 
     /// Returns the currently published projection summary without reading source files.
-    pub fn snapshot(&self) -> Result<CodebaseSnapshot, CodebaseError> {
-        self.store.snapshot(&self.root_id)
+    pub async fn snapshot(&self) -> Result<CodebaseSnapshot, CodebaseError> {
+        self.store.snapshot(&self.root_id).await
     }
 
     /// Returns the source and chunk identities published in the current atomic generation.
-    pub fn manifest(&self) -> Result<CodebaseManifest, CodebaseError> {
-        self.store.manifest(&self.root_id)
+    pub async fn manifest(&self) -> Result<CodebaseManifest, CodebaseError> {
+        self.store.manifest(&self.root_id).await
     }
 
-    pub(crate) fn source_manifest(&self) -> Result<CodebaseSourceManifest, CodebaseError> {
-        self.store.source_manifest(&self.root_id)
+    pub(crate) async fn source_manifest(&self) -> Result<CodebaseSourceManifest, CodebaseError> {
+        self.store.source_manifest(&self.root_id).await
     }
 
     /// Performs a deterministic full scan and atomically replaces the published projection.
-    pub fn rebuild(&self) -> Result<CodebaseSnapshot, CodebaseError> {
+    pub async fn rebuild(&self) -> Result<CodebaseSnapshot, CodebaseError> {
         let scan = scan_dir(&self.root, &self.limits)?;
-        self.store.replace_sources(&self.root_id, scan)
+        self.store.replace_sources(&self.root_id, scan).await
     }
 
     /// Rescans current source facts, retaining the generation when nothing changed.
     ///
     /// The owning host serializes source mutations, as for incremental refresh. Coarse
     /// filesystem hints do not by themselves invalidate a matching vector or cloud index.
-    pub fn reconcile(&self) -> Result<CodebaseSnapshot, CodebaseError> {
+    pub async fn reconcile(&self) -> Result<CodebaseSnapshot, CodebaseError> {
         self.reconcile_with_cancellation(&ash_async_utils::CancellationSource::new().token())
+            .await
     }
 
     /// Reconciles without publishing a partial generation when the owning worker closes.
-    pub fn reconcile_with_cancellation(
+    pub async fn reconcile_with_cancellation(
         &self,
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<CodebaseSnapshot, CodebaseError> {
         cancellation.check().map_err(|_| CodebaseError::Cancelled)?;
-        let manifest = self.source_manifest()?;
+        let manifest = self.source_manifest().await?;
         if manifest.snapshot.generation == 0 {
             // The empty projection has nothing to reuse. Preserve the bulk construction path.
             let scan =
                 crate::scanner::scan_dir_with_cancellation(&self.root, &self.limits, cancellation)?;
             cancellation.check().map_err(|_| CodebaseError::Cancelled)?;
-            return self.store.replace_sources(&self.root_id, scan);
+            return self.store.replace_sources(&self.root_id, scan).await;
         }
         let chunking_policy = crate::chunker::chunking_policy(&self.limits);
         let reuse_chunks = manifest.snapshot.chunking_policy.as_ref() == Some(&chunking_policy);
@@ -171,22 +172,24 @@ impl Codebase {
             return Ok(snapshot);
         }
         cancellation.check().map_err(|_| CodebaseError::Cancelled)?;
-        self.store.reconcile_sources(
-            &self.root_id,
-            SourceReconciliation {
-                expected_generation: snapshot.generation,
-                chunking_policy,
-                updates,
-                skipped_file_count: summary.skipped_file_count,
-                file_limit_hit: summary.file_limit_hit,
-                source_bytes_limit_hit: summary.source_bytes_limit_hit,
-            },
-        )
+        self.store
+            .reconcile_sources(
+                &self.root_id,
+                SourceReconciliation {
+                    expected_generation: snapshot.generation,
+                    chunking_policy,
+                    updates,
+                    skipped_file_count: summary.skipped_file_count,
+                    file_limit_hit: summary.file_limit_hit,
+                    source_bytes_limit_hit: summary.source_bytes_limit_hit,
+                },
+            )
+            .await
     }
 
     /// Applies coarse watcher hints, reconciling a full scan when a directory-level change
     /// cannot be safely represented as exact file updates.
-    pub fn refresh_observed_paths(
+    pub async fn refresh_observed_paths(
         &self,
         observed_paths: &[PathBuf],
     ) -> Result<RefreshOutcome, CodebaseError> {
@@ -194,10 +197,11 @@ impl Codebase {
             observed_paths,
             &ash_async_utils::CancellationSource::new().token(),
         )
+        .await
     }
 
     /// Applies watcher hints under the lifetime of their directory worker, including full rescans.
-    pub fn refresh_observed_paths_with_cancellation(
+    pub async fn refresh_observed_paths_with_cancellation(
         &self,
         observed_paths: &[PathBuf],
         cancellation: &ash_async_utils::CancellationToken,
@@ -216,7 +220,7 @@ impl Codebase {
             return Ok(RefreshOutcome::NoChange);
         }
 
-        let snapshot = self.snapshot()?;
+        let snapshot = self.snapshot().await?;
         if snapshot.file_limit_hit
             || snapshot.source_bytes_limit_hit
             || snapshot.indexed_file_count > self.limits.max_files
@@ -225,6 +229,7 @@ impl Codebase {
         {
             return self
                 .reconcile_with_cancellation(cancellation)
+                .await
                 .map(RefreshOutcome::Rebuilt);
         }
 
@@ -236,18 +241,21 @@ impl Codebase {
             if relative_path.as_os_str().is_empty() || is_ignore_control_path(&relative_path) {
                 return self
                     .reconcile_with_cancellation(cancellation)
+                    .await
                     .map(RefreshOutcome::Rebuilt);
             }
             let candidate = self.root.canonical_path().join(&relative_path);
             if candidate.is_dir() {
                 return self
                     .reconcile_with_cancellation(cancellation)
+                    .await
                     .map(RefreshOutcome::Rebuilt);
             }
             if candidate.is_file() {
-                let Some(stored) = self.store.source(&relative_path)? else {
+                let Some(stored) = self.store.source(&relative_path).await? else {
                     return self
                         .reconcile_with_cancellation(cancellation)
+                        .await
                         .map(RefreshOutcome::Rebuilt);
                 };
                 let Some(file) =
@@ -255,6 +263,7 @@ impl Codebase {
                 else {
                     return self
                         .reconcile_with_cancellation(cancellation)
+                        .await
                         .map(RefreshOutcome::Rebuilt);
                 };
                 // Watchers also report metadata-only saves and duplicate hints. Compare
@@ -270,6 +279,7 @@ impl Codebase {
                     drop(updates);
                     return self
                         .reconcile_with_cancellation(cancellation)
+                        .await
                         .map(RefreshOutcome::Rebuilt);
                 };
                 remaining_source_budget = remaining_budget;
@@ -277,12 +287,13 @@ impl Codebase {
                 updates.push(FileUpdate::Upsert(file.prepare(&self.limits)));
                 continue;
             }
-            if let Some(stored) = self.store.source(&relative_path)? {
+            if let Some(stored) = self.store.source(&relative_path).await? {
                 retained_source_bytes = retained_source_bytes.saturating_sub(stored.source_bytes);
                 updates.push(FileUpdate::Remove(relative_path));
-            } else if self.store.has_descendants(&relative_path)? {
+            } else if self.store.has_descendants(&relative_path).await? {
                 return self
                     .reconcile_with_cancellation(cancellation)
+                    .await
                     .map(RefreshOutcome::Rebuilt);
             }
         }
@@ -291,6 +302,7 @@ impl Codebase {
             drop(updates);
             return self
                 .reconcile_with_cancellation(cancellation)
+                .await
                 .map(RefreshOutcome::Rebuilt);
         }
         if updates.is_empty() {
@@ -299,18 +311,20 @@ impl Codebase {
         cancellation.check().map_err(|_| CodebaseError::Cancelled)?;
         self.store
             .publish_updates(&self.root_id, updates)
+            .await
             .map(RefreshOutcome::Published)
     }
 
     /// Searches indexed path and chunk text using a literal FTS query.
-    pub fn search(&self, query: &CodebaseQuery) -> Result<Vec<SearchHit>, CodebaseError> {
+    pub async fn search(&self, query: &CodebaseQuery) -> Result<Vec<SearchHit>, CodebaseError> {
         let expression = literal_fts_expression(query.text(), self.limits.max_query_bytes)?;
         let result_limit = self.search_limit(query);
         let dirty_paths = self.overlay.dirty_paths();
         let mut hits = self.overlay.search(query.text(), result_limit);
         hits.extend(
             self.store
-                .search(&self.root_id, &expression, self.limits.max_results)?
+                .search(&self.root_id, &expression, self.limits.max_results)
+                .await?
                 .into_iter()
                 .filter(|hit| !dirty_paths.contains(&hit.reference.relative_path)),
         );
@@ -330,21 +344,21 @@ impl Codebase {
         query.result_limit().get().min(self.limits.max_results)
     }
 
-    pub(crate) fn chunks_at_lines(
+    pub(crate) async fn chunks_at_lines(
         &self,
         lines: &[(PathBuf, usize)],
     ) -> Result<Vec<SearchHit>, CodebaseError> {
-        self.store.chunks_at_lines(&self.root_id, lines)
+        self.store.chunks_at_lines(&self.root_id, lines).await
     }
 
     /// Publishes the latest editor snapshot without mutating the persistent disk projection.
-    pub fn synchronize_overlay(
+    pub async fn synchronize_overlay(
         &self,
         document: CodebaseOverlayDocument,
     ) -> Result<CodebaseOverlaySnapshot, CodebaseError> {
         validate_overlay_path(&document.relative_path)?;
         // Overlay identity needs only this file's revision, not every source and chunk.
-        let persistent = self.store.source(&document.relative_path)?;
+        let persistent = self.store.source(&document.relative_path).await?;
         self.overlay.synchronize(
             &self.root_id,
             &self.limits,
@@ -363,14 +377,16 @@ impl Codebase {
     }
 
     /// Hands matching dirty snapshots back to the persistent generation after a save is observed.
-    pub fn handoff_matching_overlays(&self) -> Result<CodebaseOverlaySnapshot, CodebaseError> {
+    pub async fn handoff_matching_overlays(
+        &self,
+    ) -> Result<CodebaseOverlaySnapshot, CodebaseError> {
         let paths = self.overlay.dirty_paths();
         if paths.is_empty() {
             return Ok(self.overlay.snapshot());
         }
         // Don't hold the editor lock across storage reads. Handoff compares the latest
         // editor revision to each persisted revision again under the write lock.
-        let revisions = self.store.source_revisions(&paths)?;
+        let revisions = self.store.source_revisions(&paths).await?;
         Ok(self.overlay.handoff(&revisions))
     }
 

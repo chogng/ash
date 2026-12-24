@@ -10,6 +10,7 @@ name = "guardian_environment"
 doctest = false
 
 [dependencies]
+async-trait.workspace = true
 protocol = { package = "ash-protocol", path = "../protocol" }
 action-policy = { package = "ash-action-policy", path = "../action-policy" }
 file-access = { package = "ash-file-access", path = "../file-access" }
@@ -23,6 +24,7 @@ ts-rs = { workspace = true, features = ["no-serde-warnings"] }
 url = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
 tempfile = { workspace = true }
 
 [lints]

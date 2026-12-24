@@ -102,20 +102,21 @@ pub enum AssetError {
 
 /// Atomically publishes immutable versions and exact original bytes. Implementations deduplicate
 /// content without merging asset identities and reject changes to an existing version identity.
+#[async_trait::async_trait]
 pub trait AssetStore: Send + Sync {
     /// Reads the latest published version of each asset with its mutable catalog membership.
-    fn catalog(&self) -> Result<Catalog, AssetError>;
-    fn update_entry(
+    async fn catalog(&self) -> Result<Catalog, AssetError>;
+    async fn update_entry(
         &self,
         asset_id: &str,
         favorite: bool,
         collection_ids: &[String],
     ) -> Result<(), AssetError>;
-    fn create_collection(&self, collection: &Collection) -> Result<(), AssetError>;
-    fn delete_collection(&self, id: &str) -> Result<(), AssetError>;
-    fn publish(&self, version: &AssetVersion, bytes: &[u8]) -> Result<(), AssetError>;
-    fn get(&self, asset_id: &str, version_id: &str) -> Result<AssetVersion, AssetError>;
-    fn read(
+    async fn create_collection(&self, collection: &Collection) -> Result<(), AssetError>;
+    async fn delete_collection(&self, id: &str) -> Result<(), AssetError>;
+    async fn publish(&self, version: &AssetVersion, bytes: &[u8]) -> Result<(), AssetError>;
+    async fn get(&self, asset_id: &str, version_id: &str) -> Result<AssetVersion, AssetError>;
+    async fn read(
         &self,
         asset_id: &str,
         version_id: &str,
@@ -208,7 +209,7 @@ impl Assets {
 
     /// Finishing consumes the upload. Publication is atomic and cannot be cancelled once accepted;
     /// after an unknown result, the client reads its chosen asset/version identities to recover.
-    pub fn finish(&self, owner: u64, version_id: &str) -> Result<AssetVersion, AssetError> {
+    pub async fn finish(&self, owner: u64, version_id: &str) -> Result<AssetVersion, AssetError> {
         let upload = {
             let mut uploads = self.uploads.lock().map_err(lock_error)?;
             expire(&mut uploads);
@@ -258,7 +259,7 @@ impl Assets {
             height: decoded.height(),
         };
         drop(decoded);
-        self.store.publish(&version, &upload.bytes)?;
+        self.store.publish(&version, &upload.bytes).await?;
         Ok(version)
     }
 
@@ -278,16 +279,16 @@ impl Assets {
             .retain(|(id, _), _| *id != owner);
     }
 
-    pub fn get(&self, asset_id: &str, version_id: &str) -> Result<AssetVersion, AssetError> {
+    pub async fn get(&self, asset_id: &str, version_id: &str) -> Result<AssetVersion, AssetError> {
         validate_identity(asset_id, version_id)?;
-        self.store.get(asset_id, version_id)
+        self.store.get(asset_id, version_id).await
     }
 
-    pub fn catalog(&self) -> Result<Catalog, AssetError> {
-        self.store.catalog()
+    pub async fn catalog(&self) -> Result<Catalog, AssetError> {
+        self.store.catalog().await
     }
 
-    pub fn update_entry(
+    pub async fn update_entry(
         &self,
         asset_id: &str,
         favorite: bool,
@@ -300,23 +301,25 @@ impl Assets {
         for id in collection_ids {
             validate_identity(id, id)?;
         }
-        self.store.update_entry(asset_id, favorite, collection_ids)
+        self.store
+            .update_entry(asset_id, favorite, collection_ids)
+            .await
     }
 
-    pub fn create_collection(&self, collection: &Collection) -> Result<(), AssetError> {
+    pub async fn create_collection(&self, collection: &Collection) -> Result<(), AssetError> {
         validate_identity(&collection.id, &collection.id)?;
         if collection.name.trim().is_empty() || collection.name.len() > 512 {
             return Err(AssetError::Invalid);
         }
-        self.store.create_collection(collection)
+        self.store.create_collection(collection).await
     }
 
-    pub fn delete_collection(&self, id: &str) -> Result<(), AssetError> {
+    pub async fn delete_collection(&self, id: &str) -> Result<(), AssetError> {
         validate_identity(id, id)?;
-        self.store.delete_collection(id)
+        self.store.delete_collection(id).await
     }
 
-    pub fn read(
+    pub async fn read(
         &self,
         asset_id: &str,
         version_id: &str,
@@ -327,7 +330,7 @@ impl Assets {
         if length == 0 || length > MAX_CHUNK_BYTES {
             return Err(AssetError::Invalid);
         }
-        self.store.read(asset_id, version_id, offset, length)
+        self.store.read(asset_id, version_id, offset, length).await
     }
 }
 

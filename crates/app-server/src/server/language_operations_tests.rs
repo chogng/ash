@@ -32,8 +32,8 @@ fn empty_document_edit_range_round_trips_through_utf16() {
     );
 }
 
-#[test]
-fn on_type_formatting_processor_rejects_invalid_character_and_position_before_resolving_the_directory()
+#[tokio::test]
+async fn on_type_formatting_processor_rejects_invalid_character_and_position_before_resolving_the_directory()
  {
     let server = crate::tests::server();
     let mut connection = server.connection();
@@ -49,7 +49,7 @@ fn on_type_formatting_processor_rejects_invalid_character_and_position_before_re
                 }
             }),
             &cancellation.token(),
-        ).unwrap_err();
+        ).await.unwrap_err();
         assert_eq!(error.code, -32072);
         assert_eq!(
             error.message,

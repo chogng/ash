@@ -655,10 +655,10 @@ pub(super) struct LanguageRuntimeGuard {
 }
 
 impl LanguageRuntimeGuard {
-    pub(super) fn new(
+    pub(super) fn acquire(
         mut runtime: std::sync::MutexGuard<'_, AppServerLanguageRuntime>,
         connection_id: u64,
-    ) -> Self {
+    ) -> impl Future<Output = Self> + use<> {
         if !runtime.connections.contains_key(&connection_id) {
             let mut child = runtime.child_runtime();
             child.connection_id = Some(connection_id);
@@ -677,11 +677,13 @@ impl LanguageRuntimeGuard {
         // matching sources before releasing that lock, then wait only on this connection.
         let snapshot = runtime.source_snapshot();
         drop(runtime);
-        let mut runtime = pollster::block_on(Arc::clone(&connection.runtime).lock_owned());
-        runtime.refresh_source_snapshot(&snapshot);
-        Self {
-            runtime,
-            connection,
+        async move {
+            let mut runtime = Arc::clone(&connection.runtime).lock_owned().await;
+            runtime.refresh_source_snapshot(&snapshot);
+            Self {
+                runtime,
+                connection,
+            }
         }
     }
 

@@ -1,6 +1,6 @@
 use super::*;
-#[test]
-fn cancelling_a_wait_stops_the_worker_without_publishing_a_completed_item() {
+#[tokio::test]
+async fn cancelling_a_wait_stops_the_worker_without_publishing_a_completed_item() {
     let state = Arc::new(extension_api::ExtensionState::default());
     let items = Arc::new(ExtensionItemStore::new(state));
     let wait = Sleep(items.clone());
@@ -29,11 +29,11 @@ fn cancelling_a_wait_stops_the_worker_without_publishing_a_completed_item() {
         .with_session_id(session.clone())
         .with_thread_id(thread.clone()),
     );
-    let worker = std::thread::spawn(move || pollster::block_on(wait.execute(invocation)));
-    std::thread::sleep(Duration::from_millis(10));
+    let worker = tokio::spawn(async move { wait.execute(invocation).await });
+    tokio::time::sleep(Duration::from_millis(10)).await;
     let cancelled = Instant::now();
     source.cancel();
-    let result = worker.join().unwrap();
+    let result = worker.await.unwrap();
     assert!(cancelled.elapsed() < Duration::from_secs(1));
     assert!(
         matches!(result,ToolExecutionOutcome::Returned(output) if output.status()==tools::ToolOutputStatus::Error)
@@ -46,12 +46,13 @@ fn cancelling_a_wait_stops_the_worker_without_publishing_a_completed_item() {
             sequence: 1,
         },
     )
+    .await
     .unwrap();
     assert!(result.is_empty());
 }
 
-#[test]
-fn timer_yields_before_completion_and_rejects_invalid_durations() {
+#[tokio::test]
+async fn timer_yields_before_completion_and_rejects_invalid_durations() {
     use std::task::Context;
     use std::task::Waker;
     let items = Arc::new(ExtensionItemStore::new(Arc::new(
@@ -97,11 +98,11 @@ fn timer_yields_before_completion_and_rejects_invalid_durations() {
         json!({"duration_ms":1,"extra":true}),
     ] {
         assert!(
-            matches!(pollster::block_on(wait.execute(invocation(arguments))), ToolExecutionOutcome::Returned(output) if output.status() == tools::ToolOutputStatus::Error)
+            matches!(wait.execute(invocation(arguments)).await, ToolExecutionOutcome::Returned(output) if output.status() == tools::ToolOutputStatus::Error)
         );
     }
     assert!(
-        matches!(pollster::block_on(wait.execute(invocation(json!({"duration_ms":0})))), ToolExecutionOutcome::Returned(output) if output.status() == tools::ToolOutputStatus::Success)
+        matches!(wait.execute(invocation(json!({"duration_ms":0}))).await, ToolExecutionOutcome::Returned(output) if output.status() == tools::ToolOutputStatus::Success)
     );
     extension_items::ExtensionItem {
         extension: "sleep".into(),

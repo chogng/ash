@@ -9,11 +9,12 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+ash-async-utils = { workspace = true, features = ["wait"] }
 chrono = { workspace = true }
 tz-rs = { workspace = true, features = ["alloc"] }
 tzdb = { workspace = true }
-rusqlite = { workspace = true }
-ash-state = { workspace = true }
+sqlx = { workspace = true, features = ["sqlite-bundled", "runtime-tokio"] }
+ash-sqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

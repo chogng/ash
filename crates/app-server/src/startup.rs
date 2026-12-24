@@ -35,74 +35,92 @@ pub fn run(
     {
         return exec_server::terminal::host::run_owner(Path::new(profile));
     }
-    match arguments.as_slice() {
-        [command, receiver] if command == "history-export" => {
-            let receiver = ash_protocol::ContentDigest::new(receiver.clone())
-                .map_err(|error| error.to_string())?;
-            let profile = ash_utils_home_dir::find_ash_home().map_err(|error| error.to_string())?;
-            let store = ash_state::SqliteThreadStore::open(profile.join("state.sqlite3"))
-                .map_err(|error| error.to_string())?;
-            // Freeze before stopping the managed host so no new Agent writer can race export.
-            // A failed export deliberately leaves the source frozen for a same-receiver retry.
-            store
-                .freeze_history(&receiver)
-                .map_err(|error| error.to_string())?;
-            stop_history_host()?;
-            let attachments =
-                attachment_store::FileAttachmentStore::open(profile.join("attachments"))
-                    .map_err(|error| error.to_string())?;
-            return store
-                .export_history(&receiver, &attachments, std::io::stdout().lock())
-                .map_err(|error| error.to_string());
-        }
-        [command] if command == "history-identity" => {
-            let profile = ash_utils_home_dir::find_ash_home().map_err(|error| error.to_string())?;
-            let store = ash_state::SqliteThreadStore::open(profile.join("state.sqlite3"))
-                .map_err(|error| error.to_string())?;
-            println!(
-                "{}",
-                store
-                    .history_identity()
-                    .map_err(|error| error.to_string())?
-            );
-            return Ok(());
-        }
-        [command, host] if command == "history-import" => {
-            let profile = stop_history_host()?;
-            let store = ash_state::SqliteThreadStore::open(profile.join("state.sqlite3"))
-                .map_err(|error| error.to_string())?;
-            let attachments =
-                attachment_store::FileAttachmentStore::open(profile.join("attachments"))
-                    .map_err(|error| error.to_string())?;
-            let receipt = store
-                .import_history(host, &attachments, std::io::stdin().lock())
-                .map_err(|error| error.to_string())?;
-            println!(
-                "{}",
-                serde_json::to_string(&receipt).map_err(|error| error.to_string())?
-            );
-            return Ok(());
-        }
-        [command, session, root] if command == "history-bind" => {
-            let session =
-                ash_protocol::SessionId::new(session.clone()).map_err(|error| error.to_string())?;
-            let profile = stop_history_host()?;
-            let store = ash_state::SqliteThreadStore::open(profile.join("state.sqlite3"))
-                .map_err(|error| error.to_string())?;
-            store
-                .bind_imported_session(&session, root)
-                .map_err(|error| error.to_string())?;
-            return Ok(());
-        }
-        _ => {}
+    if matches!(arguments.as_slice(), [command, _] if command == "history-export" || command == "history-import")
+        || matches!(arguments.as_slice(), [command] if command == "history-identity")
+        || matches!(arguments.as_slice(), [command,_,_] if command == "history-bind")
+    {
+        return ash_async_utils::block_on(async {
+            match arguments.as_slice() {
+                [command, receiver] if command == "history-export" => {
+                    let receiver = ash_protocol::ContentDigest::new(receiver.clone())
+                        .map_err(|error| error.to_string())?;
+                    let profile =
+                        ash_utils_home_dir::find_ash_home().map_err(|error| error.to_string())?;
+                    let store = ash_state::SqliteThreadStore::open(profile.join("state.sqlite3"))
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    // Freeze before stopping the managed host so no new Agent writer can race export.
+                    // A failed export deliberately leaves the source frozen for a same-receiver retry.
+                    store
+                        .freeze_history(&receiver)
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    stop_history_host()?;
+                    let attachments =
+                        attachment_store::FileAttachmentStore::open(profile.join("attachments"))
+                            .map_err(|error| error.to_string())?;
+                    return store
+                        .export_history(&receiver, &attachments, std::io::stdout().lock())
+                        .await
+                        .map_err(|error| error.to_string());
+                }
+                [command] if command == "history-identity" => {
+                    let profile =
+                        ash_utils_home_dir::find_ash_home().map_err(|error| error.to_string())?;
+                    let store = ash_state::SqliteThreadStore::open(profile.join("state.sqlite3"))
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    println!(
+                        "{}",
+                        store
+                            .history_identity()
+                            .await
+                            .map_err(|error| error.to_string())?
+                    );
+                    return Ok(());
+                }
+                [command, host] if command == "history-import" => {
+                    let profile = stop_history_host()?;
+                    let store = ash_state::SqliteThreadStore::open(profile.join("state.sqlite3"))
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    let attachments =
+                        attachment_store::FileAttachmentStore::open(profile.join("attachments"))
+                            .map_err(|error| error.to_string())?;
+                    let receipt = store
+                        .import_history(host, &attachments, std::io::stdin().lock())
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    println!(
+                        "{}",
+                        serde_json::to_string(&receipt).map_err(|error| error.to_string())?
+                    );
+                    return Ok(());
+                }
+                [command, session, root] if command == "history-bind" => {
+                    let session = ash_protocol::SessionId::new(session.clone())
+                        .map_err(|error| error.to_string())?;
+                    let profile = stop_history_host()?;
+                    let store = ash_state::SqliteThreadStore::open(profile.join("state.sqlite3"))
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    store
+                        .bind_imported_session(&session, root)
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    return Ok(());
+                }
+                _ => unreachable!(),
+            }
+        });
     }
     if arguments.as_slice() == [ash_app_server_daemon::MANAGED_PROCESS_ARGUMENT] {
-        return crate::managed::run(
+        return ash_async_utils::block_on(crate::managed::run(
             ash_utils_home_dir::find_ash_home().map_err(|error| error.to_string())?,
             discovered_product_services_path(),
             adapters,
             build_info,
-        );
+        ));
     }
     if arguments.as_slice() == ["--version"] {
         println!(

@@ -23,6 +23,17 @@ const PROFILE_NAMESPACE_DOMAIN: &[u8] = b"ash-keyring-profile-namespace-v1\0";
 const ACCOUNT_DOMAIN: &[u8] = b"ash-keyring-account-v1\0";
 const MAX_SECRET_BYTES: usize = 1024 * 1024;
 
+/// Await the OS credential facility without occupying the caller's executor.
+/// Background reads never acquire an interactive authorization from another task.
+pub async fn read_credential_async(
+    service: &str,
+    account: &str,
+) -> Result<Option<SecretValue>, SecretStoreError> {
+    let service = service.to_owned();
+    let account = account.to_owned();
+    blocking::unblock(move || read_credential(&service, &account)).await
+}
+
 /// Reads an existing product-owned keyring entry without creating, updating, or deleting it.
 pub fn read_credential(
     service: &str,

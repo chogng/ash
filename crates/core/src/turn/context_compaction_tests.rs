@@ -1,12 +1,13 @@
 use super::*;
 
-#[test]
-fn side_chat_keeps_the_reference_boundary_after_compaction_and_cold_restore() {
+#[tokio::test]
+async fn side_chat_keeps_the_reference_boundary_after_compaction_and_cold_restore() {
     let store = Arc::new(InMemoryThreadStore::default());
     let (threads, parent, parent_turn) =
-        started_turn_with_store(ash_protocol::ToolMode::Direct, store.clone());
+        started_turn_with_store(ash_protocol::ToolMode::Direct, store.clone()).await;
     threads
         .complete_turn(&parent, &parent_turn, "Parent task details. ".repeat(80))
+        .await
         .unwrap();
     let side = threads
         .create_side_chat(
@@ -20,8 +21,9 @@ fn side_chat_keeps_the_reference_boundary_after_compaction_and_cold_restore() {
                 selection: None,
             },
         )
+        .await
         .unwrap();
-    let start = |threads: &ThreadController, command: &str, text: &str| {
+    let start = async |threads: &ThreadController, command: &str, text: &str| {
         threads
             .start_turn(
                 &side.thread_id,
@@ -42,10 +44,11 @@ fn side_chat_keeps_the_reference_boundary_after_compaction_and_cold_restore() {
                     input: vec![UserInput::Text { text: text.into() }],
                 },
             )
+            .await
             .unwrap()
             .turn_id
     };
-    let first = start(&threads, "first", "What did the parent find?");
+    let first = start(&threads, "first", "What did the parent find?").await;
     let model = Arc::new(ScriptedModel::new([
         Ok(text_response("A side-chat answer")),
         Ok(text_response(
@@ -56,6 +59,7 @@ fn side_chat_keeps_the_reference_boundary_after_compaction_and_cold_restore() {
     let executor = TurnExecutor::without_tools(threads.clone(), model.clone());
     executor
         .execute(&side.thread_id, &first, &cancellation)
+        .await
         .unwrap();
     let compact = threads
         .start_context_compaction(
@@ -69,10 +73,12 @@ fn side_chat_keeps_the_reference_boundary_after_compaction_and_cold_restore() {
                 retention_prompt: None,
             },
         )
+        .await
         .unwrap()
         .turn_id;
     executor
         .execute(&side.thread_id, &compact, &cancellation)
+        .await
         .unwrap();
     let requests = model.requests();
     let assert_order = |request: &ModelRequest, reference: &str, current: &str| {
@@ -106,10 +112,11 @@ fn side_chat_keeps_the_reference_boundary_after_compaction_and_cold_restore() {
     assert_eq!(source["previousCheckpointReferenceOnly"], false);
 
     let reopened = Arc::new(ThreadController::with_store(store));
-    let next = start(&reopened, "next", "Explain the finding another way");
+    let next = start(&reopened, "next", "Explain the finding another way").await;
     let resumed_model = Arc::new(ScriptedModel::new([Ok(text_response("restated"))]));
     TurnExecutor::without_tools(reopened, resumed_model.clone())
         .execute(&side.thread_id, &next, &cancellation)
+        .await
         .unwrap();
     let request = &resumed_model.requests()[0];
     assert_order(
@@ -196,7 +203,7 @@ impl ModelService for WindowModel {
     }
 }
 
-fn window_turn(
+async fn window_turn(
     policy: ash_protocol::ContextCompactionPolicy,
 ) -> (
     Arc<InMemoryThreadStore>,
@@ -206,9 +213,10 @@ fn window_turn(
 ) {
     let store = Arc::new(InMemoryThreadStore::default());
     let (threads, thread, first) =
-        started_turn_with_store(ash_protocol::ToolMode::Direct, store.clone());
+        started_turn_with_store(ash_protocol::ToolMode::Direct, store.clone()).await;
     threads
         .complete_turn(&thread, &first, "ready".into())
+        .await
         .unwrap();
     let turn = threads
         .start_turn(
@@ -232,13 +240,14 @@ fn window_turn(
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     (store, threads, thread, turn)
 }
 
-#[test]
-fn both_policies_cross_multiple_windows_in_one_turn_and_restore_without_repeating_tools() {
+#[tokio::test]
+async fn both_policies_cross_multiple_windows_in_one_turn_and_restore_without_repeating_tools() {
     for policy in [
         ash_protocol::ContextCompactionPolicy::Summary {
             context_window_as_tool_output: false,
@@ -261,7 +270,7 @@ fn both_policies_cross_multiple_windows_in_one_turn_and_restore_without_repeatin
             state_tokens: 200,
         },
     ] {
-        let (store, threads, thread, turn) = window_turn(policy.clone());
+        let (store, threads, thread, turn) = window_turn(policy.clone()).await;
         let trace_root = tempfile::tempdir().unwrap();
         let recorder = Arc::new(ash_rollout_trace::TraceRecorder::new(Some(
             trace_root.path().into(),
@@ -286,6 +295,7 @@ fn both_policies_cross_multiple_windows_in_one_turn_and_restore_without_repeatin
         );
         let result = executor
             .execute(&thread, &turn, &CancellationSource::new().token())
+            .await
             .unwrap();
         assert!(matches!(result, TurnExecutionOutcome::Completed(_)));
         for request in model
@@ -298,7 +308,7 @@ fn both_policies_cross_multiple_windows_in_one_turn_and_restore_without_repeatin
             let hints = request.input.iter().filter(|item| matches!(item, InputItem::ToolResult(result) if result.name.as_str() == "agent_thread_hint")).count();
             assert_eq!(hints, usize::from(policy.context_window_as_tool_output()));
         }
-        let state = threads.read_thread(&thread).unwrap();
+        let state = threads.read_thread(&thread).await.unwrap();
         assert!(
             state.context_checkpoints.len() >= 2,
             "a long Turn should cross multiple windows"
@@ -321,6 +331,7 @@ fn both_policies_cross_multiple_windows_in_one_turn_and_restore_without_repeatin
         let requests = model.requests.lock().unwrap();
         let observed = ash_rollout_trace::TraceReader::new(threads.clone(), recorder)
             .read_trace_diagnostics(&state.session_id, 0, 500)
+            .await
             .unwrap();
         let attempts = observed
             .diagnostics
@@ -376,7 +387,7 @@ fn both_policies_cross_multiple_windows_in_one_turn_and_restore_without_repeatin
             }
         }
         let restored = ThreadController::with_store(store);
-        let reloaded = restored.read_thread(&thread).unwrap();
+        let reloaded = restored.read_thread(&thread).await.unwrap();
         assert_eq!(reloaded.context_policy(&turn), policy);
         assert_eq!(reloaded.context_checkpoints, state.context_checkpoints);
         assert_eq!(reloaded.started_tool_calls, state.started_tool_calls);
@@ -384,13 +395,14 @@ fn both_policies_cross_multiple_windows_in_one_turn_and_restore_without_repeatin
     }
 }
 
-#[test]
-fn cancellation_after_handoff_response_keeps_source_history_without_a_checkpoint() {
+#[tokio::test]
+async fn cancellation_after_handoff_response_keeps_source_history_without_a_checkpoint() {
     let (_, threads, thread, turn) = window_turn(ash_protocol::ContextCompactionPolicy::Handoff {
         context_window_as_tool_output: false,
         buffer_tokens: 4_000,
         state_tokens: 200,
-    });
+    })
+    .await;
     let cancellation = Arc::new(CancellationSource::new());
     let model = Arc::new(WindowModel {
         ordinary: AtomicUsize::new(0),
@@ -405,10 +417,12 @@ fn cancellation_after_handoff_response_keeps_source_history_without_a_checkpoint
         Arc::new(SandboxActionPolicyService),
     );
     assert!(matches!(
-        executor.execute(&thread, &turn, &cancellation.token()),
+        executor
+            .execute(&thread, &turn, &cancellation.token())
+            .await,
         Err(CoreError::Cancelled(_))
     ));
-    let state = threads.read_thread(&thread).unwrap();
+    let state = threads.read_thread(&thread).await.unwrap();
     assert!(state.context_checkpoints.is_empty());
     assert!(!state.started_tool_calls.is_empty());
     assert!(
@@ -420,13 +434,14 @@ fn cancellation_after_handoff_response_keeps_source_history_without_a_checkpoint
     assert!(state.items.iter().any(|item| matches!(item, ThreadItem::UserMessage { text, .. } if text.contains("user correction"))));
 }
 
-#[test]
-fn oversized_measured_handoff_is_rejected_before_model_invocation_and_keeps_history() {
+#[tokio::test]
+async fn oversized_measured_handoff_is_rejected_before_model_invocation_and_keeps_history() {
     let (_, threads, thread, turn) = window_turn(ash_protocol::ContextCompactionPolicy::Handoff {
         context_window_as_tool_output: false,
         buffer_tokens: 4_000,
         state_tokens: 200,
-    });
+    })
+    .await;
     let model = Arc::new(WindowModel {
         ordinary: AtomicUsize::new(0),
         requests: Mutex::new(Vec::new()),
@@ -439,7 +454,10 @@ fn oversized_measured_handoff_is_rejected_before_model_invocation_and_keeps_hist
         Arc::new(WeatherTool),
         Arc::new(SandboxActionPolicyService),
     );
-    let Err(error) = executor.execute(&thread, &turn, &CancellationSource::new().token()) else {
+    let Err(error) = executor
+        .execute(&thread, &turn, &CancellationSource::new().token())
+        .await
+    else {
         panic!("an oversized handoff must fail before invocation");
     };
     assert!(
@@ -455,7 +473,7 @@ fn oversized_measured_handoff_is_rejected_before_model_invocation_and_keeps_hist
             .iter()
             .all(|request| !request_contains(request, "Pause task execution"))
     );
-    let state = threads.read_thread(&thread).unwrap();
+    let state = threads.read_thread(&thread).await.unwrap();
     assert!(state.context_checkpoints.is_empty());
     assert!(!state.started_tool_calls.is_empty());
     assert!(

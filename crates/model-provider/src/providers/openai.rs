@@ -63,30 +63,37 @@ impl ProviderAdapter for OpenAiAdapter {
         }
     }
 
-    fn measure_input(
-        &self,
-        target: &ResolvedApiTarget,
-        model: &str,
-        request: &ModelRequest,
-        client: &dyn OperationClient,
-        cancellation: &CancellationToken,
-    ) -> Result<ContextTokenMeasurementOutcome, ModelProviderError> {
-        let Some(counter) = self
-            .token_counter
-            .as_ref()
-            .filter(|counter| counter.supports(model))
-        else {
-            return Ok(ContextTokenMeasurementOutcome::Unavailable);
-        };
-        let count = counter.count(target, model, request, client, cancellation)?;
-        let count = u32::try_from(count.get()).map_err(|_| {
-            ModelProviderError::InvalidResponse("input token count exceeds supported range".into())
-        })?;
-        let source =
-            ContextTokenMeasurementSource::provider_preflight("openai-responses-input-tokens-v1")
-                .expect("measurement source revision is constant and non-empty");
-        Ok(ContextTokenMeasurementOutcome::Measured(
-            ContextTokenMeasurement::exact(ContextTokenCount::new(count), source),
-        ))
+    fn measure_input<'a>(
+        &'a self,
+        target: &'a ResolvedApiTarget,
+        model: &'a str,
+        request: &'a ModelRequest,
+        client: &'a dyn OperationClient,
+        cancellation: &'a CancellationToken,
+    ) -> crate::MeasurementFuture<'a> {
+        Box::pin(async move {
+            let Some(counter) = self
+                .token_counter
+                .as_ref()
+                .filter(|counter| counter.supports(model))
+            else {
+                return Ok(ContextTokenMeasurementOutcome::Unavailable);
+            };
+            let count = counter
+                .count(target, model, request, client, cancellation)
+                .await?;
+            let count = u32::try_from(count.get()).map_err(|_| {
+                ModelProviderError::InvalidResponse(
+                    "input token count exceeds supported range".into(),
+                )
+            })?;
+            let source = ContextTokenMeasurementSource::provider_preflight(
+                "openai-responses-input-tokens-v1",
+            )
+            .expect("measurement source revision is constant and non-empty");
+            Ok(ContextTokenMeasurementOutcome::Measured(
+                ContextTokenMeasurement::exact(ContextTokenCount::new(count), source),
+            ))
+        })
     }
 }

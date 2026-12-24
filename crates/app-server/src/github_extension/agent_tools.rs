@@ -274,6 +274,7 @@ pub(crate) fn definitions() -> impl Iterator<Item = ToolDefinition> {
     Operation::ALL.into_iter().map(Operation::definition)
 }
 
+#[derive(Clone)]
 struct GitHubTool {
     operation: Operation,
     definition: ToolDefinition,
@@ -303,13 +304,19 @@ impl ToolExecutor for GitHubTool {
     }
 
     fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {
+        let service = self.clone();
         Box::pin(async move {
+            if let Err(signal) = invocation.context().cancellation().check() {
+                return ToolExecutionOutcome::NotStarted(ToolStartFailure::new(
+                    signal.reason().to_string(),
+                ));
+            }
             let ToolPayload::FunctionArguments(arguments) = invocation.payload() else {
                 return ToolExecutionOutcome::NotStarted(ToolStartFailure::new(
                     "GitHub tools require function arguments",
                 ));
             };
-            let arguments = match self.operation.parse(arguments) {
+            let arguments = match service.operation.parse(arguments) {
                 Ok(arguments) => arguments,
                 Err(error) => {
                     return ToolExecutionOutcome::NotStarted(ToolStartFailure::new(
@@ -317,7 +324,10 @@ impl ToolExecutor for GitHubTool {
                     ));
                 }
             };
-            match self.invoke(arguments, invocation.context().cancellation()) {
+            match service
+                .invoke(arguments, invocation.context().cancellation())
+                .await
+            {
                 Ok(output) => {
                     ToolExecutionOutcome::Returned(ToolOutput::success(vec![ToolContent::Text(
                         output.to_string(),
@@ -355,7 +365,7 @@ struct Arguments {
 }
 
 impl GitHubTool {
-    fn invoke(
+    async fn invoke(
         &self,
         arguments: Arguments,
         cancellation: &CancellationToken,
@@ -363,29 +373,38 @@ impl GitHubTool {
         let request = self.operation.request(&arguments)?;
         cancellation.check().map_err(|_| github::Error::Cancelled)?;
         self.provider.check_available()?;
-        let grant = match arguments.account_id {
-            Some(id) if !id.is_empty() && id.len() <= 512 => {
-                self.credentials.authorization_for(&id)?
-            }
-            Some(_) => {
-                return Err(github::Error::InvalidInput(
-                    "Invalid GitHub account ID".into(),
-                ));
-            }
-            None if !self.operation.requires_account() => self.credentials.authorization()?,
-            None => {
-                return Err(github::Error::InvalidInput(
-                    "Use the account_id returned by the preceding GitHub read".into(),
-                ));
-            }
-        };
+        let credentials = self.credentials.clone();
+        let required = self.operation.requires_account();
+        let grant = blocking::unblock(move || -> github::Result<_> {
+            let grant = match arguments.account_id {
+                Some(id) if !id.is_empty() && id.len() <= 512 => {
+                    credentials.authorization_for(&id)?
+                }
+                Some(_) => {
+                    return Err(github::Error::InvalidInput(
+                        "Invalid GitHub account ID".into(),
+                    ));
+                }
+                None if !required => credentials.authorization()?,
+                None => {
+                    return Err(github::Error::InvalidInput(
+                        "Use the account_id returned by the preceding GitHub read".into(),
+                    ));
+                }
+            };
+            Ok(grant)
+        })
+        .await?;
         if grant.host != HOST {
             return Err(github::Error::InvalidInput(
                 "Select a github.com account".into(),
             ));
         }
         let account = grant.account_id.clone();
-        let response = self.provider.call(Some(grant), request, cancellation)?;
+        let response = self
+            .provider
+            .call(Some(grant), request, cancellation)
+            .await?;
         // An acknowledged write remains definitive even if cancellation raced the response.
         if !self.operation.writes() {
             cancellation.check().map_err(|_| github::Error::Cancelled)?;

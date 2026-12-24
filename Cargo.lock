@@ -308,6 +308,7 @@ dependencies = [
  "ash-tool-catalog",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -328,11 +329,12 @@ dependencies = [
  "ash-task-command-templates",
  "ash-teams",
  "ash-tool-catalog",
+ "async-trait",
  "futures",
- "pollster 1.0.1",
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -351,6 +353,7 @@ name = "ash-agent-graph-store"
 version = "0.1.0"
 dependencies = [
  "ash-protocol",
+ "async-trait",
  "serde",
 ]
 
@@ -361,15 +364,16 @@ dependencies = [
  "ash-async-utils",
  "ash-extension-api",
  "ash-protocol",
- "ash-state",
+ "ash-sqlite",
  "ash-tool-catalog",
  "ash-tools",
+ "async-trait",
  "base64 0.22.1",
  "caseless",
- "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sqlx",
  "tempfile",
  "thiserror 2.0.21",
  "zeroize",
@@ -384,6 +388,8 @@ dependencies = [
  "ash-extension-api",
  "ash-http-client",
  "ash-protocol",
+ "async-trait",
+ "blocking",
  "log",
  "serde",
  "serde_json",
@@ -405,10 +411,12 @@ dependencies = [
  "ash-prompts",
  "ash-protocol",
  "ash-tools",
+ "async-lock",
+ "async-trait",
  "chrono",
  "log",
- "pollster 1.0.1",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -741,6 +749,7 @@ dependencies = [
  "ash-skills-extension",
  "ash-slash-commands",
  "ash-sleep",
+ "ash-sqlite",
  "ash-state",
  "ash-subscriptions",
  "ash-supergrok",
@@ -758,6 +767,7 @@ dependencies = [
  "ash-uds",
  "ash-utils-absolute-path",
  "ash-utils-cache",
+ "ash-utils-critical-path",
  "ash-utils-home-dir",
  "ash-utils-image",
  "ash-utils-path",
@@ -770,7 +780,10 @@ dependencies = [
  "ash-web-search-extension",
  "ash-websocket-client",
  "ash-workflows",
+ "async-lock",
+ "async-trait",
  "base64 0.22.1",
+ "blocking",
  "cc",
  "dirs",
  "dunce",
@@ -781,16 +794,17 @@ dependencies = [
  "ignore",
  "image",
  "log",
- "pollster 1.0.1",
  "pulldown-cmark 0.13.6",
  "rfd",
  "serde",
  "serde-saphyr",
  "serde_json",
  "sha2 0.10.9",
+ "sqlx",
  "tempfile",
  "tokio",
  "tokio-tungstenite 0.28.0",
+ "tokio-util",
  "url",
  "worktree",
  "zeroize",
@@ -863,6 +877,7 @@ dependencies = [
  "ash-protocol",
  "ash-tool-catalog",
  "ash-tools",
+ "blocking",
  "serde",
  "serde_json",
 ]
@@ -895,9 +910,10 @@ dependencies = [
 name = "ash-artifact-catalog"
 version = "0.1.0"
 dependencies = [
+ "ash-async-utils",
  "ash-sqlite",
- "rusqlite",
  "serde_json",
+ "sqlx",
  "tempfile",
 ]
 
@@ -906,6 +922,7 @@ name = "ash-assets"
 version = "0.1.0"
 dependencies = [
  "ash-utils-image",
+ "async-trait",
  "image",
  "sha2 0.10.9",
  "thiserror 2.0.21",
@@ -918,7 +935,7 @@ version = "0.1.0"
 dependencies = [
  "async-io",
  "event-listener",
- "pollster 1.0.1",
+ "tokio",
 ]
 
 [[package]]
@@ -929,6 +946,7 @@ dependencies = [
  "ash-utils-path",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
@@ -942,8 +960,10 @@ dependencies = [
  "ash-utils-audio",
  "ash-utils-image",
  "image",
+ "rayon",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
  "url",
 ]
 
@@ -967,12 +987,13 @@ dependencies = [
 name = "ash-automation"
 version = "0.1.0"
 dependencies = [
+ "ash-async-utils",
  "ash-protocol",
- "ash-state",
+ "ash-sqlite",
  "chrono",
- "rusqlite",
  "serde",
  "serde_json",
+ "sqlx",
  "tempfile",
  "thiserror 2.0.21",
  "tz-rs",
@@ -1042,10 +1063,10 @@ dependencies = [
  "ash-secrets",
  "ash-sqlite",
  "rand 0.9.5",
- "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sqlx",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -1073,10 +1094,14 @@ dependencies = [
  "ash-login",
  "ash-secrets",
  "ash-websocket-client",
+ "async-fs",
+ "async-io",
  "base64 0.22.1",
+ "blocking",
  "chrono",
  "dirs",
  "fs2",
+ "futures-lite",
  "getrandom 0.2.17",
  "jsonwebtoken",
  "serde",
@@ -1140,6 +1165,7 @@ dependencies = [
  "signal-hook",
  "tar",
  "tempfile",
+ "tokio",
  "ureq 3.4.2",
  "url",
  "zeroize",
@@ -1155,6 +1181,7 @@ dependencies = [
  "ash-http-test-support",
  "opentelemetry",
  "sha2 0.10.9",
+ "tokio",
  "url",
 ]
 
@@ -1164,12 +1191,15 @@ version = "0.1.0"
 dependencies = [
  "ash-codebase",
  "ash-file-access",
- "ash-state",
- "rusqlite",
+ "ash-sqlite",
+ "async-lock",
+ "async-trait",
  "serde",
  "serde_json",
+ "sqlx",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
@@ -1240,11 +1270,14 @@ dependencies = [
  "ash-semantic-model",
  "ash-syntax",
  "ash-utils-string",
+ "async-lock",
+ "async-trait",
  "ignore",
  "nucleo",
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
@@ -1255,10 +1288,13 @@ dependencies = [
  "ash-file-access",
  "ash-language",
  "ash-semantic-model",
+ "ash-sqlite",
  "ash-state",
  "ash-syntax",
- "rusqlite",
+ "async-trait",
+ "sqlx",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -1272,11 +1308,12 @@ dependencies = [
  "ash-sqlite",
  "base64 0.22.1",
  "getrandom 0.2.17",
- "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sqlx",
  "tempfile",
+ "tokio",
  "url",
 ]
 
@@ -1347,13 +1384,13 @@ dependencies = [
  "ash-model-provider-info",
  "ash-plugin",
  "ash-protocol",
- "ash-state",
+ "ash-sqlite",
  "ash-utils-plugins",
- "rusqlite",
  "schemars",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sqlx",
  "tokio",
  "toml 0.9.12+spec-1.1.0",
  "toml_edit",
@@ -1394,15 +1431,15 @@ dependencies = [
  "ash-http-client",
  "ash-plugin",
  "ash-secrets",
- "ash-state",
+ "ash-sqlite",
  "ash-tools",
  "ash-utils-plugins",
  "base64 0.22.1",
  "getrandom 0.2.17",
- "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sqlx",
  "tempfile",
  "url",
  "zeroize",
@@ -1432,6 +1469,7 @@ dependencies = [
  "ash-context-engine",
  "ash-context-fragments",
  "ash-core-api",
+ "ash-direct-tool-timing",
  "ash-environment-id",
  "ash-execpolicy",
  "ash-extension-api",
@@ -1452,12 +1490,14 @@ dependencies = [
  "ash-utils-image",
  "ash-utils-stream-parser",
  "ash-utils-string",
+ "async-trait",
  "image",
  "opentelemetry",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "tokio",
  "uuid",
 ]
 
@@ -1471,8 +1511,10 @@ dependencies = [
  "ash-context-engine",
  "ash-protocol",
  "ash-thread-store",
+ "ash-utils-critical-path",
  "ash-utils-image",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -1580,14 +1622,15 @@ dependencies = [
 name = "ash-debug-manager"
 version = "0.1.0"
 dependencies = [
+ "ash-async-utils",
  "ash-debug-adapter",
  "ash-debug-client",
  "ash-debug-contract",
  "ash-file-access",
- "ash-state",
- "rusqlite",
+ "ash-sqlite",
  "serde_json",
  "sha2 0.10.9",
+ "sqlx",
  "tempfile",
  "thiserror 2.0.21",
  "url",
@@ -1680,6 +1723,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ash-direct-tool-timing"
+version = "0.1.0"
+dependencies = [
+ "ash-async-utils",
+ "ash-utils-critical-path",
+ "async-lock",
+]
+
+[[package]]
 name = "ash-documents"
 version = "0.1.0"
 dependencies = [
@@ -1692,6 +1744,7 @@ dependencies = [
  "pulldown-cmark 0.13.6",
  "serde_json",
  "tempfile",
+ "tokio",
  "zip",
 ]
 
@@ -1708,6 +1761,7 @@ version = "0.1.0"
 dependencies = [
  "ash-utils-absolute-path",
  "ash-utils-path",
+ "async-lock",
  "cap-std",
  "dunce",
  "schemars",
@@ -1822,6 +1876,8 @@ dependencies = [
  "ash-extension-items",
  "ash-protocol",
  "ash-tools",
+ "ash-utils-critical-path",
+ "async-trait",
  "serde_json",
 ]
 
@@ -1852,6 +1908,7 @@ dependencies = [
  "signal-hook",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
@@ -1871,6 +1928,8 @@ version = "0.1.0"
 dependencies = [
  "ash-external-ext",
  "ash-external-ext-protocol",
+ "async-io",
+ "event-listener",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1934,6 +1993,7 @@ version = "0.1.0"
 dependencies = [
  "ash-environment",
  "ash-protocol",
+ "async-lock",
  "dunce",
  "globset",
  "schemars",
@@ -1973,12 +2033,15 @@ dependencies = [
  "ash-async-utils",
  "ash-file-access",
  "ash-file-identity",
+ "async-fs",
+ "blocking",
  "cap-fs-ext",
  "cap-std",
  "chardetng",
  "clipboard-win",
  "ec4rs",
  "encoding_rs",
+ "futures-lite",
  "libc",
  "rand 0.9.5",
  "rustix 1.1.6",
@@ -1986,6 +2049,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "tokio",
  "tracing",
  "trash",
  "url",
@@ -2049,6 +2113,7 @@ version = "0.1.0"
 dependencies = [
  "ash-extension-api",
  "ash-protocol",
+ "tokio",
 ]
 
 [[package]]
@@ -2077,6 +2142,7 @@ dependencies = [
  "ash-async-utils",
  "ash-login",
  "ash-secrets",
+ "async-trait",
  "serde",
  "serde_json",
  "tokio",
@@ -2120,8 +2186,12 @@ dependencies = [
  "ash-http-client",
  "ash-login",
  "ash-secrets",
+ "async-lock",
+ "async-trait",
  "base64 0.22.1",
+ "blocking",
  "chrono",
+ "futures",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2166,8 +2236,10 @@ dependencies = [
  "ash-protocol",
  "ash-tool-catalog",
  "ash-utils-template",
+ "async-trait",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -2196,12 +2268,14 @@ dependencies = [
  "ash-async-utils",
  "ash-file-access",
  "ash-protocol",
+ "async-trait",
  "schemars",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
  "ts-rs",
  "url",
 ]
@@ -2216,8 +2290,10 @@ dependencies = [
  "ash-guardian-context",
  "ash-protocol",
  "ash-sandboxing",
+ "ash-utils-critical-path",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -2235,6 +2311,7 @@ dependencies = [
  "ash-model-provider",
  "ash-model-provider-info",
  "ash-protocol",
+ "ash-utils-critical-path",
  "serde_json",
 ]
 
@@ -2255,12 +2332,12 @@ dependencies = [
  "ash-core",
  "ash-extension-api",
  "ash-protocol",
- "ash-state",
+ "ash-sqlite",
  "ash-tool-catalog",
  "ash-tools",
- "rusqlite",
  "serde",
  "serde_json",
+ "sqlx",
  "tempfile",
 ]
 
@@ -2375,6 +2452,7 @@ dependencies = [
  "ash-protocol",
  "ash-tool-catalog",
  "ash-tools",
+ "async-trait",
  "base64 0.22.1",
  "image",
  "serde",
@@ -2471,6 +2549,7 @@ name = "ash-keyring-store"
 version = "0.1.0"
 dependencies = [
  "ash-secrets",
+ "blocking",
  "keyring",
  "security-framework 3.7.0",
  "sha2 0.10.9",
@@ -2720,12 +2799,14 @@ dependencies = [
  "ash-file-access",
  "ash-protocol",
  "ash-utils-string",
+ "async-trait",
  "base64 0.22.1",
  "schemars",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
+ "tokio",
  "ts-rs",
 ]
 
@@ -2737,14 +2818,18 @@ dependencies = [
  "ash-extension-api",
  "ash-memories",
  "ash-protocol",
+ "ash-sqlite",
  "ash-state",
  "ash-tool-catalog",
  "ash-tools",
- "pollster 1.0.1",
+ "async-trait",
+ "blocking",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sqlx",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -2777,6 +2862,10 @@ dependencies = [
 [[package]]
 name = "ash-message-history"
 version = "0.1.0"
+dependencies = [
+ "ash-async-utils",
+ "async-trait",
+]
 
 [[package]]
 name = "ash-model-accounting"
@@ -3071,14 +3160,16 @@ dependencies = [
 name = "ash-projects"
 version = "0.1.0"
 dependencies = [
+ "ash-async-utils",
  "ash-environment",
  "ash-file-access",
  "ash-protocol",
  "ash-sqlite",
+ "async-trait",
  "pretty_assertions",
- "rusqlite",
  "serde",
  "serde_json",
+ "sqlx",
  "tempfile",
  "thiserror 2.0.21",
  "url",
@@ -3108,14 +3199,18 @@ dependencies = [
 name = "ash-queue"
 version = "0.1.0"
 dependencies = [
+ "ash-async-utils",
  "ash-extension-api",
  "ash-extension-items",
  "ash-protocol",
  "ash-queue-contract",
- "rusqlite",
+ "ash-sqlite",
+ "async-trait",
  "serde_json",
+ "sqlx",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
@@ -3257,6 +3352,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -3306,8 +3402,12 @@ dependencies = [
  "ash-core-api",
  "ash-protocol",
  "ash-rollout-trace",
+ "ash-sqlite",
  "ash-state",
  "ash-thread-store",
+ "sqlx",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -3422,6 +3522,7 @@ dependencies = [
  "aes 0.8.4",
  "aes-gcm",
  "ash-utils-path",
+ "blocking",
  "fs2",
  "getrandom 0.2.17",
  "sha2 0.10.9",
@@ -3486,7 +3587,7 @@ dependencies = [
  "ash-tool-catalog",
  "ash-tools",
  "ash-utils-string",
- "pollster 1.0.1",
+ "blocking",
  "serde",
  "serde_json",
  "tokio",
@@ -3517,8 +3618,8 @@ dependencies = [
  "ash-protocol",
  "ash-tool-catalog",
  "ash-tools",
- "pollster 1.0.1",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -3536,8 +3637,12 @@ dependencies = [
 name = "ash-sqlite"
 version = "0.1.0"
 dependencies = [
- "rusqlite",
+ "async-io",
+ "async-lock",
+ "blocking",
+ "sqlx",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -3564,14 +3669,17 @@ dependencies = [
  "ash-thread-store",
  "ash-usage-store",
  "ash-utils-path",
+ "async-lock",
+ "async-trait",
  "fs2",
+ "futures-lite",
  "getrandom 0.2.17",
  "git-turn-changes",
  "image",
- "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sqlx",
  "tempfile",
  "tokio",
 ]
@@ -3615,15 +3723,18 @@ dependencies = [
  "ash-async-utils",
  "ash-projects",
  "ash-protocol",
+ "ash-sqlite",
+ "async-trait",
  "chrono",
  "liquid",
- "rusqlite",
  "serde",
  "serde-saphyr",
  "serde_json",
  "shell-words",
+ "sqlx",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
@@ -3667,13 +3778,13 @@ dependencies = [
  "ash-queue",
  "ash-remote",
  "ash-remote-profile-store",
- "ash-state",
+ "ash-sqlite",
  "ash-task-delivery-contract",
  "ash-utils-string",
  "base64 0.22.1",
- "rusqlite",
  "serde",
  "serde_json",
+ "sqlx",
  "tempfile",
  "worktree",
 ]
@@ -3715,6 +3826,7 @@ name = "ash-teams"
 version = "0.1.0"
 dependencies = [
  "ash-protocol",
+ "async-trait",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -3784,6 +3896,7 @@ dependencies = [
  "ash-environment-id",
  "ash-history",
  "ash-protocol",
+ "async-trait",
  "serde",
 ]
 
@@ -3831,7 +3944,7 @@ dependencies = [
  "ash-protocol",
  "ash-sandboxing",
  "ash-utils-pty",
- "pollster 1.0.1",
+ "tokio",
 ]
 
 [[package]]
@@ -3860,6 +3973,7 @@ dependencies = [
  "ash-ansi-escape",
  "ash-app-server-client",
  "ash-app-server-protocol",
+ "ash-async-utils",
  "ash-client",
  "ash-config",
  "ash-core-plugins",
@@ -3906,6 +4020,7 @@ dependencies = [
  "strum_macros 0.27.2",
  "syntect",
  "tempfile",
+ "tokio",
  "unicode-segmentation",
  "unicode-width",
  "url",
@@ -3917,6 +4032,7 @@ dependencies = [
 name = "ash-turn-milestones"
 version = "0.1.0"
 dependencies = [
+ "ash-direct-tool-timing",
  "ash-protocol",
  "ash-utils-critical-path",
 ]
@@ -3956,6 +4072,7 @@ name = "ash-usage-store"
 version = "0.1.0"
 dependencies = [
  "ash-protocol",
+ "async-trait",
 ]
 
 [[package]]
@@ -4257,9 +4374,10 @@ dependencies = [
  "ash-protocol",
  "ash-tool-catalog",
  "ash-tools",
- "pollster 1.0.1",
+ "async-trait",
  "serde",
  "serde_json",
+ "tokio",
  "url",
 ]
 
@@ -4345,13 +4463,16 @@ dependencies = [
  "ash-core-api",
  "ash-prompts",
  "ash-protocol",
+ "ash-sqlite",
  "ash-state",
  "ash-task-command-templates",
- "rusqlite",
+ "async-trait",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sqlx",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -4446,6 +4567,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "async-fs"
+version = "2.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2f319ad0f5af5f8636ef319f7402fabb05ebb7aedcefe74dc62364280c24a7a6"
+dependencies = [
+ "async-lock",
+ "blocking",
+ "futures-lite",
+]
+
+[[package]]
 name = "async-io"
 version = "2.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4536,6 +4668,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.3",
+]
+
+[[package]]
+name = "atoi"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f28d99ec8bfea296261ca1af174f24225171fea9664ba9003cbebee704810528"
+dependencies = [
+ "num-traits",
 ]
 
 [[package]]
@@ -6383,6 +6524,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a74b6c4d4a1cff5f454164363c16b72fa12463ca6b31f4b5f2035a65fa3d5906"
 
 [[package]]
+name = "dotenvy"
+version = "0.15.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1aaf95b3e5c8f23aa320147307562d361db0ae0d51242340f558153b4eb2439b"
+
+[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6478,6 +6625,9 @@ name = "either"
 version = "1.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e5e8f6c15a24b9a3ee5efec809ccd006d3b30e8b3bb63c39af737c7f87daa1d"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "elliptic-curve"
@@ -6654,18 +6804,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fallible-iterator"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
-
-[[package]]
-name = "fallible-streaming-iterator"
-version = "0.1.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
-
-[[package]]
 name = "fancy-regex"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6820,6 +6958,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "flume"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e139bc46ca777eb5efaf62df0ab8cc5fd400866427e56c68b22e414e53bd3be"
+dependencies = [
+ "futures-core",
+ "futures-sink",
+ "spin",
+]
+
+[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6971,6 +7120,17 @@ dependencies = [
  "futures-core",
  "futures-task",
  "futures-util",
+]
+
+[[package]]
+name = "futures-intrusive"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d930c203dd0b6ff06e0201a4a2fe9149b43c684fd4420555b26d21b1a02956f"
+dependencies = [
+ "futures-core",
+ "lock_api",
+ "parking_lot",
 ]
 
 [[package]]
@@ -7139,6 +7299,7 @@ dependencies = [
  "ash-file-watcher",
  "ash-git",
  "ash-protocol",
+ "async-trait",
  "log",
  "pretty_assertions",
  "serde",
@@ -7552,6 +7713,8 @@ version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100"
 dependencies = [
+ "allocator-api2",
+ "equivalent",
  "foldhash 0.2.0",
 ]
 
@@ -7564,6 +7727,15 @@ dependencies = [
  "allocator-api2",
  "equivalent",
  "foldhash 0.2.0",
+]
+
+[[package]]
+name = "hashlink"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "824e001ac4f3012dd16a264bec811403a67ca9deb6c102fc5049b32c4574b35f"
+dependencies = [
+ "hashbrown 0.16.1",
 ]
 
 [[package]]
@@ -9796,7 +9968,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d8fae84b431384b68627d0f9b3b1245fcf9f46f6c0e3dc902e9dce64edd1967"
 dependencies = [
  "libc",
- "windows-sys 0.45.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -10293,12 +10465,6 @@ name = "pollster"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3"
-
-[[package]]
-name = "pollster"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc6355899e1c9462875b6757c79f3caa011a1fdae12bbb1a2e72dd1f234f8336"
 
 [[package]]
 name = "polycool"
@@ -12013,7 +12179,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation",
  "percent-encoding",
- "pollster 0.4.0",
+ "pollster",
  "raw-window-handle",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -12136,16 +12302,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1964b10c76125c36f8afe190065a4bf9a87bf324842c05701330bba9f1cacbb"
 dependencies = [
  "memchr",
-]
-
-[[package]]
-name = "rsqlite-vfs"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c51c9ae4df8a7fba42103df5c621fa3c37eccf3a3c650879e90fc48b11cc192c"
-dependencies = [
- "hashbrown 0.16.1",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -12430,21 +12586,6 @@ version = "0.1.0"
 source = "git+https://github.com/dzbarsky/rules_rust?rev=b56cbaa8465e74127f1ea216f813cd377295ad81#b56cbaa8465e74127f1ea216f813cd377295ad81"
 
 [[package]]
-name = "rusqlite"
-version = "0.41.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da9bba6f3506135e120a6586df05be18b48d18896600646a4bec8f993d91a594"
-dependencies = [
- "bitflags 2.13.2",
- "fallible-iterator",
- "fallible-streaming-iterator",
- "hashlink",
- "libsqlite3-sys",
- "smallvec",
- "sqlite-wasm-rs",
-]
-
-[[package]]
 name = "rust-stemmers"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12655,7 +12796,7 @@ dependencies = [
  "crossbeam-queue",
  "crossbeam-utils",
  "hashbrown 0.17.1",
- "hashlink",
+ "hashlink 0.12.1",
  "indexmap",
  "intrusive-collections",
  "inventory",
@@ -13309,6 +13450,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "spin"
+version = "0.9.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
+dependencies = [
+ "lock_api",
+]
+
+[[package]]
 name = "spki"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13319,15 +13469,107 @@ dependencies = [
 ]
 
 [[package]]
-name = "sqlite-wasm-rs"
-version = "0.5.5"
+name = "sqlx"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc3efc0da82635d7e1ced0053bbbfa8c7ab9645d0bf36ceb4f7127bb85315d75"
+checksum = "edb1dddfbdfe5fb99dba0541a87b2edb8adbd59e45815db22d32d4fbbb8813dd"
 dependencies = [
- "cc",
- "js-sys",
- "rsqlite-vfs",
- "wasm-bindgen",
+ "sqlx-core",
+ "sqlx-macros",
+ "sqlx-sqlite",
+]
+
+[[package]]
+name = "sqlx-core"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c08f9787cc5aff062567dea2205f8ae37a617b04342633ab4f74944858ea6072"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "cfg-if",
+ "crc",
+ "crossbeam-queue",
+ "either",
+ "event-listener",
+ "futures-core",
+ "futures-intrusive",
+ "futures-io",
+ "futures-util",
+ "hashbrown 0.16.1",
+ "hashlink 0.11.1",
+ "indexmap",
+ "log",
+ "memchr",
+ "percent-encoding",
+ "serde",
+ "sha2 0.11.0",
+ "smallvec",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-stream",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "sqlx-macros"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bf62c58a1e7fd6031ee684eee21d07572f5aebe71c273a01ae4f04eeeba47c47"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "sqlx-core",
+ "sqlx-macros-core",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "sqlx-macros-core"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1ff75c9d609ac84aa8a3e0d92b5c0c54bf541a7f70db492fb40c9a4bea792c8"
+dependencies = [
+ "cfg-if",
+ "dotenvy",
+ "either",
+ "heck 0.5.0",
+ "hex",
+ "proc-macro2",
+ "quote",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "sqlx-core",
+ "sqlx-sqlite",
+ "syn 2.0.119",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "sqlx-sqlite"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "88b6b78a34ddcb1db4046d462db8f79cee811019d7297b99fca8fac5de26672e"
+dependencies = [
+ "atoi",
+ "flume",
+ "form_urlencoded",
+ "futures-channel",
+ "futures-core",
+ "futures-executor",
+ "futures-intrusive",
+ "futures-util",
+ "libsqlite3-sys",
+ "log",
+ "percent-encoding",
+ "serde",
+ "sqlx-core",
+ "thiserror 2.0.21",
+ "tracing",
+ "url",
 ]
 
 [[package]]
@@ -13706,7 +13948,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
@@ -14320,6 +14562,7 @@ version = "0.1.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
 dependencies = [
+ "log",
  "pin-project-lite",
  "tracing-attributes",
  "tracing-core",

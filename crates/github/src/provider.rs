@@ -2,6 +2,7 @@
 use crate::*;
 use ash_async_utils::CancellationToken;
 /// Product consumers bind one immutable grant to every provider invocation.
+#[async_trait::async_trait]
 pub trait GitHubProvider: Send + Sync {
     /// Rejects cache access when a dynamically selected capability has been disabled.
     /// In-process implementations without an activation lifecycle are always available.
@@ -9,7 +10,7 @@ pub trait GitHubProvider: Send + Sync {
         Ok(())
     }
 
-    fn call(
+    async fn call(
         &self,
         authorization: Option<GitHubAuthorization>,
         request: GitHubRequest,

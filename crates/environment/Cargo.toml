@@ -12,6 +12,7 @@ name = "ash_environment"
 path = "src/lib.rs"
 
 [dependencies]
+async-lock = { workspace = true }
 cap-std = { workspace = true }
 dunce = { workspace = true }
 path-utils = { package = "ash-utils-path", path = "../utils/path-utils" }

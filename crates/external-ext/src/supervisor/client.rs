@@ -147,17 +147,19 @@ enum StatusBarUpdate {
 }
 
 impl super::SupervisorInner {
-    pub(super) fn service_client_operation(
+    pub(super) async fn service_client_operation<
+        F: Future<Output = Result<ExtensionClientResult, HostFailure>>,
+    >(
         &self,
         incarnation: u64,
         operation: ExtensionClientOperation,
-        handler: impl FnOnce(ExtensionClientOperation) -> Result<ExtensionClientResult, HostFailure>,
+        handler: impl FnOnce(ExtensionClientOperation) -> F,
     ) -> Result<Result<ExtensionClientResult, HostFailure>, ExtensionHostError> {
         let status_update = match self.prepare_client_operation(incarnation, &operation)? {
             Ok(update) => update,
             Err(failure) => return Ok(Err(failure)),
         };
-        let outcome = handler(operation);
+        let outcome = handler(operation).await;
         self.acknowledge_client_operation(incarnation, status_update, &outcome)?;
         Ok(outcome)
     }

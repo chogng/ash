@@ -146,6 +146,27 @@ impl ReviewModel for ProviderReviewModel {
         request: &ReviewModelRequest,
         cancellation: &CancellationToken,
     ) -> Result<String, ReviewModelError> {
+        async_utils::block_on(self.review_response(request, cancellation))
+    }
+
+    fn complete_async<'a>(
+        &'a self,
+        request: &'a ReviewModelRequest,
+        cancellation: &'a CancellationToken,
+    ) -> Option<guardian_reviewer::ReviewFuture<'a>> {
+        self.invoker.supports_async().then(|| {
+            Box::pin(self.review_response(request, cancellation))
+                as guardian_reviewer::ReviewFuture<'a>
+        })
+    }
+}
+
+impl ProviderReviewModel {
+    async fn review_response(
+        &self,
+        request: &ReviewModelRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<String, ReviewModelError> {
         cancellation
             .check()
             .map_err(|signal| ReviewModelError::Invocation(signal.reason().to_string()))?;
@@ -153,14 +174,16 @@ impl ReviewModel for ProviderReviewModel {
             started: std::time::Instant::now(),
             elapsed: None,
         };
-        let invocation = match self.invoker.output_transport() {
-            protocol::ModelOutputTransport::NativeStreaming => self
-                .invoker
-                .stream_with_cancellation(&self.request(request), cancellation, &mut first_token),
-            protocol::ModelOutputTransport::Unary => self
-                .invoker
-                .invoke_with_cancellation(&self.request(request), cancellation),
+        let sink = match self.invoker.output_transport() {
+            protocol::ModelOutputTransport::NativeStreaming => {
+                Some(&mut first_token as &mut dyn model_provider::ModelEventSink)
+            }
+            protocol::ModelOutputTransport::Unary => None,
         };
+        let invocation = self
+            .invoker
+            .execute_async(&self.request(request), cancellation, sink)
+            .await;
         if let Some(elapsed) = first_token.elapsed {
             let tags = self.metric_tags();
             let tags: Vec<_> = tags
@@ -267,11 +290,33 @@ impl extension_api::ApprovalReviewContributor for PooledReviewer {
         &self,
         request: &ActionReviewRequest,
         cancellation: &CancellationToken,
+        execution: Option<ash_utils_critical_path::ReviewExecution>,
     ) -> Result<protocol::ClassifierAssessment, extension_api::ExtensionError> {
-        use action_policy::ActionClassifier;
-        self.0
-            .classify(request, cancellation)
-            .map_err(|error| extension_api::ExtensionError::new(error.to_string()))
+        async_utils::block_on(self.review_async(request, cancellation, execution))
+    }
+
+    fn review_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+        execution: Option<ash_utils_critical_path::ReviewExecution>,
+    ) -> std::pin::Pin<
+        Box<
+            dyn Future<
+                    Output = Result<protocol::ClassifierAssessment, extension_api::ExtensionError>,
+                > + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(async move {
+            let task = self
+                .0
+                .submit_observed(request.clone(), cancellation, execution)
+                .map_err(|error| extension_api::ExtensionError::new(error.to_string()))?;
+            task.wait_async()
+                .await
+                .map_err(|error| extension_api::ExtensionError::new(error.to_string()))
+        })
     }
 }
 

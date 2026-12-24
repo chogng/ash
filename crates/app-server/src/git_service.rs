@@ -24,7 +24,6 @@ use ash_git::GitTextDiffLimits;
 use ash_git::GitTextDiffSnapshot;
 use futures::StreamExt;
 use futures::TryStreamExt;
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::num::NonZeroUsize;
@@ -33,11 +32,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use tokio::runtime::Runtime;
+use tokio_util::context::RuntimeExt as _;
 
-thread_local! {
-    static INVOCATION: RefCell<Option<CancellationToken>> = const { RefCell::new(None) };
-    static CLIENT: RefCell<Option<GitClient>> = const { RefCell::new(None) };
-    static PROCESS_TIMINGS: RefCell<Option<Arc<GitProcessTimings>>> = const { RefCell::new(None) };
+tokio::task_local! {
+    static INVOCATION: CancellationToken;
+    static CLIENT: GitClient;
+    static PROCESS_TIMINGS: Arc<GitProcessTimings>;
 }
 
 #[derive(Debug, Default)]
@@ -62,65 +62,63 @@ impl ash_git::GitProcessObserver for GitProcessTimings {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn with_process_timings<T>(
     operation: impl FnOnce() -> T,
 ) -> (T, GitProcessTimingRecords) {
-    struct Restore(Option<Arc<GitProcessTimings>>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            PROCESS_TIMINGS.with(|current| *current.borrow_mut() = self.0.take());
-        }
-    }
     let timings = Arc::new(GitProcessTimings::default());
-    let _restore = Restore(PROCESS_TIMINGS.with(|current| current.replace(Some(timings.clone()))));
-    let result = operation();
+    let result = PROCESS_TIMINGS.sync_scope(timings.clone(), operation);
+    let records = std::mem::take(&mut *timings.0.lock().expect("Git timings poisoned"));
+    (result, records)
+}
+
+pub(crate) async fn observe_request<F: Future>(future: F) -> (F::Output, GitProcessTimingRecords) {
+    let timings = Arc::new(GitProcessTimings::default());
+    let result = PROCESS_TIMINGS.scope(timings.clone(), future).await;
     let records = std::mem::take(&mut *timings.0.lock().expect("Git timings poisoned"));
     (result, records)
 }
 
 fn observe_client(client: GitClient) -> GitClient {
-    PROCESS_TIMINGS.with(|current| match current.borrow().as_ref() {
-        Some(observer) => client.with_process_observer(observer.clone()),
-        None => client,
-    })
-}
-
-pub(crate) fn with_invocation<T>(token: CancellationToken, operation: impl FnOnce() -> T) -> T {
-    struct Restore(Option<CancellationToken>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            INVOCATION.with(|current| *current.borrow_mut() = self.0.take());
-        }
+    match PROCESS_TIMINGS.try_with(Arc::clone) {
+        Ok(observer) => client.with_process_observer(observer),
+        Err(_) => client,
     }
-    let previous = INVOCATION.with(|current| current.replace(Some(token)));
-    let _restore = Restore(previous);
-    operation()
 }
 
+pub(crate) async fn with_invocation<F: Future>(
+    token: CancellationToken,
+    client: Option<GitClient>,
+    future: F,
+) -> F::Output {
+    INVOCATION
+        .scope(token, async {
+            match client {
+                Some(client) => CLIENT.scope(client, future).await,
+                None => future.await,
+            }
+        })
+        .await
+}
+
+#[cfg(test)]
 pub(crate) fn with_client<T>(client: GitClient, operation: impl FnOnce() -> T) -> T {
-    struct Restore(Option<GitClient>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            CLIENT.with(|current| *current.borrow_mut() = self.0.take());
-        }
-    }
-    let _restore = Restore(CLIENT.with(|current| current.replace(Some(client))));
-    operation()
+    CLIENT.sync_scope(client, operation)
 }
 
 pub(crate) fn current_client() -> GitClient {
     observe_client(
         CLIENT
-            .with(|current| current.borrow().clone())
-            .unwrap_or_else(GitClient::system),
+            .try_with(Clone::clone)
+            .unwrap_or_else(|_| GitClient::system()),
     )
 }
 
 pub(crate) fn invocation_cancellation() -> Option<CancellationToken> {
-    INVOCATION.with(|current| current.borrow().clone())
+    INVOCATION.try_with(Clone::clone).ok()
 }
 
-trait InvocationCancelled {
+pub(crate) trait InvocationCancelled {
     fn cancelled() -> Self;
 }
 impl InvocationCancelled for GitServiceError {
@@ -141,22 +139,25 @@ impl InvocationCancelled for ash_async_utils::Cancellation {
     }
 }
 
-fn run<T, E: InvocationCancelled>(
+// Synchronous Git consumers hold repository OS locks or implement the
+// synchronous context provider. Drive their borrowed futures on the calling
+// thread, with I/O and timers owned by the host, without entering a nested
+// Tokio scheduler. Async handlers await Git directly.
+pub(crate) fn run<T, E: InvocationCancelled>(
     runtime: &Runtime,
     future: impl std::future::Future<Output = Result<T, E>>,
 ) -> Result<T, E> {
     ash_otel::measure_current("git.runtime", || {
-        if let Some(token) = invocation_cancellation() {
-            runtime.block_on(async {
-                tokio::select! {
-                    biased;
-                    _ = token.cancelled() => Err(E::cancelled()),
-                    result = future => result,
-                }
-            })
-        } else {
-            runtime.block_on(future)
-        }
+        ash_async_utils::block_on(runtime.wrap(async {
+            let Some(token) = invocation_cancellation() else {
+                return future.await;
+            };
+            tokio::select! {
+                biased;
+                _ = token.cancelled() => Err(E::cancelled()),
+                result = future => result,
+            }
+        }))
     })
 }
 
@@ -228,10 +229,7 @@ pub(crate) struct GitService {
     authorization: Authorization,
     projection_root: PathBuf,
     client: GitClient,
-    // Runtime::block_on supports concurrent calls even with the current-thread scheduler.
-    // Repository leases own mutation ordering; an executor mutex would also serialize
-    // unrelated read-only Git processes and turn background refreshes into UI stalls.
-    runtime: Runtime,
+    runtime: &'static Runtime,
 }
 
 impl GitService {
@@ -253,10 +251,8 @@ impl GitService {
         {
             return Err(GitServiceError::Boundary);
         }
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| GitServiceError::Runtime)?;
+        let runtime =
+            crate::server::request_dispatch::runtime().map_err(|_| GitServiceError::Runtime)?;
         Ok(Self {
             authorization,
             projection_root,
@@ -268,9 +264,9 @@ impl GitService {
     fn client(&self) -> GitClient {
         observe_client(
             CLIENT
-                .with(|current| current.borrow().clone())
+                .try_with(Clone::clone)
                 .map(|client| client.with_shared_reads(&self.client))
-                .unwrap_or_else(|| self.client.clone()),
+                .unwrap_or_else(|_| self.client.clone()),
         )
     }
 
@@ -298,7 +294,7 @@ impl GitService {
         if self.dir_root() != repository.worktree_root() {
             return Err(GitServiceError::Boundary);
         }
-        run(&self.runtime, async {
+        run(self.runtime, async {
             self.client()
                 .staged_commit_version(repository, snapshot)
                 .await
@@ -338,7 +334,7 @@ impl GitService {
         self.ensure_readable()?;
         let prefix = self.repository_prefix(repository)?;
         let client = self.client();
-        run(&self.runtime, async {
+        run(self.runtime, async {
             tokio::select! {
                 biased;
                 _ = cancellation.cancelled() => Err(GitServiceError::Cancelled),
@@ -358,7 +354,7 @@ impl GitService {
         // The runtime retains the discovered working-tree identity and sends
         // metadata/configuration hints through the full rediscovery path.
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         let client = self.canonical_client();
         run(runtime, async {
             tokio::select! {
@@ -378,7 +374,7 @@ impl GitService {
         preview: Option<&ash_git::GitPreviewStore>,
     ) -> Result<(GitRepository, GitRepositorySnapshot), GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             tokio::select! {
                 biased;
@@ -407,7 +403,7 @@ impl GitService {
         cancellation: &CancellationToken,
     ) -> Result<GitRepository, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             tokio::select! {
                 biased;
@@ -424,7 +420,7 @@ impl GitService {
     ) -> Result<ash_git::GitHead, GitServiceError> {
         self.ensure_readable()?;
         let client = self.client();
-        run(&self.runtime, async {
+        run(self.runtime, async {
             tokio::select! {
                 biased;
                 _ = cancellation.cancelled() => Err(GitServiceError::Cancelled),
@@ -440,7 +436,7 @@ impl GitService {
     ) -> Result<(ash_git::GitHead, Vec<ash_git::GitRemote>), GitServiceError> {
         self.ensure_readable()?;
         let client = self.client().with_coalesced_metadata(&self.client);
-        run(&self.runtime, async {
+        run(self.runtime, async {
             tokio::select! {
                 biased;
                 _ = cancellation.cancelled() => Err(GitServiceError::Cancelled),
@@ -459,7 +455,7 @@ impl GitService {
         cancellation: &CancellationToken,
     ) -> Result<ash_git::GitReferenceState, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         let client = self.client().with_coalesced_metadata(&self.client);
         run(runtime, async {
             tokio::select! {
@@ -486,7 +482,7 @@ impl GitService {
         if previous == current {
             return Ok(true);
         }
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         let client = self.client();
         run(runtime, async {
             tokio::select! {
@@ -504,7 +500,7 @@ impl GitService {
         cancellation: &CancellationToken,
     ) -> Result<Vec<PathBuf>, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         let client = self.client();
         run(runtime, async {
             tokio::select! {
@@ -521,7 +517,7 @@ impl GitService {
         cancellation: &CancellationToken,
     ) -> Result<Vec<PathBuf>, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         let client = self.client();
         run(runtime, async {
             tokio::select! {
@@ -565,7 +561,7 @@ impl GitService {
         contents: Option<&[u8]>,
     ) -> Result<ash_git::GitBlameLine, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             let path = self.repository_prefix(&repository)?.join(path);
@@ -583,7 +579,7 @@ impl GitService {
         cursor: Option<ash_git::GitFileHistoryCursor>,
     ) -> Result<ash_git::GitFileHistoryPage, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             let path = self.repository_prefix(&repository)?.join(path);
@@ -608,7 +604,7 @@ impl GitService {
 
     pub(crate) fn local_branches(&self) -> Result<GitServiceBranches, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             let worktrees = self
@@ -635,7 +631,7 @@ impl GitService {
 
     pub(crate) fn pull_upstream_was_rewritten(&self) -> Result<bool, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             self.client()
@@ -647,7 +643,7 @@ impl GitService {
 
     pub(crate) fn catalog(&self) -> Result<ash_git::GitCatalog, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             self.client()
@@ -663,7 +659,7 @@ impl GitService {
         cancellation: &CancellationToken,
     ) -> Result<ash_git::GitCommandOutcome, GitServiceError> {
         self.ensure_mutable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(
             runtime,
             async {
@@ -694,7 +690,7 @@ impl GitService {
         comparison: GitChangeFileComparison,
     ) -> Result<ash_git::GitIndexDiff, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             let path = self.repository_prefix(&repository)?.join(path);
@@ -710,7 +706,7 @@ impl GitService {
         request: &ash_git::GitIndexEdit,
     ) -> Result<(GitRepository, GitRepositorySnapshot), GitServiceError> {
         self.ensure_mutable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             let scoped = ash_git::GitIndexEdit {
@@ -735,7 +731,7 @@ impl GitService {
 
     pub(crate) fn create_branch(&self, name: &str) -> Result<(), GitServiceError> {
         self.ensure_mutable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             self.client()
@@ -747,7 +743,7 @@ impl GitService {
 
     pub(crate) fn delete_branch(&self, name: &str) -> Result<(), GitServiceError> {
         self.ensure_mutable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             self.client()
@@ -759,7 +755,7 @@ impl GitService {
 
     pub(crate) fn recent_commits(&self) -> Result<Vec<GitCommitSummary>, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             self.client()
@@ -774,7 +770,7 @@ impl GitService {
         revisions: Option<&[String]>,
     ) -> Result<GitGraphCursor, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             self.client()
@@ -790,7 +786,7 @@ impl GitService {
         limit: NonZeroUsize,
     ) -> Result<GitGraph, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, cursor.page(limit)).map_err(GitServiceError::Git)
     }
 
@@ -800,7 +796,7 @@ impl GitService {
         object_id: &str,
     ) -> Result<GitServiceCommitChanges, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let (parent_object_id, changes) = self
                 .client()
@@ -822,7 +818,7 @@ impl GitService {
         mode: ash_git::GitComparisonMode,
     ) -> Result<GitServiceCommitChanges, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             let (base, changes) = self
@@ -840,7 +836,7 @@ impl GitService {
 
     pub(crate) fn commit_message(&self, object_id: &str) -> Result<String, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             self.client()
@@ -855,7 +851,7 @@ impl GitService {
         object_id: &str,
     ) -> Result<ash_git::GitCommitDetails, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             self.client()
@@ -873,7 +869,7 @@ impl GitService {
         comparison_base: Option<&str>,
     ) -> Result<GitCommitFile, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             // The repository runtime already owns its discovered identity. Opening
             // it again for every historical path adds an unrelated Git process.
@@ -948,7 +944,7 @@ impl GitService {
         self.ensure_readable()?;
         let prefix = self.repository_prefix(repository)?;
         let modified = modified.map(|path| prefix.join(path));
-        run(&self.runtime, async {
+        run(self.runtime, async {
             self.client()
                 .branch_worktree_file(
                     repository,
@@ -968,7 +964,7 @@ impl GitService {
         comparison: GitChangeFileComparison,
     ) -> Result<GitChangeFile, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             let dir_prefix = self.repository_prefix(&repository)?;
@@ -1019,7 +1015,7 @@ impl GitService {
         comparison: GitChangeFileComparison,
     ) -> Result<GitChangeFile, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             // The runtime already owns this discovered repository. Resolve only
             // its scoped paths here; the index and working contents stay fresh.
@@ -1045,7 +1041,7 @@ impl GitService {
         comparison: GitChangeFileComparison,
     ) -> Result<Vec<GitChangeFile>, GitServiceError> {
         self.ensure_readable()?;
-        run(&self.runtime, async {
+        run(self.runtime, async {
             let prefix = self.repository_prefix(repository)?;
             let client = self.client();
             // Keep the invocation's cancellation/client context and return request order.
@@ -1078,7 +1074,7 @@ impl GitService {
         path: &Path,
     ) -> Result<ash_git::GitConflictFile, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             let repository_path = self.repository_prefix(&repository)?.join(path);
@@ -1107,7 +1103,7 @@ impl GitService {
         resolution: GitConflictResolution,
     ) -> Result<(GitRepository, GitRepositorySnapshot), GitServiceError> {
         self.ensure_mutable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             let paths = self.repository_paths(&repository, vec![path.to_path_buf()])?;
@@ -1188,7 +1184,7 @@ impl GitService {
         self.ensure_readable()?;
         let limits =
             GitTextDiffLimits::new(MAX_TEXT_DIFF_FILE_BYTES).map_err(GitServiceError::Git)?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             let prefix = self.repository_prefix(&repository)?;
@@ -1207,7 +1203,7 @@ impl GitService {
         self.ensure_readable()?;
         let limits =
             GitTextDiffLimits::new(MAX_TEXT_DIFF_FILE_BYTES).map_err(GitServiceError::Git)?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             let dir_prefix = self.repository_prefix(&repository)?;
@@ -1226,7 +1222,7 @@ impl GitService {
         policy: ash_git::GitCheckoutPolicy,
     ) -> Result<(GitRepository, GitRepositorySnapshot), GitServiceError> {
         self.ensure_mutable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             let branches = self
@@ -1272,7 +1268,7 @@ impl GitService {
         editor_evidence: &[(PathBuf, String)],
     ) -> Result<bool, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             let status = self
@@ -1355,7 +1351,7 @@ impl GitService {
         paths: Vec<PathBuf>,
     ) -> Result<GitRemovalReview, GitServiceError> {
         self.ensure_readable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             let normalized = self.repository_paths(&repository, paths.clone())?;
@@ -1474,7 +1470,7 @@ impl GitService {
         request: GitCommitRequest,
     ) -> Result<GitServiceCommit, GitServiceError> {
         self.ensure_mutable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             // Even an index-only commit publishes checkout-wide state, including staged paths
@@ -1548,7 +1544,7 @@ impl GitService {
         paths: Vec<PathBuf>,
     ) -> Result<(GitRepository, GitRepositorySnapshot), GitServiceError> {
         self.ensure_mutable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(runtime, async {
             let repository = self.open_repository().await?;
             let paths = self.repository_paths(&repository, paths)?;
@@ -1588,7 +1584,7 @@ impl GitService {
         cancellation: &CancellationToken,
     ) -> Result<(GitRepository, GitRepositorySnapshot), GitServiceError> {
         self.ensure_mutable()?;
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         run(
             runtime,
             async {

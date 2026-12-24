@@ -187,8 +187,8 @@ impl Runtime {
     /// destination identities let an interrupted receive replay all steps without another Turn.
     pub async fn receive(&self, package: &TaskPackage) -> Result<TaskReceipt> {
         package.validate()?;
-        if let Some(receipt) = self.store.receipt(&package.delivery_id)? {
-            self.store.reserve_incoming(package)?;
+        if let Some(receipt) = self.store.receipt(&package.delivery_id).await? {
+            self.store.reserve_incoming(package).await?;
             return Ok(receipt);
         }
         let config = self.services.config.read_snapshot().map_err(runtime)?;
@@ -230,7 +230,7 @@ impl Runtime {
                 "Restart the App Server to use the new worktree root".into(),
             ));
         }
-        self.store.reserve_incoming(package)?;
+        self.store.reserve_incoming(package).await?;
         self.git
             .import_task_pack(
                 &repo,
@@ -282,11 +282,17 @@ impl Runtime {
                     root: directory.clone().into(),
                 }),
             })
+            .await
             .map_err(runtime)?;
         let origin = serde_json::to_string(&package.source)?;
         let command_id = CommandId::new(identity).map_err(runtime)?;
         // A retry must keep the receiver's original policy choice even if its config changed.
-        let existing = self.services.queue.get(&command_id).map_err(runtime)?;
+        let existing = self
+            .services
+            .queue
+            .get(&command_id)
+            .await
+            .map_err(runtime)?;
         self.services
             .queue
             .enqueue(&QueueInput {
@@ -322,6 +328,7 @@ impl Runtime {
                 approval_mode: protocol::ApprovalMode::Auto,
                 steer_turn: None,
             })
+            .await
             .map_err(runtime)?;
         let receipt = TaskReceipt {
             delivery_id: package.delivery_id.clone(),
@@ -332,14 +339,15 @@ impl Runtime {
             head: package.code.head.clone(),
             tree: package.code.tree.clone(),
         };
-        self.store.accept(&receipt)?;
+        self.store.accept(&receipt).await?;
         Ok(receipt)
     }
 
-    pub fn read(&self, params: &TaskReadParams) -> Result<TaskReport> {
+    pub async fn read(&self, params: &TaskReadParams) -> Result<TaskReport> {
         let receipt = self
             .store
-            .receipt(&params.delivery_id)?
+            .receipt(&params.delivery_id)
+            .await?
             .ok_or(Error::NotFound)?;
         let command =
             CommandId::new(format!("task-{}", params.delivery_id.as_str())).map_err(runtime)?;
@@ -347,11 +355,13 @@ impl Runtime {
             .services
             .queue
             .get(&command)
+            .await
             .map_err(runtime)?
             .ok_or(Error::NotFound)?;
         let thread = self
             .threads()?
             .read_thread(&receipt.thread_id)
+            .await
             .map_err(runtime)?;
         let turn = thread.turns.last();
         let text = thread.items.iter().rev().find_map(|item| match item {
@@ -396,7 +406,7 @@ impl Runtime {
         let mut canonical = request.clone();
         canonical.delivery_id = None;
         let canonical = serde_json::to_string(&canonical)?;
-        let outgoing = match self.store.outgoing(owner, &id) {
+        let outgoing = match self.store.outgoing(owner, &id).await {
             Ok(saved) => {
                 if saved.request != canonical {
                     return Err(Error::Conflict);
@@ -452,7 +462,7 @@ impl Runtime {
                         .export_task_pack(&repo, &head, &tree, base)
                         .await
                         .map_err(runtime)?;
-                    let thread = self.threads()?.read_thread(owner).map_err(runtime)?;
+                    let thread = self.threads()?.read_thread(owner).await.map_err(runtime)?;
                     Ok::<_, Error>(OutgoingTask {
                         host: target.target().host().as_str().into(),
                         root: target.target().dir().as_str().into(),
@@ -481,7 +491,7 @@ impl Runtime {
                 .await
                 .map_err(runtime)??;
                 cancellation.check().map_err(runtime)?;
-                self.store.save_outgoing(&task)?
+                self.store.save_outgoing(&task).await?
             }
             Err(error) => return Err(error),
         };
@@ -514,7 +524,7 @@ impl Runtime {
         id: &ContentDigest,
         cancellation: &CancellationToken,
     ) -> Result<TaskReport> {
-        let target = self.store.outgoing_target(owner, id)?;
+        let target = self.store.outgoing_target(owner, id).await?;
         let report = self
             .services
             .peer
@@ -533,8 +543,8 @@ impl Runtime {
         }
         Ok(report)
     }
-    pub fn outgoing_links(&self, owner: &ThreadId) -> Result<serde_json::Value> {
-        self.store.outgoing_links(owner)
+    pub async fn outgoing_links(&self, owner: &ThreadId) -> Result<serde_json::Value> {
+        self.store.outgoing_links(owner).await
     }
 }
 fn target(task: &OutgoingTask) -> Result<SshTarget> {

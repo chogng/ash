@@ -32,7 +32,7 @@ use serde_json::json;
 
 const MAX_STREAM_EVENT_BYTES: usize = 1024 * 1024;
 
-pub(crate) fn complete(
+pub(crate) async fn complete(
     endpoint: ApiEndpoint,
     target: &ResolvedApiTarget,
     model: &str,
@@ -48,11 +48,12 @@ pub(crate) fn complete(
         request,
         build_request(model, request)?,
         cancellation,
-    )?;
+    )
+    .await?;
     parse_response(endpoint, response, Vec::new())
 }
 
-pub(crate) fn stream(
+pub(crate) async fn stream(
     endpoint: ApiEndpoint,
     target: &ResolvedApiTarget,
     model: &str,
@@ -83,8 +84,9 @@ pub(crate) fn stream(
         sink,
         failure: None,
     };
-    let transport =
-        client.execute_streaming_with_cancellation(&operation, cancellation, &mut body_sink);
+    let transport = client
+        .execute_async(&operation, cancellation, Some(&mut body_sink))
+        .await;
     if let Ok(response) = &transport
         && !response.is_success()
     {

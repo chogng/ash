@@ -59,7 +59,7 @@ impl<'ctx, C: CodebaseRequestProcessorContext + ?Sized> CodebaseRequestProcessor
         result(&self.project_codebase_status(&runtime))
     }
 
-    pub(super) fn codebase_search(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn codebase_search(&self, params: &Value) -> Result<Value, RpcError> {
         let params: CodebaseSearchParams = decode(params)?;
         let result_limit = NonZeroUsize::new(params.max_results)
             .filter(|value| value.get() <= MAX_PROTOCOL_RESULTS)
@@ -68,6 +68,7 @@ impl<'ctx, C: CodebaseRequestProcessorContext + ?Sized> CodebaseRequestProcessor
         let runtime = self.context.codebase_service()?;
         let hits = runtime
             .search(&query)
+            .await
             .map_err(codebase_runtime_error)?
             .into_iter()
             .map(project_hit)
@@ -78,15 +79,15 @@ impl<'ctx, C: CodebaseRequestProcessorContext + ?Sized> CodebaseRequestProcessor
         })
     }
 
-    pub(super) fn codebase_rebuild(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn codebase_rebuild(&self, params: &Value) -> Result<Value, RpcError> {
         let _: EmptyParams = decode(params)?;
         let runtime = self.context.codebase_service()?;
-        runtime.rebuild().map_err(codebase_error)?;
-        if let Err(error) = runtime.index().handoff_matching_overlays() {
+        runtime.rebuild().await.map_err(codebase_error)?;
+        if let Err(error) = runtime.index().handoff_matching_overlays().await {
             log::warn!("codebase overlay handoff failed after explicit rebuild: {error}");
         }
         if let Ok(symbol_index) = self.context.symbol_index_service()
-            && let Err(error) = symbol_index.reconcile()
+            && let Err(error) = symbol_index.reconcile().await
         {
             log::warn!("symbol-index reconcile failed after explicit codebase rebuild: {error}");
         }
@@ -98,7 +99,7 @@ impl<'ctx, C: CodebaseRequestProcessorContext + ?Sized> CodebaseRequestProcessor
             );
         }
         if let Some(job) = self.context.codebase_semantic_job() {
-            job.schedule();
+            job.schedule().await;
         }
         result(&self.project_codebase_status(&runtime))
     }

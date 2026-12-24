@@ -3,6 +3,7 @@
 mod tool;
 
 pub use tool::AppToolContext;
+pub use tool::AppToolFuture;
 pub use tool::AppToolHost;
 pub use tool::AppToolOperation;
 pub use tool::AppToolPolicy;

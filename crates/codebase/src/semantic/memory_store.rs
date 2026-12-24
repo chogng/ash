@@ -33,8 +33,9 @@ struct StoredGeneration {
     chunks: Vec<EmbeddedCodeChunk>,
 }
 
+#[async_trait::async_trait]
 impl CodebaseVectorStore for InMemoryCodebaseVectorStore {
-    fn reusable_embeddings(
+    async fn reusable_embeddings(
         &self,
         root_id: &crate::IndexRootId,
         embedding_index_key: &EmbeddingIndexKey,
@@ -71,7 +72,7 @@ impl CodebaseVectorStore for InMemoryCodebaseVectorStore {
             .collect())
     }
 
-    fn cache_embeddings(
+    async fn cache_embeddings(
         &self,
         root_id: &crate::IndexRootId,
         embedding_index_key: &EmbeddingIndexKey,
@@ -97,7 +98,7 @@ impl CodebaseVectorStore for InMemoryCodebaseVectorStore {
         Ok(())
     }
 
-    fn published_generation(
+    async fn published_generation(
         &self,
         root_id: &crate::IndexRootId,
         embedding_index_key: &EmbeddingIndexKey,
@@ -111,7 +112,7 @@ impl CodebaseVectorStore for InMemoryCodebaseVectorStore {
             .map(|stored| stored.id))
     }
 
-    fn replace_generation(
+    async fn replace_generation(
         &self,
         root_id: &crate::IndexRootId,
         generation: u64,
@@ -128,7 +129,8 @@ impl CodebaseVectorStore for InMemoryCodebaseVectorStore {
                 "stored embedding dimensions are inconsistent",
             ));
         }
-        self.cache_embeddings(root_id, embedding_index_key, &chunks)?;
+        self.cache_embeddings(root_id, embedding_index_key, &chunks)
+            .await?;
         self.collections
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -143,7 +145,7 @@ impl CodebaseVectorStore for InMemoryCodebaseVectorStore {
         Ok(())
     }
 
-    fn search(
+    async fn search(
         &self,
         root_id: &crate::IndexRootId,
         generation: u64,
@@ -187,7 +189,10 @@ impl CodebaseVectorStore for InMemoryCodebaseVectorStore {
         Ok(hits)
     }
 
-    fn delete_index(&self, root_id: &crate::IndexRootId) -> Result<(), CodebaseVectorStoreError> {
+    async fn delete_index(
+        &self,
+        root_id: &crate::IndexRootId,
+    ) -> Result<(), CodebaseVectorStoreError> {
         self.collections
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

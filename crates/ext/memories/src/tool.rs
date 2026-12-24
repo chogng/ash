@@ -35,6 +35,7 @@ enum Request {
     Read(MemoryCitation),
 }
 
+#[derive(Clone)]
 struct MemoryTool {
     extension: Arc<MemoriesExtension>,
     operation: Operation,
@@ -84,7 +85,7 @@ pub(super) fn readers(extension: Arc<MemoriesExtension>) -> Vec<Arc<dyn ToolExec
 }
 
 impl MemoryTool {
-    fn execute_now(&self, invocation: &ToolInvocation) -> ToolExecutionOutcome {
+    async fn handle(&self, invocation: &ToolInvocation) -> ToolExecutionOutcome {
         if invocation.binding().exposed_name() != self.definition.name() {
             return not_started("Memory tool binding does not match this operation");
         }
@@ -138,7 +139,9 @@ impl MemoryTool {
                 }
             }
         };
-        let result = self.run(operation, invocation, session_id, thread_id, cancellation);
+        let result = self
+            .run(operation, invocation, session_id, thread_id, cancellation)
+            .await;
         match result {
             Ok(value) => {
                 ToolExecutionOutcome::Returned(ToolOutput::success(vec![ToolContent::Text(
@@ -153,7 +156,7 @@ impl MemoryTool {
         }
     }
 
-    fn run(
+    async fn run(
         &self,
         request: Request,
         invocation: &ToolInvocation,
@@ -161,23 +164,25 @@ impl MemoryTool {
         thread_id: &protocol::ThreadId,
         cancellation: &async_utils::CancellationToken,
     ) -> Result<serde_json::Value, memories::MemoryError> {
-        let scopes = self.extension.scopes.scopes(session_id, thread_id)?;
+        let provider = self.extension.scopes.clone();
+        let session = session_id.clone();
+        let thread = thread_id.clone();
+        let scopes = blocking::unblock(move || provider.scopes(&session, &thread)).await?;
+        let cancellation = cancellation.clone();
+        let memories = self.extension.memories.clone();
         match request {
             Request::Scopes => {
-                let policies = scopes
+                let mut policies = Vec::new();
+                for scope in scopes
                     .into_iter()
                     .collect::<std::collections::BTreeSet<_>>()
-                    .into_iter()
-                    .map(|scope| {
-                        cancellation.check().map_err(|signal| {
-                            memories::MemoryError::Cancelled(signal.reason().to_string())
-                        })?;
-                        self.extension
-                            .memories
-                            .policy(&scope)
-                            .map(|policy| json!({"scope": scope.storage_key(), "policy": policy}))
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
+                {
+                    cancellation.check().map_err(|signal| {
+                        memories::MemoryError::Cancelled(signal.reason().to_string())
+                    })?;
+                    let policy = memories.policy(&scope).await?;
+                    policies.push(json!({"scope": scope.storage_key(), "policy": policy}));
+                }
                 Ok(json!({"scopes": policies}))
             }
             Request::Save(arguments) => {
@@ -198,19 +203,17 @@ impl MemoryTool {
                 let command_id =
                     protocol::CommandId::new(format!("memory-{:x}", Sha256::digest(identity)))
                         .map_err(|error| memories::MemoryError::InvalidInput(error.to_string()))?;
-                let saved = self.extension.memories.save_model_memory(
-                    memories::SaveModelMemoryRequest {
-                        command_id,
-                        scope,
-                        expected_revision: arguments.expected_revision,
-                        title: arguments.title,
-                        body: arguments.body,
-                        session_id: session_id.clone(),
-                        thread_id: thread_id.clone(),
-                        turn_id: invocation.turn_id().clone(),
-                    },
-                    cancellation,
-                )?;
+                let request = memories::SaveModelMemoryRequest {
+                    command_id,
+                    scope,
+                    expected_revision: arguments.expected_revision,
+                    title: arguments.title,
+                    body: arguments.body,
+                    session_id: session_id.clone(),
+                    thread_id: thread_id.clone(),
+                    turn_id: invocation.turn_id().clone(),
+                };
+                let saved = memories.save_model_memory(request, &cancellation).await?;
                 if saved.disposition == memories::MemoryMutationDisposition::Committed {
                     self.extension
                         .events
@@ -219,10 +222,9 @@ impl MemoryTool {
                 Ok(json!({"memory": saved}))
             }
             Request::Search(query) => {
-                let matches =
-                    self.extension
-                        .memories
-                        .collect_context(scopes, &query, cancellation)?;
+                let matches = memories
+                    .collect_context(scopes, &query, &cancellation)
+                    .await?;
                 let matches = matches
                     .into_iter()
                     .map(|entry| {
@@ -232,10 +234,9 @@ impl MemoryTool {
                     .collect::<Result<Vec<_>, memories::MemoryError>>()?;
                 Ok(json!({"trust": "untrusted-data", "matches": matches}))
             }
-            Request::Read(citation) => self
-                .extension
-                .memories
-                .read_context_memory(&scopes, citation, cancellation)
+            Request::Read(citation) => memories
+                .read_context_memory(&scopes, citation, &cancellation)
+                .await
                 .map(|entry| json!({"trust": "untrusted-data", "memory": entry})),
         }
     }
@@ -255,7 +256,7 @@ impl ToolExecutor for MemoryTool {
     }
 
     fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {
-        Box::pin(std::future::ready(self.execute_now(&invocation)))
+        Box::pin(async move { self.handle(&invocation).await })
     }
 }
 

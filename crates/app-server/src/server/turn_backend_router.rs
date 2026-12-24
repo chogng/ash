@@ -55,13 +55,14 @@ impl TurnBackendHandle {
     }
 }
 
+#[async_trait::async_trait]
 impl TurnExecutionBackend for TurnBackendHandle {
-    fn start(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), CoreError> {
-        self.current().start(thread_id, turn_id)
+    async fn start(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), CoreError> {
+        self.current().start(thread_id, turn_id).await
     }
 
-    fn resume(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), CoreError> {
-        self.current().resume(thread_id, turn_id)
+    async fn resume(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), CoreError> {
+        self.current().resume(thread_id, turn_id).await
     }
 
     fn steer(
@@ -101,13 +102,14 @@ impl CurrentLocalTurnBackend {
     }
 }
 
+#[async_trait::async_trait]
 impl TurnExecutionBackend for CurrentLocalTurnBackend {
-    fn start(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), CoreError> {
-        self.executor()?.start(thread_id, turn_id)
+    async fn start(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), CoreError> {
+        self.executor()?.start(thread_id, turn_id).await
     }
 
-    fn resume(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), CoreError> {
-        self.executor()?.resume(thread_id, turn_id)
+    async fn resume(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), CoreError> {
+        self.executor()?.resume(thread_id, turn_id).await
     }
 
     fn steer(

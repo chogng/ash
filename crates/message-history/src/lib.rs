@@ -136,10 +136,14 @@ impl MessageHistoryRetention {
 /// Durable input history for one local profile. Implementations atomically append and trim,
 /// preserve stable pagination identities, and keep clearing independent of conversation storage.
 /// Calls may block; product hosts must execute them outside the UI event loop.
+#[async_trait::async_trait]
 pub trait MessageHistoryStore: Send + Sync {
-    fn append(&self, submission: MessageHistorySubmission) -> Result<MessageHistoryEntry, String>;
-    fn read(&self, query: &MessageHistoryQuery) -> Result<MessageHistoryPage, String>;
-    fn clear(&self) -> Result<(), String>;
+    async fn append(
+        &self,
+        submission: MessageHistorySubmission,
+    ) -> Result<MessageHistoryEntry, String>;
+    async fn read(&self, query: &MessageHistoryQuery) -> Result<MessageHistoryPage, String>;
+    async fn clear(&self) -> Result<(), String>;
 }
 
 #[cfg(test)]

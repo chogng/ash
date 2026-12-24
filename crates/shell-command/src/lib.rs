@@ -230,6 +230,19 @@ impl<P: ApprovalPolicy, B: SandboxBackend> ShellCommandTool<P, B> {
             .await
     }
 
+    pub async fn read_session_async(
+        &self,
+        owner: &CommandSessionOwner,
+        id: &CommandSessionId,
+        cursor: CommandSessionCursor,
+        wait_budget: std::time::Duration,
+        cancellation: &CancellationToken,
+    ) -> Result<CommandSessionUpdate, ExecutionError> {
+        self.executor
+            .read_session_async(owner, id, cursor, wait_budget, cancellation)
+            .await
+    }
+
     pub fn write_session(
         &self,
         owner: &CommandSessionOwner,

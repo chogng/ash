@@ -161,3 +161,36 @@ impl Drop for TestDirectory {
         let _ = fs::remove_dir_all(&self.path);
     }
 }
+
+#[test]
+fn async_probes_validate_before_access_and_prefer_the_nearest_marker() {
+    let dir = TestDirectory::new();
+    let child = dir.path.join("child");
+    fs::create_dir_all(&child).unwrap();
+    fs::write(dir.path.join("outer"), "").unwrap();
+    fs::write(child.join("inner"), "").unwrap();
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let found = find_nearest_ancestor_with_markers_async(
+                &child,
+                &["outer", "inner"],
+                FindUpErrorPolicy::Propagate,
+            )
+            .await
+            .unwrap();
+            assert_eq!(found.as_ref(), Some(&child));
+            assert_eq!(
+                find_nearest_ancestor_with_markers_async(
+                    &child,
+                    &["inner", "../outer"],
+                    FindUpErrorPolicy::Ignore
+                )
+                .await
+                .unwrap_err()
+                .kind(),
+                io::ErrorKind::InvalidInput
+            );
+        });
+}

@@ -34,11 +34,15 @@ fn registration() -> Value {
     }})
 }
 
-#[test]
-fn artifact_catalog_processor_enforces_product_host_and_unavailable_errors() {
+#[tokio::test]
+async fn artifact_catalog_processor_enforces_product_host_and_unavailable_errors() {
     let directory = tempfile::tempdir().unwrap();
     let configured = ArtifactCatalogRequestProcessor::new(
-        Arc::new(SqliteArtifactCatalog::open(&directory.path().join("state.sqlite")).unwrap()),
+        Arc::new(
+            SqliteArtifactCatalog::open(&directory.path().join("state.sqlite"))
+                .await
+                .unwrap(),
+        ),
         None,
     );
     let unavailable = ArtifactCatalogRequestProcessor::default();
@@ -81,12 +85,16 @@ fn artifact_catalog_processor_enforces_product_host_and_unavailable_errors() {
     }
 }
 
-#[test]
-fn artifact_catalog_notifications_require_initialized_local_product_hosts() {
+#[tokio::test]
+async fn artifact_catalog_notifications_require_initialized_local_product_hosts() {
     let directory = tempfile::tempdir().unwrap();
     let server = crate::tests::server()
         .with_artifact_catalog(
-            Arc::new(SqliteArtifactCatalog::open(&directory.path().join("state.sqlite")).unwrap()),
+            Arc::new(
+                SqliteArtifactCatalog::open(&directory.path().join("state.sqlite"))
+                    .await
+                    .unwrap(),
+            ),
             directory.path().join("documents"),
             None,
         )
@@ -134,11 +142,15 @@ fn artifact_catalog_notifications_require_initialized_local_product_hosts() {
     server.close_connection(writer);
 }
 
-#[test]
-fn artifact_catalog_processor_preserves_metadata_and_structured_errors() {
+#[tokio::test]
+async fn artifact_catalog_processor_preserves_metadata_and_structured_errors() {
     let directory = tempfile::tempdir().unwrap();
     let processor = ArtifactCatalogRequestProcessor::new(
-        Arc::new(SqliteArtifactCatalog::open(&directory.path().join("state.sqlite")).unwrap()),
+        Arc::new(
+            SqliteArtifactCatalog::open(&directory.path().join("state.sqlite"))
+                .await
+                .unwrap(),
+        ),
         None,
     );
     let updates = super::UpdateBroker::default();
@@ -194,11 +206,14 @@ fn artifact_catalog_processor_preserves_metadata_and_structured_errors() {
     );
 }
 
-#[test]
-fn artifact_catalog_browser_only_sees_native_and_desktop_filters_imports_by_account() {
+#[tokio::test]
+async fn artifact_catalog_browser_only_sees_native_and_desktop_filters_imports_by_account() {
     let directory = tempfile::tempdir().unwrap();
-    let store =
-        Arc::new(SqliteArtifactCatalog::open(&directory.path().join("state.sqlite")).unwrap());
+    let store = Arc::new(
+        SqliteArtifactCatalog::open(&directory.path().join("state.sqlite"))
+            .await
+            .unwrap(),
+    );
     let processor = ArtifactCatalogRequestProcessor::new(
         store.clone(),
         Some(Arc::new(ash_documents::Documents::new(
@@ -240,17 +255,17 @@ fn artifact_catalog_browser_only_sees_native_and_desktop_filters_imports_by_acco
     );
 }
 
-#[test]
-fn artifact_catalog_recover_one_document_at_a_time_and_route_only_published_files() {
+#[tokio::test]
+async fn artifact_catalog_recover_one_document_at_a_time_and_route_only_published_files() {
     let profile = tempfile::tempdir().unwrap();
     let database = profile.path().join("state.sqlite");
     let directory = dunce::canonicalize(profile.path())
         .unwrap()
         .join("documents");
-    let store = Arc::new(SqliteArtifactCatalog::open(&database).unwrap());
-    stage_turns(&database, Some("ash.creation.docs"));
-    let history = Arc::new(SqliteThreadStore::open(&database).unwrap());
-    let pending = history.pending_turn_completions(0).unwrap();
+    let store = Arc::new(SqliteArtifactCatalog::open(&database).await.unwrap());
+    stage_turns(&database, Some("ash.creation.docs")).await;
+    let history = Arc::new(SqliteThreadStore::open(&database).await.unwrap());
+    let pending = history.pending_turn_completions(0).await.unwrap();
     let ids: Vec<_> = pending
         .iter()
         .map(|completion| {
@@ -291,7 +306,7 @@ fn artifact_catalog_recover_one_document_at_a_time_and_route_only_published_file
         .with_artifact_catalog(store.clone(), directory.clone(), Some(history.clone()))
         .unwrap();
     assert!(store.list(NATIVE_ARTIFACT_CLIENT, &[]).unwrap().is_empty());
-    assert_eq!(history.pending_turn_completions(0).unwrap().len(), 2);
+    assert_eq!(history.pending_turn_completions(0).await.unwrap().len(), 2);
     let processor = &server.documents_processor;
     let mut observer = server.product_host_connection();
     crate::tests::initialize(&server, &mut observer);
@@ -302,7 +317,7 @@ fn artifact_catalog_recover_one_document_at_a_time_and_route_only_published_file
     std::fs::create_dir(&directory).unwrap();
     std::fs::write(directory.join(&published), "# User edit").unwrap();
     std::fs::create_dir(directory.join(&blocked)).unwrap();
-    processor.publish_native(&server.updates);
+    processor.publish_native(&server.updates).await;
     let notifications = server
         .drain_notifications(&mut observer)
         .into_iter()
@@ -317,6 +332,7 @@ fn artifact_catalog_recover_one_document_at_a_time_and_route_only_published_file
     assert_eq!(
         history
             .pending_turn_completions(0)
+            .await
             .unwrap()
             .iter()
             .map(|completion| completion.id)
@@ -353,31 +369,44 @@ fn artifact_catalog_recover_one_document_at_a_time_and_route_only_published_file
     assert!(files.read_file(Path::new(&blocked), 100).is_err());
 
     std::fs::remove_dir(directory.join(&blocked)).unwrap();
-    processor.publish_native(&server.updates);
+    processor.publish_native(&server.updates).await;
     let bytes = std::fs::read(directory.join(&blocked)).unwrap();
     assert!(bytes.starts_with(b"PK\x03\x04"));
-    assert!(history.pending_turn_completions(0).unwrap().is_empty());
+    assert!(
+        history
+            .pending_turn_completions(0)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(store.list(NATIVE_ARTIFACT_CLIENT, &[]).unwrap().len(), 2);
 }
 
-#[test]
-fn document_publication_recovers_after_its_source_session_is_deleted() {
+#[tokio::test]
+async fn document_publication_recovers_after_its_source_session_is_deleted() {
     let profile = tempfile::tempdir().unwrap();
     let database = profile.path().join("state.sqlite");
-    let store = Arc::new(SqliteArtifactCatalog::open(&database).unwrap());
-    let threads = stage_turns(&database, Some("ash.creation.docs"));
+    let store = Arc::new(SqliteArtifactCatalog::open(&database).await.unwrap());
+    let threads = stage_turns(&database, Some("ash.creation.docs")).await;
     threads
         .delete_session_threads(&SessionId::new("docs").unwrap())
+        .await
         .unwrap();
-    let history = Arc::new(SqliteThreadStore::open(&database).unwrap());
-    assert_eq!(history.pending_turn_completions(0).unwrap().len(), 2);
+    let history = Arc::new(SqliteThreadStore::open(&database).await.unwrap());
+    assert_eq!(history.pending_turn_completions(0).await.unwrap().len(), 2);
     let directory = dunce::canonicalize(profile.path())
         .unwrap()
         .join("documents");
     let server = crate::tests::server()
         .with_artifact_catalog(store.clone(), directory.clone(), Some(history.clone()))
         .unwrap();
-    assert!(history.pending_turn_completions(0).unwrap().is_empty());
+    assert!(
+        history
+            .pending_turn_completions(0)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     let published = store.list(NATIVE_ARTIFACT_CLIENT, &[]).unwrap();
     assert_eq!(published.len(), 2);
     for file in &published {
@@ -401,14 +430,14 @@ fn document_publication_recovers_after_its_source_session_is_deleted() {
     drop(server);
 }
 
-#[test]
-fn ordinary_completions_are_acknowledged_without_accessing_the_document_directory() {
+#[tokio::test]
+async fn ordinary_completions_are_acknowledged_without_accessing_the_document_directory() {
     let profile = tempfile::tempdir().unwrap();
     let database = profile.path().join("state.sqlite");
-    let store = Arc::new(SqliteArtifactCatalog::open(&database).unwrap());
-    stage_turns(&database, None);
-    let history = Arc::new(SqliteThreadStore::open(&database).unwrap());
-    assert_eq!(history.pending_turn_completions(0).unwrap().len(), 2);
+    let store = Arc::new(SqliteArtifactCatalog::open(&database).await.unwrap());
+    stage_turns(&database, None).await;
+    let history = Arc::new(SqliteThreadStore::open(&database).await.unwrap());
+    assert_eq!(history.pending_turn_completions(0).await.unwrap().len(), 2);
     let directory = dunce::canonicalize(profile.path())
         .unwrap()
         .join("documents");
@@ -416,7 +445,13 @@ fn ordinary_completions_are_acknowledged_without_accessing_the_document_director
     let server = crate::tests::server()
         .with_artifact_catalog(store.clone(), directory.clone(), Some(history.clone()))
         .unwrap();
-    assert!(history.pending_turn_completions(0).unwrap().is_empty());
+    assert!(
+        history
+            .pending_turn_completions(0)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert!(store.list(NATIVE_ARTIFACT_CLIENT, &[]).unwrap().is_empty());
     assert_eq!(
         std::fs::read_to_string(directory).unwrap(),
@@ -425,34 +460,43 @@ fn ordinary_completions_are_acknowledged_without_accessing_the_document_director
     drop(server);
 }
 
-#[test]
-fn reading_the_artifact_catalog_does_not_create_pending_documents() {
+#[tokio::test]
+async fn reading_the_artifact_catalog_does_not_create_pending_documents() {
     let profile = tempfile::tempdir().unwrap();
     let database = profile.path().join("state.sqlite");
-    let store = Arc::new(SqliteArtifactCatalog::open(&database).unwrap());
-    let history = Arc::new(SqliteThreadStore::open(&database).unwrap());
+    let store = Arc::new(SqliteArtifactCatalog::open(&database).await.unwrap());
+    let history = Arc::new(SqliteThreadStore::open(&database).await.unwrap());
     let directory = dunce::canonicalize(profile.path())
         .unwrap()
         .join("documents");
     let server = crate::tests::server()
         .with_artifact_catalog(store, directory.clone(), Some(history.clone()))
         .unwrap();
-    stage_turns(&database, Some("ash.creation.docs"));
+    stage_turns(&database, Some("ash.creation.docs")).await;
     let listed = server
         .artifact_catalog_processor
         .list(ConnectionAuthority::ProductHost, &json!({"clientId":"ui"}))
         .unwrap();
     assert_eq!(listed["files"], json!([]));
-    assert_eq!(history.pending_turn_completions(0).unwrap().len(), 2);
+    assert_eq!(history.pending_turn_completions(0).await.unwrap().len(), 2);
     assert!(!directory.exists());
-    server.documents_processor.publish_native(&server.updates);
-    assert!(history.pending_turn_completions(0).unwrap().is_empty());
+    server
+        .documents_processor
+        .publish_native(&server.updates)
+        .await;
+    assert!(
+        history
+            .pending_turn_completions(0)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert!(directory.is_dir());
 }
 
-fn stage_turns(database: &Path, context: Option<&str>) -> ThreadController {
+async fn stage_turns(database: &Path, context: Option<&str>) -> ThreadController {
     let threads =
-        ThreadController::with_store(Arc::new(SqliteThreadStore::open(database).unwrap()));
+        ThreadController::with_store(Arc::new(SqliteThreadStore::open(database).await.unwrap()));
     let thread = ThreadId::new("docs").unwrap();
     threads
         .create_thread(CreateThreadRequest {
@@ -464,6 +508,7 @@ fn stage_turns(database: &Path, context: Option<&str>) -> ThreadController {
             title: "Source conversation".into(),
             execution_target: None,
         })
+        .await
         .unwrap();
     for title in ["First", "Second"] {
         let mut input = vec![UserInput::Text {
@@ -501,9 +546,11 @@ fn stage_turns(database: &Path, context: Option<&str>) -> ThreadController {
                     input,
                 },
             )
+            .await
             .unwrap();
         threads
             .complete_turn(&thread, &turn.turn_id, format!("# {title}"))
+            .await
             .unwrap();
     }
     threads

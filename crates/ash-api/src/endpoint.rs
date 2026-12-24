@@ -73,7 +73,7 @@ pub enum ApiEndpoint {
 ///
 /// Implementations should preserve event order and return an error when the
 /// invocation consumer has been cancelled or can no longer accept output.
-pub trait ApiStreamSink {
+pub trait ApiStreamSink: Send {
     fn emit(&mut self, event: ModelStreamEvent) -> Result<(), ApiError>;
 }
 
@@ -172,6 +172,25 @@ impl ApiEndpoint {
         client: &dyn OperationClient,
         cancellation: &CancellationToken,
     ) -> Result<ModelResponse, ApiError> {
+        ash_async_utils::block_on(self.complete_with_options_async(
+            target,
+            model,
+            request,
+            options,
+            client,
+            cancellation,
+        ))
+    }
+
+    pub async fn complete_with_options_async(
+        self,
+        target: &ResolvedApiTarget,
+        model: &str,
+        request: &ModelRequest,
+        options: ApiRequestOptions<'_>,
+        client: &dyn OperationClient,
+        cancellation: &CancellationToken,
+    ) -> Result<ModelResponse, ApiError> {
         target.require_purpose(ash_client::RequestPurpose::Model)?;
         validate_request(model, request)?;
         self.validate_encoding_options(options)?;
@@ -180,15 +199,16 @@ impl ApiEndpoint {
             | Self::ChatGptResponses
             | Self::ChatGptPlanResponses
             | Self::XaiSubscriptionResponses => {
-                responses::complete(self, target, model, request, client, cancellation)
+                responses::complete(self, target, model, request, client, cancellation).await
             }
             Self::OpenAiChatCompletions
             | Self::DeepSeekChatCompletions
             | Self::XaiChatCompletions => {
-                chat_completions::complete(self, target, model, request, client, cancellation)
+                chat_completions::complete(self, target, model, request, client, cancellation).await
             }
             Self::AnthropicMessages | Self::AnthropicMessagesAtBase => {
                 anthropic::complete(self, target, model, request, options, client, cancellation)
+                    .await
             }
         }
     }
@@ -230,6 +250,27 @@ impl ApiEndpoint {
         cancellation: &CancellationToken,
         sink: &mut dyn ApiStreamSink,
     ) -> Result<ModelResponse, ApiError> {
+        ash_async_utils::block_on(self.stream_with_options_async(
+            target,
+            model,
+            request,
+            options,
+            client,
+            cancellation,
+            sink,
+        ))
+    }
+
+    pub async fn stream_with_options_async(
+        self,
+        target: &ResolvedApiTarget,
+        model: &str,
+        request: &ModelRequest,
+        options: ApiRequestOptions<'_>,
+        client: &dyn OperationClient,
+        cancellation: &CancellationToken,
+        sink: &mut dyn ApiStreamSink,
+    ) -> Result<ModelResponse, ApiError> {
         target.require_purpose(ash_client::RequestPurpose::Model)?;
         validate_request(model, request)?;
         self.validate_encoding_options(options)?;
@@ -238,23 +279,27 @@ impl ApiEndpoint {
             | Self::ChatGptResponses
             | Self::ChatGptPlanResponses
             | Self::XaiSubscriptionResponses => {
-                responses::stream(self, target, model, request, client, cancellation, sink)
+                responses::stream(self, target, model, request, client, cancellation, sink).await
             }
             Self::OpenAiChatCompletions
             | Self::DeepSeekChatCompletions
             | Self::XaiChatCompletions => {
                 chat_completions::stream(self, target, model, request, client, cancellation, sink)
+                    .await
             }
-            Self::AnthropicMessages | Self::AnthropicMessagesAtBase => anthropic::stream(
-                self,
-                target,
-                model,
-                request,
-                options,
-                client,
-                cancellation,
-                sink,
-            ),
+            Self::AnthropicMessages | Self::AnthropicMessagesAtBase => {
+                anthropic::stream(
+                    self,
+                    target,
+                    model,
+                    request,
+                    options,
+                    client,
+                    cancellation,
+                    sink,
+                )
+                .await
+            }
         }
     }
 
@@ -294,6 +339,22 @@ impl ApiEndpoint {
         client: &dyn OperationClient,
         cancellation: &CancellationToken,
     ) -> Result<InputTokenCount, ApiError> {
+        ash_async_utils::block_on(self.count_input_tokens_with_client_and_cancellation_async(
+            target,
+            model,
+            request,
+            client,
+            cancellation,
+        ))
+    }
+    pub async fn count_input_tokens_with_client_and_cancellation_async(
+        self,
+        target: &ResolvedApiTarget,
+        model: &str,
+        request: &ModelRequest,
+        client: &dyn OperationClient,
+        cancellation: &CancellationToken,
+    ) -> Result<InputTokenCount, ApiError> {
         target.require_purpose(ash_client::RequestPurpose::Model)?;
         validate_request(model, request)?;
         match self {
@@ -304,9 +365,11 @@ impl ApiEndpoint {
             )),
             Self::OpenAiResponses => {
                 responses::count_input_tokens(self, target, model, request, client, cancellation)
+                    .await
             }
             Self::AnthropicMessages | Self::AnthropicMessagesAtBase => {
                 anthropic::count_input_tokens(self, target, model, request, client, cancellation)
+                    .await
             }
             Self::OpenAiChatCompletions
             | Self::DeepSeekChatCompletions

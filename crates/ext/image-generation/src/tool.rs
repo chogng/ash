@@ -38,7 +38,7 @@ impl ImageTool {
             references,
         }
     }
-    fn run(&self, invocation: &ToolInvocation) -> Result<Vec<ToolContent>, String> {
+    async fn run(&self, invocation: &ToolInvocation) -> Result<Vec<ToolContent>, String> {
         if invocation.binding().exposed_name().as_str() != "imagegen" {
             return Err("image tool binding mismatch".into());
         }
@@ -65,17 +65,13 @@ impl ImageTool {
                 "imagegen requires a bounded prompt and at most five reference images".into(),
             );
         }
-        request.reference_images = request
-            .reference_images
-            .iter()
-            .map(|path| {
-                if path.starts_with("attachment:") {
-                    self.references.read(session, thread, path)
-                } else {
-                    self.artifacts.read(session, thread, path)
-                }
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        for path in &mut request.reference_images {
+            *path = if path.starts_with("attachment:") {
+                self.references.read(session, thread, path).await?
+            } else {
+                self.artifacts.read(session, thread, path)?
+            };
+        }
         if request
             .reference_images
             .iter()
@@ -84,7 +80,7 @@ impl ImageTool {
             return Err("reference image exceeds upload limits".into());
         }
         token.check().map_err(|e| e.reason().to_string())?;
-        let image = self.backend.generate(&request, token)?;
+        let image = self.backend.generate(&request, token).await?;
         token.check().map_err(|e| e.reason().to_string())?;
         let path = self
             .artifacts
@@ -132,7 +128,7 @@ impl ToolExecutor for ImageTool {
     }
     fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {
         Box::pin(async move {
-            match self.run(&invocation) {
+            match self.run(&invocation).await {
                 Ok(content) => ToolExecutionOutcome::Returned(ToolOutput::success(content)),
                 Err(error) => {
                     ToolExecutionOutcome::Returned(ToolOutput::error(vec![ToolContent::Text(

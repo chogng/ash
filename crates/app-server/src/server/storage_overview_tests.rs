@@ -61,8 +61,8 @@ fn storage_measures_only_the_active_project_folder_without_double_counting() {
     assert_eq!(measure(&profile), (100, 50, 0));
 }
 
-#[test]
-fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_host() {
+#[tokio::test]
+async fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_host() {
     let profile = tempfile::tempdir().unwrap();
     let repo = tempfile::tempdir().unwrap();
     let other_directory = tempfile::tempdir().unwrap();
@@ -118,11 +118,13 @@ fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_host() 
             command_id: CommandId::new("storage-create").unwrap(),
             title: "Storage fixture".into(),
         })
+        .await
         .unwrap();
     let connection = storage_host.product_host_connection();
     let cancellation = CancellationSource::new();
     let inventory = storage_host
         .storage_worktrees(&connection, &cancellation.token())
+        .await
         .unwrap();
     assert_eq!(inventory["preferences"]["keepCount"], 15);
     assert_eq!(inventory["items"][0]["active"], true);
@@ -150,6 +152,7 @@ fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_host() 
         .unwrap();
     let updated = storage_host
         .storage_worktrees(&connection, &cancellation.token())
+        .await
         .unwrap();
     assert_eq!(updated["preferences"]["keepCount"], 9);
     assert_eq!(updated["preferences"]["confirmDelete"], false);
@@ -161,6 +164,7 @@ fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_host() 
             &CommandId::new("storage-archive").unwrap(),
             ThreadArchiveReason::Completed,
         )
+        .await
         .unwrap();
     let overview = storage_host
         .storage_overview(
@@ -168,28 +172,35 @@ fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_host() 
             Default::default(),
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
     let params: StorageWorktreeCleanupParams =
         serde_json::from_value(overview["worktrees"][0]["identity"].clone()).unwrap();
     let archived_inventory = storage_host
         .storage_worktrees(&connection, &cancellation.token())
+        .await
         .unwrap();
     assert_eq!(archived_inventory["items"][0]["active"], false);
     assert_eq!(
         archived_inventory["items"][0]["cleanup"],
         overview["worktrees"][0]["identity"]
     );
-    storage_host.validate_archived_worktree(&params).unwrap();
+    storage_host
+        .validate_archived_worktree(&params)
+        .await
+        .unwrap();
 
     // Restore between the pre-hook check and the protected removal phase.
     restore_host
         .agent_runtime()
         .restore_session(&thread.session_id)
+        .await
         .unwrap();
 
     let runtime = storage_host.git_turn_changes.as_ref().unwrap();
     let refused = storage_host
         .remove_authorized_worktree(runtime, &params)
+        .await
         .unwrap_err();
     assert_eq!(refused.message, AppServerErrorName::CommandConflict);
     assert!(Path::new(&params.checkout_root).is_dir());
@@ -220,6 +231,7 @@ fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_host() 
             command_id: CommandId::new("storage-create-active").unwrap(),
             title: "Active worktree".into(),
         })
+        .await
         .unwrap();
     storage_host
         .agent_runtime()
@@ -228,25 +240,28 @@ fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_host() 
             &CommandId::new("storage-archive-again").unwrap(),
             ThreadArchiveReason::Completed,
         )
+        .await
         .unwrap();
-    runtime.enforce_cleanup_policy().unwrap();
+    runtime.enforce_cleanup_policy().await.unwrap();
     assert!(!Path::new(&params.checkout_root).exists());
     assert!(
         storage_host
             .threads
             .read_session_catalog(&thread.session_id)
+            .await
             .unwrap()
             .is_some()
     );
     let remaining = storage_host
         .storage_worktrees(&connection, &cancellation.token())
+        .await
         .unwrap();
     assert_eq!(remaining["items"].as_array().unwrap().len(), 1);
     assert_eq!(remaining["items"][0]["title"], "Active worktree");
 }
 
-#[test]
-fn worktree_root_change_cannot_overtake_checkout_creation() {
+#[tokio::test]
+async fn worktree_root_change_cannot_overtake_checkout_creation() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let server = crate::open_app_server(
@@ -260,6 +275,7 @@ fn worktree_root_change_cannot_overtake_checkout_creation() {
     let cancellation = CancellationSource::new();
     let inventory = server
         .storage_worktrees(&connection, &cancellation.token())
+        .await
         .unwrap();
     let mut preferences = inventory["preferences"].clone();
     preferences["root"] = serde_json::json!(profile.path().join("moved"));
@@ -309,6 +325,7 @@ fn worktree_root_change_cannot_overtake_checkout_creation() {
     configure().unwrap();
     let updated = server
         .storage_worktrees(&connection, &cancellation.token())
+        .await
         .unwrap();
     assert_eq!(updated["preferences"]["root"], preferences["root"]);
     assert!(

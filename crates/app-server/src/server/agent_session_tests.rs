@@ -27,11 +27,13 @@ use std::sync::mpsc;
 
 struct CaptureModel(mpsc::Sender<ModelRequest>);
 
-#[test]
-fn catalog_pages_keep_visible_sessions_and_filter_before_the_cursor() {
+#[tokio::test]
+async fn catalog_pages_keep_visible_sessions_and_filter_before_the_cursor() {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(
-        ash_state::SqliteThreadStore::open(directory.path().join("state.sqlite3")).unwrap(),
+        ash_state::SqliteThreadStore::open(directory.path().join("state.sqlite3"))
+            .await
+            .unwrap(),
     );
     let (sender, _receiver) = mpsc::channel();
     let server = AppServer::new(
@@ -105,11 +107,11 @@ fn catalog_pages_keep_visible_sessions_and_filter_before_the_cursor() {
     }
 }
 
-#[test]
-fn first_accepted_turn_publishes_prepared_chat_and_code_sessions() {
+#[tokio::test]
+async fn first_accepted_turn_publishes_prepared_chat_and_code_sessions() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
-    let store = Arc::new(ash_state::SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(ash_state::SqliteThreadStore::open(&path).await.unwrap());
     let threads = Arc::new(ThreadController::with_store(store.clone()));
     let (sender, _receiver) = mpsc::channel();
     let server = AppServer::new(
@@ -142,7 +144,7 @@ fn first_accepted_turn_publishes_prepared_chat_and_code_sessions() {
             .as_str()
             .expect("prepared session identity");
         let thread_id = ThreadId::new(id).unwrap();
-        let sequence = threads.read_thread(&thread_id).unwrap().sequence;
+        let sequence = threads.read_thread(&thread_id).await.unwrap().sequence;
         let read = serde_json::json!({ "sessionId": id });
         let list = serde_json::json!({ "includedSessionIds": [id] });
         assert_eq!(
@@ -154,11 +156,12 @@ fn first_accepted_turn_publishes_prepared_chat_and_code_sessions() {
             serde_json::json!([])
         );
         let reopened = ThreadController::with_store(Arc::new(
-            ash_state::SqliteThreadStore::open(&path).unwrap(),
+            ash_state::SqliteThreadStore::open(&path).await.unwrap(),
         ));
         assert!(
             !reopened
                 .list_sessions()
+                .await
                 .unwrap()
                 .iter()
                 .any(|session| session.session_id.as_str() == id)
@@ -179,7 +182,14 @@ fn first_accepted_turn_publishes_prepared_chat_and_code_sessions() {
             request(sequence + 10),
         );
         assert!(rejected.get("error").is_some(), "{rejected}");
-        assert!(threads.read_thread(&thread_id).unwrap().turns.is_empty());
+        assert!(
+            threads
+                .read_thread(&thread_id)
+                .await
+                .unwrap()
+                .turns
+                .is_empty()
+        );
         assert_eq!(
             call(&server, &mut observer, "session/catalog/read", read.clone())["result"]["session"],
             serde_json::Value::Null
@@ -198,11 +208,12 @@ fn first_accepted_turn_publishes_prepared_chat_and_code_sessions() {
     }
 }
 
-#[test]
-fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_other_connections() {
+#[tokio::test]
+async fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_other_connections()
+{
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
-    let store = Arc::new(ash_state::SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(ash_state::SqliteThreadStore::open(&path).await.unwrap());
     let threads = Arc::new(ThreadController::with_store(store.clone()));
     threads
         .create_thread(ash_core::CreateThreadRequest {
@@ -214,6 +225,7 @@ fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_other_
             title: "PR work".into(),
             execution_target: None,
         })
+        .await
         .unwrap();
     let (sender, _) = mpsc::channel();
     let server = AppServer::new(
@@ -280,6 +292,7 @@ fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_other_
     assert_eq!(
         store
             .list_pull_requests(&ThreadId::new("pr-session").unwrap())
+            .await
             .unwrap()
             .len(),
         1
@@ -301,7 +314,7 @@ fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_other_
     );
     assert!(recorded.get("result").is_some(), "{recorded}");
     drop(server);
-    let reopened = Arc::new(ash_state::SqliteThreadStore::open(&path).unwrap());
+    let reopened = Arc::new(ash_state::SqliteThreadStore::open(&path).await.unwrap());
     let (sender, _) = mpsc::channel();
     let restarted = AppServer::new(
         Arc::new(ThreadController::with_store(reopened.clone())),
@@ -364,6 +377,7 @@ fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_other_
             },
             &ash_async_utils::CancellationSource::new().token(),
         )
+        .await
         .unwrap();
     let produced = call(
         &restarted,
@@ -380,11 +394,11 @@ fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_other_
         serde_json::json!({"chat":"pr-session","turnId":"agent-turn"})
     );
 }
-#[test]
-fn manual_issue_references_use_durable_rpc_state_and_notify_other_connections() {
+#[tokio::test]
+async fn manual_issue_references_use_durable_rpc_state_and_notify_other_connections() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
-    let store = Arc::new(ash_state::SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(ash_state::SqliteThreadStore::open(&path).await.unwrap());
     let threads = Arc::new(ThreadController::with_store(store.clone()));
     threads
         .create_thread(ash_core::CreateThreadRequest {
@@ -396,6 +410,7 @@ fn manual_issue_references_use_durable_rpc_state_and_notify_other_connections() 
             title: "Issue work".into(),
             execution_target: None,
         })
+        .await
         .unwrap();
     let (sender, _) = mpsc::channel();
     let server = AppServer::new(
@@ -462,6 +477,7 @@ fn manual_issue_references_use_durable_rpc_state_and_notify_other_connections() 
     assert_eq!(
         store
             .list_issues(&ThreadId::new("pr-session").unwrap())
+            .await
             .unwrap()
             .len(),
         1
@@ -474,7 +490,7 @@ fn manual_issue_references_use_durable_rpc_state_and_notify_other_connections() 
     );
     assert!(missing.get("error").is_some());
     drop(server);
-    let reopened = Arc::new(ash_state::SqliteThreadStore::open(&path).unwrap());
+    let reopened = Arc::new(ash_state::SqliteThreadStore::open(&path).await.unwrap());
     let (sender, _) = mpsc::channel();
     let restarted = AppServer::new(
         Arc::new(ThreadController::with_store(reopened.clone())),
@@ -585,8 +601,8 @@ impl ModelService for WorkflowModel {
     }
 }
 
-#[test]
-fn workflow_commands_run_the_team_coordinator_through_rpc_and_replay_the_receipt() {
+#[tokio::test]
+async fn workflow_commands_run_the_team_coordinator_through_rpc_and_replay_the_receipt() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -625,8 +641,8 @@ fn workflow_commands_run_the_team_coordinator_through_rpc_and_replay_the_receipt
     let session = created["result"]["session"]["sessionId"].as_str().unwrap();
     let root = ThreadId::new(session).unwrap();
     let owner = connection.connection_id;
-    let mut submit = |id: &str, text: &str| {
-        let sequence = threads.read_thread(&root).unwrap().sequence;
+    let mut submit = async |id: &str, text: &str| {
+        let sequence = threads.read_thread(&root).await.unwrap().sequence;
         call(
             &server,
             &mut connection,
@@ -634,10 +650,10 @@ fn workflow_commands_run_the_team_coordinator_through_rpc_and_replay_the_receipt
             serde_json::json!({"commandId":id,"sessionId":session,"request":{"type":"startTurn","threadId":session,"expectedSequence":sequence,"input":[{"type":"text","text":text}]}}),
         )
     };
-    let start = submit("workflow-start", "/team inspect search changes");
+    let start = submit("workflow-start", "/team inspect search changes").await;
     assert!(start.get("error").is_none(), "{start}");
     let request = requests.recv_timeout(Duration::from_secs(10)).unwrap();
-    let snapshot = threads.read_thread(&root).unwrap();
+    let snapshot = threads.read_thread(&root).await.unwrap();
     assert_eq!(snapshot.delegations.len(), 1);
     let delegation = snapshot.delegations.values().next().unwrap();
     assert_eq!(
@@ -645,7 +661,7 @@ fn workflow_commands_run_the_team_coordinator_through_rpc_and_replay_the_receipt
         "team/coordinator"
     );
     let child = delegation.child_thread_id.clone().unwrap();
-    let child_snapshot = threads.read_thread(&child).unwrap();
+    let child_snapshot = threads.read_thread(&child).await.unwrap();
     let binding = server
         .client_host
         .binding(&child, &child_snapshot.turns.last().unwrap().turn_id)
@@ -659,6 +675,7 @@ fn workflow_commands_run_the_team_coordinator_through_rpc_and_replay_the_receipt
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while threads
         .read_thread(&child)
+        .await
         .unwrap()
         .turns
         .last()
@@ -703,20 +720,23 @@ fn workflow_commands_run_the_team_coordinator_through_rpc_and_replay_the_receipt
             .iter()
             .any(|tool| tool.name.as_str() == "write_file")
     );
-    let status = submit("workflow-status", "/team status");
+    let status = submit("workflow-status", "/team status").await;
     assert!(status.get("error").is_none(), "{status}");
-    let snapshot = threads.read_thread(&root).unwrap();
+    let snapshot = threads.read_thread(&root).await.unwrap();
     assert!(snapshot.items.iter().any(|item| matches!(item,
         ash_protocol::ThreadItem::AgentMessage { text, .. }
             if text.contains("completed") && text.contains("Search review complete")
     )));
-    let replay = submit("workflow-start", "/team inspect search changes");
+    let replay = submit("workflow-start", "/team inspect search changes").await;
     assert_eq!(replay["result"], start["result"]);
     assert!(
         requests.try_recv().is_err(),
         "status and replay must not invoke a model"
     );
-    assert_eq!(threads.read_thread(&root).unwrap().delegations.len(), 1);
+    assert_eq!(
+        threads.read_thread(&root).await.unwrap().delegations.len(),
+        1
+    );
 }
 
 struct SkillConfig;
@@ -902,8 +922,8 @@ fn call(
     serde_json::from_str(&server.handle_json(connection, &request.to_string())).unwrap()
 }
 
-#[test]
-fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
+#[tokio::test]
+async fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
     use crate::tool_composition::ToolSource;
     use crate::tool_composition::compose_test_tools;
     use ash_mcp_extension::McpRuntimeStatusSnapshot;
@@ -1032,7 +1052,7 @@ fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
     assert!(created.get("result").is_some(), "{created}");
     let session_id = created["result"]["session"]["sessionId"].as_str().unwrap();
     let thread_id = ThreadId::new(session_id).unwrap();
-    let root_thread = threads.read_thread(&thread_id).unwrap();
+    let root_thread = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(root_thread.sequence, 1);
     assert!(root_thread.agent_context_seed.is_none());
     let configuration = root_thread.agent_configuration().unwrap();
@@ -1108,7 +1128,7 @@ fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
             .unwrap()
             .contains("fixture issue details")
     );
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert!(matches!(
         snapshot.turns[0]
             .instructions
@@ -1129,11 +1149,13 @@ fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
     assert!(conflict.get("error").is_some());
     let restored = ThreadController::with_store(store)
         .read_thread(&thread_id)
+        .await
         .unwrap();
     assert_eq!(restored.agent_configuration(), Some(configuration));
     assert_eq!(
         threads
             .read_started_thread(&CommandId::new("root-issue").unwrap())
+            .await
             .unwrap()
             .unwrap()
             .agent_configuration(),
@@ -1141,8 +1163,8 @@ fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
     );
 }
 
-#[test]
-fn missing_role_fails_before_a_session_is_created_and_default_never_routes_by_title() {
+#[tokio::test]
+async fn missing_role_fails_before_a_session_is_created_and_default_never_routes_by_title() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -1169,6 +1191,7 @@ fn missing_role_fails_before_a_session_is_created_and_default_never_routes_by_ti
     assert!(
         threads
             .read_started_thread(&CommandId::new("missing-role").unwrap())
+            .await
             .unwrap()
             .is_none()
     );
@@ -1182,6 +1205,7 @@ fn missing_role_fails_before_a_session_is_created_and_default_never_routes_by_ti
     assert!(
         threads
             .read_started_thread(&CommandId::new("default-role").unwrap())
+            .await
             .unwrap()
             .unwrap()
             .agent_configuration()
@@ -1201,8 +1225,8 @@ impl ash_extension_api::SkillActivationContributor for SessionActivation {
     }
 }
 
-#[test]
-fn fork_session_binds_extensions_and_delivers_approval_after_subscription() {
+#[tokio::test]
+async fn fork_session_binds_extensions_and_delivers_approval_after_subscription() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -1248,7 +1272,7 @@ fn fork_session_binds_extensions_and_delivers_approval_after_subscription() {
     .unwrap();
     let thread_id = ThreadId::new(copied["result"]["value"]["threadId"].as_str().unwrap()).unwrap();
     assert_ne!(session_id.as_str(), source_id);
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     let started = threads
         .start_turn(
             &thread_id,
@@ -1271,6 +1295,7 @@ fn fork_session_binds_extensions_and_delivers_approval_after_subscription() {
                 }],
             },
         )
+        .await
         .unwrap();
     assert_eq!(activation.0.load(std::sync::atomic::Ordering::SeqCst), 1);
     threads
@@ -1302,10 +1327,11 @@ fn fork_session_binds_extensions_and_delivers_approval_after_subscription() {
                 deadline: None,
             },
         )
+        .await
         .unwrap();
     server
         .agent_processor()
-        .offer_pending_interactions(&threads.read_thread(&thread_id).unwrap().into());
+        .offer_pending_interactions(&threads.read_thread(&thread_id).await.unwrap().into());
     assert!(
         !server
             .drain_notifications(&mut connection)
@@ -1330,8 +1356,8 @@ fn fork_session_binds_extensions_and_delivers_approval_after_subscription() {
     );
 }
 
-#[test]
-fn workbench_window_follows_the_sender_on_each_turn() {
+#[tokio::test]
+async fn workbench_window_follows_the_sender_on_each_turn() {
     use ash_protocol::WorkbenchWindow::{AgentWindow, Ide};
 
     let threads = Arc::new(ThreadController::with_store(Arc::new(
@@ -1382,7 +1408,7 @@ fn workbench_window_follows_the_sender_on_each_turn() {
                 }),
             );
             assert!(initialized.get("error").is_none(), "{initialized}");
-            let sequence = threads.read_thread(&thread_id).unwrap().sequence;
+            let sequence = threads.read_thread(&thread_id).await.unwrap().sequence;
             let started = call(
                 &server,
                 &mut connection,
@@ -1407,8 +1433,9 @@ fn workbench_window_follows_the_sender_on_each_turn() {
                     usize::from(window == Some(candidate))
                 );
             }
-            crate::tests::wait_for_latest_turn(&server, id, ash_protocol::TurnStatus::Completed);
-            let snapshot = threads.read_thread(&thread_id).unwrap();
+            crate::tests::wait_for_latest_turn(&server, id, ash_protocol::TurnStatus::Completed)
+                .await;
+            let snapshot = threads.read_thread(&thread_id).await.unwrap();
             assert_eq!(
                 snapshot.turns[index]
                     .instructions
@@ -1421,8 +1448,8 @@ fn workbench_window_follows_the_sender_on_each_turn() {
     }
 }
 
-#[test]
-fn task_commands_preserve_the_selected_base_in_rpc_turns_and_init() {
+#[tokio::test]
+async fn task_commands_preserve_the_selected_base_in_rpc_turns_and_init() {
     let selected_model = ModelRef::new(
         ProviderId::new("openai").unwrap(),
         ModelId::new("gpt-6-astra").unwrap(),
@@ -1480,7 +1507,10 @@ fn task_commands_preserve_the_selected_base_in_rpc_turns_and_init() {
             );
             assert!(response.get("error").is_none(), "{response}");
             let request = requests.recv_timeout(Duration::from_secs(10)).unwrap();
-            let root = threads.read_thread(&ThreadId::new(id).unwrap()).unwrap();
+            let root = threads
+                .read_thread(&ThreadId::new(id).unwrap())
+                .await
+                .unwrap();
             let turn = &root.turns[0];
             assert_eq!(turn.execution_approach(), execution);
             let frozen = turn.instructions.as_ref().unwrap();
@@ -1545,8 +1575,8 @@ fn task_commands_preserve_the_selected_base_in_rpc_turns_and_init() {
     }
 }
 
-#[test]
-fn analysis_modes_inspect_workflow_commands_without_launching_workflow_agents() {
+#[tokio::test]
+async fn analysis_modes_inspect_workflow_commands_without_launching_workflow_agents() {
     for (command, mode) in [
         ("/plan", ash_protocol::TaskExecution::Plan),
         ("/ask", ash_protocol::TaskExecution::Ask),
@@ -1584,14 +1614,17 @@ fn analysis_modes_inspect_workflow_commands_without_launching_workflow_agents() 
         );
         assert!(response.get("error").is_none(), "{response}");
         requests.recv_timeout(Duration::from_secs(10)).unwrap();
-        let root = threads.read_thread(&ThreadId::new(id).unwrap()).unwrap();
+        let root = threads
+            .read_thread(&ThreadId::new(id).unwrap())
+            .await
+            .unwrap();
         assert_eq!(root.turns[0].execution_approach(), mode);
         assert!(root.delegations.is_empty());
     }
 }
 
-#[test]
-fn catalog_only_connections_observe_branch_management_and_full_reads_share_its_facts() {
+#[tokio::test]
+async fn catalog_only_connections_observe_branch_management_and_full_reads_share_its_facts() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -1607,6 +1640,7 @@ fn catalog_only_connections_observe_branch_management_and_full_reads_share_its_f
             title: "Management".into(),
             execution_target: None,
         })
+        .await
         .unwrap();
     let (sender, _) = mpsc::channel();
     let server = AppServer::new(
@@ -1632,7 +1666,7 @@ fn catalog_only_connections_observe_branch_management_and_full_reads_share_its_f
         "idle"
     );
     connection.outbound_notifications.drain();
-    let before = threads.read_thread(&thread_id).unwrap().sequence;
+    let before = threads.read_thread(&thread_id).await.unwrap().sequence;
     let turn = threads
         .start_turn(
             &thread_id,
@@ -1661,11 +1695,13 @@ fn catalog_only_connections_observe_branch_management_and_full_reads_share_its_f
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     server
         .agent_processor()
         .notify_thread_updates(&thread_id, before)
+        .await
         .unwrap();
     let notifications = connection.outbound_notifications.drain();
     assert!(
@@ -1697,6 +1733,7 @@ fn catalog_only_connections_observe_branch_management_and_full_reads_share_its_f
     assert_eq!(full["result"]["session"], catalog["result"]["session"]);
     threads
         .complete_turn(&thread_id, &turn, "done".into())
+        .await
         .unwrap();
     let catalog = call(
         &server,
@@ -1741,8 +1778,8 @@ fn subscription_test_thread(
     )
 }
 
-#[test]
-fn thread_subscription_rejects_future_cursors_without_retaining_subscription() {
+#[tokio::test]
+async fn thread_subscription_rejects_future_cursors_without_retaining_subscription() {
     for history in [
         None,
         Some(serde_json::json!({"type":"latest","turnLimit":1})),
@@ -1773,10 +1810,15 @@ fn thread_subscription_rejects_future_cursors_without_retaining_subscription() {
             assert_eq!(rejected["error"]["code"], -32602, "{rejected}");
             assert_eq!(rejected["error"]["message"], "InvalidParams");
 
-            let archived = server.threads().archive_thread(&thread_identity).unwrap();
+            let archived = server
+                .threads()
+                .archive_thread(&thread_identity)
+                .await
+                .unwrap();
             server
                 .agent_processor()
                 .notify_thread_updates(&thread_identity, 1)
+                .await
                 .unwrap();
             assert!(server.drain_notifications(&mut observer).is_empty());
 
@@ -1794,10 +1836,12 @@ fn thread_subscription_rejects_future_cursors_without_retaining_subscription() {
             let restored = server
                 .threads()
                 .restore_session(&ash_protocol::SessionId::new(session_id).unwrap())
+                .await
                 .unwrap();
             server
                 .agent_processor()
                 .notify_thread_updates(&thread_identity, archived.sequence)
+                .await
                 .unwrap();
             let updates = server.drain_notifications(&mut observer);
             assert!(
@@ -1814,8 +1858,8 @@ fn thread_subscription_rejects_future_cursors_without_retaining_subscription() {
     }
 }
 
-#[test]
-fn thread_subscription_failed_resubscribe_preserves_pending_durable_update() {
+#[tokio::test]
+async fn thread_subscription_failed_resubscribe_preserves_pending_durable_update() {
     for (history, cursor_offset) in [
         (Some(serde_json::json!({"type":"latest","turnLimit":0})), 0),
         (
@@ -1844,7 +1888,11 @@ fn thread_subscription_failed_resubscribe_preserves_pending_durable_update() {
         server.drain_notifications(&mut observer);
 
         // Keep a committed event pending so a rejected request cannot acknowledge its sequence.
-        let archived = server.threads().archive_thread(&thread_identity).unwrap();
+        let archived = server
+            .threads()
+            .archive_thread(&thread_identity)
+            .await
+            .unwrap();
         let rejected = crate::tests::call(
             &server,
             &mut observer,
@@ -1858,6 +1906,7 @@ fn thread_subscription_failed_resubscribe_preserves_pending_durable_update() {
         server
             .agent_processor()
             .notify_thread_updates(&thread_identity, 1)
+            .await
             .unwrap();
         let updates = server.drain_notifications(&mut observer);
         assert!(
@@ -1872,8 +1921,8 @@ fn thread_subscription_failed_resubscribe_preserves_pending_durable_update() {
     }
 }
 
-#[test]
-fn thread_subscription_invalid_history_does_not_retain_new_subscription() {
+#[tokio::test]
+async fn thread_subscription_invalid_history_does_not_retain_new_subscription() {
     let server = crate::tests::server();
     let mut writer = server.connection();
     crate::tests::initialize(&server, &mut writer);
@@ -1892,16 +1941,21 @@ fn thread_subscription_invalid_history_does_not_retain_new_subscription() {
     );
     assert_eq!(rejected["error"]["message"], "InvalidParams");
 
-    server.threads().archive_thread(&thread_identity).unwrap();
+    server
+        .threads()
+        .archive_thread(&thread_identity)
+        .await
+        .unwrap();
     server
         .agent_processor()
         .notify_thread_updates(&thread_identity, 1)
+        .await
         .unwrap();
     assert!(server.drain_notifications(&mut observer).is_empty());
 }
 
-#[test]
-fn rejected_thread_subscription_does_not_deliver_or_cancel_a_pending_interaction() {
+#[tokio::test]
+async fn rejected_thread_subscription_does_not_deliver_or_cancel_a_pending_interaction() {
     for dynamic in [false, true] {
         for history in [
             None,
@@ -1940,6 +1994,7 @@ fn rejected_thread_subscription_does_not_deliver_or_cancel_a_pending_interaction
                         }],
                     },
                 )
+                .await
                 .unwrap();
             let request = ash_protocol::AgentRequestEnvelope {
                 session_id: session_id.clone(),
@@ -1993,6 +2048,7 @@ fn rejected_thread_subscription_does_not_deliver_or_cancel_a_pending_interaction
                         deadline: None,
                     },
                 )
+                .await
                 .unwrap()
                 .sequence;
             server
@@ -2024,7 +2080,7 @@ fn rejected_thread_subscription_does_not_deliver_or_cancel_a_pending_interaction
                 observer.connection_id,
                 &request.interaction.request_id
             ));
-            let snapshot = server.threads().read_thread(&thread_id).unwrap();
+            let snapshot = server.threads().read_thread(&thread_id).await.unwrap();
             assert_eq!(snapshot.sequence, sequence);
             assert_eq!(
                 snapshot.turns[0].pending_interaction.as_ref(),
@@ -2052,11 +2108,13 @@ fn rejected_thread_subscription_does_not_deliver_or_cancel_a_pending_interaction
     }
 }
 
-#[test]
-fn browsing_completed_threads_does_not_retain_execution_histories() {
+#[tokio::test]
+async fn browsing_completed_threads_does_not_retain_execution_histories() {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(
-        ash_state::SqliteThreadStore::open(&directory.path().join("history.sqlite3")).unwrap(),
+        ash_state::SqliteThreadStore::open(&directory.path().join("history.sqlite3"))
+            .await
+            .unwrap(),
     );
     let writer = ThreadController::with_store(store.clone());
     let mut histories = Vec::new();
@@ -2074,6 +2132,7 @@ fn browsing_completed_threads_does_not_retain_execution_histories() {
                 title: "Completed history".into(),
                 execution_target: None,
             })
+            .await
             .unwrap();
         let mut sequence = created.sequence;
         let mut first_turn = None;
@@ -2106,6 +2165,7 @@ fn browsing_completed_threads_does_not_retain_execution_histories() {
                         }],
                     },
                 )
+                .await
                 .unwrap();
             let answer = if turn == 0 {
                 "x".repeat(512 * 1024)
@@ -2114,6 +2174,7 @@ fn browsing_completed_threads_does_not_retain_execution_histories() {
             };
             sequence = writer
                 .complete_turn(&thread_id, &started.turn_id, answer)
+                .await
                 .unwrap()
                 .sequence;
             if turn == 0 {
@@ -2132,6 +2193,7 @@ fn browsing_completed_threads_does_not_retain_execution_histories() {
                     end_ms: 100,
                 },
             )
+            .await
             .unwrap();
         histories.push((session_id, thread_id, first_turn.unwrap()));
     }
@@ -2234,15 +2296,15 @@ fn browsing_completed_threads_does_not_retain_execution_histories() {
     );
 }
 
-#[test]
-fn thread_read_and_subscribe_keep_transients_within_the_visible_running_history() {
+#[tokio::test]
+async fn thread_read_and_subscribe_keep_transients_within_the_visible_running_history() {
     let server = crate::tests::server();
     let mut connection = server.connection();
     crate::tests::initialize(&server, &mut connection);
     let (session_id, thread_id) = subscription_test_thread(&server, &mut connection);
     let mut turn_ids = Vec::new();
     for index in 0..2 {
-        let before = server.threads().read_thread(&thread_id).unwrap();
+        let before = server.threads().read_thread(&thread_id).await.unwrap();
         let started = server
             .threads()
             .start_turn(
@@ -2272,6 +2334,7 @@ fn thread_read_and_subscribe_keep_transients_within_the_visible_running_history(
                     }],
                 },
             )
+            .await
             .unwrap();
         turn_ids.push(started.turn_id.clone());
         server
@@ -2301,6 +2364,7 @@ fn thread_read_and_subscribe_keep_transients_within_the_visible_running_history(
             server
                 .threads()
                 .complete_turn(&thread_id, &started.turn_id, "done-0".into())
+                .await
                 .unwrap();
         }
     }
@@ -2394,6 +2458,7 @@ fn thread_read_and_subscribe_keep_transients_within_the_visible_running_history(
     server
         .threads()
         .complete_turn(&thread_id, &turn_ids[1], "done-1".into())
+        .await
         .unwrap();
     for method in ["session/thread/read", "session/thread/subscribe"] {
         request_id += 1;
@@ -2423,11 +2488,13 @@ fn thread_read_and_subscribe_keep_transients_within_the_visible_running_history(
     }
 }
 
-#[test]
-fn thread_tool_result_preview_reads_full_text_by_stable_byte_cursor() {
+#[tokio::test]
+async fn thread_tool_result_preview_reads_full_text_by_stable_byte_cursor() {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(
-        ash_state::SqliteThreadStore::open(&directory.path().join("history.sqlite3")).unwrap(),
+        ash_state::SqliteThreadStore::open(&directory.path().join("history.sqlite3"))
+            .await
+            .unwrap(),
     );
     let (sender, _) = mpsc::channel();
     let server = AppServer::new(
@@ -2447,7 +2514,7 @@ fn thread_tool_result_preview_reads_full_text_by_stable_byte_cursor() {
                 advisor: None,
                 command_id: CommandId::new("large-tool-result-turn").unwrap(),
                 expected_sequence: core_api::SequenceExpectation::Exact(
-                    threads.read_thread(&thread_id).unwrap().sequence,
+                    threads.read_thread(&thread_id).await.unwrap().sequence,
                 ),
                 model: None,
                 reasoning_effort: None,
@@ -2469,6 +2536,7 @@ fn thread_tool_result_preview_reads_full_text_by_stable_byte_cursor() {
                 }],
             },
         )
+        .await
         .unwrap();
     let turn_id = started.turn_id;
     let first = "a".to_owned() + &"输出🧪\n".repeat(17_000);
@@ -2490,11 +2558,12 @@ fn thread_tool_result_preview_reads_full_text_by_stable_byte_cursor() {
             name: ToolName::new(name).unwrap(),
             arguments_json: "{}".into(),
             binding: None,
-        }).unwrap();
-        threads.record_tool_result(&thread_id, &turn_id, ash_core::RecordToolResultRequest { tool_call_id: tool.tool_call_id, output }).unwrap();
+        }).await.unwrap();
+        threads.record_tool_result(&thread_id, &turn_id, ash_core::RecordToolResultRequest { tool_call_id: tool.tool_call_id, output }).await.unwrap();
     }
     threads
         .complete_turn(&thread_id, &turn_id, "done".into())
+        .await
         .unwrap();
     let mut request_id = 10;
     let mut request = |method: &str, params: Value| {
@@ -2577,11 +2646,11 @@ fn thread_tool_result_preview_reads_full_text_by_stable_byte_cursor() {
     }
 }
 
-#[test]
-fn thread_naming_updates_the_durable_catalog_and_other_windows_without_opening_details() {
+#[tokio::test]
+async fn thread_naming_updates_the_durable_catalog_and_other_windows_without_opening_details() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("titles.sqlite3");
-    let store = Arc::new(ash_state::SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(ash_state::SqliteThreadStore::open(&path).await.unwrap());
     let threads = Arc::new(ThreadController::with_store(store));
     threads
         .create_thread(ash_core::CreateThreadRequest {
@@ -2593,6 +2662,7 @@ fn thread_naming_updates_the_durable_catalog_and_other_windows_without_opening_d
             title: "New Chat".into(),
             execution_target: None,
         })
+        .await
         .unwrap();
     let (sender, _) = mpsc::channel();
     let server = AppServer::new(
@@ -2668,10 +2738,11 @@ fn thread_naming_updates_the_durable_catalog_and_other_windows_without_opening_d
     );
     assert!(late_automatic.get("error").is_some());
     drop(server);
-    let reopened = ash_state::SqliteThreadStore::open(path).unwrap();
+    let reopened = ash_state::SqliteThreadStore::open(path).await.unwrap();
     assert_eq!(
         ThreadController::with_store(Arc::new(reopened))
             .read_session_catalog(&ash_protocol::SessionId::new("title-session").unwrap())
+            .await
             .unwrap()
             .unwrap()
             .title,
@@ -2718,8 +2789,8 @@ impl ModelService for TitleModel {
     }
 }
 
-#[test]
-fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
+#[tokio::test]
+async fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("title-state.sqlite3");
     let config_path = directory.path().join("config.toml");
@@ -2733,7 +2804,7 @@ fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
             .unwrap(),
     );
     let threads = Arc::new(ThreadController::with_store(Arc::new(
-        ash_state::SqliteThreadStore::open(&path).unwrap(),
+        ash_state::SqliteThreadStore::open(&path).await.unwrap(),
     )));
     let (started, invoked) = mpsc::channel();
     let (finish, gate) = mpsc::channel();
@@ -2795,7 +2866,14 @@ fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
         )["result"]["session"]["title"],
         "请修复解析器。 处理空输入。"
     );
-    assert!(threads.read_thread(&thread_id).unwrap().title.is_empty());
+    assert!(
+        threads
+            .read_thread(&thread_id)
+            .await
+            .unwrap()
+            .title
+            .is_empty()
+    );
     let replay = call(&server, &mut first, "session/request", submission);
     assert_eq!(replay["result"], started["result"]);
     assert!(invoked.try_recv().is_err());
@@ -2810,7 +2888,7 @@ fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
             .any(|item| {
                 item["method"] == "session/changed" && item["params"]["sessionId"] == session
             });
-        if changed && threads.read_thread(&thread_id).unwrap().title == "修复解析器" {
+        if changed && threads.read_thread(&thread_id).await.unwrap().title == "修复解析器" {
             break;
         }
         assert!(
@@ -2821,11 +2899,13 @@ fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
     }
     let recreated = call(&server, &mut first, "session/create", params);
     assert_eq!(recreated["result"]["session"]["sessionId"], session);
-    let restored =
-        ThreadController::with_store(Arc::new(ash_state::SqliteThreadStore::open(&path).unwrap()));
+    let restored = ThreadController::with_store(Arc::new(
+        ash_state::SqliteThreadStore::open(&path).await.unwrap(),
+    ));
     assert_eq!(
         restored
             .read_session_catalog(&session_id)
+            .await
             .unwrap()
             .unwrap()
             .title,
@@ -2833,8 +2913,8 @@ fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
     );
 }
 
-#[test]
-fn chat_session_access_survives_replay_and_rejects_a_conflicting_creation() {
+#[tokio::test]
+async fn chat_session_access_survives_replay_and_rejects_a_conflicting_creation() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("chat-access.sqlite3");
     let params = serde_json::json!({
@@ -2846,7 +2926,7 @@ fn chat_session_access_survives_replay_and_rejects_a_conflicting_creation() {
     let session_id;
     {
         let threads = Arc::new(ThreadController::with_store(Arc::new(
-            ash_state::SqliteThreadStore::open(&path).unwrap(),
+            ash_state::SqliteThreadStore::open(&path).await.unwrap(),
         )));
         let (sender, _) = mpsc::channel();
         let server = AppServer::new(
@@ -2877,16 +2957,18 @@ fn chat_session_access_survives_replay_and_rejects_a_conflicting_creation() {
         let rejected = call(&server, &mut connection, "session/create", conflicting);
         assert!(rejected.get("error").is_some(), "{rejected}");
     }
-    let reopened =
-        ThreadController::with_store(Arc::new(ash_state::SqliteThreadStore::open(&path).unwrap()));
+    let reopened = ThreadController::with_store(Arc::new(
+        ash_state::SqliteThreadStore::open(&path).await.unwrap(),
+    ));
     let root = ThreadId::new(session_id.as_str()).unwrap();
     assert_eq!(
-        reopened.read_thread(&root).unwrap().access,
+        reopened.read_thread(&root).await.unwrap().access,
         ash_protocol::SessionAccess::Profile
     );
     assert_eq!(
         reopened
             .read_session_catalog(&session_id)
+            .await
             .unwrap()
             .unwrap()
             .access,
@@ -2894,8 +2976,8 @@ fn chat_session_access_survives_replay_and_rejects_a_conflicting_creation() {
     );
 }
 
-#[test]
-fn desktop_and_cli_share_code_threads_and_cli_cannot_open_chat() {
+#[tokio::test]
+async fn desktop_and_cli_share_code_threads_and_cli_cannot_open_chat() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = Arc::new(ThreadController::with_store(store));
     let code = threads
@@ -2912,6 +2994,7 @@ fn desktop_and_cli_share_code_threads_and_cli_cannot_open_chat() {
                 agent: None,
             },
         )
+        .await
         .unwrap();
     let (sender, _) = mpsc::channel();
     let server = AppServer::new(

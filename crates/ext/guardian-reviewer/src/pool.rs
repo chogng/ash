@@ -3,18 +3,21 @@ use crate::LlmActionClassifier;
 use crate::ReviewModel;
 use action_policy::ActionClassifier;
 use action_policy::ActionReviewRequest;
+use ash_utils_critical_path::ReviewExecution;
 use async_utils::CancellationReason;
 use async_utils::CancellationSource;
 use async_utils::CancellationToken;
+use async_utils::FutureCancellationExt;
+use async_utils::WaitOutcome;
 use protocol::ClassifierAssessment;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
-use std::sync::mpsc;
-use std::thread::JoinHandle;
+use std::sync::OnceLock;
 use std::time::Duration;
 use std::time::Instant;
+use tokio::runtime::Runtime;
+use tokio::sync::Semaphore;
+use tokio::task::JoinHandle;
 
 /// Resource limits apply to queued time, retries and model execution together.
 #[derive(Clone, Copy)]
@@ -34,7 +37,7 @@ impl Default for ReviewLimits {
 /// Reuses an isolated reviewer model while bounding concurrent review tasks.
 pub struct ReviewerPool<M> {
     model: Arc<M>,
-    active: Arc<AtomicUsize>,
+    capacity: Arc<Semaphore>,
     cooldown: Arc<Mutex<Option<Instant>>>,
     limits: ReviewLimits,
     metrics: diagnostics::Metrics,
@@ -44,7 +47,7 @@ impl<M: ReviewModel + 'static> ReviewerPool<M> {
     pub fn new(model: M) -> Self {
         Self {
             model: Arc::new(model),
-            active: Arc::new(AtomicUsize::new(0)),
+            capacity: Arc::new(Semaphore::new(ReviewLimits::default().concurrent)),
             cooldown: Arc::new(Mutex::new(None)),
             limits: ReviewLimits::default(),
             metrics: diagnostics::Metrics::default(),
@@ -62,7 +65,7 @@ impl<M: ReviewModel + 'static> ReviewerPool<M> {
         }
         Ok(Self {
             model: Arc::new(model),
-            active: Arc::new(AtomicUsize::new(0)),
+            capacity: Arc::new(Semaphore::new(limits.concurrent)),
             cooldown: Arc::new(Mutex::new(None)),
             limits,
             metrics: diagnostics::Metrics::default(),
@@ -86,6 +89,18 @@ impl<M: ReviewModel + 'static> ReviewerPool<M> {
         request: ActionReviewRequest,
         cancellation: &CancellationToken,
     ) -> Result<ReviewTask, AutoReviewError> {
+        self.submit_observed(request, cancellation, None)
+    }
+
+    pub fn submit_observed(
+        &self,
+        request: ActionReviewRequest,
+        cancellation: &CancellationToken,
+        execution: Option<ReviewExecution>,
+    ) -> Result<ReviewTask, AutoReviewError> {
+        if let Some(observer) = &execution {
+            observer.observe();
+        }
         let mut tags: Vec<_> = self
             .metric_tags
             .iter()
@@ -114,7 +129,7 @@ impl<M: ReviewModel + 'static> ReviewerPool<M> {
             .metrics
             .start(diagnostics::MetricOperation::GuardianReview, &tags);
         let metric = Arc::new(Mutex::new(Some(timer)));
-        let result = self.submit_inner(request, cancellation, metric.clone());
+        let result = self.submit_inner(request, cancellation, metric.clone(), execution);
         if let Err(error) = &result {
             finish_shared_metric(&metric, &Err(error.clone()));
         }
@@ -126,75 +141,115 @@ impl<M: ReviewModel + 'static> ReviewerPool<M> {
         request: ActionReviewRequest,
         cancellation: &CancellationToken,
         metric: Arc<Mutex<Option<diagnostics::MetricTimer>>>,
+        execution: Option<ReviewExecution>,
     ) -> Result<ReviewTask, AutoReviewError> {
-        let deadline = Instant::now() + self.limits.timeout;
-        loop {
-            if cancellation.is_cancelled() {
-                return Err(AutoReviewError::Cancelled);
-            }
-            if Instant::now() >= deadline {
-                return Err(AutoReviewError::TimedOut);
-            }
-            if self
-                .active
-                .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                    (n < self.limits.concurrent).then_some(n + 1)
-                })
-                .is_ok()
-            {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(5));
+        if cancellation.is_cancelled() {
+            return Err(AutoReviewError::Cancelled);
         }
-        let permit = Permit(self.active.clone());
-        let source = cancellation.child_source();
-        let token = source.token();
-        let timer = Deadline::start(source.clone(), deadline)?;
-        let model = self.model.clone();
-        let cooldown = self.cooldown.clone();
-        let (sender, receiver) = mpsc::sync_channel(1);
-        let worker_metric = metric.clone();
-        let worker = std::thread::Builder::new()
-            .name("ash-guardian-review".into())
-            .spawn(move || {
-                let _permit = permit;
-                let classifier = LlmActionClassifier::new(SharedModel { model, cooldown });
-                let mut result = Err(AutoReviewError::Cancelled);
-                for attempt in 0..3 {
-                    if token.is_cancelled() || Instant::now() >= deadline {
-                        break;
-                    }
-                    result = classifier.classify(&request, &token);
-                    if !matches!(
-                        result,
-                        Err(AutoReviewError::Transient(_) | AutoReviewError::RateLimited { .. })
-                    ) || attempt == 2
-                    {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                if token
-                    .cancellation()
-                    .is_some_and(|signal| signal.reason() == &CancellationReason::DeadlineExceeded)
-                {
-                    result = Err(AutoReviewError::TimedOut);
-                }
-                // Completion belongs to the worker, even when its consumer waits later.
-                finish_shared_metric(&worker_metric, &result);
-                let _ = sender.send(result);
+        // Standalone synchronous clients can submit work before they start
+        // waiting. The pool must continue driving its own deadlines meanwhile.
+        static RUNTIME: OnceLock<Result<Runtime, String>> = OnceLock::new();
+        let runtime = RUNTIME
+            .get_or_init(|| {
+                tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(1)
+                    .thread_name("ash-guardian")
+                    .enable_all()
+                    .build()
+                    .map_err(|error| error.to_string())
             })
-            .map_err(|e| AutoReviewError::Model(e.to_string()))?;
+            .as_ref()
+            .map_err(|error| AutoReviewError::Model(error.clone()))?;
+        let deadline = Instant::now() + self.limits.timeout;
+        let source = cancellation.child_source();
+        let owner = source.clone();
+        let capacity = self.capacity.clone();
+        let cooldown = self.cooldown.clone();
+        let classifier = LlmActionClassifier::shared(self.model.clone(), execution);
+        let worker_metric = metric.clone();
+        let worker = runtime.spawn(async move {
+            let token = owner.token();
+            let job = async {
+                let _permit = capacity
+                    .acquire()
+                    .with_cancellation(token.clone())
+                    .await
+                    .map_err(|_| AutoReviewError::Cancelled)?
+                    .map_err(|_| AutoReviewError::Model("reviewer pool closed".into()))?;
+                let mut attempt = 0;
+                loop {
+                    // A different invocation can extend the shared cooldown while we sleep.
+                    loop {
+                        let until = *cooldown.lock().expect("review cooldown poisoned");
+                        let Some(until) = until.filter(|until| *until > Instant::now()) else {
+                            break;
+                        };
+                        wait_before_attempt(until, &token).await?;
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(AutoReviewError::TimedOut);
+                    }
+                    let result = classifier.classify_async(&request, &token).await;
+                    if let Err(AutoReviewError::RateLimited { retry_at }) = &result {
+                        let until =
+                            retry_at.unwrap_or_else(|| Instant::now() + Duration::from_secs(60));
+                        let mut shared = cooldown.lock().expect("review cooldown poisoned");
+                        *shared = Some(shared.map_or(until, |previous| previous.max(until)));
+                    }
+                    attempt += 1;
+                    if attempt == 3
+                        || !matches!(
+                            result,
+                            Err(AutoReviewError::Transient(_) | AutoReviewError::RateLimited { .. })
+                        )
+                    {
+                        return result;
+                    }
+                    wait_before_attempt(Instant::now() + Duration::from_millis(20), &token).await?;
+                }
+            };
+            let mut job = std::pin::pin!(job);
+            let result = match async_utils::wait_until(&mut job, deadline, &token).await {
+                Ok(WaitOutcome::Ready(result)) => result,
+                expired => {
+                    let timed_out = expired.is_ok()
+                        || token
+                            .cancellation()
+                            .is_some_and(|c| c.reason() == &CancellationReason::DeadlineExceeded);
+                    if timed_out {
+                        owner.cancel_with(CancellationReason::DeadlineExceeded);
+                    }
+                    // An admitted provider may still be draining its response.
+                    // Retain its permit until cancellation has actually settled.
+                    let _ = job.await;
+                    Err(if timed_out {
+                        AutoReviewError::TimedOut
+                    } else {
+                        AutoReviewError::Cancelled
+                    })
+                }
+            };
+            finish_shared_metric(&worker_metric, &result);
+            result
+        });
         Ok(ReviewTask {
-            receiver,
-            worker: Some(worker),
+            worker,
             source,
-            deadline,
-            _timer: timer,
             metric,
         })
     }
 }
+
+async fn wait_before_attempt(
+    until: Instant,
+    token: &CancellationToken,
+) -> Result<(), AutoReviewError> {
+    tokio::time::sleep_until(until.into())
+        .with_cancellation(token.clone())
+        .await
+        .map_err(|_| AutoReviewError::Cancelled)
+}
+
 impl<M: ReviewModel + 'static> ActionClassifier for ReviewerPool<M> {
     type Error = AutoReviewError;
     fn classify(
@@ -204,95 +259,41 @@ impl<M: ReviewModel + 'static> ActionClassifier for ReviewerPool<M> {
     ) -> Result<ClassifierAssessment, Self::Error> {
         self.submit(request.clone(), cancellation)?.wait()
     }
-}
-struct Permit(Arc<AtomicUsize>);
-impl Drop for Permit {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-struct SharedModel<M> {
-    model: Arc<M>,
-    cooldown: Arc<Mutex<Option<Instant>>>,
-}
-impl<M: ReviewModel> ReviewModel for SharedModel<M> {
-    fn complete(
-        &self,
-        request: &crate::ReviewModelRequest,
-        token: &CancellationToken,
-    ) -> Result<String, crate::ReviewModelError> {
-        loop {
-            token.check().map_err(|signal| {
-                crate::ReviewModelError::Invocation(signal.reason().to_string())
-            })?;
-            let delay = self
-                .cooldown
-                .lock()
-                .expect("review cooldown poisoned")
-                .map(|deadline| deadline.saturating_duration_since(Instant::now()))
-                .unwrap_or_default();
-            if delay.is_zero() {
-                break;
-            }
-            // No lock is held while waiting; cancellation and the assessment deadline
-            // remain effective for every queued caller of this model.
-            std::thread::sleep(delay.min(Duration::from_millis(5)));
-        }
-        let result = self.model.complete(request, token);
-        if let Err(crate::ReviewModelError::RateLimited { retry_at }) = &result {
-            let deadline = retry_at.unwrap_or_else(|| Instant::now() + Duration::from_secs(60));
-            let mut cooldown = self.cooldown.lock().expect("review cooldown poisoned");
-            *cooldown = Some(cooldown.map_or(deadline, |previous| previous.max(deadline)));
-        }
-        result
+    async fn classify_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> Result<ClassifierAssessment, Self::Error> {
+        self.submit(request.clone(), cancellation)?
+            .wait_async()
+            .await
     }
 }
 
-/// Cancels and joins its reviewer when consumed, cancelled, timed out or dropped.
+/// Cancellation always reaches the provider. An abandoned async waiter leaves
+/// cleanup to the pool, which retains capacity through provider completion.
 pub struct ReviewTask {
-    receiver: mpsc::Receiver<Result<ClassifierAssessment, AutoReviewError>>,
-    worker: Option<JoinHandle<()>>,
+    worker: JoinHandle<Result<ClassifierAssessment, AutoReviewError>>,
     source: CancellationSource,
-    deadline: Instant,
-    _timer: Deadline,
     metric: Arc<Mutex<Option<diagnostics::MetricTimer>>>,
 }
+
 impl ReviewTask {
     pub fn wait(self) -> Result<ClassifierAssessment, AutoReviewError> {
-        let result = self.wait_inner();
+        async_utils::block_on(self.wait_async())
+    }
+
+    pub async fn wait_async(mut self) -> Result<ClassifierAssessment, AutoReviewError> {
+        let result = (&mut self.worker)
+            .await
+            .unwrap_or_else(|error| Err(AutoReviewError::Model(error.to_string())));
         finish_shared_metric(&self.metric, &result);
         result
     }
-
-    fn wait_inner(&self) -> Result<ClassifierAssessment, AutoReviewError> {
-        loop {
-            if let Some(signal) = self.source.token().cancellation() {
-                return Err(
-                    if signal.reason() == &CancellationReason::DeadlineExceeded {
-                        AutoReviewError::TimedOut
-                    } else {
-                        AutoReviewError::Cancelled
-                    },
-                );
-            }
-            if Instant::now() >= self.deadline {
-                self.source
-                    .cancel_with(CancellationReason::DeadlineExceeded);
-                return Err(AutoReviewError::TimedOut);
-            }
-            match self.receiver.recv_timeout(Duration::from_millis(5)) {
-                Ok(result) => return result,
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(AutoReviewError::Model("review worker stopped".into()));
-                }
-            }
-        }
-    }
 }
+
 impl Drop for ReviewTask {
     fn drop(&mut self) {
-        // Claim an unfinished measurement before waking the worker through cancellation.
         let timer = self
             .metric
             .lock()
@@ -301,42 +302,6 @@ impl Drop for ReviewTask {
         self.source.cancel_with(CancellationReason::Shutdown);
         if let Some(timer) = timer {
             timer.finish(diagnostics::MetricOutcome::Cancelled, Some("dropped"));
-        }
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
-    }
-}
-
-struct Deadline {
-    stop: mpsc::Sender<()>,
-    worker: Option<JoinHandle<()>>,
-}
-impl Deadline {
-    fn start(source: CancellationSource, deadline: Instant) -> Result<Self, AutoReviewError> {
-        let (stop, receiver) = mpsc::channel();
-        let worker = std::thread::Builder::new()
-            .name("ash-guardian-deadline".into())
-            .spawn(move || {
-                if matches!(
-                    receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())),
-                    Err(mpsc::RecvTimeoutError::Timeout)
-                ) {
-                    source.cancel_with(CancellationReason::DeadlineExceeded);
-                }
-            })
-            .map_err(|e| AutoReviewError::Model(e.to_string()))?;
-        Ok(Self {
-            stop,
-            worker: Some(worker),
-        })
-    }
-}
-impl Drop for Deadline {
-    fn drop(&mut self) {
-        let _ = self.stop.send(());
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
         }
     }
 }

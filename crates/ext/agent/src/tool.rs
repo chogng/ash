@@ -125,7 +125,7 @@ impl MultiAgentToolService {
         self
     }
 
-    fn execute_with_context(
+    async fn execute_with_context(
         &self,
         call: &ToolCall,
         cancellation: &CancellationToken,
@@ -137,19 +137,44 @@ impl MultiAgentToolService {
         let identity = facts.execution_identity().ok_or_else(|| {
             CoreError::Execution("Agent coordination tool requires durable caller identity".into())
         })?;
+        if call.name.as_str() == WAIT_AGENT_TOOL_NAME {
+            let arguments: WaitArguments = decode_arguments(&call.arguments)?;
+            let (delegations, policy) = wait_join_policy(&arguments)?;
+            let timeout = Duration::from_millis(arguments.timeout_ms.unwrap_or(43_200_000));
+            if timeout > MAX_WAIT {
+                return Err(CoreError::InvalidInput(
+                    "timeout_ms must not exceed 43200000".into(),
+                ));
+            }
+            return self
+                .wait_for_join(
+                    identity.thread_id(),
+                    AgentJoinId::new(format!("tool:{}", call.id))
+                        .map_err(|error| CoreError::InvalidInput(error.to_string()))?,
+                    delegations,
+                    policy,
+                    timeout,
+                    cancellation,
+                )
+                .await;
+        }
         match call.name.as_str() {
             SPAWN_AGENT_TOOL_NAME => {
                 let delegation_id = DelegationId::new(format!("tool:{}", call.id))
                     .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
                 // Core already bound this Tool Call's arguments durably. A retry must not
                 // reselect its role or model from catalogs that may have changed meanwhile.
-                let parent = self.threads.read_thread(identity.thread_id())?;
+                let parent = self.threads.read_thread(identity.thread_id()).await?;
                 let (spawned, binding) = if parent.delegations.contains_key(&delegation_id) {
                     // Historical calls may include fields removed from the current schema.
                     let binding: TeamBinding = decode_arguments(&call.arguments)?;
                     (
-                        self.coordinator
-                            .resume_delegation(identity.thread_id(), &delegation_id)?,
+                        {
+                            let coordinator = self.coordinator.clone();
+                            let id = identity.thread_id().clone();
+                            let delegation_id = delegation_id.clone();
+                            coordinator.resume_delegation(&id, &delegation_id).await?
+                        },
                         binding,
                     )
                 } else {
@@ -170,6 +195,7 @@ impl MultiAgentToolService {
                                     identity.thread_id(),
                                     member_id,
                                 )
+                                .await
                                 .map_err(|error| CoreError::Policy(error.to_string()))?;
                             // A fresh child has no copy of the lead's roster. Carry its
                             // frozen responsibility as task text, with no change to authority.
@@ -204,8 +230,8 @@ impl MultiAgentToolService {
                             ));
                         }
                     };
-                    let selection = self.resolve_agent(&arguments, facts)?;
-                    let spawned = self.coordinator.spawn(SpawnAgentRequest {
+                    let selection = self.resolve_agent(&arguments, facts).await?;
+                    let request = SpawnAgentRequest {
                         agent_id: team_member.as_ref().map(|member| member.agent_id.clone()),
                         delegation_id: delegation_id.clone(),
                         session_id: identity.session_id().clone(),
@@ -246,7 +272,9 @@ impl MultiAgentToolService {
                             policy_revision: identity.policy_revision().into(),
                         },
                         capability_scope: selection.capability_scope,
-                    })?;
+                    };
+                    let coordinator = self.coordinator.clone();
+                    let spawned = coordinator.spawn(request).await?;
                     (
                         spawned,
                         TeamBinding {
@@ -265,9 +293,10 @@ impl MultiAgentToolService {
                         })?;
                     teams
                         .bind_thread(run_id, &spawned.child_thread_id, member)
+                        .await
                         .map_err(|error| CoreError::Policy(error.to_string()))?;
                 }
-                let child = self.threads.read_thread(&spawned.child_thread_id)?;
+                let child = self.threads.read_thread(&spawned.child_thread_id).await?;
                 let status = child
                     .turns
                     .iter()
@@ -276,7 +305,8 @@ impl MultiAgentToolService {
                     .status;
                 if status == protocol::TurnStatus::Running {
                     self.turn_backend
-                        .start(&spawned.child_thread_id, &spawned.child_turn_id)?;
+                        .start(&spawned.child_thread_id, &spawned.child_turn_id)
+                        .await?;
                 }
                 let model_result = json!({
                     "delegation_id": delegation_id,
@@ -309,8 +339,8 @@ impl MultiAgentToolService {
                 let delegation_id = DelegationId::new(arguments.delegation_id)
                     .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
                 let child_thread_id =
-                    child_thread_for(&self.threads, identity.thread_id(), &delegation_id)?;
-                let delivered = self.coordinator.send_message(SendAgentMessageRequest {
+                    child_thread_for(&self.threads, identity.thread_id(), &delegation_id).await?;
+                let request = SendAgentMessageRequest {
                     message_id: AgentMessageId::new(format!("tool:{}", call.id))
                         .map_err(|error| CoreError::InvalidInput(error.to_string()))?,
                     delegation_id: Some(delegation_id),
@@ -318,31 +348,14 @@ impl MultiAgentToolService {
                     receiver_thread_id: child_thread_id,
                     text: arguments.message,
                     provenance: AgentMessageProvenance::Agent,
-                })?;
+                };
+                let coordinator = self.coordinator.clone();
+                let delivered = coordinator.send_message(request).await?;
                 success(json!({
                     "message_id": delivered.message.message_id,
                     "receiver_thread_id": delivered.message.receiver_thread_id,
                     "status": "delivered"
                 }))
-            }
-            WAIT_AGENT_TOOL_NAME => {
-                let arguments: WaitArguments = decode_arguments(&call.arguments)?;
-                let (delegations, policy) = wait_join_policy(&arguments)?;
-                let timeout = Duration::from_millis(arguments.timeout_ms.unwrap_or(43_200_000));
-                if timeout > MAX_WAIT {
-                    return Err(CoreError::InvalidInput(
-                        "timeout_ms must not exceed 43200000".into(),
-                    ));
-                }
-                self.wait_for_join(
-                    identity.thread_id(),
-                    AgentJoinId::new(format!("tool:{}", call.id))
-                        .map_err(|error| CoreError::InvalidInput(error.to_string()))?,
-                    delegations,
-                    policy,
-                    timeout,
-                    cancellation,
-                )
             }
             TEAM_POST_MESSAGE_TOOL_NAME => {
                 let arguments: TeamPostArguments = decode_arguments(&call.arguments)?;
@@ -351,7 +364,11 @@ impl MultiAgentToolService {
                     .as_ref()
                     .and_then(|teams| teams.get())
                     .ok_or_else(|| CoreError::Execution("Team service is unavailable".into()))?;
-                let caller = self.threads.read_thread(identity.thread_id())?.agent_id;
+                let caller = self
+                    .threads
+                    .read_thread(identity.thread_id())
+                    .await?
+                    .agent_id;
                 teams
                     .member_for_spawn(
                         &arguments.run_id,
@@ -359,9 +376,11 @@ impl MultiAgentToolService {
                         identity.thread_id(),
                         &caller,
                     )
+                    .await
                     .map_err(|error| CoreError::Policy(error.to_string()))?;
                 let run = teams
                     .read_run(&arguments.run_id)
+                    .await
                     .map_err(|error| CoreError::Policy(error.to_string()))?;
                 let created_at_unix_ms = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -378,6 +397,7 @@ impl MultiAgentToolService {
                         text: arguments.text,
                         created_at_unix_ms,
                     })
+                    .await
                     .map_err(|error| CoreError::Policy(error.to_string()))?;
                 success(
                     json!({"message_id": message.message_id, "created_at_unix_ms": message.created_at_unix_ms}),
@@ -390,7 +410,11 @@ impl MultiAgentToolService {
                     .as_ref()
                     .and_then(|teams| teams.get())
                     .ok_or_else(|| CoreError::Execution("Team service is unavailable".into()))?;
-                let caller = self.threads.read_thread(identity.thread_id())?.agent_id;
+                let caller = self
+                    .threads
+                    .read_thread(identity.thread_id())
+                    .await?
+                    .agent_id;
                 teams
                     .member_for_spawn(
                         &arguments.run_id,
@@ -398,12 +422,15 @@ impl MultiAgentToolService {
                         identity.thread_id(),
                         &caller,
                     )
+                    .await
                     .map_err(|error| CoreError::Policy(error.to_string()))?;
                 let run = teams
                     .read_run(&arguments.run_id)
+                    .await
                     .map_err(|error| CoreError::Policy(error.to_string()))?;
                 let messages = teams
                     .list_messages(&run.team_id, &caller)
+                    .await
                     .map_err(|error| CoreError::Policy(error.to_string()))?;
                 success(json!({"messages": messages}))
             }
@@ -414,7 +441,7 @@ impl MultiAgentToolService {
         }
     }
 
-    fn resolve_agent(
+    async fn resolve_agent(
         &self,
         arguments: &SpawnArguments,
         facts: &ToolExecutionFacts,
@@ -436,7 +463,7 @@ impl MultiAgentToolService {
             .as_ref()
             .map(|customizations| customizations.instruction_snapshots_for(identity.session_id()))
             .unwrap_or_default();
-        let parent = self.threads.read_thread(identity.thread_id())?;
+        let parent = self.threads.read_thread(identity.thread_id()).await?;
         crate::resolve_launched_agent(
             &arguments.agent,
             identity.model(),
@@ -452,7 +479,7 @@ impl MultiAgentToolService {
         )
     }
 
-    fn wait_for_join(
+    async fn wait_for_join(
         &self,
         parent_thread_id: &ThreadId,
         join_id: AgentJoinId,
@@ -462,12 +489,14 @@ impl MultiAgentToolService {
         cancellation: &CancellationToken,
     ) -> Result<ToolExecutionOutput, CoreError> {
         let deadline = Instant::now() + timeout;
-        let joined = self.coordinator.join(JoinAgentsRequest {
+        let request = JoinAgentsRequest {
             join_id: join_id.clone(),
             parent_thread_id: parent_thread_id.clone(),
             policy: policy.clone(),
             delegations,
-        })?;
+        };
+        let coordinator = self.coordinator.clone();
+        let joined = coordinator.join(request).await?;
         let delegations = joined.join.delegations;
         loop {
             cancellation
@@ -477,9 +506,9 @@ impl MultiAgentToolService {
             let mut changes = vec![Box::pin(self.threads.thread_changed(parent_thread_id)?)];
             let mut attention = Vec::new();
             for delegation in &delegations {
-                let child = child_thread_for(&self.threads, parent_thread_id, delegation)?;
+                let child = child_thread_for(&self.threads, parent_thread_id, delegation).await?;
                 changes.push(Box::pin(self.threads.thread_changed(&child)?));
-                let snapshot = self.threads.read_thread(&child)?;
+                let snapshot = self.threads.read_thread(&child).await?;
                 for turn in &snapshot.turns {
                     if let Some(interaction) = &turn.pending_interaction
                         && matches!(
@@ -498,13 +527,16 @@ impl MultiAgentToolService {
                     }
                 }
             }
-            self.complete_terminal_children(parent_thread_id, Some(&delegations))?;
-            let joined = self.coordinator.join(JoinAgentsRequest {
+            self.complete_terminal_children(parent_thread_id, Some(&delegations))
+                .await?;
+            let request = JoinAgentsRequest {
                 join_id: join_id.clone(),
                 parent_thread_id: parent_thread_id.clone(),
                 policy: policy.clone(),
                 delegations: Some(delegations.clone()),
-            })?;
+            };
+            let coordinator = self.coordinator.clone();
+            let joined = coordinator.join(request).await?;
             if joined.join.status == AgentJoinStatus::Satisfied {
                 return success(json!({
                     "join_id": joined.join.join_id,
@@ -528,21 +560,18 @@ impl MultiAgentToolService {
                     "status": joined.join.status
                 }));
             }
-            pollster::block_on(async_utils::wait_until(
-                futures::future::select_all(changes),
-                deadline,
-                cancellation,
-            ))
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            async_utils::wait_until(futures::future::select_all(changes), deadline, cancellation)
+                .await
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
         }
     }
 
-    fn complete_terminal_children(
+    async fn complete_terminal_children(
         &self,
         parent_thread_id: &ThreadId,
         selected: Option<&[DelegationId]>,
     ) -> Result<(), CoreError> {
-        let parent = self.threads.read_thread(parent_thread_id)?;
+        let parent = self.threads.read_thread(parent_thread_id).await?;
         let delegation_ids = selected
             .map(<[DelegationId]>::to_vec)
             .unwrap_or_else(|| parent.delegations.keys().cloned().collect());
@@ -554,9 +583,11 @@ impl MultiAgentToolService {
                 continue;
             }
             let child_thread_id =
-                child_thread_for(&self.threads, parent_thread_id, &delegation_id)?;
-            self.coordinator
-                .reconcile_terminal_delegation(&child_thread_id)?;
+                child_thread_for(&self.threads, parent_thread_id, &delegation_id).await?;
+            let coordinator = self.coordinator.clone();
+            coordinator
+                .reconcile_terminal_delegation(&child_thread_id)
+                .await?;
         }
         Ok(())
     }
@@ -624,7 +655,19 @@ impl ToolService for MultiAgentToolService {
         cancellation: &CancellationToken,
         facts: &ToolExecutionFacts,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_with_context(call, cancellation, facts)
+        async_utils::block_on(self.execute_with_context(call, cancellation, facts))
+    }
+
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _authorization: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        facts: &'a ToolExecutionFacts,
+        _interactions: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        _sink: &'a mut dyn ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(self.execute_with_context(call, cancellation, facts))
     }
 
     fn execute_streaming_with_facts(
@@ -893,13 +936,14 @@ fn wait_join_policy(
     Ok((delegations, policy))
 }
 
-fn child_thread_for(
-    threads: &ThreadController,
+async fn child_thread_for(
+    threads: &Arc<ThreadController>,
     parent_thread_id: &ThreadId,
     delegation_id: &DelegationId,
 ) -> Result<ThreadId, CoreError> {
     threads
-        .read_thread(parent_thread_id)?
+        .read_thread(parent_thread_id)
+        .await?
         .delegations
         .get(delegation_id)
         .and_then(|delegation| delegation.child_thread_id.clone())

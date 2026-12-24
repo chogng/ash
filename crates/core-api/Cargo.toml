@@ -14,10 +14,12 @@ doctest = false
 test-packages = ["ash-core"]
 
 [dependencies]
+ash-utils-critical-path.workspace = true
 ash-utils-image = { workspace = true }
 agent-graph-store = { workspace = true }
 ash-action-policy = { workspace = true }
 ash-async-utils = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 ash-context-engine = { workspace = true }
 ash-protocol = { workspace = true }
 ash-thread-store = { workspace = true }

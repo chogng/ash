@@ -152,10 +152,12 @@ fn process_exit_is_reported_after_the_final_response_and_stderr_are_read() {
             .unwrap();
     let mut service = service(std::env::vars().collect());
     // Keep the reader tasks idle until the child has exited and the first read polls its status.
-    service.runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
+    service.runtime = Some(
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap(),
+    );
     let id = service.start(command).unwrap();
     let session = service.session(&id).unwrap();
     let timeout = Duration::from_secs(10);
@@ -175,7 +177,7 @@ fn process_exit_is_reported_after_the_final_response_and_stderr_are_read() {
     assert!(!read.exited);
     assert_eq!(read.exit_code, None);
 
-    service.runtime.block_on(async {
+    service.runtime().block_on(async {
         let readers = session.readers.lock().await;
         tokio::time::timeout(timeout, async {
             while readers.iter().any(|reader| !reader.is_finished()) {

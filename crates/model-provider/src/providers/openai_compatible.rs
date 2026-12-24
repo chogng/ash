@@ -1,6 +1,5 @@
 use super::ProviderAdapter;
 use super::api_endpoint;
-use crate::ModelProviderError;
 use ash_api::ApiEndpoint;
 use ash_api::ModelRequest;
 use ash_async_utils::CancellationToken;
@@ -45,22 +44,26 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         }
     }
 
-    fn measure_input(
-        &self,
-        target: &ResolvedApiTarget,
-        model: &str,
-        request: &ModelRequest,
-        client: &dyn OperationClient,
-        cancellation: &CancellationToken,
-    ) -> Result<ContextTokenMeasurementOutcome, ModelProviderError> {
-        let Some(counter) = self
-            .token_counter
-            .as_ref()
-            .filter(|counter| counter.supports(model))
-        else {
-            return Ok(ContextTokenMeasurementOutcome::Unavailable);
-        };
-        let count = counter.count(target, model, request, client, cancellation)?;
-        super::measurement::estimated_provider_measurement(count, "responses-input-tokens-v1")
+    fn measure_input<'a>(
+        &'a self,
+        target: &'a ResolvedApiTarget,
+        model: &'a str,
+        request: &'a ModelRequest,
+        client: &'a dyn OperationClient,
+        cancellation: &'a CancellationToken,
+    ) -> crate::MeasurementFuture<'a> {
+        Box::pin(async move {
+            let Some(counter) = self
+                .token_counter
+                .as_ref()
+                .filter(|counter| counter.supports(model))
+            else {
+                return Ok(ContextTokenMeasurementOutcome::Unavailable);
+            };
+            let count = counter
+                .count(target, model, request, client, cancellation)
+                .await?;
+            super::measurement::estimated_provider_measurement(count, "responses-input-tokens-v1")
+        })
     }
 }

@@ -39,23 +39,23 @@ pub(super) trait QueueRequestProcessorContext: Send + Sync {
         session_id: &ash_protocol::SessionId,
         input: Vec<ash_app_server_protocol::protocol::turn::InputItem>,
     ) -> Result<Vec<ash_protocol::UserInput>, super::RpcError>;
-    fn read_session_thread(
+    async fn read_session_thread(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<ash_protocol::Thread, super::RpcError>;
     fn refresh_analytics(&self) -> Result<(), super::RpcError>;
-    fn resolve_turn_approval_mode(
+    async fn resolve_turn_approval_mode(
         &self,
         session_id: &ash_protocol::SessionId,
         requested: Option<ash_protocol::ApprovalMode>,
     ) -> Result<ash_protocol::ApprovalMode, RpcError>;
-    fn queue_uses_profile_host(
+    async fn queue_uses_profile_host(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<bool, core_api::CoreError>;
-    fn start_agent_turn_request(
+    async fn start_agent_turn_request(
         &self,
         mutation: super::operations::ThreadMutation,
         thread_id: ash_protocol::ThreadId,
@@ -108,13 +108,14 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
 }
 
 impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx, C> {
-    pub fn queued_message_ready(&self, message: &QueuedMessage) -> Result<bool, String> {
-        let snapshot = observe_queued_command(&self.context.agent_runtime(), &message.request)?;
+    pub async fn queued_message_ready(&self, message: &QueuedMessage) -> Result<bool, String> {
+        let snapshot =
+            observe_queued_command(&self.context.agent_runtime(), &message.request).await?;
         Ok(snapshot.acceptance != CommandAcceptance::Unseen
             || snapshot.target != TurnCommandTarget::StartBusy)
     }
 
-    pub(super) fn queue_edit(
+    pub(super) async fn queue_edit(
         &self,
         connection: &ConnectionState,
         value: &Value,
@@ -127,12 +128,15 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
             command_interpretation,
             action,
         } = decode(value)?;
-        self.context.read_session_thread(&session_id, &thread_id)?;
+        self.context
+            .read_session_thread(&session_id, &thread_id)
+            .await?;
         let scope = connection.reference_read_scope();
-        let message_for_edit = || {
+        let message_for_edit = async || {
             let message = self
                 .queue_store()?
                 .get(&command_id)
+                .await
                 .map_err(error)?
                 .filter(|message| {
                     message.request.session_id == session_id
@@ -153,13 +157,14 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
                     | QueueEditAction::ReplaceTextWithDelivery { .. }
             )
         {
-            self.check_reference_sources(scope, &message_for_edit()?.request.input)?;
+            self.check_reference_sources(scope, &message_for_edit().await?.request.input)
+                .await?;
         }
         let action = match action {
             QueueEditAction::Pause => queue::QueueEdit::Pause,
             QueueEditAction::Resume => queue::QueueEdit::Resume,
             QueueEditAction::ReplaceText { text } => {
-                let existing = message_for_edit()?;
+                let existing = message_for_edit().await?;
                 let task_command = resolve_task_command(
                     &[ash_protocol::UserInput::Text { text: text.clone() }],
                     command_interpretation.unwrap_or(existing.request.command_interpretation),
@@ -171,7 +176,7 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
                 }
             }
             QueueEditAction::ReplaceTextWithDelivery { text, delivery } => {
-                let existing = message_for_edit()?;
+                let existing = message_for_edit().await?;
                 let task_command = resolve_task_command(
                     &[ash_protocol::UserInput::Text { text: text.clone() }],
                     command_interpretation.unwrap_or(existing.request.command_interpretation),
@@ -187,7 +192,7 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
             QueueEditAction::Send { turn_id } => queue::QueueEdit::Send { turn_id },
             QueueEditAction::Replace { input } => {
                 super::operations::check_local_attachments(connection, &input)?;
-                let existing = message_for_edit()?;
+                let existing = message_for_edit().await?;
                 let mut input = self.context.normalize_input(
                     Some(connection.connection_id),
                     &session_id,
@@ -198,7 +203,7 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
                 {
                     return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
                 }
-                self.check_reference_sources(scope, &input)?;
+                self.check_reference_sources(scope, &input).await?;
                 let interpretation =
                     command_interpretation.unwrap_or(existing.request.command_interpretation);
                 let task_command = resolve_task_command(&input, interpretation);
@@ -223,13 +228,14 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
                 &action,
                 scope,
             )
+            .await
             .map_err(error)?;
         self.updates
             .publish_queue_changed(&session_id, Some(&thread_id));
         result(&message)
     }
 
-    fn check_reference_sources(
+    async fn check_reference_sources(
         &self,
         scope: ReferenceReadScope,
         input: &[ash_protocol::UserInput],
@@ -239,14 +245,16 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
             scope,
             input.iter().filter_map(chat_reference_source),
         )
+        .await
     }
 
-    pub(super) fn extension_items(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn extension_items(&self, value: &Value) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::extension_items::ExtensionItemsParams =
             decode(value)?;
         let thread = self
             .context
-            .read_session_thread(&params.session_id, &params.thread_id)?;
+            .read_session_thread(&params.session_id, &params.thread_id)
+            .await?;
         let items = self
             .agent_extensions
             .contribute_items(ash_extension_api::ThreadContext {
@@ -254,18 +262,19 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
                 thread_id: &params.thread_id,
                 sequence: thread.sequence,
             })
+            .await
             .map_err(|_| RpcError::new(-32603, AppServerErrorName::InternalError))?;
         result(&ash_app_server_protocol::protocol::extension_items::ExtensionItemsResult { items })
     }
 
-    pub fn queue_needs_host(&self) -> Result<bool, String> {
-        let pending = self
-            .queue
-            .as_ref()
-            .map(|store| store.needs_host())
-            .transpose()
-            .map_err(|error| error.to_string())?
-            .unwrap_or(false);
+    pub async fn queue_needs_host(&self) -> Result<bool, String> {
+        let pending = match &self.queue {
+            Some(store) => store
+                .needs_host()
+                .await
+                .map_err(|error| error.to_string())?,
+            None => false,
+        };
         let active = self
             .context
             .agent_runtime()
@@ -274,7 +283,7 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
         Ok(pending || active)
     }
 
-    pub(super) fn queue_enqueue(
+    pub(super) async fn queue_enqueue(
         &self,
         connection: &ConnectionState,
         value: &Value,
@@ -284,10 +293,11 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
         TurnModelSelection::from_request(params.model.clone(), params.model_routing)?;
         let snapshot = self
             .context
-            .read_session_thread(&params.session_id, &params.thread_id)?;
+            .read_session_thread(&params.session_id, &params.thread_id)
+            .await?;
         let store = self.queue_store()?;
         // Retries resolve against the accepted queue request even after a feature is disabled.
-        let existing = store.get(&params.command_id).map_err(error)?;
+        let existing = store.get(&params.command_id).await.map_err(error)?;
         if existing.is_none()
             && let Some(config) = &self.config
             && !features::Feature::Queue.enabled(
@@ -307,6 +317,7 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
             && !self
                 .context
                 .queue_uses_profile_host(&params.session_id, &params.thread_id)
+                .await
                 .map_err(super::core_error)?
         {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
@@ -317,7 +328,7 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
             params.input,
         )?;
         let scope = connection.reference_read_scope();
-        self.check_reference_sources(scope, &input)?;
+        self.check_reference_sources(scope, &input).await?;
         let interpretation = params.command_interpretation.unwrap_or_default();
         let task_command = resolve_task_command(&input, interpretation);
         if task_command.is_none() {
@@ -350,9 +361,11 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
         };
         let approval_mode = match (params.approval_mode, existing.as_ref()) {
             (None, Some(message)) => message.request.approval_mode,
-            (requested, _) => self
-                .context
-                .resolve_turn_approval_mode(&params.session_id, requested)?,
+            (requested, _) => {
+                self.context
+                    .resolve_turn_approval_mode(&params.session_id, requested)
+                    .await?
+            }
         };
         self.context.refresh_analytics()?;
         let queued = store
@@ -379,6 +392,7 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
                 },
                 scope,
             )
+            .await
             .map_err(error)?;
         if existing.is_none() {
             self.analytics.record(analytics::UsageEvent::MessageQueued);
@@ -388,22 +402,25 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
         result(&queued)
     }
 
-    pub(super) fn queue_list(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn queue_list(&self, value: &Value) -> Result<Value, RpcError> {
         let params: QueueListParams = decode(value)?;
         self.context
-            .read_session_thread(&params.session_id, &params.thread_id)?;
+            .read_session_thread(&params.session_id, &params.thread_id)
+            .await?;
         result(&QueueListResult {
             messages: self
                 .queue_store()?
                 .list(&params.session_id, &params.thread_id)
+                .await
                 .map_err(error)?,
         })
     }
 
-    pub(super) fn queue_cancel(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn queue_cancel(&self, value: &Value) -> Result<Value, RpcError> {
         let params: QueueCancelParams = decode(value)?;
         self.context
-            .read_session_thread(&params.session_id, &params.thread_id)?;
+            .read_session_thread(&params.session_id, &params.thread_id)
+            .await?;
         let cancelled = self
             .queue_store()?
             .cancel(
@@ -412,6 +429,7 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
                 &params.command_id,
                 params.expected_revision,
             )
+            .await
             .map_err(error)?;
         self.updates
             .publish_queue_changed(&params.session_id, Some(&params.thread_id));
@@ -425,12 +443,15 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
     }
 
     /// Delivers one durable queue identity through the ordinary Agent Turn entrypoint.
-    pub fn deliver_queued_message(&self, message: &QueuedMessage) -> Result<Delivery, String> {
+    pub async fn deliver_queued_message(
+        &self,
+        message: &QueuedMessage,
+    ) -> Result<Delivery, String> {
         let request = &message.request;
         if self.queue_directory != &request.directory {
             return Err("queue execution directory does not match the selected environment".into());
         }
-        let snapshot = observe_queued_command(&self.context.agent_runtime(), request)?;
+        let snapshot = observe_queued_command(&self.context.agent_runtime(), request).await?;
         if snapshot.session_id != request.session_id {
             return Ok(Delivery::Rejected("sessionMismatch".into()));
         }
@@ -457,11 +478,16 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
                 .queue_store()
                 .map_err(|error| format!("{:?}", error.message))?
                 .reference_read_scope(message)
+                .await
                 .map_err(|error| error.to_string())?;
             let Some(scope) = scope else {
                 return Ok(Delivery::Waiting);
             };
-            if self.check_reference_sources(scope, &request.input).is_err() {
+            if self
+                .check_reference_sources(scope, &request.input)
+                .await
+                .is_err()
+            {
                 return Ok(Delivery::Rejected("referenceUnavailable".into()));
             }
         }
@@ -472,23 +498,26 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
             && !self
                 .context
                 .queue_uses_profile_host(&request.session_id, &request.thread_id)
+                .await
                 .map_err(|error| error.to_string())?
         {
             return Ok(Delivery::Rejected("executionTargetChanged".into()));
         }
         match snapshot.target {
-            TurnCommandTarget::StartReady => self.start_queued_turn(request, snapshot.sequence),
+            TurnCommandTarget::StartReady => {
+                self.start_queued_turn(request, snapshot.sequence).await
+            }
             TurnCommandTarget::StartBusy => Ok(Delivery::Waiting),
             TurnCommandTarget::SteerFinished { .. } | TurnCommandTarget::SteerMissing => {
                 Ok(Delivery::Rejected("steerTargetFinished".into()))
             }
             TurnCommandTarget::SteerActive { turn_id, .. } => {
-                self.steer_queued_message(request, turn_id)
+                self.steer_queued_message(request, turn_id).await
             }
         }
     }
 
-    fn start_queued_turn(
+    async fn start_queued_turn(
         &self,
         request: &queue::QueueInput,
         expected_sequence: u64,
@@ -512,27 +541,30 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
         } else {
             None
         };
-        let start = self.context.start_agent_turn_request(
-            ThreadMutation {
-                window: request.window,
-                ide_window_id: None,
-                connection_id,
-                command_id: request.command_id.clone(),
-                session_id: request.session_id.clone(),
-                expected_sequence,
-            },
-            request.thread_id.clone(),
-            request.approval_mode,
-            request.task_command.unwrap_or_default(),
-            TurnToolModeSelection::Explicit(request.tool_mode),
-            input,
-            ash_protocol::TurnKind::Coding,
-            selection,
-            TurnModelSelection::from_request(request.model.clone(), request.model_routing)
-                .map_err(|error| format!("{:?}", error.message))?,
-            request.reasoning_effort,
-        );
-        let current = observe_queued_command(&self.context.agent_runtime(), request)?;
+        let start = self
+            .context
+            .start_agent_turn_request(
+                ThreadMutation {
+                    window: request.window,
+                    ide_window_id: None,
+                    connection_id,
+                    command_id: request.command_id.clone(),
+                    session_id: request.session_id.clone(),
+                    expected_sequence,
+                },
+                request.thread_id.clone(),
+                request.approval_mode,
+                request.task_command.unwrap_or_default(),
+                TurnToolModeSelection::Explicit(request.tool_mode),
+                input,
+                ash_protocol::TurnKind::Coding,
+                selection,
+                TurnModelSelection::from_request(request.model.clone(), request.model_routing)
+                    .map_err(|error| format!("{:?}", error.message))?,
+                request.reasoning_effort,
+            )
+            .await;
+        let current = observe_queued_command(&self.context.agent_runtime(), request).await?;
         if let Some(delivery) = recorded_delivery(current.acceptance) {
             return Ok(delivery);
         }
@@ -545,7 +577,7 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
         }
     }
 
-    fn steer_queued_message(
+    async fn steer_queued_message(
         &self,
         request: &queue::QueueInput,
         turn_id: ash_protocol::TurnId,
@@ -561,12 +593,12 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
                 input: request.input.clone(),
             },
         );
-        match result {
+        match result.await {
             Ok(_) => Ok(Delivery::Started(turn_id)),
             Err(error) => {
                 // Dispatch may fail after Core persisted the command. A retry must
                 // reconcile that receipt exactly as it would for a new Turn.
-                let current = observe_queued_command(&runtime, request)?;
+                let current = observe_queued_command(&runtime, request).await?;
                 if let Some(delivery) = recorded_delivery(current.acceptance) {
                     return Ok(delivery);
                 }
@@ -600,7 +632,7 @@ fn chat_reference_source(
     }
 }
 
-fn observe_queued_command(
+async fn observe_queued_command(
     runtime: &impl AgentRuntime,
     request: &queue::QueueInput,
 ) -> Result<core_api::TurnCommandObservation, String> {
@@ -619,6 +651,7 @@ fn observe_queued_command(
     };
     runtime
         .observe_turn_command(&request.thread_id, &request.command_id, command)
+        .await
         .map_err(|error| error.to_string())
 }
 

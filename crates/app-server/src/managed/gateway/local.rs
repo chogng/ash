@@ -138,47 +138,68 @@ impl<'scope> LocalTarget<'scope> {
         let cancellation = CancellationSource::new();
         let opening_cancellation = cancellation.token();
         let opening = scope.spawn(move || {
-            let opened = (|| {
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()?;
-                let server =
-                    runtime.block_on(registry.open_local_session(&root, &opening_cancellation))?;
-                let mut connection = server.product_host_connection();
-                connection.ide_attachment = ide_attachment;
-                let response = server.handle_json(&mut connection, &initialize);
-                if !serde_json::from_str::<Value>(&response)
-                    .is_ok_and(|response| response.get("result").is_some())
-                {
-                    server.close_connection(connection);
-                    return Err(io::Error::other(response));
+            ash_async_utils::block_on(async {
+                let opened = async {
+                    let server = registry
+                        .open_local_session(&root, &opening_cancellation)
+                        .await?;
+                    let mut connection = server.product_host_connection();
+                    connection.ide_attachment = ide_attachment;
+                    let response = server
+                        .handle_json_with_delivery(
+                            &mut connection,
+                            &initialize,
+                            std::convert::identity,
+                        )
+                        .await;
+                    if !serde_json::from_str::<Value>(&response)
+                        .is_ok_and(|response| response.get("result").is_some())
+                    {
+                        server.close_connection_async(connection).await;
+                        return Err(io::Error::other(response));
+                    }
+                    Ok(Arc::new(Target { server, connection }))
                 }
-                Ok(Arc::new(Target { server, connection }))
-            })();
-            let target = match opened {
-                Ok(target) => target,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    // Retire this route on the next lookup, but serve accepted requests until
-                    // the sender closes. This also covers a send racing the failed startup.
-                    opening_state.lock().unwrap().missing_directory = true;
-                    for request in incoming {
-                        if request.deletes_session {
-                            // Local history belongs to the profile even when its workspace is gone.
-                            let output = outbound.clone();
-                            let admission = request.admission;
-                            requests.dispatch(
-                                Arc::clone(&profile.server),
-                                &profile.connection,
-                                request.raw,
-                                move |response| {
-                                    let result = output
-                                        .send(response.into())
-                                        .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe));
-                                    drop(admission);
-                                    result
-                                },
-                            )?;
-                        } else {
+                .await;
+                let target = match opened {
+                    Ok(target) => target,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                        // Retire this route on the next lookup, but serve accepted requests until
+                        // the sender closes. This also covers a send racing the failed startup.
+                        opening_state.lock().unwrap().missing_directory = true;
+                        for request in incoming {
+                            if request.deletes_session {
+                                // Local history belongs to the profile even when its workspace is gone.
+                                let output = outbound.clone();
+                                let admission = request.admission;
+                                requests.dispatch(
+                                    Arc::clone(&profile.server),
+                                    &profile.connection,
+                                    request.raw,
+                                    move |response| {
+                                        let result = output.send(response.into()).map_err(|_| {
+                                            io::Error::from(io::ErrorKind::BrokenPipe)
+                                        });
+                                        drop(admission);
+                                        result
+                                    },
+                                )?;
+                            } else {
+                                let id = serde_json::from_str::<Value>(&request.raw)
+                                    .expect("gateway validated request")["id"]
+                                    .clone();
+                                outbound
+                                    .send(super::local_request_error(id, &error).into())
+                                    .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
+                            }
+                        }
+                        return Ok(());
+                    }
+                    Err(error) => {
+                        // Seal before draining: acceptance and startup failure cannot race past
+                        // each other and leave a request without a terminal response.
+                        opening_state.lock().unwrap().closed = true;
+                        for request in incoming.try_iter() {
                             let id = serde_json::from_str::<Value>(&request.raw)
                                 .expect("gateway validated request")["id"]
                                 .clone();
@@ -186,111 +207,102 @@ impl<'scope> LocalTarget<'scope> {
                                 .send(super::local_request_error(id, &error).into())
                                 .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
                         }
-                    }
-                    return Ok(());
-                }
-                Err(error) => {
-                    // Seal before draining: acceptance and startup failure cannot race past
-                    // each other and leave a request without a terminal response.
-                    opening_state.lock().unwrap().closed = true;
-                    for request in incoming.try_iter() {
-                        let id = serde_json::from_str::<Value>(&request.raw)
-                            .expect("gateway validated request")["id"]
-                            .clone();
-                        outbound
-                            .send(super::local_request_error(id, &error).into())
-                            .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
-                    }
-                    return Ok(());
-                }
-            };
-            {
-                let mut state = opening_state.lock().unwrap();
-                if state.closed {
-                    drop(state);
-                    target.server.close_connection(target.connection.clone());
-                    return Ok(());
-                }
-                state.target = Some(Arc::clone(&target));
-            }
-            let notifications = target.server.connection_notifications(&target.connection);
-            let notification_output = outbound.clone();
-            scope.spawn(move || {
-                while notifications.wait() {
-                    for notification in notifications.drain_payloads() {
-                        // The profile route already forwards this profile-wide event.
-                        if notification["method"]
-                            == ServerNotificationMethod::ConfigChanged.as_str()
-                        {
-                            continue;
-                        }
-                        if notification_output
-                            .send(tag_local_notification(notification, route_id).into())
-                            .is_err()
-                        {
-                            return;
-                        }
-                    }
-                }
-            });
-            loop {
-                let timeout = opening_state.lock().unwrap().next_check(Instant::now());
-                let request = match incoming.recv_timeout(timeout) {
-                    Ok(request) => request,
-                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                    Err(mpsc::RecvTimeoutError::Timeout) => {
-                        if !opening_state.lock().unwrap().idle(Instant::now())
-                            || target.server.active_terminal_count() != 0
-                            || !matches!(target.server.queue_needs_host(), Ok(false))
-                            || !target
-                                .server
-                                .updates
-                                .can_release_route(target.connection.connection_id)
-                        {
-                            continue;
-                        }
-                        // Admission and retirement linearize on this lock. A lookup that
-                        // raced the idle checks refreshes last_use before dispatch.
-                        let mut state = opening_state.lock().unwrap();
-                        if !state.idle(Instant::now()) {
-                            continue;
-                        }
-                        state.closed = true;
-                        state.target.take();
-                        drop(state);
-                        target.server.close_connection(target.connection.clone());
-                        break;
+                        return Ok(());
                     }
                 };
-                if opening_state.lock().unwrap().closed {
-                    break;
+                {
+                    let mut state = opening_state.lock().unwrap();
+                    if state.closed {
+                        drop(state);
+                        target
+                            .server
+                            .close_connection_async(target.connection.clone())
+                            .await;
+                        return Ok(());
+                    }
+                    state.target = Some(Arc::clone(&target));
                 }
-                let output = outbound.clone();
-                let RoutedRequest {
-                    raw,
-                    admission,
-                    switched_session,
-                    ..
-                } = request;
-                let retirement = switched_session.map(|session| {
-                    (
-                        Arc::clone(&registry),
-                        Arc::clone(&target.server),
-                        Arc::clone(&profile.server),
-                        session,
-                    )
+                let notifications = target.server.connection_notifications(&target.connection);
+                let notification_output = outbound.clone();
+                scope.spawn(move || {
+                    while notifications.wait() {
+                        for notification in notifications.drain_payloads() {
+                            // The profile route already forwards this profile-wide event.
+                            if notification["method"]
+                                == ServerNotificationMethod::ConfigChanged.as_str()
+                            {
+                                continue;
+                            }
+                            if notification_output
+                                .send(tag_local_notification(notification, route_id).into())
+                                .is_err()
+                            {
+                                return;
+                            }
+                        }
+                    }
                 });
-                requests.dispatch(
-                    Arc::clone(&target.server),
-                    &target.connection,
-                    raw,
-                    move |response| {
-                        if let Some((registry, server, profile, session)) = retirement
-                            && serde_json::from_str::<Value>(&response)
-                                .is_ok_and(|value| value.get("result").is_some())
-                        {
-                            if let Ok(thread) = ash_protocol::ThreadId::new(session.as_str()) {
-                                let _ =
+                loop {
+                    let timeout = opening_state.lock().unwrap().next_check(Instant::now());
+                    let request = match incoming.recv_timeout(timeout) {
+                        Ok(request) => request,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            if !opening_state.lock().unwrap().idle(Instant::now())
+                                || target.server.active_terminal_count() != 0
+                                || !matches!(target.server.queue_needs_host().await, Ok(false))
+                                || !target
+                                    .server
+                                    .updates
+                                    .can_release_route(target.connection.connection_id)
+                            {
+                                continue;
+                            }
+                            // Admission and retirement linearize on this lock. A lookup that
+                            // raced the idle checks refreshes last_use before dispatch.
+                            let mut state = opening_state.lock().unwrap();
+                            if !state.idle(Instant::now()) {
+                                continue;
+                            }
+                            state.closed = true;
+                            state.target.take();
+                            drop(state);
+                            target
+                                .server
+                                .close_connection_async(target.connection.clone())
+                                .await;
+                            break;
+                        }
+                    };
+                    if opening_state.lock().unwrap().closed {
+                        break;
+                    }
+                    let output = outbound.clone();
+                    let RoutedRequest {
+                        raw,
+                        admission,
+                        switched_session,
+                        ..
+                    } = request;
+                    let retirement = switched_session.map(|session| {
+                        (
+                            Arc::clone(&registry),
+                            Arc::clone(&target.server),
+                            Arc::clone(&profile.server),
+                            session,
+                        )
+                    });
+                    requests.dispatch_with_completion(
+                        Arc::clone(&target.server),
+                        &target.connection,
+                        raw,
+                        async move |response: &str| {
+                            if let Some((registry, server, profile, session)) = retirement
+                                && serde_json::from_str::<Value>(response)
+                                    .is_ok_and(|value| value.get("result").is_some())
+                            {
+                                if let Ok(thread) = ash_protocol::ThreadId::new(session.as_str()) {
+                                    let _ =
                                     profile.threads().with_execution_target(&thread, |target| {
                                         if target.is_none()
                                             && let Err(error) =
@@ -300,22 +312,27 @@ impl<'scope> LocalTarget<'scope> {
                                                 "Cannot bind the workspace-free Session: {error}"
                                             );
                                         }
-                                    });
+                                    }).await;
+                                }
+                                registry
+                                    .release_previous_session_directories(&session, &server)
+                                    .await;
+                                // Clearing is sent to the outgoing directory. The runtime checks
+                                // the committed route before releasing anything.
+                                server.release_switched_session_directory(&session).await;
                             }
-                            registry.release_previous_session_directories(&session, &server);
-                            // Clearing is sent to the outgoing directory. The runtime checks
-                            // the committed route before releasing anything.
-                            server.release_switched_session_directory(&session);
-                        }
-                        let result = output
-                            .send(super::tag_route_response(response, route_id).into())
-                            .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe));
-                        drop(admission);
-                        result
-                    },
-                )?;
-            }
-            Ok(())
+                        },
+                        move |response| {
+                            let result = output
+                                .send(super::tag_route_response(response, route_id).into())
+                                .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe));
+                            drop(admission);
+                            result
+                        },
+                    )?;
+                }
+                Ok(())
+            })
         });
         Self {
             route_id,

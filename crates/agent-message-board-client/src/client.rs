@@ -43,7 +43,8 @@ pub struct RemoteMessageBoard {
     registration_guard: Option<Box<RegistrationGuard>>,
 }
 
-type RegistrationGuard = dyn Fn(&SessionId) -> Result<()> + Send + Sync;
+type Registration = std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>;
+type RegistrationGuard = dyn Fn(SessionId) -> Registration + Send + Sync;
 impl RemoteMessageBoard {
     pub fn new(
         http: Arc<dyn HttpClient>,
@@ -78,11 +79,11 @@ impl RemoteMessageBoard {
     }
 
     /// Installs the host's durable ownership check before any membership request.
-    pub fn with_registration_guard(
+    pub fn with_registration_guard<F: std::future::Future<Output = Result<()>> + Send + 'static>(
         mut self,
-        guard: impl Fn(&SessionId) -> Result<()> + Send + Sync + 'static,
+        guard: impl Fn(SessionId) -> F + Send + Sync + 'static,
     ) -> Self {
-        self.registration_guard = Some(Box::new(guard));
+        self.registration_guard = Some(Box::new(move |session| Box::pin(guard(session))));
         self
     }
     fn request(
@@ -116,7 +117,7 @@ impl RemoteMessageBoard {
             .cloned()
             .ok_or_else(|| Error::Input("board tree has not been registered".into()))
     }
-    fn send<T: DeserializeOwned>(
+    async fn send<T: DeserializeOwned>(
         &self,
         suffix: &str,
         token: &AccessToken,
@@ -124,13 +125,16 @@ impl RemoteMessageBoard {
         cancellation: &CancellationToken,
     ) -> Result<T> {
         let request = self.request(suffix, token, body)?;
-        decode(
-            self.http
-                .execute_with_cancellation(&request, cancellation)
-                .map_err(transport)?,
-        )
+        let response = if let Some(client) = self.http.async_client() {
+            client.send_async(&request, cancellation, None).await
+        } else {
+            let http = self.http.clone();
+            let token = cancellation.clone();
+            blocking::unblock(move || http.execute_with_cancellation(&request, &token)).await
+        };
+        decode(response.map_err(transport)?)
     }
-    fn call<T: DeserializeOwned>(
+    async fn call<T: DeserializeOwned>(
         &self,
         scope: &Scope,
         caller: &ThreadId,
@@ -147,6 +151,7 @@ impl RemoteMessageBoard {
             },
             cancellation,
         )
+        .await
     }
     /// Consumes one connection. The host owns reconnection and drops its cancellation
     /// domain at Turn termination. Readiness precedes every notification frame.
@@ -180,7 +185,7 @@ impl RemoteMessageBoard {
     }
 
     /// Clears the remote data and retires cached credentials after confirmed deletion.
-    pub fn delete_session_with_cancellation(
+    pub async fn delete_session_with_cancellation(
         &self,
         session: &SessionId,
         cancellation: &CancellationToken,
@@ -190,7 +195,8 @@ impl RemoteMessageBoard {
             &self.administrator,
             session,
             cancellation,
-        )?;
+        )
+        .await?;
         self.forget_session(session);
         Ok(())
     }
@@ -203,8 +209,9 @@ impl RemoteMessageBoard {
             .retain(|(id, _), _| id != session);
     }
 }
+#[async_trait::async_trait]
 impl BoardBackend for RemoteMessageBoard {
-    fn register_members(
+    async fn register_members(
         &self,
         scope: &Scope,
         members: &[ThreadId],
@@ -212,17 +219,20 @@ impl BoardBackend for RemoteMessageBoard {
     ) -> Result<()> {
         cancellation.check().map_err(transport)?;
         if let Some(guard) = &self.registration_guard {
-            guard(&scope.session)?;
+            guard(scope.session.clone()).await?;
+            cancellation.check().map_err(transport)?;
         }
-        let raw: String = self.send(
-            "/members",
-            &self.administrator,
-            &MemberRegistration {
-                scope: scope.clone(),
-                members: members.to_vec(),
-            },
-            cancellation,
-        )?;
+        let raw: String = self
+            .send(
+                "/members",
+                &self.administrator,
+                &MemberRegistration {
+                    scope: scope.clone(),
+                    members: members.to_vec(),
+                },
+                cancellation,
+            )
+            .await?;
         let token = AccessToken::new(raw)?;
         self.credentials
             .lock()
@@ -230,8 +240,8 @@ impl BoardBackend for RemoteMessageBoard {
             .insert((scope.session.clone(), scope.root.clone()), token);
         Ok(())
     }
-    fn read(
-        &self,
+    async fn read(
+        self: std::sync::Arc<Self>,
         scope: &Scope,
         member: &ThreadId,
         request: &ReadRequest,
@@ -243,9 +253,10 @@ impl BoardBackend for RemoteMessageBoard {
             BoardOperation::Read(request.clone()),
             cancellation,
         )
+        .await
     }
-    fn write(
-        &self,
+    async fn write(
+        self: std::sync::Arc<Self>,
         scope: &Scope,
         member: &ThreadId,
         operation: &str,
@@ -253,31 +264,36 @@ impl BoardBackend for RemoteMessageBoard {
         request: &WriteRequest,
         cancellation: &CancellationToken,
     ) -> Result<Commit> {
-        let output = self.call(
-            scope,
-            member,
-            BoardOperation::Write {
-                operation_id: operation.into(),
-                time,
-                request: request.clone(),
-            },
-            cancellation,
-        )?;
+        let output = self
+            .call(
+                scope,
+                member,
+                BoardOperation::Write {
+                    operation_id: operation.into(),
+                    time,
+                    request: request.clone(),
+                },
+                cancellation,
+            )
+            .await?;
         Ok(Commit { output })
     }
-    fn unread(
+    async fn unread(
         &self,
         scope: &Scope,
         member: &ThreadId,
         cancellation: &CancellationToken,
     ) -> Result<Unread> {
-        let unread: Unread = self.call(scope, member, BoardOperation::Unread, cancellation)?;
+        let unread: Unread = self
+            .call(scope, member, BoardOperation::Unread, cancellation)
+            .await?;
         unread.validate_remote()?;
         Ok(unread)
     }
-    fn delete_session(&self, session: &SessionId) -> Result<()> {
+    async fn delete_session(&self, session: &SessionId) -> Result<()> {
         let cancellation = async_utils::CancellationSource::new();
         self.delete_session_with_cancellation(session, &cancellation.token())
+            .await
     }
 }
 fn transport(error: impl fmt::Display) -> Error {

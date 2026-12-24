@@ -2,72 +2,65 @@ use super::update_broker::UpdateBroker;
 use super::update_broker::unix_time_millis;
 use core_api::InteractionLifecycle;
 use std::sync::Arc;
-use std::sync::Mutex;
-use std::sync::atomic::AtomicBool;
-use std::thread::JoinHandle;
+
 use std::time::Duration;
 
 const EXPIRY_RETRY_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Enforces durable Agent interaction deadlines at the App Server delivery boundary.
 pub(super) struct InteractionDeadlineWatcher {
-    stopped: Arc<AtomicBool>,
-    updates: Arc<UpdateBroker>,
-    thread: Option<JoinHandle<()>>,
+    stop: ash_async_utils::CancellationSource,
 }
 
 impl InteractionDeadlineWatcher {
     pub(super) fn start(
-        threads: Arc<dyn InteractionLifecycle>,
+        threads: Arc<impl InteractionLifecycle + 'static>,
         updates: Arc<UpdateBroker>,
-        mutation_gate: Arc<Mutex<()>>,
+        mutation_gate: Arc<async_lock::Mutex<()>>,
     ) -> Self {
-        let stopped = Arc::new(AtomicBool::new(false));
-        let stop = Arc::clone(&stopped);
-        let broker = Arc::clone(&updates);
-        let thread = std::thread::Builder::new()
-            .name("ash-agent-interaction-deadlines".into())
-            .spawn(move || {
-                while broker.wait_for_interaction_deadline(&stop) {
-                    expire_deadlines(threads.as_ref(), &broker, &mutation_gate);
-                    // A different directory may own this request or storage may be busy.
-                    std::thread::park_timeout(EXPIRY_RETRY_INTERVAL);
-                }
-            })
-            .ok();
-        Self {
-            stopped,
-            updates,
-            thread,
+        let stop = ash_async_utils::CancellationSource::new();
+        let token = stop.token();
+        match super::request_dispatch::runtime() {
+            Ok(runtime) => {
+                runtime.spawn(async move {
+                    while updates.wait_for_interaction_deadline(&token).await {
+                        expire_deadlines(threads.as_ref(), &updates, &mutation_gate).await;
+                        // A different directory may own this request or storage may be busy.
+                        tokio::select! {
+                            _ = token.cancelled() => break,
+                            _ = tokio::time::sleep(EXPIRY_RETRY_INTERVAL) => {},
+                        }
+                    }
+                });
+            }
+            Err(error) => log::error!("Cannot start interaction deadline watcher: {error}"),
         }
+        Self { stop }
     }
 }
 
 impl Drop for InteractionDeadlineWatcher {
     fn drop(&mut self) {
-        self.updates.stop_deadline_wait(&self.stopped);
-        if let Some(thread) = self.thread.take() {
-            thread.thread().unpark();
-            let _ = thread.join();
-        }
+        self.stop.cancel();
     }
 }
 
-fn expire_deadlines(
-    runtime: &dyn InteractionLifecycle,
+async fn expire_deadlines(
+    runtime: &impl InteractionLifecycle,
     updates: &UpdateBroker,
-    mutation_gate: &Mutex<()>,
+    mutation_gate: &async_lock::Mutex<()>,
 ) {
     for request in updates.expired_agent_requests(unix_time_millis()) {
-        let Ok(_mutation) = mutation_gate.lock() else {
-            return;
-        };
-        match runtime.expire_interaction(
-            &request.thread_id,
-            &request.turn_id,
-            &request.interaction.request_id,
-            unix_time_millis(),
-        ) {
+        let _mutation = mutation_gate.lock().await;
+        match runtime
+            .expire_interaction(
+                &request.thread_id,
+                &request.turn_id,
+                &request.interaction.request_id,
+                unix_time_millis(),
+            )
+            .await
+        {
             Ok(Some(published)) => {
                 updates.retire_agent_request(&request.interaction.request_id);
                 updates.publish_thread(&request.thread_id, &published);

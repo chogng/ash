@@ -45,6 +45,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::RwLock;
 use tokio::sync::OnceCell;
+use tokio_util::context::RuntimeExt as _;
 use worktree::ManagedDirBinding;
 use worktree::ManagedDirKind;
 use worktree::ManagedDirOwner;
@@ -74,9 +75,12 @@ pub(crate) struct ProfileTurnChanges {
 }
 
 impl ProfileTurnChanges {
-    pub(crate) fn open(database: &Path) -> Result<Self, String> {
-        let store =
-            Arc::new(SqliteTurnChangeStore::open(database).map_err(|error| error.to_string())?);
+    pub(crate) async fn open(database: &Path) -> Result<Self, String> {
+        let store = Arc::new(
+            SqliteTurnChangeStore::open(database)
+                .await
+                .map_err(|error| error.to_string())?,
+        );
         let ledger = TurnChangeLedger::start(store.clone()).map_err(|error| error.to_string())?;
         Ok(Self { store, ledger })
     }
@@ -135,7 +139,7 @@ impl Drop for GitTurnChangesRuntime {
 }
 
 impl GitTurnChangesRuntime {
-    pub(super) fn open(
+    pub(super) async fn open(
         changes: &ProfileTurnChanges,
         config: Arc<ConfigStore>,
         threads: Arc<ThreadController>,
@@ -180,12 +184,14 @@ impl GitTurnChangesRuntime {
                 .map_err(|error| error.to_string())?;
             runtime.start_file_watcher(thread_id, binding)?;
             if binding.kind() == worktree::ManagedDirKind::Git {
-                runtime.refresh_capture_object_locations(thread_id, binding)?;
+                runtime
+                    .refresh_capture_object_locations(thread_id, binding)
+                    .await?;
                 runtime.start_watcher(thread_id.clone(), [binding.dir().to_path_buf()])?;
             }
         }
-        runtime.recover_history_restorations()?;
-        runtime.resume_pending_jobs()?;
+        runtime.recover_history_restorations().await?;
+        runtime.resume_pending_jobs().await?;
         Ok(runtime)
     }
 
@@ -264,7 +270,7 @@ impl GitTurnChangesRuntime {
         Ok(())
     }
 
-    fn resume_pending_jobs(self: &Arc<Self>) -> Result<(), String> {
+    async fn resume_pending_jobs(self: &Arc<Self>) -> Result<(), String> {
         let thread_ids = self
             .dirs
             .bindings
@@ -283,6 +289,7 @@ impl GitTurnChangesRuntime {
             let records = self
                 .store
                 .list_for_thread(&thread_id)
+                .await
                 .map_err(|error| error.to_string())?;
             for record in records {
                 if matches!(
@@ -303,6 +310,7 @@ impl GitTurnChangesRuntime {
             }
             for commit in
                 git_turn_changes::TurnCommitStore::list_commits(self.store.as_ref(), &thread_id)
+                    .await
                     .map_err(|error| error.to_string())?
             {
                 if matches!(
@@ -381,7 +389,7 @@ impl GitTurnChangesRuntime {
         root.to_str().map(ToOwned::to_owned)
     }
 
-    pub(super) fn list(
+    pub(super) async fn list(
         &self,
         session_id: &SessionId,
         thread_id: &ThreadId,
@@ -389,6 +397,7 @@ impl GitTurnChangesRuntime {
         let records = self
             .store
             .list_for_thread(thread_id)
+            .await
             .map_err(|error| error.to_string())?;
         if records
             .iter()
@@ -423,6 +432,7 @@ impl GitTurnChangesRuntime {
         let visible = self
             .threads
             .read_thread(thread_id)
+            .await
             .map_err(|error| error.to_string())?
             .turns
             .into_iter()
@@ -431,6 +441,7 @@ impl GitTurnChangesRuntime {
         Ok(self
             .store
             .list_for_thread(thread_id)
+            .await
             .map_err(|error| error.to_string())?
             .into_iter()
             .filter(|record| visible.contains(&record.turn_id))
@@ -438,25 +449,25 @@ impl GitTurnChangesRuntime {
     }
 
     pub(super) fn history_files_ready(&self, thread: &ThreadId) -> Result<bool, String> {
-        Ok(self
-            .store
-            .list_for_thread(thread)
-            .map_err(|error| error.to_string())?
-            .iter()
-            .all(|record| {
-                record.capture_state != CaptureState::Open
-                    && !matches!(
-                        record.commit_state,
-                        CommitState::Queued
-                            | CommitState::Committing
-                            | CommitState::Recovering { .. }
-                    )
-            }))
+        Ok(
+            ash_async_utils::block_on(self.store.list_for_thread(thread))
+                .map_err(|error| error.to_string())?
+                .iter()
+                .all(|record| {
+                    record.capture_state != CaptureState::Open
+                        && !matches!(
+                            record.commit_state,
+                            CommitState::Queued
+                                | CommitState::Committing
+                                | CommitState::Recovering { .. }
+                        )
+                }),
+        )
     }
 
     /// Selects endpoints from the canonical history cursor, not the last recorded Turn.
     /// Undo can retain only part of a Turn whose sealed capture is still available for history.
-    pub(super) fn checkpoint_summary(
+    pub(super) async fn checkpoint_summary(
         &self,
         session_id: &SessionId,
         thread_id: &ThreadId,
@@ -470,6 +481,7 @@ impl GitTurnChangesRuntime {
         let thread = self
             .threads
             .read_thread(thread_id)
+            .await
             .map_err(|error| error.to_string())?;
         if &thread.session_id != session_id {
             return Err(CheckpointSummaryError::Operation(
@@ -480,7 +492,7 @@ impl GitTurnChangesRuntime {
             .binding(thread_id)
             .ok_or_else(|| "Thread directory is unavailable".to_owned())?;
         let records = if binding.kind() == ManagedDirKind::Git {
-            self.list(session_id, thread_id)?
+            self.list(session_id, thread_id).await?
         } else {
             Vec::new()
         };
@@ -489,79 +501,83 @@ impl GitTurnChangesRuntime {
             .filter(|record| record.capture_state != CaptureState::Discarded)
             .flat_map(|record| record.warnings.clone())
             .collect();
-        let comparisons = self.dirs.runtime.block_on(async {
-            let git = ash_git::GitClient::system();
-            let mut comparisons = Vec::new();
-            if binding.kind() != ManagedDirKind::Git {
-                return Ok(comparisons);
-            }
-            for repository in binding.repositories() {
-                let latest = thread.turns.iter().rev().find_map(|turn| {
-                    records.iter().find(|record| {
-                        record.turn_id == turn.turn_id
-                            && record.repository_id == repository.repository_id()
-                            && record.worktree_root == repository.worktree_root()
-                    })
-                });
-                let restored = match thread.restored_workspace() {
-                    Some(ash_protocol::WorkspaceCheckpoint::Git { repositories, .. }) => Some(
-                        repositories
-                            .iter()
-                            .find(|point| point.repository_id == repository.repository_id())
-                            .ok_or("Checkpoint repository coverage changed")?,
-                    ),
-                    Some(ash_protocol::WorkspaceCheckpoint::Unavailable { .. }) => {
-                        return Err("Thread checkpoint is unavailable".to_string());
-                    }
-                    Some(ash_protocol::WorkspaceCheckpoint::Directory { .. }) => {
-                        return Err("Thread checkpoint kind changed".to_string());
-                    }
-                    Some(ash_protocol::WorkspaceCheckpoint::NoFiles) | None => None,
-                };
-                let after = if matches!(
-                    thread.restored_workspace(),
-                    Some(ash_protocol::WorkspaceCheckpoint::NoFiles)
-                ) || latest
-                    .is_some_and(|record| record.capture_state == CaptureState::Discarded)
-                {
-                    repository.baseline_tree()
-                } else if let Some(point) = restored {
-                    &point.tree_id
-                } else if let Some(record) = latest {
-                    if record.capture_state == CaptureState::Incomplete
-                        && record.terminal_state.is_none()
+        let comparisons = self
+            .dirs
+            .runtime
+            .wrap(async {
+                let git = ash_git::GitClient::system();
+                let mut comparisons = Vec::new();
+                if binding.kind() != ManagedDirKind::Git {
+                    return Ok(comparisons);
+                }
+                for repository in binding.repositories() {
+                    let latest = thread.turns.iter().rev().find_map(|turn| {
+                        records.iter().find(|record| {
+                            record.turn_id == turn.turn_id
+                                && record.repository_id == repository.repository_id()
+                                && record.worktree_root == repository.worktree_root()
+                        })
+                    });
+                    let restored = match thread.restored_workspace() {
+                        Some(ash_protocol::WorkspaceCheckpoint::Git { repositories, .. }) => Some(
+                            repositories
+                                .iter()
+                                .find(|point| point.repository_id == repository.repository_id())
+                                .ok_or("Checkpoint repository coverage changed")?,
+                        ),
+                        Some(ash_protocol::WorkspaceCheckpoint::Unavailable { .. }) => {
+                            return Err("Thread checkpoint is unavailable".to_string());
+                        }
+                        Some(ash_protocol::WorkspaceCheckpoint::Directory { .. }) => {
+                            return Err("Thread checkpoint kind changed".to_string());
+                        }
+                        Some(ash_protocol::WorkspaceCheckpoint::NoFiles) | None => None,
+                    };
+                    let after = if matches!(
+                        thread.restored_workspace(),
+                        Some(ash_protocol::WorkspaceCheckpoint::NoFiles)
+                    ) || latest
+                        .is_some_and(|record| record.capture_state == CaptureState::Discarded)
                     {
-                        return Err("Turn checkpoint capture is incomplete".to_string());
-                    }
-                    record
-                        .after_tree
-                        .as_deref()
-                        .ok_or("Turn checkpoint capture is pending")?
-                } else {
-                    repository.baseline_tree()
-                };
-                let git_directory = if let Some(record) = latest {
-                    record.git_common_dir.clone()
-                } else if let Some(point) = restored {
-                    std::path::PathBuf::from(&point.git_directory)
-                } else {
-                    git.open_repository(repository.source_repository_root())
-                        .await
-                        .map_err(|error| error.to_string())?
-                        .common_dir()
-                        .to_path_buf()
-                };
-                comparisons.push(git_turn_changes::CheckpointComparison {
-                    repository_id: repository.repository_id().to_string(),
-                    git_directory,
-                    before: ash_git::GitTreeId::new(repository.baseline_tree().to_string())
-                        .map_err(|error| error.to_string())?,
-                    after: ash_git::GitTreeId::new(after.to_string())
-                        .map_err(|error| error.to_string())?,
-                });
-            }
-            Ok(comparisons)
-        })?;
+                        repository.baseline_tree()
+                    } else if let Some(point) = restored {
+                        &point.tree_id
+                    } else if let Some(record) = latest {
+                        if record.capture_state == CaptureState::Incomplete
+                            && record.terminal_state.is_none()
+                        {
+                            return Err("Turn checkpoint capture is incomplete".to_string());
+                        }
+                        record
+                            .after_tree
+                            .as_deref()
+                            .ok_or("Turn checkpoint capture is pending")?
+                    } else {
+                        repository.baseline_tree()
+                    };
+                    let git_directory = if let Some(record) = latest {
+                        record.git_common_dir.clone()
+                    } else if let Some(point) = restored {
+                        std::path::PathBuf::from(&point.git_directory)
+                    } else {
+                        git.open_repository(repository.source_repository_root())
+                            .await
+                            .map_err(|error| error.to_string())?
+                            .common_dir()
+                            .to_path_buf()
+                    };
+                    comparisons.push(git_turn_changes::CheckpointComparison {
+                        repository_id: repository.repository_id().to_string(),
+                        git_directory,
+                        before: ash_git::GitTreeId::new(repository.baseline_tree().to_string())
+                            .map_err(|error| error.to_string())?,
+                        after: ash_git::GitTreeId::new(after.to_string())
+                            .map_err(|error| error.to_string())?,
+                    });
+                }
+                Ok(comparisons)
+            })
+            .await?;
         let inputs = Arc::new(CheckpointComparisonSet::new(thread.sequence, comparisons));
         if expected_revision.is_some_and(|expected| expected != inputs.revision()) {
             return Err(CheckpointSummaryError::RevisionChanged);
@@ -575,17 +591,19 @@ impl GitTurnChangesRuntime {
         let result = self
             .dirs
             .runtime
-            .block_on(async {
+            .wrap(async {
                 computation
                     .get_or_try_init(|| async { inputs.summarize().await.map(Arc::new) })
                     .await
                     .cloned()
             })
+            .await
             .map_err(|error| error.to_string())?;
         if self.history_restoration_pending(thread_id)?
             || self
                 .threads
                 .read_thread(thread_id)
+                .await
                 .map_err(|error| error.to_string())?
                 .sequence
                 != thread.sequence
@@ -597,7 +615,7 @@ impl GitTurnChangesRuntime {
         Ok((result, warnings))
     }
 
-    pub(super) fn retry_message(
+    pub(super) async fn retry_message(
         self: &Arc<Self>,
         mut record: TurnChangeSet,
         expected_revision: u64,
@@ -607,7 +625,10 @@ impl GitTurnChangesRuntime {
         require_revision(&record, expected_revision)?;
         record.queue_message().map_err(|error| error.to_string())?;
         let response = mutation_result(&[record.clone()]);
-        if let Some(replayed) = self.apply_command(command_id, fingerprint, &record, &response)? {
+        if let Some(replayed) = self
+            .apply_command(command_id, fingerprint, &record, &response)
+            .await?
+        {
             return Ok(replayed);
         }
         self.publish(&[record.clone()]);
@@ -623,7 +644,7 @@ impl GitTurnChangesRuntime {
         Ok(response)
     }
 
-    pub(super) fn update_draft(
+    pub(super) async fn update_draft(
         &self,
         mut record: TurnChangeSet,
         expected_revision: u64,
@@ -636,14 +657,17 @@ impl GitTurnChangesRuntime {
             .update_draft(message)
             .map_err(|error| error.to_string())?;
         let response = mutation_result(&[record.clone()]);
-        if let Some(replayed) = self.apply_command(command_id, fingerprint, &record, &response)? {
+        if let Some(replayed) = self
+            .apply_command(command_id, fingerprint, &record, &response)
+            .await?
+        {
             return Ok(replayed);
         }
         self.publish(&[record]);
         Ok(response)
     }
 
-    fn apply_command(
+    async fn apply_command(
         &self,
         command_id: &CommandId,
         fingerprint: &str,
@@ -660,6 +684,7 @@ impl GitTurnChangesRuntime {
                 &[record.clone()],
                 &response_json,
             )
+            .await
             .map_err(|error| error.to_string())?
         {
             TurnChangeCommandOutcome::Applied => Ok(None),
@@ -673,13 +698,20 @@ impl GitTurnChangesRuntime {
         publish_records(&self.updates, records);
     }
 
-    pub(super) fn commit_message_configured(&self, thread_id: &ThreadId, turn_id: &TurnId) -> bool {
-        self.config.read_snapshot().is_ok_and(|snapshot| {
+    pub(super) async fn commit_message_configured(
+        &self,
+        thread_id: &ThreadId,
+        turn_id: &TurnId,
+    ) -> bool {
+        let Ok(snapshot) = self.config.read_snapshot() else {
+            return false;
+        };
+        {
             if !snapshot.values.commit_message_enabled {
                 return false;
             }
             let Ok(model) =
-                selected_message_model(&self.threads, &snapshot.values, thread_id, turn_id)
+                selected_message_model(&self.threads, &snapshot.values, thread_id, turn_id).await
             else {
                 return false;
             };
@@ -688,7 +720,7 @@ impl GitTurnChangesRuntime {
                 .commit_messages
                 .authorized_model(&self.dirs.id, Some(&model), &snapshot.values.providers)
                 .is_some()
-        })
+        }
     }
 }
 
@@ -842,9 +874,7 @@ impl GitTurnChangesRuntime {
             .map_err(|_| "Thread binding lock poisoned")?
             .keys()
         {
-            let commits = self
-                .store
-                .list_commits(thread_id)
+            let commits = ash_async_utils::block_on(self.store.list_commits(thread_id))
                 .map_err(|error| error.to_string())?;
             let owned = commits
                 .into_iter()

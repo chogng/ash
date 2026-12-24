@@ -2,7 +2,7 @@ use crate::ConfigChange;
 use crate::ConfigError;
 use crate::ResolvedConfigSnapshot;
 use crate::store::ChangeSubscribers;
-use rusqlite::Connection;
+use sqlx::SqliteConnection;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
@@ -59,21 +59,22 @@ fn stamp(path: &Path) -> Option<Option<FileStamp>> {
     Some(file)
 }
 
-fn observe(connection: &Connection, config_path: &Path, hooks_path: &Path) -> Option<Observation> {
+async fn observe(
+    connection: &mut SqliteConnection,
+    config_path: &Path,
+    hooks_path: &Path,
+) -> Option<Observation> {
     let file = stamp(config_path)?;
     let hooks = stamp(hooks_path)?;
     // The database is shared with other domains. Check this row rather than the global data
     // version so that commits to Thread history or Queue do not trigger a TOML read.
-    let (generation, pending) = connection
-        .prepare_cached(
-            "SELECT generation, EXISTS(SELECT 1 FROM config_pending_command)
+    let (generation, pending) = sqlx::query_as::<_, (i64, bool)>(
+        "SELECT generation, EXISTS(SELECT 1 FROM config_pending_command)
                          FROM config_metadata WHERE authority_id = 1",
-        )
-        .ok()?
-        .query_row([], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?))
-        })
-        .ok()?;
+    )
+    .fetch_one(connection)
+    .await
+    .ok()?;
     Some(Observation {
         generation: u64::try_from(generation).ok()?,
         pending,
@@ -84,7 +85,7 @@ fn observe(connection: &Connection, config_path: &Path, hooks_path: &Path) -> Op
 use tokio::sync::watch;
 
 pub(crate) fn start(
-    connection: Connection,
+    connection: ash_sqlite::Database,
     config_path: PathBuf,
     shutdown: Receiver<()>,
     subscribers: Arc<ChangeSubscribers>,
@@ -93,46 +94,51 @@ pub(crate) fn start(
     std::thread::Builder::new()
         .name("ash-config-sqlite".into())
         .spawn(move || {
-            let hooks_path = crate::hooks::document_path(&config_path);
-            let mut previous = None;
-            let mut retry_at = None;
-            // API commits publish synchronously. Only external edits and other
-            // processes require sampling, so back off after a stable period.
-            let mut unchanged_since = Instant::now();
-            loop {
-                let interval = if unchanged_since.elapsed() >= Duration::from_secs(5) {
-                    Duration::from_millis(500)
-                } else {
-                    Duration::from_millis(100)
-                };
-                match shutdown.recv_timeout(interval) {
-                    Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
-                    Err(RecvTimeoutError::Timeout) => {}
-                }
-                let mut observed = observe(&connection, &config_path, &hooks_path);
-                if observed.is_some()
-                    && observed == previous
-                    && retry_at.is_none_or(|deadline| Instant::now() < deadline)
-                {
-                    continue;
-                }
-                unchanged_since = Instant::now();
-                match crate::store::reconcile_external_snapshot(&connection, &config_path) {
-                    Ok(snapshot) => {
-                        if let Some(observed) = &mut observed {
-                            observed.generation = snapshot.generation.get();
+            ash_async_utils::block_on(async {
+                let mut connection = connection.lock().await;
+                let hooks_path = crate::hooks::document_path(&config_path);
+                let mut previous = None;
+                let mut retry_at = None;
+                // API commits publish synchronously. Only external edits and other
+                // processes require sampling, so back off after a stable period.
+                let mut unchanged_since = Instant::now();
+                loop {
+                    let interval = if unchanged_since.elapsed() >= Duration::from_secs(5) {
+                        Duration::from_millis(500)
+                    } else {
+                        Duration::from_millis(100)
+                    };
+                    match shutdown.recv_timeout(interval) {
+                        Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
+                        Err(RecvTimeoutError::Timeout) => {}
+                    }
+                    let mut observed = observe(&mut connection, &config_path, &hooks_path).await;
+                    if observed.is_some()
+                        && observed == previous
+                        && retry_at.is_none_or(|deadline| Instant::now() < deadline)
+                    {
+                        continue;
+                    }
+                    unchanged_since = Instant::now();
+                    match crate::store::reconcile_external_snapshot(&mut connection, &config_path)
+                        .await
+                    {
+                        Ok(snapshot) => {
+                            if let Some(observed) = &mut observed {
+                                observed.generation = snapshot.generation.get();
+                            }
+                            retry_at = None;
+                            publish(&subscribers, &committed, snapshot);
                         }
-                        retry_at = None;
-                        publish(&subscribers, &committed, snapshot);
+                        Err(_) => {
+                            // A subsequent edit should be observed promptly. Slow down retries
+                            // against the same invalid document or temporarily unavailable store.
+                            retry_at = Some(Instant::now() + Duration::from_secs(1));
+                        }
                     }
-                    Err(_) => {
-                        // A subsequent edit should be observed promptly. Slow down retries
-                        // against the same invalid document or temporarily unavailable store.
-                        retry_at = Some(Instant::now() + Duration::from_secs(1));
-                    }
+                    previous = observed;
                 }
-                previous = observed;
-            }
+            })
         })
         .map_err(|error| ConfigError(error.to_string()))
 }

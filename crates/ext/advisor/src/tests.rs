@@ -124,7 +124,7 @@ struct Fixture {
     executor: TurnExecutor,
 }
 impl Fixture {
-    fn new(responses: impl IntoIterator<Item = Result<ModelResponse, CoreError>>) -> Self {
+    async fn new(responses: impl IntoIterator<Item = Result<ModelResponse, CoreError>>) -> Self {
         let threads = Arc::new(ThreadController::with_store(Arc::new(
             InMemoryThreadStore::default(),
         )));
@@ -139,6 +139,7 @@ impl Fixture {
                 thread_id: id.clone(),
                 title: "advisor test".into(),
             })
+            .await
             .unwrap();
         let model = Arc::new(Model {
             budget: Mutex::new(ash_core::ContextBudget::provider_managed()),
@@ -159,7 +160,7 @@ impl Fixture {
             executor,
         }
     }
-    fn start(&self, kind: TurnKind, advisor: Option<AdvisorConfig>) -> protocol::TurnId {
+    async fn start(&self, kind: TurnKind, advisor: Option<AdvisorConfig>) -> protocol::TurnId {
         self.threads
             .start_turn(
                 &self.id,
@@ -188,16 +189,18 @@ impl Fixture {
                     }],
                 },
             )
+            .await
             .unwrap()
             .turn_id
     }
-    fn run(&self, turn: &protocol::TurnId) {
-        self.executor.start(&self.id, turn).unwrap();
+    async fn run(&self, turn: &protocol::TurnId) {
+        self.executor.start(&self.id, turn).await.unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         loop {
             let status = self
                 .threads
                 .read_thread(&self.id)
+                .await
                 .unwrap()
                 .turns
                 .last()
@@ -216,9 +219,10 @@ impl Fixture {
             std::thread::yield_now();
         }
     }
-    fn results(&self) -> Vec<(bool, serde_json::Value)> {
+    async fn results(&self) -> Vec<(bool, serde_json::Value)> {
         self.threads
             .read_thread(&self.id)
+            .await
             .unwrap()
             .items
             .into_iter()
@@ -231,12 +235,12 @@ impl Fixture {
             .collect()
     }
 }
-#[test]
-fn manual_consultation_uses_frozen_evidence_without_worker_or_tools() {
-    let f = Fixture::new([Ok(text("Check the cancellation path", 400))]);
+#[tokio::test]
+async fn manual_consultation_uses_frozen_evidence_without_worker_or_tools() {
+    let f = Fixture::new([Ok(text("Check the cancellation path", 400))]).await;
     let mut config = AdvisorConfig::new(model("reviewer"));
     config.reasoning_effort = Some(protocol::ReasoningEffort::High);
-    let turn = f.start(TurnKind::Advisor, Some(config.clone()));
+    let turn = f.start(TurnKind::Advisor, Some(config.clone())).await;
     f.threads
         .configure_advisor(
             &f.id,
@@ -244,8 +248,9 @@ fn manual_consultation_uses_frozen_evidence_without_worker_or_tools() {
             SequenceExpectation::Any,
             AdvisorSelection::Off,
         )
+        .await
         .unwrap();
-    f.run(&turn);
+    f.run(&turn).await;
     let requests = f.model.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
     assert_eq!(Some(requests[0].0.clone()), config.model);
@@ -270,25 +275,29 @@ fn manual_consultation_uses_frozen_evidence_without_worker_or_tools() {
     assert!(evidence.contains("Check the actual task evidence"));
     assert!(evidence.contains("Preserve user changes"));
     assert!(!evidence.contains("advisor-turn"));
-    let snapshot = f.threads.read_thread(&f.id).unwrap();
+    let snapshot = f.threads.read_thread(&f.id).await.unwrap();
     assert_eq!(snapshot.turns[0].status, TurnStatus::Completed);
     assert_eq!(snapshot.turns[0].advisor, Some(config));
     assert!(snapshot.turns[0].context_usage.is_none());
     assert_eq!(snapshot.usage.input_tokens.reported, 400);
-    assert_eq!(f.results()[0].1["advice"], "Check the cancellation path");
+    assert_eq!(
+        f.results().await[0].1["advice"],
+        "Check the cancellation path"
+    );
 }
-#[test]
-fn automatic_advice_returns_to_worker_and_enforces_call_limit() {
+#[tokio::test]
+async fn automatic_advice_returns_to_worker_and_enforces_call_limit() {
     let f = Fixture::new([
         Ok(consult("one")),
         Ok(text("Use one writer", 900)),
         Ok(consult("two")),
         Ok(text("Implemented", 30)),
-    ]);
+    ])
+    .await;
     let mut config = AdvisorConfig::new(model("reviewer"));
     config.max_calls = 1;
-    let turn = f.start(TurnKind::Coding, Some(config));
-    f.run(&turn);
+    let turn = f.start(TurnKind::Coding, Some(config)).await;
+    f.run(&turn).await;
     let requests = f.model.requests.lock().unwrap();
     assert_eq!(requests.len(), 4);
     assert_eq!(requests[1].0, model("reviewer"));
@@ -315,9 +324,9 @@ fn automatic_advice_returns_to_worker_and_enforces_call_limit() {
             .unwrap()
             .contains("Use one writer")
     );
-    assert_eq!(f.results()[1].1["status"], "limitReached");
-    assert!(f.results()[1].0);
-    let snapshot = f.threads.read_thread(&f.id).unwrap();
+    assert_eq!(f.results().await[1].1["status"], "limitReached");
+    assert!(f.results().await[1].0);
+    let snapshot = f.threads.read_thread(&f.id).await.unwrap();
     assert_eq!(
         snapshot.turns[0]
             .context_usage
@@ -328,11 +337,11 @@ fn automatic_advice_returns_to_worker_and_enforces_call_limit() {
     );
     assert_eq!(snapshot.usage.input_tokens.reported, 930);
 }
-#[test]
-fn disabled_advisor_is_absent_from_worker_catalog() {
-    let f = Fixture::new([Ok(text("done", 10))]);
-    let turn = f.start(TurnKind::Coding, None);
-    f.run(&turn);
+#[tokio::test]
+async fn disabled_advisor_is_absent_from_worker_catalog() {
+    let f = Fixture::new([Ok(text("done", 10))]).await;
+    let turn = f.start(TurnKind::Coding, None).await;
+    f.run(&turn).await;
     assert!(
         f.model.requests.lock().unwrap()[0]
             .1
@@ -341,42 +350,46 @@ fn disabled_advisor_is_absent_from_worker_catalog() {
             .all(|tool| tool.name.as_str() != TOOL_NAME)
     );
 }
-#[test]
-fn provider_failure_is_visible_and_does_not_switch_models() {
-    let f = Fixture::new([Err(CoreError::ModelAuthFailed)]);
-    let turn = f.start(
-        TurnKind::Advisor,
-        Some(AdvisorConfig::new(model("reviewer"))),
-    );
-    f.run(&turn);
+#[tokio::test]
+async fn provider_failure_is_visible_and_does_not_switch_models() {
+    let f = Fixture::new([Err(CoreError::ModelAuthFailed)]).await;
+    let turn = f
+        .start(
+            TurnKind::Advisor,
+            Some(AdvisorConfig::new(model("reviewer"))),
+        )
+        .await;
+    f.run(&turn).await;
     assert_eq!(f.model.requests.lock().unwrap().len(), 1);
-    assert!(f.results()[0].0);
+    assert!(f.results().await[0].0);
     assert!(
-        f.results()[0].1["message"]
+        f.results().await[0].1["message"]
             .as_str()
             .unwrap()
             .contains("authentication")
     );
 }
 
-#[test]
-fn context_overflow_returns_an_error_without_invoking_or_rewriting_history() {
-    let f = Fixture::new([]);
+#[tokio::test]
+async fn context_overflow_returns_an_error_without_invoking_or_rewriting_history() {
+    let f = Fixture::new([]).await;
     *f.model.budget.lock().unwrap() = ash_core::ContextBudget::core_managed(
         ash_core::ContextTokenCount::new(64),
         ash_core::ContextTokenCount::new(16),
         ash_core::ContextTokenCount::new(8),
         ash_core::ContextCompactionLimit::ContextWindow,
     );
-    let turn = f.start(
-        TurnKind::Advisor,
-        Some(AdvisorConfig::new(model("reviewer"))),
-    );
-    f.run(&turn);
+    let turn = f
+        .start(
+            TurnKind::Advisor,
+            Some(AdvisorConfig::new(model("reviewer"))),
+        )
+        .await;
+    f.run(&turn).await;
     assert!(f.model.requests.lock().unwrap().is_empty());
-    assert!(f.results()[0].0);
+    assert!(f.results().await[0].0);
     assert!(
-        f.results()[0].1["message"]
+        f.results().await[0].1["message"]
             .as_str()
             .unwrap()
             .contains("context")
@@ -384,22 +397,25 @@ fn context_overflow_returns_an_error_without_invoking_or_rewriting_history() {
     assert!(
         f.threads
             .read_thread(&f.id)
+            .await
             .unwrap()
             .context_checkpoints
             .is_empty()
     );
 }
 
-#[test]
-fn interrupt_cancels_the_running_advisor_request() {
+#[tokio::test]
+async fn interrupt_cancels_the_running_advisor_request() {
     use std::sync::atomic::Ordering;
-    let f = Fixture::new([]);
+    let f = Fixture::new([]).await;
     f.model.block.store(true, Ordering::SeqCst);
-    let turn = f.start(
-        TurnKind::Advisor,
-        Some(AdvisorConfig::new(model("reviewer"))),
-    );
-    f.executor.start(&f.id, &turn).unwrap();
+    let turn = f
+        .start(
+            TurnKind::Advisor,
+            Some(AdvisorConfig::new(model("reviewer"))),
+        )
+        .await;
+    f.executor.start(&f.id, &turn).await.unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
     while f.model.requests.lock().unwrap().is_empty() {
         assert!(std::time::Instant::now() < deadline);
@@ -414,6 +430,7 @@ fn interrupt_cancels_the_running_advisor_request() {
                 turn_id: turn,
             },
         )
+        .await
         .unwrap();
     while !f.model.cancelled.load(Ordering::SeqCst) {
         assert!(std::time::Instant::now() < deadline);

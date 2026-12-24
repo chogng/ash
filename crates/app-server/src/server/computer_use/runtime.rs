@@ -9,7 +9,6 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc;
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -127,7 +126,7 @@ impl Provider {
         self.revoked.store(true, Ordering::Release);
     }
 
-    fn request(
+    async fn request(
         &self,
         request: Request,
         allowed: impl Fn() -> bool + Sync,
@@ -155,25 +154,7 @@ impl Provider {
                 deadline_unix_millis: deadline,
             })
             .map_err(provider_error)?;
-        let result = std::thread::scope(|scope| {
-            let (done, completion) = mpsc::channel();
-            let handle_ref = &handle;
-            let active = &active;
-            scope.spawn(move || {
-                while completion.recv_timeout(Duration::from_millis(20))
-                    == Err(mpsc::RecvTimeoutError::Timeout)
-                {
-                    if !active() {
-                        let _ = handle_ref.cancel(external_ext_protocol::CancelReason::Caller);
-                        break;
-                    }
-                }
-            });
-            let outcome = handle.wait();
-            let _ = done.send(());
-            outcome
-        })
-        .map_err(provider_error)?;
+        let result = handle.wait_while(active).await.map_err(provider_error)?;
         if !active() {
             return Err(CoreError::Cancelled(
                 "Computer Use window grant ended".into(),
@@ -216,7 +197,7 @@ impl ComputerUseTools {
         }
     }
 
-    fn execute_scoped(
+    async fn execute_scoped(
         &self,
         call: &ToolCall,
         key: TurnKey,
@@ -246,16 +227,17 @@ impl ComputerUseTools {
         }
         if let Command::Select { query } = command {
             self.release(&key);
-            let provider = Arc::new(self.source.start()?);
-            let Response::Windows { windows } =
-                provider.request(Request::ListWindows { query }, allowed)?
+            let provider = Arc::new(core_api::run_sync_callback(|| self.source.start())?);
+            let Response::Windows { windows } = provider
+                .request(Request::ListWindows { query }, allowed)
+                .await?
             else {
                 return Err(invalid_response());
             };
-            let window = select_window(windows, interactions)?;
+            let window = select_window(windows, interactions).await?;
             let app = window.app.clone();
             let title = window.title.clone();
-            let Response::Bound = provider.request(Request::Bind { window }, allowed)? else {
+            let Response::Bound = provider.request(Request::Bind { window }, allowed).await? else {
                 return Err(invalid_response());
             };
             let mut sessions = self.sessions.lock().map_err(|_| invalid_response())?;
@@ -295,13 +277,15 @@ impl ComputerUseTools {
                     elements,
                     truncated,
                     screenshot_png,
-                } = provider.request(
-                    Request::Observe {
-                        observation: requested_observation,
-                        screenshot,
-                    },
-                    allowed,
-                )?
+                } = provider
+                    .request(
+                        Request::Observe {
+                            observation: requested_observation,
+                            screenshot,
+                        },
+                        allowed,
+                    )
+                    .await?
                 else {
                     return Err(invalid_response());
                 };
@@ -322,14 +306,16 @@ impl ComputerUseTools {
                 element,
                 action,
             } => {
-                let Response::Applied = provider.request(
-                    Request::Act {
-                        observation,
-                        element,
-                        action,
-                    },
-                    allowed,
-                )?
+                let Response::Applied = provider
+                    .request(
+                        Request::Act {
+                            observation,
+                            element,
+                            action,
+                        },
+                        allowed,
+                    )
+                    .await?
                 else {
                     return Err(invalid_response());
                 };
@@ -342,7 +328,7 @@ impl ComputerUseTools {
     }
 }
 
-fn select_window(
+async fn select_window(
     windows: Vec<Window>,
     interactions: &dyn ToolInteractionService,
 ) -> Result<Window, CoreError> {
@@ -359,18 +345,21 @@ fn select_window(
             description: window.app.clone(),
         })
         .collect();
-    let response = interactions.request_user_input(RequestUserInput {
-        questions: vec![UserInputQuestion {
-            id: WINDOW_QUESTION.into(),
-            header: "Computer Use".into(),
-            question: "Select a window to let the agent read and operate it for this turn.".into(),
-            options: options.clone(),
-            required: true,
-            allow_free_form: false,
-            validation: None,
-        }],
-        plan_review: None,
-    })?;
+    let response = interactions
+        .request_user_input_async(RequestUserInput {
+            questions: vec![UserInputQuestion {
+                id: WINDOW_QUESTION.into(),
+                header: "Computer Use".into(),
+                question: "Select a window to let the agent read and operate it for this turn."
+                    .into(),
+                options: options.clone(),
+                required: true,
+                allow_free_form: false,
+                validation: None,
+            }],
+            plan_review: None,
+        })
+        .await?;
     let ToolUserInputOutcome::Answered(answers) = response else {
         return Err(CoreError::Cancelled("Window selection cancelled".into()));
     };
@@ -521,29 +510,53 @@ impl ToolService for ComputerUseTools {
     fn execute_streaming_with_facts_and_interactions(
         &self,
         call: &ToolCall,
-        _: &ToolAuthorization,
+        authorization: &ToolAuthorization,
         cancellation: &CancellationToken,
         facts: &ToolExecutionFacts,
         interactions: Arc<dyn ToolInteractionService>,
-        _: &mut dyn ToolOutputSink,
+        sink: &mut dyn ToolOutputSink,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        let identity = facts
-            .execution_identity()
-            .ok_or_else(|| CoreError::Policy("Computer Use requires a live Desktop turn".into()))?;
-        let binding = self
-            .clients
-            .binding(identity.thread_id(), identity.turn_id())
-            .ok()
-            .flatten()
-            .ok_or_else(|| {
-                CoreError::Policy("Computer Use requires the originating Desktop connection".into())
-            })?;
-        self.execute_scoped(
+        ash_async_utils::block_on(self.execute_async(
             call,
-            (identity.thread_id().clone(), identity.turn_id().clone()),
-            binding.connection_id,
+            authorization,
             cancellation,
-            interactions.as_ref(),
-        )
+            facts,
+            interactions,
+            sink,
+        ))
+    }
+
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        facts: &'a ToolExecutionFacts,
+        interactions: Arc<dyn ToolInteractionService>,
+        _: &'a mut dyn ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            let identity = facts.execution_identity().ok_or_else(|| {
+                CoreError::Policy("Computer Use requires a live Desktop turn".into())
+            })?;
+            let binding = self
+                .clients
+                .binding(identity.thread_id(), identity.turn_id())
+                .ok()
+                .flatten()
+                .ok_or_else(|| {
+                    CoreError::Policy(
+                        "Computer Use requires the originating Desktop connection".into(),
+                    )
+                })?;
+            self.execute_scoped(
+                call,
+                (identity.thread_id().clone(), identity.turn_id().clone()),
+                binding.connection_id,
+                cancellation,
+                interactions.as_ref(),
+            )
+            .await
+        })
     }
 }

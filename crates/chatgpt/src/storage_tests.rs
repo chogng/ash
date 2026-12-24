@@ -26,7 +26,9 @@ fn external_in_place_writes_never_publish_an_incomplete_auth_snapshot() {
             writer.write_all(&tail).unwrap();
             writer.flush().unwrap();
         });
-        let bytes = read_auth_file(&file).unwrap().unwrap();
+        let bytes = ash_async_utils::block_on(read_auth_file(&file))
+            .unwrap()
+            .unwrap();
         assert_eq!(&*bytes, &*document);
         write.join().unwrap();
     }

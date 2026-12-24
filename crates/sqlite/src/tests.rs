@@ -1,8 +1,8 @@
+use crate::Database;
 use crate::Migration;
 use crate::Migrator;
 use crate::SqliteDurability;
-use crate::open_sqlite_database;
-use std::sync::Barrier;
+use tokio::sync::Barrier;
 
 const MIGRATIONS: &[Migration] = &[
     Migration::sql(
@@ -12,46 +12,57 @@ const MIGRATIONS: &[Migration] = &[
     Migration::sql(2, "UPDATE probe SET value = value + 1;"),
 ];
 
-#[test]
-fn concurrent_open_applies_each_component_migration_once() {
+#[tokio::test]
+async fn concurrent_open_applies_each_component_migration_once() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nested/database.sqlite3");
-    let barrier = Barrier::new(4);
-    std::thread::scope(|scope| {
-        for _ in 0..4 {
-            let barrier = &barrier;
-            let path = &path;
-            scope.spawn(move || {
-                barrier.wait();
-                let mut connection = open_sqlite_database(path, SqliteDurability::Durable).unwrap();
-                Migrator::new("probe", MIGRATIONS)
-                    .run(&mut connection)
-                    .unwrap();
-            });
-        }
-    });
-    let mut connection = open_sqlite_database(&path, SqliteDurability::Durable).unwrap();
+    let barrier = std::sync::Arc::new(Barrier::new(4));
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..4 {
+        let barrier = barrier.clone();
+        let path = path.clone();
+        tasks.spawn(async move {
+            barrier.wait().await;
+            let db = Database::open(&path, SqliteDurability::Durable)
+                .await
+                .unwrap();
+            db.migrate(&Migrator::new("probe", MIGRATIONS))
+                .await
+                .unwrap();
+        });
+    }
+    while let Some(task) = tasks.join_next().await {
+        task.unwrap();
+    }
+    let database = Database::open(&path, SqliteDurability::Durable)
+        .await
+        .unwrap();
+    let mut connection = database.lock().await;
     assert_eq!(
-        connection
-            .query_row("SELECT value FROM probe", [], |row| row.get::<_, i32>(0))
+        sqlx::query_scalar::<_, i32>("SELECT value FROM probe")
+            .fetch_one(&mut *connection)
+            .await
             .unwrap(),
         2
     );
     assert_eq!(
-        connection
-            .query_row("PRAGMA foreign_keys", [], |row| row.get::<_, i32>(0))
+        sqlx::query_scalar::<_, i32>("PRAGMA foreign_keys")
+            .fetch_one(&mut *connection)
+            .await
             .unwrap(),
         1
     );
     assert_eq!(
-        connection
-            .query_row("PRAGMA synchronous", [], |row| row.get::<_, i32>(0))
+        sqlx::query_scalar::<_, i32>("PRAGMA synchronous")
+            .fetch_one(&mut *connection)
+            .await
             .unwrap(),
         2
     );
     assert_eq!(
-        connection
-            .query_row("PRAGMA journal_mode", [], |row| row.get::<_, String>(0))
+        sqlx::query_scalar::<_, String>("PRAGMA journal_mode")
+            .fetch_one(&mut *connection)
+            .await
             .unwrap(),
         "wal"
     );
@@ -59,11 +70,13 @@ fn concurrent_open_applies_each_component_migration_once() {
         "other",
         &[Migration::sql(1, "CREATE TABLE other (id INTEGER);")],
     )
-    .run(&mut connection)
+    .run_async(&mut connection)
+    .await
     .unwrap();
     assert_eq!(
         Migrator::new("probe", MIGRATIONS)
-            .version(&connection)
+            .version_async(&mut connection)
+            .await
             .unwrap(),
         Some(2)
     );
@@ -77,13 +90,16 @@ fn concurrent_open_applies_each_component_migration_once() {
     }
 }
 
-#[test]
-fn failed_migration_rolls_back_schema_data_and_version_together() {
+#[tokio::test]
+async fn failed_migration_rolls_back_schema_data_and_version_together() {
     let dir = tempfile::tempdir().unwrap();
-    let mut connection =
-        open_sqlite_database(&dir.path().join("probe.sqlite3"), SqliteDurability::Durable).unwrap();
+    let database = Database::open(&dir.path().join("probe.sqlite3"), SqliteDurability::Durable)
+        .await
+        .unwrap();
+    let mut connection = database.lock().await;
     Migrator::new("probe", &MIGRATIONS[..1])
-        .run(&mut connection)
+        .run_async(&mut connection)
+        .await
         .unwrap();
     let failed = [
         Migration::sql(1, ""),
@@ -94,28 +110,86 @@ fn failed_migration_rolls_back_schema_data_and_version_together() {
     ];
     assert!(
         Migrator::new("probe", &failed)
-            .run(&mut connection)
+            .run_async(&mut connection)
+            .await
             .is_err()
     );
     assert_eq!(
-        connection
-            .query_row("SELECT value FROM probe", [], |row| row.get::<_, i32>(0))
+        sqlx::query_scalar::<_, i32>("SELECT value FROM probe")
+            .fetch_one(&mut *connection)
+            .await
             .unwrap(),
         1
     );
     assert_eq!(
         Migrator::new("probe", MIGRATIONS)
-            .version(&connection)
+            .version_async(&mut connection)
+            .await
             .unwrap(),
         Some(1)
     );
     Migrator::new("probe", MIGRATIONS)
-        .run(&mut connection)
+        .run_async(&mut connection)
+        .await
         .unwrap();
     assert_eq!(
-        connection
-            .query_row("SELECT value FROM probe", [], |row| row.get::<_, i32>(0))
+        sqlx::query_scalar::<_, i32>("SELECT value FROM probe")
+            .fetch_one(&mut *connection)
+            .await
             .unwrap(),
         2
+    );
+}
+
+#[tokio::test]
+async fn sqlx_adopts_the_same_ledger_and_rolls_back_partial_steps() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("database.sqlite3");
+    let database = Database::open(&path, SqliteDurability::Durable)
+        .await
+        .unwrap();
+    let mut original = database.lock().await;
+    Migrator::new("probe", &MIGRATIONS[..1])
+        .run_async(&mut original)
+        .await
+        .unwrap();
+    {
+        let db = crate::Database::open(&path, SqliteDurability::Durable)
+            .await
+            .unwrap();
+        let failing = [Migration::sql(
+            2,
+            "UPDATE probe SET value=99; INSERT INTO missing VALUES (1);",
+        )];
+        assert!(
+            db.migrate(&Migrator::new("failed", &failing))
+                .await
+                .is_err()
+        );
+        db.migrate(&Migrator::new("probe", MIGRATIONS))
+            .await
+            .unwrap();
+        let mut conn = db.lock().await;
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT value FROM probe")
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("PRAGMA foreign_keys")
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap(),
+            1
+        );
+    }
+    assert_eq!(
+        Migrator::new("probe", MIGRATIONS)
+            .version_async(&mut original)
+            .await
+            .unwrap(),
+        Some(2)
     );
 }

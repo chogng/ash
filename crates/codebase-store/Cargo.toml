@@ -11,8 +11,10 @@ name = "ash_codebase_store"
 path = "src/lib.rs"
 
 [dependencies]
+async-trait.workspace = true
 ash-language = { workspace = true }
-rusqlite = { workspace = true }
+ash-sqlite.workspace = true
+sqlx = { workspace = true, features = ["sqlite-bundled", "runtime-tokio"] }
 ash-codebase = { workspace = true }
 ash-semantic-model = { workspace = true }
 ash-state = { workspace = true }
@@ -20,6 +22,7 @@ ash-syntax = { workspace = true }
 ash-file-access = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
 tempfile = { workspace = true }
 ash-file-access = { workspace = true }
 

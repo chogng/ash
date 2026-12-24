@@ -7,7 +7,7 @@ use ash_client::OperationClient;
 use ash_client::ResolvedApiTarget;
 use serde_json::Value;
 
-pub(crate) fn count_input_tokens(
+pub(crate) async fn count_input_tokens(
     target: &ResolvedApiTarget,
     model: &str,
     request: &ModelRequest,
@@ -21,7 +21,8 @@ pub(crate) fn count_input_tokens(
         target.headers().to_vec(),
         build_request(model, request)?,
         cancellation,
-    )?;
+    )
+    .await?;
     let input_tokens = response
         .pointer("/data/total_tokens")
         .and_then(Value::as_u64)

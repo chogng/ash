@@ -131,26 +131,29 @@ pub(super) trait FileSystemRequestProcessorContext: Send + Sync {
         path: &std::path::Path,
         maximum_bytes: usize,
     ) -> Result<ash_file_system::FileContent, ash_file_system::FileSystemError>;
-    fn resolve_file_path(&self, path: &std::path::Path) -> Result<FsResolvePathResult, RpcError>;
-    fn file_system_for_target(
+    async fn resolve_file_path(
+        &self,
+        path: &std::path::Path,
+    ) -> Result<FsResolvePathResult, RpcError>;
+    async fn file_system_for_target(
         &self,
         target: FileSystemTarget<'_>,
         permission: Permission,
     ) -> Result<Arc<dyn FileSystem>, RpcError>;
-    fn copy_files(
+    async fn copy_files(
         &self,
         source: FileSystemTarget<'_>,
         source_path: &Path,
         target: FileSystemTarget<'_>,
         target_path: &Path,
     ) -> Result<(), RpcError>;
-    fn paste_system_files(
+    async fn paste_system_files(
         &self,
         target: FileSystemTarget<'_>,
         path: &Path,
         operation: SystemFileTransferOperation,
     ) -> Result<bool, RpcError>;
-    fn write_file_elevated(
+    async fn write_file_elevated(
         &self,
         target: FileSystemTarget<'_>,
         path: &Path,
@@ -184,19 +187,23 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
 }
 
 impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProcessor<'ctx, C> {
-    pub(super) fn fs_resolve_path(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn fs_resolve_path(&self, params: &Value) -> Result<Value, RpcError> {
         let params: FsResolvePathParams = decode(params)?;
-        result(&self.context.resolve_file_path(&params.path)?)
+        result(&self.context.resolve_file_path(&params.path).await?)
     }
 
-    pub(super) fn fs_read_path_case_sensitivity(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn fs_read_path_case_sensitivity(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: FsReadPathCaseSensitivityParams = decode(params)?;
         let scopes = self
             .file_system_for_request(
                 params.dir_id.as_deref(),
                 params.session_directory.as_ref(),
                 Permission::BrowseFiles,
-            )?
+            )
+            .await?
             .read_path_case_sensitivity(&params.path)
             .map_err(RpcError::from)?;
         result(&FsReadPathCaseSensitivityResult {
@@ -220,25 +227,26 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         })
     }
 
-    pub(super) fn fs_get_metadata(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn fs_get_metadata(&self, params: &Value) -> Result<Value, RpcError> {
         let params: FsGetMetadataParams = decode(params)?;
         let metadata = self
             .file_system_for_request(
                 params.dir_id.as_deref(),
                 params.session_directory.as_ref(),
                 Permission::BrowseFiles,
-            )?
+            )
+            .await?
             .get_metadata(&params.path)
             .map_err(RpcError::from)?;
         result(&metadata_result(metadata))
     }
 
-    pub(super) fn fs_read_directory(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn fs_read_directory(&self, params: &Value) -> Result<Value, RpcError> {
         let params: FsReadDirectoryParams = decode(params)?;
-        result(&self.read_directory_query(params)?)
+        result(&self.read_directory_query(params).await?)
     }
 
-    pub(super) fn read_directory_query(
+    pub(super) async fn read_directory_query(
         &self,
         params: FsReadDirectoryParams,
     ) -> Result<FsReadDirectoryResult, RpcError> {
@@ -247,7 +255,8 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                 params.dir_id.as_deref(),
                 params.session_directory.as_ref(),
                 Permission::BrowseFiles,
-            )?
+            )
+            .await?
             .read_directory(&params.path)
             .map_err(RpcError::from)?
             .into_iter()
@@ -259,7 +268,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         Ok(FsReadDirectoryResult { entries })
     }
 
-    pub(super) fn fs_read_file(&self, owner: u64, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn fs_read_file(&self, owner: u64, params: &Value) -> Result<Value, RpcError> {
         let params: FsReadFileParams = decode(params)?;
         if (params.encoding.is_none()
             && (params.auto_guess_encoding.is_some() || params.candidate_guess_encodings.is_some()))
@@ -279,7 +288,8 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                 params.dir_id.as_deref(),
                 params.session_directory.as_ref(),
                 Permission::ReadFiles,
-            )?
+            )
+            .await?
             .read_file_with_revision(&params.path, MAX_EDITOR_FILE_BYTES)
             .map_err(RpcError::from)?
         };
@@ -320,7 +330,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         })
     }
 
-    pub(super) fn fs_read_binary_file(
+    pub(super) async fn fs_read_binary_file(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -330,11 +340,13 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         if params.max_bytes == Some(0) {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
-        let files = self.file_system_for_request(
-            params.dir_id.as_deref(),
-            params.session_directory.as_ref(),
-            Permission::ReadFiles,
-        )?;
+        let files = self
+            .file_system_for_request(
+                params.dir_id.as_deref(),
+                params.session_directory.as_ref(),
+                Permission::ReadFiles,
+            )
+            .await?;
         // The bounded read checks the size of the opened file. A separate metadata
         // request would require browse permission even for a read-only grant.
         let transfer = params.transfer.unwrap_or_default();
@@ -440,7 +452,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         result(&())
     }
 
-    pub(super) fn fs_write_file(
+    pub(super) async fn fs_write_file(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -464,7 +476,8 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                 params.dir_id.as_deref(),
                 params.session_directory.as_ref(),
                 Permission::WriteFiles,
-            )?
+            )
+            .await?
             .write_file_with_condition(&params.path, &bytes, MAX_EDITOR_FILE_BYTES, &condition)
             .map_err(RpcError::from)?;
         result(&FsWriteFileResult {
@@ -473,7 +486,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         })
     }
 
-    pub(super) fn fs_write_file_elevated(
+    pub(super) async fn fs_write_file_elevated(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -505,13 +518,16 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         };
         let target =
             file_system_target(params.dir_id.as_deref(), params.session_directory.as_ref())?;
-        let metadata = self.context.write_file_elevated(
-            target,
-            &params.path,
-            &bytes,
-            params.expected_revision.as_deref(),
-            cancellation,
-        )?;
+        let metadata = self
+            .context
+            .write_file_elevated(
+                target,
+                &params.path,
+                &bytes,
+                params.expected_revision.as_deref(),
+                cancellation,
+            )
+            .await?;
         result(&FsWriteFileResult {
             metadata: metadata_result(metadata),
             revision: file_revision(&bytes),
@@ -539,7 +555,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         result(&())
     }
 
-    pub(super) fn fs_write_binary_file(
+    pub(super) async fn fs_write_binary_file(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -561,7 +577,8 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                 params.dir_id.as_deref(),
                 params.session_directory.as_ref(),
                 Permission::WriteFiles,
-            )?
+            )
+            .await?
             .write_file_with_condition(
                 &params.path,
                 &bytes,
@@ -575,7 +592,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         })
     }
 
-    pub(super) fn fs_upload_start(
+    pub(super) async fn fs_upload_start(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -585,7 +602,8 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
             request.upload.dir_id.as_deref(),
             request.upload.session_directory.as_ref(),
             Permission::WriteFiles,
-        )?;
+        )
+        .await?;
         let mut state = connection_state(connection);
         if state.closed {
             return Err(RpcError::from(FileSystemError::Cancelled));
@@ -626,7 +644,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         result(&())
     }
 
-    pub(super) fn fs_upload_finish(
+    pub(super) async fn fs_upload_finish(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -637,11 +655,13 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
             .file_uploads
             .finish(params.upload_id.as_str(), &FileImportScope::from(&params))
             .map_err(file_import_error)?;
-        let files = self.file_system_for_request(
-            params.dir_id.as_deref(),
-            params.session_directory.as_ref(),
-            Permission::WriteFiles,
-        )?;
+        let files = self
+            .file_system_for_request(
+                params.dir_id.as_deref(),
+                params.session_directory.as_ref(),
+                Permission::WriteFiles,
+            )
+            .await?;
         let metadata =
             upload
                 .publish(files.as_ref(), cancellation)
@@ -670,39 +690,42 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         result(&())
     }
 
-    pub(super) fn fs_create_file(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn fs_create_file(&self, params: &Value) -> Result<Value, RpcError> {
         let params: FsCreateFileParams = decode(params)?;
         let metadata = self
             .file_system_for_request(
                 params.dir_id.as_deref(),
                 params.session_directory.as_ref(),
                 Permission::WriteFiles,
-            )?
+            )
+            .await?
             .create_file(&params.path, existing_behavior(params.existing))
             .map_err(RpcError::from)?;
         result(&metadata_result(metadata))
     }
 
-    pub(super) fn fs_create_directory(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn fs_create_directory(&self, params: &Value) -> Result<Value, RpcError> {
         let params: FsCreateDirectoryParams = decode(params)?;
         let metadata = self
             .file_system_for_request(
                 params.dir_id.as_deref(),
                 params.session_directory.as_ref(),
                 Permission::WriteFiles,
-            )?
+            )
+            .await?
             .create_directory(&params.path)
             .map_err(RpcError::from)?;
         result(&metadata_result(metadata))
     }
 
-    pub(super) fn fs_rename(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn fs_rename(&self, params: &Value) -> Result<Value, RpcError> {
         let params: FsRenameParams = decode(params)?;
         self.file_system_for_request(
             params.dir_id.as_deref(),
             params.session_directory.as_ref(),
             Permission::WriteFiles,
-        )?
+        )
+        .await?
         .rename(
             &params.source,
             &params.target,
@@ -712,7 +735,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         result(&())
     }
 
-    pub(super) fn fs_copy(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn fs_copy(&self, params: &Value) -> Result<Value, RpcError> {
         let params: FsCopyParams = decode(params)?;
         let (source, target) = match (
             params.source_dir_id.as_deref(),
@@ -730,11 +753,12 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
             _ => return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams)),
         };
         self.context
-            .copy_files(source, &params.source, target, &params.target)?;
+            .copy_files(source, &params.source, target, &params.target)
+            .await?;
         result(&())
     }
 
-    pub(super) fn fs_paste_system_files(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn fs_paste_system_files(&self, params: &Value) -> Result<Value, RpcError> {
         let params: FsPasteSystemFilesParams = decode(params)?;
         if params.dir_id.is_none() && params.session_directory.is_none() {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
@@ -749,11 +773,12 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         result(
             &self
                 .context
-                .paste_system_files(target, &params.path, operation)?,
+                .paste_system_files(target, &params.path, operation)
+                .await?,
         )
     }
 
-    pub(super) fn fs_delete(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn fs_delete(&self, params: &Value) -> Result<Value, RpcError> {
         let params: FsDeleteParams = decode(params)?;
         let missing = match params.missing {
             FsMissingTargetBehavior::Error => MissingTargetBehavior::Error,
@@ -767,13 +792,17 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
             params.dir_id.as_deref(),
             params.session_directory.as_ref(),
             Permission::WriteFiles,
-        )?
+        )
+        .await?
         .delete(&params.path, missing, mode)
         .map_err(RpcError::from)?;
         result(&())
     }
 
-    pub(super) fn fs_delete_file_if_unchanged(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn fs_delete_file_if_unchanged(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: FsDeleteFileIfUnchangedParams = decode(params)?;
         if params.expected_revision.len() != 64
             || !params
@@ -788,7 +817,8 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                 params.dir_id.as_deref(),
                 params.session_directory.as_ref(),
                 Permission::WriteFiles,
-            )?
+            )
+            .await?
             .delete_file_if_unchanged(
                 &params.path,
                 &params.expected_revision,
@@ -803,7 +833,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         })
     }
 
-    fn file_system_for_request(
+    async fn file_system_for_request(
         &self,
         dir_id: Option<&str>,
         session_directory: Option<&SessionDirSelector>,
@@ -811,6 +841,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
     ) -> Result<Arc<dyn FileSystem>, RpcError> {
         self.context
             .file_system_for_target(file_system_target(dir_id, session_directory)?, permission)
+            .await
     }
 }
 

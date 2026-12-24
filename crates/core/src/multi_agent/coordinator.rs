@@ -143,8 +143,9 @@ pub struct MultiAgentCoordinator {
 
 /// Lets the product bind a child's execution context before its initial Turn becomes runnable.
 /// Core-only consumers submit directly through the Thread controller.
+#[async_trait::async_trait]
 pub trait AgentTurnSubmission: Send + Sync {
-    fn submit(
+    async fn submit(
         &self,
         parent_thread: &ThreadId,
         parent_turn: &TurnId,
@@ -153,15 +154,16 @@ pub trait AgentTurnSubmission: Send + Sync {
     ) -> Result<StartTurnResult, CoreError>;
 }
 
+#[async_trait::async_trait]
 impl AgentTurnSubmission for ThreadController {
-    fn submit(
+    async fn submit(
         &self,
         _: &ThreadId,
         _: &TurnId,
         child_thread: &ThreadId,
         request: StartTurnRequest,
     ) -> Result<StartTurnResult, CoreError> {
-        self.start_turn(child_thread, request)
+        self.start_turn(child_thread, request).await
     }
 }
 
@@ -239,16 +241,14 @@ impl MultiAgentCoordinator {
     }
 
     /// Commits a parent request, creates and seeds its child Thread, then accepts the initial Turn.
-    pub fn spawn(&self, request: SpawnAgentRequest) -> Result<SpawnedAgent, CoreError> {
+    pub async fn spawn(&self, request: SpawnAgentRequest) -> Result<SpawnedAgent, CoreError> {
         validate_spawn_request(&request)?;
         if let Some(agent_id) = &request.agent_id {
-            self.threads.read_agent(agent_id)?;
+            self.threads.read_agent(agent_id).await?;
         }
         let gate = self.threads.agent_spawn_gate(&request.session_id)?;
-        let permit = gate
-            .lock()
-            .map_err(|_| CoreError::Journal("Agent spawn gate poisoned".into()))?;
-        let parent = self.threads.read_thread(&request.parent_thread_id)?;
+        let permit = gate.lock().await;
+        let parent = self.threads.read_thread(&request.parent_thread_id).await?;
         if parent.session_id != request.session_id {
             return Err(CoreError::InvalidInput(
                 "delegation parent belongs to another Session".into(),
@@ -258,7 +258,7 @@ impl MultiAgentCoordinator {
             validate_replayed_spawn(&request, &existing.seed)?;
             validate_context_seed_digest(&existing.seed)?;
             drop(permit);
-            return self.finish_spawn(existing.seed.clone());
+            return self.finish_spawn(existing.seed.clone()).await;
         }
         let parent_turn = parent
             .turns
@@ -313,38 +313,42 @@ impl MultiAgentCoordinator {
                 ));
             }
         }
-        let threads = self.threads.list_session_threads(&request.session_id)?;
+        let threads = self
+            .threads
+            .list_session_threads(&request.session_id)
+            .await?;
         validate_spawn_capacity(
             &threads,
             &request.session_id,
             &request.parent_thread_id,
             self.limits,
         )?;
-        let materialized_context = self.materialize_context(&request, &parent)?;
+        let materialized_context = self.materialize_context(&request, &parent).await?;
         let seed =
             build_context_seed_with_materialized(request, parent.sequence, materialized_context)?;
         self.threads
-            .record_delegation_requested(&seed.parent_thread_id, seed.clone())?;
+            .record_delegation_requested(&seed.parent_thread_id, seed.clone())
+            .await?;
         drop(permit);
-        self.finish_spawn(seed)
+        self.finish_spawn(seed).await
     }
 
     /// Resumes a recorded delegation using its original immutable configuration.
-    pub fn resume_delegation(
+    pub async fn resume_delegation(
         &self,
         parent_thread_id: &ThreadId,
         delegation_id: &DelegationId,
     ) -> Result<SpawnedAgent, CoreError> {
-        let parent = self.threads.read_thread(parent_thread_id)?;
+        let parent = self.threads.read_thread(parent_thread_id).await?;
         let delegation = parent
             .delegations
             .get(delegation_id)
             .ok_or_else(|| CoreError::NotFound(delegation_id.to_string()))?;
-        self.finish_spawn(delegation.seed.clone())
+        self.finish_spawn(delegation.seed.clone()).await
     }
 
     /// Commits one child result, delivers it exactly once, and records the parent projection.
-    pub fn complete_delegation(
+    pub async fn complete_delegation(
         &self,
         request: CompleteDelegationRequest,
     ) -> Result<DelegationResult, CoreError> {
@@ -353,7 +357,7 @@ impl MultiAgentCoordinator {
                 "delegation result summary must be non-empty and bounded".into(),
             ));
         }
-        let parent = self.threads.read_thread(&request.parent_thread_id)?;
+        let parent = self.threads.read_thread(&request.parent_thread_id).await?;
         let delegation = parent
             .delegations
             .get(&request.delegation_id)
@@ -361,7 +365,7 @@ impl MultiAgentCoordinator {
         let child_thread_id = delegation.child_thread_id.clone().ok_or_else(|| {
             CoreError::InvalidInput("delegation has not started a child Thread".into())
         })?;
-        let child = self.threads.read_thread(&child_thread_id)?;
+        let child = self.threads.read_thread(&child_thread_id).await?;
         if child
             .turns
             .iter()
@@ -382,7 +386,8 @@ impl MultiAgentCoordinator {
             {
                 return Err(CoreError::CommandConflict);
             }
-            self.deliver_result(&request.parent_thread_id, existing.clone())?;
+            self.deliver_result(&request.parent_thread_id, existing.clone())
+                .await?;
             return Ok(existing);
         }
         let mut result = DelegationResult {
@@ -400,7 +405,8 @@ impl MultiAgentCoordinator {
         };
         result.digest = delegation_result_digest(&result)?;
         self.threads
-            .record_delegation_result_produced(&child_thread_id, result.clone())?;
+            .record_delegation_result_produced(&child_thread_id, result.clone())
+            .await?;
         let last_turn = child
             .turns
             .last()
@@ -419,7 +425,8 @@ impl MultiAgentCoordinator {
             &last_turn.turn_id,
             &result.delegation_id,
         );
-        self.deliver_result(&request.parent_thread_id, result.clone())?;
+        self.deliver_result(&request.parent_thread_id, result.clone())
+            .await?;
         Ok(result)
     }
 
@@ -427,11 +434,11 @@ impl MultiAgentCoordinator {
     ///
     /// Repeated calls reuse the child's durable result. A non-child or a child with any
     /// non-terminal Turn has no result to reconcile yet.
-    pub fn reconcile_terminal_delegation(
+    pub async fn reconcile_terminal_delegation(
         &self,
         child_thread_id: &ThreadId,
     ) -> Result<Option<DelegationResult>, CoreError> {
-        let child = self.threads.read_thread(child_thread_id)?;
+        let child = self.threads.read_thread(child_thread_id).await?;
         let Some(seed) = child.agent_context_seed.as_ref() else {
             return Ok(None);
         };
@@ -448,7 +455,8 @@ impl MultiAgentCoordinator {
             .get(&seed.delegation_id)
             .cloned()
         {
-            self.deliver_result(&seed.parent_thread_id, existing.clone())?;
+            self.deliver_result(&seed.parent_thread_id, existing.clone())
+                .await?;
             return Ok(Some(existing));
         }
         let latest = child
@@ -502,11 +510,12 @@ impl MultiAgentCoordinator {
             summary,
             artifacts: Vec::new(),
         })
+        .await
         .map(Some)
     }
 
     /// Sends a steering message through a durable sender outbox and deduplicated receiver inbox.
-    pub fn send_message(
+    pub async fn send_message(
         &self,
         request: SendAgentMessageRequest,
     ) -> Result<DeliveredAgentMessage, CoreError> {
@@ -515,8 +524,11 @@ impl MultiAgentCoordinator {
                 "Agent message must be non-empty and bounded".into(),
             ));
         }
-        let sender = self.threads.read_thread(&request.sender_thread_id)?;
-        let receiver = self.threads.read_thread(&request.receiver_thread_id)?;
+        let sender = self.threads.read_thread(&request.sender_thread_id).await?;
+        let receiver = self
+            .threads
+            .read_thread(&request.receiver_thread_id)
+            .await?;
         if sender.session_id != receiver.session_id {
             return Err(CoreError::InvalidInput(
                 "Agent messages cannot cross product Sessions".into(),
@@ -565,10 +577,12 @@ impl MultiAgentCoordinator {
         };
         let sender_sequence = self
             .threads
-            .record_agent_message_sent(&message.sender_thread_id, message.clone())?;
+            .record_agent_message_sent(&message.sender_thread_id, message.clone())
+            .await?;
         let receiver_sequence = self
             .threads
-            .record_agent_message_received(&message.receiver_thread_id, message.clone())?;
+            .record_agent_message_received(&message.receiver_thread_id, message.clone())
+            .await?;
         Ok(DeliveredAgentMessage {
             message,
             sender_sequence,
@@ -577,8 +591,8 @@ impl MultiAgentCoordinator {
     }
 
     /// Creates or replays a durable join and evaluates it from parent result facts.
-    pub fn join(&self, request: JoinAgentsRequest) -> Result<JoinedAgents, CoreError> {
-        let parent = self.threads.read_thread(&request.parent_thread_id)?;
+    pub async fn join(&self, request: JoinAgentsRequest) -> Result<JoinedAgents, CoreError> {
+        let parent = self.threads.read_thread(&request.parent_thread_id).await?;
         if let Some(existing) = parent.agent_joins.get(&request.join_id) {
             if existing.policy != request.policy
                 || request
@@ -591,28 +605,31 @@ impl MultiAgentCoordinator {
         } else {
             let delegations =
                 frozen_join_targets(&parent, &request.policy, request.delegations.as_deref())?;
-            self.threads.record_agent_join_requested(
-                &request.parent_thread_id,
-                AgentJoin {
-                    join_id: request.join_id.clone(),
-                    parent_thread_id: request.parent_thread_id.clone(),
-                    policy: request.policy,
-                    delegations,
-                    status: AgentJoinStatus::Waiting,
-                    satisfied_by: Vec::new(),
-                },
-            )?;
+            self.threads
+                .record_agent_join_requested(
+                    &request.parent_thread_id,
+                    AgentJoin {
+                        join_id: request.join_id.clone(),
+                        parent_thread_id: request.parent_thread_id.clone(),
+                        policy: request.policy,
+                        delegations,
+                        status: AgentJoinStatus::Waiting,
+                        satisfied_by: Vec::new(),
+                    },
+                )
+                .await?;
         }
         self.refresh_join(&request.parent_thread_id, &request.join_id)
+            .await
     }
 
     /// Durably cancels one delegation and all of its live descendants.
-    pub fn cancel_delegation(
+    pub async fn cancel_delegation(
         &self,
         parent_thread_id: &ThreadId,
         delegation_id: &DelegationId,
     ) -> Result<DelegationResult, CoreError> {
-        let parent = self.threads.read_thread(parent_thread_id)?;
+        let parent = self.threads.read_thread(parent_thread_id).await?;
         if let Some(result) = parent
             .received_delegation_results
             .get(delegation_id)
@@ -621,17 +638,23 @@ impl MultiAgentCoordinator {
             return Ok(result);
         }
         self.threads
-            .record_delegation_cancellation_requested(parent_thread_id, delegation_id.clone())?;
+            .record_delegation_cancellation_requested(parent_thread_id, delegation_id.clone())
+            .await?;
         self.finish_cancellation(parent_thread_id, delegation_id)
+            .await
     }
 
     /// Propagates cancellation from one parent Thread to every live descendant delegation.
-    pub fn cancel_descendants(&self, parent_thread_id: &ThreadId) -> Result<usize, CoreError> {
+    pub async fn cancel_descendants(
+        &self,
+        parent_thread_id: &ThreadId,
+    ) -> Result<usize, CoreError> {
         self.cancel_descendants_matching(parent_thread_id, |_| true)
+            .await
     }
 
     /// Cancels only delegations owned by the interrupted Turn, including their descendants.
-    pub fn cancel_turn_descendants(
+    pub async fn cancel_turn_descendants(
         &self,
         parent_thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -639,14 +662,15 @@ impl MultiAgentCoordinator {
         self.cancel_descendants_matching(parent_thread_id, |parent_turn_id| {
             parent_turn_id == turn_id
         })
+        .await
     }
 
-    fn cancel_descendants_matching(
+    async fn cancel_descendants_matching(
         &self,
         parent_thread_id: &ThreadId,
         matches: impl Fn(&TurnId) -> bool,
     ) -> Result<usize, CoreError> {
-        let parent = self.threads.read_thread(parent_thread_id)?;
+        let parent = self.threads.read_thread(parent_thread_id).await?;
         let pending = parent
             .delegations
             .iter()
@@ -660,44 +684,51 @@ impl MultiAgentCoordinator {
             .cloned()
             .collect::<Vec<_>>();
         for delegation_id in &pending {
-            self.cancel_delegation(parent_thread_id, delegation_id)?;
+            self.cancel_delegation(parent_thread_id, delegation_id)
+                .await?;
         }
         Ok(pending.len())
     }
 
     /// Reconciles incomplete spawn and delivery sagas from durable Thread facts.
-    pub fn recover_session(&self, session_id: &SessionId) -> Result<Vec<SpawnedAgent>, CoreError> {
-        let threads = self.threads.list_session_threads(session_id)?;
+    pub async fn recover_session(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Vec<SpawnedAgent>, CoreError> {
+        let threads = self.threads.list_session_threads(session_id).await?;
         let mut recovered = Vec::new();
         for parent in &threads {
             for delegation in parent.delegations.values() {
-                recovered.push(self.finish_spawn(delegation.seed.clone())?);
+                recovered.push(self.finish_spawn(delegation.seed.clone()).await?);
             }
         }
         for stored in &threads {
-            let sender = self.threads.read_thread(&stored.thread_id)?;
+            let sender = self.threads.read_thread(&stored.thread_id).await?;
             for message in sender.sent_agent_messages.values() {
                 self.threads
-                    .record_agent_message_received(&message.receiver_thread_id, message.clone())?;
+                    .record_agent_message_received(&message.receiver_thread_id, message.clone())
+                    .await?;
             }
-            self.reconcile_terminal_delegation(&sender.thread_id)?;
+            self.reconcile_terminal_delegation(&sender.thread_id)
+                .await?;
             for delegation in sender.delegations.values() {
                 if delegation.cancellation_requested
                     && !sender
                         .received_delegation_results
                         .contains_key(&delegation.seed.delegation_id)
                 {
-                    self.finish_cancellation(&sender.thread_id, &delegation.seed.delegation_id)?;
+                    self.finish_cancellation(&sender.thread_id, &delegation.seed.delegation_id)
+                        .await?;
                 }
             }
-            self.refresh_waiting_joins(&sender.thread_id)?;
+            self.refresh_waiting_joins(&sender.thread_id).await?;
         }
         Ok(recovered)
     }
 
-    fn finish_spawn(&self, seed: AgentContextSeed) -> Result<SpawnedAgent, CoreError> {
+    async fn finish_spawn(&self, seed: AgentContextSeed) -> Result<SpawnedAgent, CoreError> {
         validate_context_seed_digest(&seed)?;
-        let parent = self.threads.read_thread(&seed.parent_thread_id)?;
+        let parent = self.threads.read_thread(&seed.parent_thread_id).await?;
         let parent_turn = parent
             .turns
             .iter()
@@ -710,20 +741,25 @@ impl MultiAgentCoordinator {
             .read()
             .map_err(|_| CoreError::Journal("Agent Worktree binder lock poisoned".into()))?
             .clone();
-        let spawned = self.threads.create_agent_thread(
-            binder.as_ref(),
-            CreateAgentThreadRequest {
-                session_id: parent.session_id.clone(),
-                thread_id: agent_thread_id(&seed.delegation_id)?,
-                title: seed.task.title.clone(),
-                context_seed: seed.clone(),
-            },
-        )?;
-        self.threads.record_delegation_started(
-            &seed.parent_thread_id,
-            seed.delegation_id.clone(),
-            spawned.thread_id.clone(),
-        )?;
+        let spawned = self
+            .threads
+            .create_agent_thread(
+                binder.as_ref(),
+                CreateAgentThreadRequest {
+                    session_id: parent.session_id.clone(),
+                    thread_id: agent_thread_id(&seed.delegation_id)?,
+                    title: seed.task.title.clone(),
+                    context_seed: seed.clone(),
+                },
+            )
+            .await?;
+        self.threads
+            .record_delegation_started(
+                &seed.parent_thread_id,
+                seed.delegation_id.clone(),
+                spawned.thread_id.clone(),
+            )
+            .await?;
         let submission = self
             .turn_submission
             .read()
@@ -737,34 +773,36 @@ impl MultiAgentCoordinator {
             .or_else(|| parent_turn.instructions.clone())
             .ok_or_else(|| CoreError::Context("Agent has no recorded base instructions".into()))?
             .with_task_command((!approach.is_default()).then_some(approach));
-        let initial_turn = submission.submit(
-            &seed.parent_thread_id,
-            &seed.parent_turn_id,
-            &spawned.thread_id,
-            StartTurnRequest {
-                context_policy: parent.context_policy(&seed.parent_turn_id),
-                advisor: None,
-                command_id: initial_turn_command_id(&seed.delegation_id)?,
-                expected_sequence: SequenceExpectation::Any,
-                model: seed
-                    .agent
-                    .role
-                    .as_ref()
-                    .and_then(|role| role.model.clone())
-                    .or_else(|| parent_turn.model.clone()),
-                reasoning_effort: None,
-                kind: ash_protocol::TurnKind::Coding,
-                instructions,
-                policy_revision: seed.policy_ceiling.policy_revision.clone(),
-                approval_mode: parent_turn.approval_mode,
-                tool_mode: parent_tool_mode,
-                tool_profile: parent_tool_profile,
-                activated_skills: seed.agent.capability_scope.skills.clone(),
-                input: vec![UserInput::Text {
-                    text: seed.task.instructions.clone(),
-                }],
-            },
-        )?;
+        let initial_turn = submission
+            .submit(
+                &seed.parent_thread_id,
+                &seed.parent_turn_id,
+                &spawned.thread_id,
+                StartTurnRequest {
+                    context_policy: parent.context_policy(&seed.parent_turn_id),
+                    advisor: None,
+                    command_id: initial_turn_command_id(&seed.delegation_id)?,
+                    expected_sequence: SequenceExpectation::Any,
+                    model: seed
+                        .agent
+                        .role
+                        .as_ref()
+                        .and_then(|role| role.model.clone())
+                        .or_else(|| parent_turn.model.clone()),
+                    reasoning_effort: None,
+                    kind: ash_protocol::TurnKind::Coding,
+                    instructions,
+                    policy_revision: seed.policy_ceiling.policy_revision.clone(),
+                    approval_mode: parent_turn.approval_mode,
+                    tool_mode: parent_tool_mode,
+                    tool_profile: parent_tool_profile,
+                    activated_skills: seed.agent.capability_scope.skills.clone(),
+                    input: vec![UserInput::Text {
+                        text: seed.task.instructions.clone(),
+                    }],
+                },
+            )
+            .await?;
         if initial_turn.disposition != StartTurnDisposition::Replayed {
             self.notify_agent_event(
                 HookEvent::SubagentStart,
@@ -788,12 +826,12 @@ impl MultiAgentCoordinator {
         })
     }
 
-    fn deliver_result(
+    async fn deliver_result(
         &self,
         parent_thread_id: &ThreadId,
         result: DelegationResult,
     ) -> Result<(), CoreError> {
-        let child = self.threads.read_thread(&result.child_thread_id)?;
+        let child = self.threads.read_thread(&result.child_thread_id).await?;
         let message_id = result_message_id(&result.delegation_id)?;
         let message = child
             .sent_agent_messages
@@ -811,21 +849,24 @@ impl MultiAgentCoordinator {
                 provenance: AgentMessageProvenance::Agent,
             });
         self.threads
-            .record_agent_message_sent(&message.sender_thread_id, message.clone())?;
+            .record_agent_message_sent(&message.sender_thread_id, message.clone())
+            .await?;
         self.threads
-            .record_agent_message_received(parent_thread_id, message)?;
+            .record_agent_message_received(parent_thread_id, message)
+            .await?;
         self.threads
-            .record_delegation_result_received(parent_thread_id, result)?;
-        self.refresh_waiting_joins(parent_thread_id)?;
+            .record_delegation_result_received(parent_thread_id, result)
+            .await?;
+        self.refresh_waiting_joins(parent_thread_id).await?;
         Ok(())
     }
 
-    fn refresh_join(
+    async fn refresh_join(
         &self,
         parent_thread_id: &ThreadId,
         join_id: &AgentJoinId,
     ) -> Result<JoinedAgents, CoreError> {
-        let parent = self.threads.read_thread(parent_thread_id)?;
+        let parent = self.threads.read_thread(parent_thread_id).await?;
         let join = parent
             .agent_joins
             .get(join_id)
@@ -834,13 +875,11 @@ impl MultiAgentCoordinator {
         if join.status == AgentJoinStatus::Waiting
             && let Some(satisfied_by) = satisfied_agent_join(&parent, &join)
         {
-            self.threads.record_agent_join_satisfied(
-                parent_thread_id,
-                join_id.clone(),
-                satisfied_by,
-            )?;
+            self.threads
+                .record_agent_join_satisfied(parent_thread_id, join_id.clone(), satisfied_by)
+                .await?;
         }
-        let parent = self.threads.read_thread(parent_thread_id)?;
+        let parent = self.threads.read_thread(parent_thread_id).await?;
         let join = parent
             .agent_joins
             .get(join_id)
@@ -859,8 +898,8 @@ impl MultiAgentCoordinator {
         Ok(JoinedAgents { join, results })
     }
 
-    fn refresh_waiting_joins(&self, parent_thread_id: &ThreadId) -> Result<(), CoreError> {
-        let parent = self.threads.read_thread(parent_thread_id)?;
+    async fn refresh_waiting_joins(&self, parent_thread_id: &ThreadId) -> Result<(), CoreError> {
+        let parent = self.threads.read_thread(parent_thread_id).await?;
         let waiting = parent
             .agent_joins
             .values()
@@ -868,17 +907,17 @@ impl MultiAgentCoordinator {
             .map(|join| join.join_id.clone())
             .collect::<Vec<_>>();
         for join_id in waiting {
-            self.refresh_join(parent_thread_id, &join_id)?;
+            self.refresh_join(parent_thread_id, &join_id).await?;
         }
         Ok(())
     }
 
-    fn finish_cancellation(
+    async fn finish_cancellation(
         &self,
         parent_thread_id: &ThreadId,
         delegation_id: &DelegationId,
     ) -> Result<DelegationResult, CoreError> {
-        let parent = self.threads.read_thread(parent_thread_id)?;
+        let parent = self.threads.read_thread(parent_thread_id).await?;
         let delegation = parent
             .delegations
             .get(delegation_id)
@@ -886,23 +925,26 @@ impl MultiAgentCoordinator {
         let child_thread_id = delegation.child_thread_id.clone().ok_or_else(|| {
             CoreError::InvalidInput("cannot cancel a delegation before child creation".into())
         })?;
-        let child = self.threads.read_thread(&child_thread_id)?;
+        let child = self.threads.read_thread(&child_thread_id).await?;
         if let Some(result) = child
             .produced_delegation_results
             .get(delegation_id)
             .cloned()
         {
-            self.deliver_result(parent_thread_id, result.clone())?;
+            self.deliver_result(parent_thread_id, result.clone())
+                .await?;
             return Ok(result);
         }
-        self.threads.record_agent_cancellation_received(
-            &child_thread_id,
-            delegation_id.clone(),
-            parent_thread_id.clone(),
-        )?;
-        self.cancel_descendants(&child_thread_id)?;
+        self.threads
+            .record_agent_cancellation_received(
+                &child_thread_id,
+                delegation_id.clone(),
+                parent_thread_id.clone(),
+            )
+            .await?;
+        Box::pin(self.cancel_descendants(&child_thread_id)).await?;
         loop {
-            let child = self.threads.read_thread(&child_thread_id)?;
+            let child = self.threads.read_thread(&child_thread_id).await?;
             let interruptible = child
                 .turns
                 .iter()
@@ -913,14 +955,16 @@ impl MultiAgentCoordinator {
                 break;
             }
             for turn_id in interruptible {
-                self.threads.interrupt_turn(
-                    &child_thread_id,
-                    InterruptTurnRequest {
-                        command_id: cancellation_command_id(delegation_id, &turn_id)?,
-                        expected_sequence: SequenceExpectation::Any,
-                        turn_id,
-                    },
-                )?;
+                self.threads
+                    .interrupt_turn(
+                        &child_thread_id,
+                        InterruptTurnRequest {
+                            command_id: cancellation_command_id(delegation_id, &turn_id)?,
+                            expected_sequence: SequenceExpectation::Any,
+                            turn_id,
+                        },
+                    )
+                    .await?;
             }
         }
         self.complete_delegation(CompleteDelegationRequest {
@@ -930,9 +974,10 @@ impl MultiAgentCoordinator {
             summary: "Cancelled because an ancestor Agent was interrupted.".into(),
             artifacts: Vec::new(),
         })
+        .await
     }
 
-    fn materialize_context(
+    async fn materialize_context(
         &self,
         request: &SpawnAgentRequest,
         parent: &ThreadSnapshot,
@@ -947,7 +992,7 @@ impl MultiAgentCoordinator {
                             "Selected Agent context contains a duplicate source".into(),
                         ));
                     }
-                    materialized.push(self.materialize_source(&request.session_id, source)?);
+                    materialized.push(self.materialize_source(&request.session_id, source).await?);
                 }
                 materialized
             }
@@ -969,13 +1014,13 @@ impl MultiAgentCoordinator {
         Ok(materialized)
     }
 
-    fn materialize_source(
+    async fn materialize_source(
         &self,
         session_id: &SessionId,
         source: &AgentContextSource,
     ) -> Result<AgentMaterializedContext, CoreError> {
         let (source_thread_id, source_sequence) = source_identity(source);
-        let snapshot = self.threads.read_thread(source_thread_id)?;
+        let snapshot = self.threads.read_thread(source_thread_id).await?;
         if &snapshot.session_id != session_id {
             return Err(CoreError::InvalidInput(
                 "Selected Agent context cannot cross product Sessions".into(),

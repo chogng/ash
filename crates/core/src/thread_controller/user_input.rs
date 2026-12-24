@@ -84,7 +84,7 @@ pub(crate) fn chat_reference_source(session_id: &SessionId, thread_id: &ThreadId
 
 /// Keep the original reference in the command receipt. Only the transcript item holds
 /// the materialized excerpt so retries and queue recovery compare stable input.
-pub(super) fn resolve_chat_references<'a>(
+pub(super) async fn resolve_chat_references<'a>(
     controller: &ThreadController,
     input: &'a [UserInput],
 ) -> Cow<'a, [UserInput]> {
@@ -94,38 +94,38 @@ pub(super) fn resolve_chat_references<'a>(
     {
         return Cow::Borrowed(input);
     }
-    Cow::Owned(
-        input
-            .iter()
-            .map(|item| match item {
-                UserInput::ChatReference {
-                    name,
-                    session_id,
-                    thread_id,
-                } => {
-                    let mut content = chat_reference_source(session_id, thread_id);
-                    let excerpt = controller.with_thread_snapshot(thread_id, |snapshot| {
+    let mut resolved = Vec::with_capacity(input.len());
+    for item in input {
+        resolved.push(match item {
+            UserInput::ChatReference {
+                name,
+                session_id,
+                thread_id,
+            } => {
+                let mut content = chat_reference_source(session_id, thread_id);
+                let excerpt = controller
+                    .with_thread_snapshot(thread_id, |snapshot| {
                         Ok((&snapshot.session_id == session_id)
                             .then(|| recent_chat_excerpt(&snapshot)))
-                    });
-                    match excerpt {
-                        Ok(Some(excerpt)) if !excerpt.is_empty() => content.push_str(&excerpt),
-                        Ok(Some(_)) => content.push_str(
-                            "The referenced conversation has no completed text messages.",
-                        ),
-                        _ => content.push_str("The referenced conversation is unavailable."),
-                    }
-                    UserInput::Context {
-                        name: name.clone(),
-                        content,
-                        local_attachment: None,
-                        source_url: None,
-                    }
+                    })
+                    .await;
+                match excerpt {
+                    Ok(Some(excerpt)) if !excerpt.is_empty() => content.push_str(&excerpt),
+                    Ok(Some(_)) => content
+                        .push_str("The referenced conversation has no completed text messages."),
+                    _ => content.push_str("The referenced conversation is unavailable."),
                 }
-                _ => item.clone(),
-            })
-            .collect(),
-    )
+                UserInput::Context {
+                    name: name.clone(),
+                    content,
+                    local_attachment: None,
+                    source_url: None,
+                }
+            }
+            _ => item.clone(),
+        });
+    }
+    Cow::Owned(resolved)
 }
 
 fn recent_chat_excerpt(snapshot: &crate::ThreadSnapshot) -> String {

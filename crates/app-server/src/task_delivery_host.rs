@@ -249,7 +249,7 @@ impl TaskTool {
         }
         match self.access {
             Access::Targets => self.runtime.targets(),
-            Access::List => self.runtime.outgoing_links(owner),
+            Access::List => self.runtime.outgoing_links(owner).await,
             Access::Send => {
                 let request = serde_json::from_value(args.clone())?;
                 // Host extensions do not carry shell execution directories. Resolve the caller's

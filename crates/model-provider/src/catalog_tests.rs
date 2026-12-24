@@ -135,14 +135,22 @@ fn cancelled_catalog_operation_retains_its_sanitized_failure() {
 #[test]
 fn dropping_catalog_future_records_abandonment_once() {
     use std::future::Future;
-    struct Rejected;
-    impl OperationClient for Rejected {
+    struct Pending;
+    impl OperationClient for Pending {
         fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            Ok(ClientResponse::new(401, vec![], vec![]))
+            panic!("catalog must use async transport")
+        }
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ClientRequest,
+            _: &'a ash_async_utils::CancellationToken,
+            _: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(std::future::pending())
         }
     }
     let diagnostics = Arc::new(CapturedDiagnostics::default());
-    let provider = crate::ModelProviderRuntime::builtin_with_client(Arc::new(Rejected))
+    let provider = crate::ModelProviderRuntime::builtin_with_client(Arc::new(Pending))
         .with_response_diagnostics(diagnostics.clone());
     let binding = provider
         .catalog_binding(&ModelProviderConfig::new(

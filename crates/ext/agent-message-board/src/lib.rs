@@ -35,7 +35,7 @@ pub enum Error {
     #[error("{0}")]
     Input(String),
     #[error("message-board database: {0}")]
-    Database(#[from] rusqlite::Error),
+    Database(#[from] sqlx::Error),
     #[error("message-board encoding: {0}")]
     Encoding(#[from] serde_json::Error),
     #[error("message-board runtime: {0}")]

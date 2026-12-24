@@ -73,7 +73,7 @@ fn references_are_requested_only_from_the_turns_editor() {
         .authorize(ash_file_access::Permission::ReadFiles)
         .unwrap();
     let worker = thread::spawn(move || {
-        docs.references(
+        ash_async_utils::block_on(docs.references(
             &path,
             LanguagePositionDto {
                 line_index: 2,
@@ -81,7 +81,7 @@ fn references_are_requested_only_from_the_turns_editor() {
             },
             &authorization,
             &CancellationSource::new().token(),
-        )
+        ))
     });
     let request = next_request(&outbound);
     assert_eq!(request["method"], "textDocument/references");
@@ -124,11 +124,11 @@ fn rename_commit_requires_the_owning_editor_and_a_live_write_grant() {
             authorization,
         };
         let worker = thread::spawn(move || {
-            docs.apply_rename(
+            ash_async_utils::block_on(docs.apply_rename(
                 "prepared".into(),
                 vec![write_target],
                 &CancellationSource::new().token(),
-            )
+            ))
         });
         let request = next_request(&outbound);
         assert_eq!(request["method"], "textDocument/applyRename");

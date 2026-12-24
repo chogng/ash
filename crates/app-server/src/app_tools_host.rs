@@ -7,7 +7,6 @@ use app_tools::AppToolHost;
 use app_tools::AppToolOperation;
 use ash_async_utils::CancellationToken;
 use core_api::CoreError;
-use serde_json::Value;
 
 /// Keeps tool executors from extending the product backend's lifetime through a reference cycle.
 #[derive(Default)]
@@ -24,16 +23,17 @@ impl AppToolsHost {
 }
 
 impl AppToolHost for AppToolsHost {
-    fn execute(
-        &self,
+    fn execute_async<'a>(
+        &'a self,
         operation: AppToolOperation,
-        context: &AppToolContext,
-        cancellation: &CancellationToken,
-    ) -> Result<Value, CoreError> {
-        let server =
-            self.server.get().and_then(Weak::upgrade).ok_or_else(|| {
+        context: &'a AppToolContext,
+        cancellation: &'a CancellationToken,
+    ) -> app_tools::AppToolFuture<'a> {
+        Box::pin(async move {
+            let server = self.server.get().and_then(Weak::upgrade).ok_or_else(|| {
                 CoreError::Execution("application tool host is unavailable".into())
             })?;
-        AppToolHost::execute(server.as_ref(), operation, context, cancellation)
+            AppToolHost::execute_async(server.as_ref(), operation, context, cancellation).await
+        })
     }
 }

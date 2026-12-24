@@ -4,7 +4,7 @@ use super::*;
 fn catalog_registers_non_document_resources_without_installing_document_storage() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite");
-    let store = SqliteArtifactCatalog::open(&path).unwrap();
+    let store = ash_async_utils::block_on(SqliteArtifactCatalog::open(&path)).unwrap();
     let file = ArtifactRegistration {
         resource: "file:///images/chart.svg".into(),
         content_type: "image/svg+xml".into(),
@@ -13,7 +13,12 @@ fn catalog_registers_non_document_resources_without_installing_document_storage(
     let record = created(store.register("ui", &file).unwrap());
     assert_eq!(store.list("ui", &[]).unwrap(), [record]);
     assert!(!directory.path().join("images").exists());
-    assert_eq!(store.connection.lock().unwrap().query_row("SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name LIKE '%publication%'", [], |row| row.get::<_, u32>(0)).unwrap(), 0);
+    assert_eq!(
+        ash_async_utils::block_on(async {
+            sqlx::query_scalar::<_,u32>("SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name LIKE '%publication%'").fetch_one(&mut *store.connection.lock().await).await.unwrap()
+        }),
+        0
+    );
 }
 
 fn registration() -> ArtifactRegistration {
@@ -43,7 +48,10 @@ fn created(outcome: ArtifactRegistrationOutcome) -> ArtifactRecord {
 #[test]
 fn artifact_catalog_retry_preserves_original_metadata_and_rejects_identity_changes() {
     let directory = tempfile::tempdir().unwrap();
-    let store = SqliteArtifactCatalog::open(&directory.path().join("state.sqlite")).unwrap();
+    let store = ash_async_utils::block_on(SqliteArtifactCatalog::open(
+        &directory.path().join("state.sqlite"),
+    ))
+    .unwrap();
     let file = registration();
     let original = created(store.register("ui", &file).unwrap());
     assert!(original.created_at > 0);
@@ -78,7 +86,10 @@ fn artifact_catalog_retry_preserves_original_metadata_and_rejects_identity_chang
 #[test]
 fn artifact_catalog_source_identity_includes_every_field_and_client_namespace() {
     let directory = tempfile::tempdir().unwrap();
-    let store = SqliteArtifactCatalog::open(&directory.path().join("state.sqlite")).unwrap();
+    let store = ash_async_utils::block_on(SqliteArtifactCatalog::open(
+        &directory.path().join("state.sqlite"),
+    ))
+    .unwrap();
     let file = registration();
     created(store.register("ui", &file).unwrap());
     let mut duplicate = file.clone();
@@ -125,7 +136,10 @@ fn artifact_catalog_source_identity_includes_every_field_and_client_namespace() 
 #[test]
 fn artifact_catalog_unique_index_deduplicates_null_and_named_accounts() {
     let directory = tempfile::tempdir().unwrap();
-    let store = SqliteArtifactCatalog::open(&directory.path().join("state.sqlite")).unwrap();
+    let store = ash_async_utils::block_on(SqliteArtifactCatalog::open(
+        &directory.path().join("state.sqlite"),
+    ))
+    .unwrap();
     for account_id in [None, Some("account".into())] {
         let file = ArtifactRegistration {
             source: ArtifactSource {
@@ -137,19 +151,19 @@ fn artifact_catalog_unique_index_deduplicates_null_and_named_accounts() {
         // Each namespace tests the SQL constraint independently of the store's preflight.
         let client_id = file.source.account_id.as_deref().unwrap_or("anonymous");
         created(store.register(client_id, &file).unwrap());
-        let connection = store.connection.lock().unwrap();
-        let error = connection
-            .execute(
+        let error = ash_async_utils::block_on(async {
+            sqlx::query(
                 "INSERT INTO artifact_catalog SELECT client_id, ?1, resource, title, content_type,
              provider_id, account_id, session_id, thread_id, item_id, part_id, created_at
              FROM artifact_catalog WHERE client_id = ?2",
-                params!["b".repeat(64), client_id],
             )
-            .unwrap_err();
-        assert_eq!(
-            error.sqlite_error_code(),
-            Some(rusqlite::ErrorCode::ConstraintViolation)
-        );
+            .bind("b".repeat(64))
+            .bind(client_id)
+            .execute(&mut *store.connection.lock().await)
+            .await
+            .unwrap_err()
+        });
+        assert!(error.as_database_error().unwrap().is_unique_violation());
     }
 }
 
@@ -158,13 +172,16 @@ fn artifact_catalog_survive_reopen_and_remain_isolated_between_profiles() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite");
     let original = {
-        let store = SqliteArtifactCatalog::open(&path).unwrap();
+        let store = ash_async_utils::block_on(SqliteArtifactCatalog::open(&path)).unwrap();
         created(store.register("ui", &registration()).unwrap())
     };
-    let reopened = SqliteArtifactCatalog::open(&path).unwrap();
+    let reopened = ash_async_utils::block_on(SqliteArtifactCatalog::open(&path)).unwrap();
     assert_eq!(reopened.list("ui", &[]).unwrap(), vec![original.clone()]);
     assert!(reopened.list("other-ui", &[]).unwrap().is_empty());
-    let other = SqliteArtifactCatalog::open(&directory.path().join("other.sqlite")).unwrap();
+    let other = ash_async_utils::block_on(SqliteArtifactCatalog::open(
+        &directory.path().join("other.sqlite"),
+    ))
+    .unwrap();
     assert!(other.list("ui", &[]).unwrap().is_empty());
     assert_eq!(reopened.list("ui", &[]).unwrap(), vec![original]);
 }
@@ -173,8 +190,8 @@ fn artifact_catalog_survive_reopen_and_remain_isolated_between_profiles() {
 fn artifact_catalog_separate_connections_register_one_source_atomically() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite");
-    let first = SqliteArtifactCatalog::open(&path).unwrap();
-    let second = SqliteArtifactCatalog::open(&path).unwrap();
+    let first = ash_async_utils::block_on(SqliteArtifactCatalog::open(&path)).unwrap();
+    let second = ash_async_utils::block_on(SqliteArtifactCatalog::open(&path)).unwrap();
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
     let attempts = [first, second]
         .into_iter()
@@ -210,7 +227,7 @@ fn artifact_catalog_separate_connections_register_one_source_atomically() {
         1
     );
     assert_eq!(
-        SqliteArtifactCatalog::open(&path)
+        ash_async_utils::block_on(SqliteArtifactCatalog::open(&path))
             .unwrap()
             .list("ui", &[])
             .unwrap()
@@ -222,7 +239,10 @@ fn artifact_catalog_separate_connections_register_one_source_atomically() {
 #[test]
 fn artifact_catalog_validate_metadata_at_the_store_boundary() {
     let directory = tempfile::tempdir().unwrap();
-    let store = SqliteArtifactCatalog::open(&directory.path().join("state.sqlite")).unwrap();
+    let store = ash_async_utils::block_on(SqliteArtifactCatalog::open(
+        &directory.path().join("state.sqlite"),
+    ))
+    .unwrap();
     for client_id in ["".into(), " ".into(), "a".repeat(1025), "ui\0other".into()] {
         assert!(matches!(
             store.register(&client_id, &registration()),
@@ -265,7 +285,10 @@ fn artifact_catalog_validate_metadata_at_the_store_boundary() {
 #[test]
 fn native_registration_is_create_only_and_cannot_use_an_imported_account_identity() {
     let temp = tempfile::tempdir().unwrap();
-    let store = SqliteArtifactCatalog::open(&temp.path().join("state.sqlite")).unwrap();
+    let store = ash_async_utils::block_on(SqliteArtifactCatalog::open(
+        &temp.path().join("state.sqlite"),
+    ))
+    .unwrap();
     let file = ArtifactRegistration {
         source: ArtifactSource {
             provider_id: "local-agent-host".into(),

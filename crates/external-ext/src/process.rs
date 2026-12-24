@@ -5,8 +5,8 @@ use std::io::Read;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc;
 use std::time::Duration;
+use tokio::sync::mpsc;
 
 /// Delivers validated registration events on the process reader, without owning another registry.
 pub type ExtensionRegistrationHandler = dyn Fn(external_ext_protocol::ExtensionHostRegistrationEvent) -> Result<(), ExtensionHostError>
@@ -292,7 +292,7 @@ pub(crate) enum PendingFailure {
 /// Waiter for one response already dispatched to a process incarnation.
 pub struct PendingHostRequest {
     request_id: u64,
-    receiver: mpsc::Receiver<Result<PendingMessage, PendingFailure>>,
+    receiver: tokio::sync::Mutex<mpsc::Receiver<Result<PendingMessage, PendingFailure>>>,
 }
 
 #[derive(Debug)]
@@ -323,29 +323,44 @@ impl PendingHostRequest {
         &self,
         timeout: Duration,
     ) -> Result<Option<PendingMessage>, ExtensionHostError> {
-        match self.receiver.recv_timeout(timeout) {
-            Ok(Ok(response)) => Ok(Some(response)),
-            Ok(Err(PendingFailure::Exited)) => Err(ExtensionHostError::HostExited),
-            Ok(Err(PendingFailure::Protocol(message))) => {
+        ash_async_utils::block_on(self.recv_next_async(timeout))
+    }
+
+    pub(crate) async fn recv_next_async(
+        &self,
+        timeout: Duration,
+    ) -> Result<Option<PendingMessage>, ExtensionHostError> {
+        let source = ash_async_utils::CancellationSource::new();
+        let receive = async { self.receiver.lock().await.recv().await };
+        let message = ash_async_utils::wait_until(
+            receive,
+            std::time::Instant::now() + timeout,
+            &source.token(),
+        )
+        .await
+        .expect("private wait cannot be cancelled");
+        let ash_async_utils::WaitOutcome::Ready(message) = message else {
+            return Ok(None);
+        };
+        match message {
+            Some(Ok(response)) => Ok(Some(response)),
+            Some(Err(PendingFailure::Exited)) => Err(ExtensionHostError::HostExited),
+            Some(Err(PendingFailure::Protocol(message))) => {
                 Err(ExtensionHostError::InvalidProtocol(message))
             }
-            Ok(Err(PendingFailure::Transport)) => Err(ExtensionHostError::HostExited),
-            Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
-            Err(mpsc::RecvTimeoutError::Disconnected) => Err(ExtensionHostError::HostExited),
+            Some(Err(PendingFailure::Transport)) => Err(ExtensionHostError::HostExited),
+            None => Err(ExtensionHostError::HostExited),
         }
     }
 
     pub(crate) fn channel(
         request_id: u64,
-    ) -> (
-        Self,
-        mpsc::SyncSender<Result<PendingMessage, PendingFailure>>,
-    ) {
-        let (sender, receiver) = mpsc::sync_channel(64);
+    ) -> (Self, mpsc::Sender<Result<PendingMessage, PendingFailure>>) {
+        let (sender, receiver) = mpsc::channel(64);
         (
             Self {
                 request_id,
-                receiver,
+                receiver: tokio::sync::Mutex::new(receiver),
             },
             sender,
         )
@@ -354,7 +369,7 @@ impl PendingHostRequest {
 
 struct PendingEntry {
     request: ExtensionHostRequest,
-    sender: mpsc::SyncSender<Result<PendingMessage, PendingFailure>>,
+    sender: mpsc::Sender<Result<PendingMessage, PendingFailure>>,
     client_ids: std::collections::BTreeSet<u64>,
     last_client_id: u64,
     // Cancellation may finish the invocation before an outstanding host callback replies.

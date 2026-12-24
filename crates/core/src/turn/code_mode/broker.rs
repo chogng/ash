@@ -332,7 +332,7 @@ impl CodeModeBroker {
         ))
     }
 
-    pub(crate) fn execute(
+    pub(crate) async fn execute(
         &self,
         context: &ToolExecutionContext<'_>,
         call: &ToolCall,
@@ -341,8 +341,11 @@ impl CodeModeBroker {
         observer: Arc<dyn crate::TurnExecutionObserver>,
     ) -> Result<ToolExecutionOutput, CoreError> {
         match call.name.as_str() {
-            EXEC_TOOL_NAME => self.execute_cell(context, call, updates, hooks, observer),
-            WAIT_TOOL_NAME => self.wait_cell(context, call),
+            EXEC_TOOL_NAME => {
+                self.execute_cell(context, call, updates, hooks, observer)
+                    .await
+            }
+            WAIT_TOOL_NAME => self.wait_cell(context, call).await,
             _ => Err(CoreError::InvalidInput(format!(
                 "not a Code Mode control tool: {}",
                 call.name
@@ -350,7 +353,7 @@ impl CodeModeBroker {
         }
     }
 
-    fn execute_cell(
+    async fn execute_cell(
         &self,
         context: &ToolExecutionContext<'_>,
         call: &ToolCall,
@@ -373,7 +376,7 @@ impl CodeModeBroker {
                 .transpose()?;
         let thread_id = context.thread_id().clone();
         let turn_id = context.turn_id().clone();
-        let snapshot = self.inner.threads.read_thread(&thread_id)?;
+        let snapshot = self.inner.threads.read_thread(&thread_id).await?;
         let key = TurnKey::new(snapshot.session_id.to_string(), &thread_id, &turn_id);
         let tool_results = crate::model_tool_catalog::tool_activation_results(
             snapshot
@@ -497,7 +500,7 @@ impl CodeModeBroker {
         Ok(())
     }
 
-    fn wait_cell(
+    async fn wait_cell(
         &self,
         context: &ToolExecutionContext<'_>,
         call: &ToolCall,
@@ -520,7 +523,7 @@ impl CodeModeBroker {
             .or_else(|| call.arguments.get("terminateCell"))
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
-        let snapshot = self.inner.threads.read_thread(context.thread_id())?;
+        let snapshot = self.inner.threads.read_thread(context.thread_id()).await?;
         let key = TurnKey::new(
             snapshot.session_id.to_string(),
             context.thread_id(),

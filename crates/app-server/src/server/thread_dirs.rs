@@ -9,6 +9,7 @@ use ash_protocol::ThreadId;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock, Weak};
+use tokio_util::context::RuntimeExt as _;
 use worktree::{ManagedDirBinding, WorktreeManager, WorktreeSettings};
 
 /// App Server composition of Thread directory bindings and their local execution services.
@@ -20,9 +21,9 @@ pub(super) struct ThreadDirs {
     config: Arc<ConfigStore>,
     default_worktree_root: PathBuf,
     profile_root: PathBuf,
-    pub(super) runtime: tokio::runtime::Runtime,
+    pub(super) runtime: &'static tokio::runtime::Runtime,
     pub(super) bindings: RwLock<BTreeMap<ThreadId, ManagedDirBinding>>,
-    pub(super) cleanup_gate: Mutex<()>,
+    pub(super) cleanup_gate: tokio::sync::Mutex<()>,
     pub(super) file_access: Arc<DirGrants>,
     pub(super) hooks: Arc<DeclarativeHookRuntime>,
     // The runtime's Turn executor retains this directory owner as its observer. Keep the reverse
@@ -32,7 +33,7 @@ pub(super) struct ThreadDirs {
 }
 
 impl ThreadDirs {
-    pub(super) fn open(
+    pub(super) async fn open(
         profile_root: &Path,
         dir_root: &Path,
         config: &Arc<ConfigStore>,
@@ -43,12 +44,7 @@ impl ThreadDirs {
         threads: &ash_core::ThreadController,
     ) -> Result<Arc<Self>, String> {
         let dir = Dir::open_local(dir_root).map_err(|error| error.to_string())?;
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .worker_threads(1)
-            .thread_name("thread-worktrees")
-            .build()
-            .map_err(|error| error.to_string())?;
+        let runtime = super::request_dispatch::runtime().map_err(|error| error.to_string())?;
         let desktop = config
             .read_snapshot()
             .map_err(|error| error.to_string())?
@@ -67,7 +63,8 @@ impl ThreadDirs {
         for manager in [&worktrees, &switched_worktrees] {
             recovered.extend(
                 runtime
-                    .block_on(manager.recover_threads(dir.canonical_path(), dir.id().as_str()))
+                    .wrap(manager.recover_threads(dir.canonical_path(), dir.id().as_str()))
+                    .await
                     .map_err(|error| format!("cannot recover Thread worktrees: {error}"))?,
             );
         }
@@ -81,6 +78,7 @@ impl ThreadDirs {
             .collect::<Result<BTreeMap<_, _>, _>>()?;
         let catalog = threads
             .list_thread_catalog()
+            .await
             .map_err(|error| error.to_string())?
             .into_iter()
             .map(|thread| (thread.thread.thread_id, thread.execution_target))
@@ -115,7 +113,7 @@ impl ThreadDirs {
             switched_worktrees,
             runtime,
             bindings: RwLock::new(bindings),
-            cleanup_gate: Mutex::new(()),
+            cleanup_gate: tokio::sync::Mutex::new(()),
             file_access,
             hooks,
             environment_runtime,

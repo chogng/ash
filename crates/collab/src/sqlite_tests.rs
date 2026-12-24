@@ -8,39 +8,46 @@ use crate::SqliteRoomStore;
 use crate::markdown_tests::document;
 use tempfile::TempDir;
 
-#[test]
-fn sqlite_legacy_update_receipts_survive_checkpoint_migration() {
+#[tokio::test]
+async fn sqlite_legacy_update_receipts_survive_checkpoint_migration() {
     let directory = TempDir::new().unwrap();
     let path = directory.path().join("legacy.sqlite3");
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute_batch(include_str!("../migrations/document-rooms/0001_rooms.sql"))
+    let database = ash_sqlite::Database::open(&path, ash_sqlite::SqliteDurability::Durable)
+        .await
+        .unwrap();
+    let mut connection = database.lock().await;
+    sqlx::raw_sql(include_str!("../migrations/document-rooms/0001_rooms.sql"))
+        .execute(&mut *connection)
+        .await
         .unwrap();
     let request = submit("legacy-room", "legacy-client", 1, 0, "saved");
-    connection.execute("INSERT INTO document_collaboration_rooms(room_id,schema_id,document,version) VALUES (?1,'arkdown-markdown-v1',?2,1)", rusqlite::params![request.room_id,request.document]).unwrap();
-    connection
-        .execute(
-            "INSERT INTO document_collaboration_updates VALUES (?1,1,?2,1,0,?3,?4)",
-            rusqlite::params![
-                request.room_id,
-                request.client_id,
-                request.transaction,
-                request.document
-            ],
-        )
+    sqlx::query(
+        "INSERT INTO document_collaboration_rooms(room_id,schema_id,document,version) VALUES (?1,'arkdown-markdown-v1',?2,1)",
+    ).bind(&request.room_id).bind(&request.document).execute(&mut *connection).await.unwrap();
+    sqlx::query("INSERT INTO document_collaboration_updates VALUES (?1,1,?2,1,0,?3,?4)")
+        .bind(&request.room_id)
+        .bind(&request.client_id)
+        .bind(&request.transaction)
+        .bind(&request.document)
+        .execute(&mut *connection)
+        .await
         .unwrap();
     drop(connection);
-    let rooms = SqliteRoomStore::open_at(&path).unwrap();
-    assert_eq!(accepted_version(&rooms.submit(request.clone()).unwrap()), 1);
+    let rooms = SqliteRoomStore::open_at(&path).await.unwrap();
+    assert_eq!(
+        accepted_version(&rooms.submit(request.clone()).await.unwrap()),
+        1
+    );
     let mut changed = request;
     changed.document = document("different");
-    assert!(rooms.submit(changed).is_err());
+    assert!(rooms.submit(changed).await.is_err());
     let joined = rooms
         .open(open_params(
             Some("legacy-room".into()),
             "new-client",
             document("ignored"),
         ))
+        .await
         .unwrap();
     assert_eq!(
         crate::markdown_tests::read(&joined.snapshot.document).source(),
@@ -49,107 +56,128 @@ fn sqlite_legacy_update_receipts_survive_checkpoint_migration() {
     assert_eq!(joined.snapshot.version, 1);
 }
 
-#[test]
-fn concurrent_open_installs_empty_and_legacy_room_schemas() {
+#[tokio::test]
+async fn concurrent_open_installs_empty_and_legacy_room_schemas() {
     let directory = TempDir::new().unwrap();
     for legacy in [false, true] {
         let path = directory
             .path()
             .join(format!("collaboration-{legacy}.sqlite3"));
-        let room = legacy.then(|| {
-            let rooms = SqliteRoomStore::open_at(&path).unwrap();
+        let room = if legacy {
+            let rooms = SqliteRoomStore::open_at(&path).await.unwrap();
             let opened = rooms
                 .open(open_params(None, "client-a", document("")))
+                .await
                 .unwrap();
             let room = opened.snapshot.room_id;
             rooms
                 .submit(submit(&room, "client-a", 1, 0, "saved"))
+                .await
                 .unwrap();
             drop(rooms);
-            rusqlite::Connection::open(&path)
-                .unwrap()
-                .execute_batch(
-                    "ALTER TABLE document_collaboration_rooms DROP COLUMN presence_generation;
-                     DROP TABLE ash_schema_migrations;",
-                )
+            let database = ash_sqlite::Database::open(&path, ash_sqlite::SqliteDurability::Durable)
+                .await
                 .unwrap();
-            room
-        });
+            let mut connection = database.lock().await;
+            sqlx::raw_sql(
+                "ALTER TABLE document_collaboration_rooms DROP COLUMN presence_generation;
+                     DROP TABLE ash_schema_migrations;",
+            )
+            .execute(&mut *connection)
+            .await
+            .unwrap();
+            Some(room)
+        } else {
+            None
+        };
         let barrier = std::sync::Barrier::new(4);
         std::thread::scope(|scope| {
             for _ in 0..4 {
                 scope.spawn(|| {
-                    barrier.wait();
-                    let rooms = SqliteRoomStore::open_at(&path).unwrap();
-                    if let Some(room) = &room {
-                        let snapshot = rooms
-                            .open(open_params(
-                                Some(room.clone()),
-                                "client-b",
-                                document("ignored"),
-                            ))
-                            .unwrap()
-                            .snapshot;
-                        assert_eq!(
-                            crate::markdown_tests::read(&snapshot.document).source(),
-                            "saved"
-                        );
-                        assert_eq!(snapshot.version, 1);
-                    }
+                    tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .unwrap()
+                        .block_on(async {
+                            barrier.wait();
+                            let rooms = SqliteRoomStore::open_at(&path).await.unwrap();
+                            if let Some(room) = &room {
+                                let snapshot = rooms
+                                    .open(open_params(
+                                        Some(room.clone()),
+                                        "client-b",
+                                        document("ignored"),
+                                    ))
+                                    .await
+                                    .unwrap()
+                                    .snapshot;
+                                assert_eq!(
+                                    crate::markdown_tests::read(&snapshot.document).source(),
+                                    "saved"
+                                );
+                                assert_eq!(snapshot.version, 1);
+                            }
+                        })
                 });
             }
         });
-        let connection = rusqlite::Connection::open(&path).unwrap();
+        let database = ash_sqlite::Database::open(&path, ash_sqlite::SqliteDurability::Durable)
+            .await
+            .unwrap();
+        let mut connection = database.lock().await;
         for component in ["document-rooms", "channel-resources"] {
-            let version: u32 = connection
-                .query_row(
-                    "SELECT version FROM ash_schema_migrations WHERE component = ?1",
-                    [component],
-                    |row| row.get(0),
-                )
-                .unwrap();
+            let version: u32 = sqlx::query_scalar(
+                "SELECT version FROM ash_schema_migrations WHERE component = ?1",
+            )
+            .bind(&component)
+            .fetch_one(&mut *connection)
+            .await
+            .unwrap();
             assert_eq!(version, 2);
         }
     }
 }
 
-#[test]
-fn sqlite_rooms_recover_ordered_snapshots_after_reopening() {
+#[tokio::test]
+async fn sqlite_rooms_recover_ordered_snapshots_after_reopening() {
     let directory = TempDir::new().unwrap();
     let path = directory.path().join("collaboration.sqlite3");
     let room_id = {
-        let rooms = SqliteRoomStore::open_at(&path).unwrap();
+        let rooms = SqliteRoomStore::open_at(&path).await.unwrap();
         let opened = rooms
             .open(open_params(None, "client-a", document("")))
+            .await
             .unwrap();
         let room_id = opened.snapshot.room_id;
         let accepted = rooms
             .submit(submit(&room_id, "client-a", 1, 0, "first"))
+            .await
             .unwrap();
         assert_eq!(accepted_version(&accepted), 1);
         room_id
     };
-    let rooms = SqliteRoomStore::open_at(&path).unwrap();
+    let rooms = SqliteRoomStore::open_at(&path).await.unwrap();
     let joined = rooms
         .open(open_params(
             Some(room_id.clone()),
             "client-b",
             document("ignored"),
         ))
+        .await
         .unwrap();
     assert_eq!(joined.snapshot.version, 1);
     assert_eq!(
         crate::markdown_tests::read(&joined.snapshot.document).source(),
         "first"
     );
-    let replay = rooms.replay(&room_id, 0).unwrap();
+    let replay = rooms.replay(&room_id, 0).await.unwrap();
     assert!(
         matches!(replay, RoomReplay::Updates(updates) if updates.len() == 1 && updates[0].client_id == "client-a")
     );
 }
 
-#[test]
-fn persisted_channel_members_with_long_unicode_names_can_open_notes() {
+#[tokio::test]
+async fn persisted_channel_members_with_long_unicode_names_can_open_notes() {
     use crate::channels::ChannelChange;
     use crate::channels::ChannelCredential;
     use crate::channels::ChannelEditParams;
@@ -166,8 +194,8 @@ fn persisted_channel_members_with_long_unicode_names_can_open_notes() {
         let owner = ChannelCredential::generate().unwrap();
         let member = ChannelCredential::generate().unwrap();
         let access = {
-            let channels = ChannelStore::open(&path).unwrap();
-            let space = channels.create(&owner, "Workspace", &name).unwrap();
+            let channels = ChannelStore::open(&path).await.unwrap();
+            let space = channels.create(&owner, "Workspace", &name).await.unwrap();
             let space = channels
                 .invite(
                     &owner,
@@ -181,6 +209,7 @@ fn persisted_channel_members_with_long_unicode_names_can_open_notes() {
                         credential: member.expose().into(),
                     },
                 )
+                .await
                 .unwrap();
             let space = channels
                 .edit(
@@ -194,6 +223,7 @@ fn persisted_channel_members_with_long_unicode_names_can_open_notes() {
                         },
                     },
                 )
+                .await
                 .unwrap();
             channels
                 .resource(
@@ -204,12 +234,14 @@ fn persisted_channel_members_with_long_unicode_names_can_open_notes() {
                     },
                     ChannelResourceKind::Notes,
                 )
+                .await
                 .unwrap()
         };
         // Reopen from persisted channel membership rather than shortening an existing name.
-        let rooms = SqliteRoomStore::open_at(&path).unwrap();
+        let rooms = SqliteRoomStore::open_at(&path).await.unwrap();
         let member_principal = rooms
             .principal_for_access_token(&access.resource_id, &access.credential)
+            .await
             .unwrap()
             .unwrap();
         assert_eq!(member_principal.display_name, name);
@@ -222,6 +254,7 @@ fn persisted_channel_members_with_long_unicode_names_can_open_notes() {
                     document("ignored"),
                 ),
             )
+            .await
             .unwrap();
         assert_eq!(opened.snapshot.room_id, access.resource_id);
         rooms
@@ -229,6 +262,7 @@ fn persisted_channel_members_with_long_unicode_names_can_open_notes() {
                 &member_principal,
                 submit(&access.resource_id, "client-unicode", 1, 0, "edited"),
             )
+            .await
             .unwrap();
         assert!(
             rooms
@@ -236,55 +270,68 @@ fn persisted_channel_members_with_long_unicode_names_can_open_notes() {
                     &principal("invalid", &"中".repeat(129)),
                     open_params(None, "client-invalid", document(""))
                 )
+                .await
                 .is_err()
         );
     }
 }
 
-#[test]
-fn sqlite_rooms_make_submit_retries_idempotent() {
+#[tokio::test]
+async fn sqlite_rooms_make_submit_retries_idempotent() {
     let directory = TempDir::new().unwrap();
-    let rooms = SqliteRoomStore::open_at(directory.path().join("collaboration.sqlite3")).unwrap();
+    let rooms = SqliteRoomStore::open_at(directory.path().join("collaboration.sqlite3"))
+        .await
+        .unwrap();
     let room_id = rooms
         .open(open_params(None, "client-a", document("")))
+        .await
         .unwrap()
         .snapshot
         .room_id;
     let first = rooms
         .submit(submit(&room_id, "client-a", 1, 0, "first"))
+        .await
         .unwrap();
     let retry = rooms
         .submit(submit(&room_id, "client-a", 1, 0, "first"))
+        .await
         .unwrap();
     assert_eq!(first, retry);
     assert!(
         rooms
             .submit(submit(&room_id, "client-a", 1, 0, "different"))
+            .await
             .is_err()
     );
 }
 
-#[test]
-fn sqlite_rooms_persist_member_roles_credentials_and_audit_history() {
+#[tokio::test]
+async fn sqlite_rooms_persist_member_roles_credentials_and_audit_history() {
     let directory = TempDir::new().unwrap();
-    let rooms = SqliteRoomStore::open_at(directory.path().join("collaboration.sqlite3")).unwrap();
+    let rooms = SqliteRoomStore::open_at(directory.path().join("collaboration.sqlite3"))
+        .await
+        .unwrap();
     let owner = principal("owner", "Owner");
     let room_id = rooms
         .open_as(&owner, open_params(None, "client-owner", document("")))
+        .await
         .unwrap()
         .snapshot
         .room_id;
 
     let viewer_invite = rooms
         .create_invite(&room_id, &owner, "Viewer", RoomRole::Viewer)
+        .await
         .unwrap();
     let viewer = rooms
         .principal_for_access_token(&room_id, &viewer_invite.access_token)
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(
         rooms
             .list_members(&room_id, &owner)
+            .await
             .unwrap()
             .iter()
             .map(|member| member.display_name.as_str())
@@ -294,6 +341,7 @@ fn sqlite_rooms_persist_member_roles_credentials_and_audit_history() {
     assert!(
         rooms
             .list_members(&room_id, &viewer)
+            .await
             .unwrap_err()
             .contains("owners")
     );
@@ -302,6 +350,7 @@ fn sqlite_rooms_persist_member_roles_credentials_and_audit_history() {
             &viewer,
             open_params(Some(room_id.clone()), "client-viewer", document("ignored")),
         )
+        .await
         .unwrap();
     assert_eq!(joined.snapshot.version, 0);
     assert!(
@@ -310,22 +359,25 @@ fn sqlite_rooms_persist_member_roles_credentials_and_audit_history() {
                 &viewer,
                 submit(&room_id, "client-viewer", 1, 0, "viewer-change")
             )
+            .await
             .unwrap_err()
             .contains("read-only")
     );
     assert!(
         rooms
             .audit_events(&room_id, &viewer)
+            .await
             .unwrap_err()
             .contains("owners")
     );
     assert_eq!(
         rooms
             .update_presence_as(&viewer, &room_id, "viewer-client", Some(selection()))
+            .await
             .unwrap(),
         1
     );
-    let presence = rooms.replay_presence_as(&owner, &room_id, 0).unwrap();
+    let presence = rooms.replay_presence_as(&owner, &room_id, 0).await.unwrap();
     assert_eq!(presence.generation, 1);
     assert_eq!(
         presence.presences.first().unwrap().client_id,
@@ -335,9 +387,11 @@ fn sqlite_rooms_persist_member_roles_credentials_and_audit_history() {
 
     let editor_invite = rooms
         .create_invite(&room_id, &owner, "Editor", RoomRole::Editor)
+        .await
         .unwrap();
     let editor = rooms
         .principal_for_access_token(&room_id, &editor_invite.access_token)
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -347,6 +401,7 @@ fn sqlite_rooms_persist_member_roles_credentials_and_audit_history() {
                     &editor,
                     submit(&room_id, "client-editor", 1, 0, "editor-change")
                 )
+                .await
                 .unwrap()
         ),
         1
@@ -354,29 +409,37 @@ fn sqlite_rooms_persist_member_roles_credentials_and_audit_history() {
 
     let rotated = rooms
         .rotate_member_access_token(&room_id, &owner, &editor_invite.principal_id)
+        .await
         .unwrap();
     assert!(
         rooms
             .principal_for_access_token(&room_id, &editor_invite.access_token)
+            .await
             .unwrap()
             .is_none()
     );
     assert_eq!(
         rooms
             .principal_for_access_token(&room_id, &rotated.access_token)
+            .await
             .unwrap(),
         Some(editor.clone())
     );
-    rooms.revoke_member(&room_id, &owner, &editor.id).unwrap();
+    rooms
+        .revoke_member(&room_id, &owner, &editor.id)
+        .await
+        .unwrap();
     assert!(
         rooms
             .revoke_member(&room_id, &owner, &owner.id)
+            .await
             .unwrap_err()
             .contains("cannot revoke themselves")
     );
     assert_eq!(
         rooms
             .list_members(&room_id, &owner)
+            .await
             .unwrap()
             .iter()
             .map(|member| member.display_name.as_str())
@@ -389,11 +452,12 @@ fn sqlite_rooms_persist_member_roles_credentials_and_audit_history() {
                 &editor,
                 open_params(Some(room_id.clone()), "client-editor", document("ignored"))
             )
+            .await
             .unwrap_err()
             .contains("not a room member")
     );
 
-    let events = rooms.audit_events(&room_id, &owner).unwrap();
+    let events = rooms.audit_events(&room_id, &owner).await.unwrap();
     assert_eq!(
         events
             .iter()
@@ -415,30 +479,37 @@ fn sqlite_rooms_persist_member_roles_credentials_and_audit_history() {
     );
 }
 
-#[test]
-fn sqlite_rooms_initialize_only_pre_membership_rooms_for_a_bootstrap_owner() {
+#[tokio::test]
+async fn sqlite_rooms_initialize_only_pre_membership_rooms_for_a_bootstrap_owner() {
     let directory = TempDir::new().unwrap();
-    let rooms = SqliteRoomStore::open_at(directory.path().join("collaboration.sqlite3")).unwrap();
+    let rooms = SqliteRoomStore::open_at(directory.path().join("collaboration.sqlite3"))
+        .await
+        .unwrap();
     let room_id = rooms
         .open(open_params(None, "legacy-client", document("")))
+        .await
         .unwrap()
         .snapshot
         .room_id;
     let owner = principal("server-admin", "Server administrator");
-    rooms.initialize_owner_if_unowned(&room_id, &owner).unwrap();
+    rooms
+        .initialize_owner_if_unowned(&room_id, &owner)
+        .await
+        .unwrap();
     assert_eq!(
         rooms
             .open_as(
                 &owner,
                 open_params(Some(room_id.clone()), "owner-client", document("ignored"))
             )
+            .await
             .unwrap()
             .snapshot
             .room_id,
         room_id
     );
     assert_eq!(
-        rooms.audit_events(&room_id, &owner).unwrap()[0].event_type,
+        rooms.audit_events(&room_id, &owner).await.unwrap()[0].event_type,
         "room.owner_initialized"
     );
 }

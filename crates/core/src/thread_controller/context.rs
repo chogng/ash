@@ -45,7 +45,7 @@ pub(crate) struct ModelStepInputs {
 }
 
 impl ThreadController {
-    pub(crate) fn read_model_step(
+    pub(crate) async fn read_model_step(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -90,9 +90,10 @@ impl ThreadController {
                 needs_continuation_instruction,
             })
         })
+        .await
     }
 
-    pub(crate) fn commit_context_checkpoint(
+    pub(crate) async fn commit_context_checkpoint(
         &self,
         thread_id: &ThreadId,
         request: CommitContextCheckpointRequest,
@@ -102,9 +103,10 @@ impl ThreadController {
             request,
             ContextCheckpointCommitKind::Automatic,
         )
+        .await
     }
 
-    pub(crate) fn commit_context_overflow_recovery(
+    pub(crate) async fn commit_context_overflow_recovery(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -115,9 +117,10 @@ impl ThreadController {
             request,
             ContextCheckpointCommitKind::OverflowRecovery(turn_id.clone()),
         )
+        .await
     }
 
-    fn commit_context_checkpoint_with_kind(
+    async fn commit_context_checkpoint_with_kind(
         &self,
         thread_id: &ThreadId,
         request: CommitContextCheckpointRequest,
@@ -132,7 +135,7 @@ impl ThreadController {
                 "context checkpoint summary and revision identities must not be empty".into(),
             ));
         }
-        self.mutate_thread(thread_id, |snapshot| {
+        self.mutate_thread(thread_id, async |snapshot| {
             if snapshot.sequence != request.source_thread_sequence {
                 return Err(CoreError::ThreadStore(ThreadStoreError::SequenceConflict {
                     expected: request.source_thread_sequence,
@@ -172,12 +175,13 @@ impl ThreadController {
                     }
                 }
             };
-            self.record_batch(snapshot, vec![event])?;
+            self.record_batch(snapshot, vec![event]).await?;
             Ok(checkpoint)
         })
+        .await
     }
 
-    pub(crate) fn prepare_context_overflow_recovery(
+    pub(crate) async fn prepare_context_overflow_recovery(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -225,9 +229,10 @@ impl ThreadController {
             };
             Ok(ContextOverflowRecoveryPreparation::NeedsCompaction { model, plan })
         })
+        .await
     }
 
-    pub(crate) fn prepare_manual_context_compaction(
+    pub(crate) async fn prepare_manual_context_compaction(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -301,9 +306,10 @@ impl ThreadController {
                 Err(error) => Err(CoreError::Context(error.to_string())),
             }
         })
+        .await
     }
 
-    pub(crate) fn prepare_model_invocation(
+    pub(crate) async fn prepare_model_invocation(
         &self,
         thread_id: &ThreadId,
         request: PrepareModelInvocationRequest<'_>,
@@ -392,6 +398,7 @@ impl ThreadController {
                 }
             }
         })
+        .await
     }
 }
 

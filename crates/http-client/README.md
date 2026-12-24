@@ -150,8 +150,8 @@ WebSocket secure route
 ## 请求调用图
 
 ```text
-HttpClient::execute(request)
-└─ ReqwestHttpClient::dispatch
+AsyncHttpClient::send_async / HttpClient::execute
+└─ ReqwestHttpClient::dispatch_async
    ├─ cancellable async attempt + bounded result channel
    ├─ acquire target network permit
    ├─ client_for: select a cached pool for this route and HTTP mode

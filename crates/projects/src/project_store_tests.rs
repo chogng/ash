@@ -9,14 +9,15 @@ use crate::ProjectStore;
 use ash_protocol::CommandId;
 use ash_protocol::ProjectId;
 use ash_protocol::SessionId;
-use rusqlite::Connection;
+
 use std::sync::Arc;
 
 #[test]
 fn sqlite_projects_persist_records_and_original_command_results() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
-    let store: Arc<dyn ProjectStore> = Arc::new(SqliteProjectStore::open(&path).unwrap());
+    let store: Arc<dyn ProjectStore> =
+        Arc::new(ash_async_utils::block_on(SqliteProjectStore::open(&path)).unwrap());
     let coordinator = ProjectCoordinator::new(store);
     let mut create = create_request();
     let ProjectCommand::Create { materials, .. } = &mut create.command else {
@@ -52,7 +53,9 @@ fn sqlite_projects_persist_records_and_original_command_results() {
         .unwrap();
     drop(coordinator);
 
-    let reopened = ProjectCoordinator::new(Arc::new(SqliteProjectStore::open(&path).unwrap()));
+    let reopened = ProjectCoordinator::new(Arc::new(
+        ash_async_utils::block_on(SqliteProjectStore::open(&path)).unwrap(),
+    ));
     let persisted = reopened.read(&create.project_id).unwrap();
     assert_eq!(persisted.scope(), ProjectScope::Code);
     assert_eq!(persisted, updated.project);
@@ -67,8 +70,9 @@ fn sqlite_projects_reopen_and_replay_with_missing_legacy_timestamps() {
     for (missing_created, missing_updated) in [(true, true), (true, false), (false, true)] {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("state.sqlite3");
-        let coordinator =
-            ProjectCoordinator::new(Arc::new(SqliteProjectStore::open(&path).unwrap()));
+        let coordinator = ProjectCoordinator::new(Arc::new(
+            ash_async_utils::block_on(SqliteProjectStore::open(&path)).unwrap(),
+        ));
         let create = create_request();
         let mut legacy = coordinator.apply(create.clone()).unwrap().project;
         if missing_created {
@@ -79,16 +83,26 @@ fn sqlite_projects_reopen_and_replay_with_missing_legacy_timestamps() {
         }
         let record = serde_json::to_string(&legacy).unwrap();
         drop(coordinator);
-        let connection = Connection::open(&path).unwrap();
-        connection
-            .execute("UPDATE projects SET record_json = ?1", [&record])
-            .unwrap();
-        connection
-            .execute("UPDATE project_commands SET result_json = ?1", [&record])
-            .unwrap();
+        let connection = fixture(&path);
+        ash_async_utils::block_on(async {
+            sqlx::query("UPDATE projects SET record_json = ?1")
+                .bind(&record)
+                .execute(&mut *connection.lock().await)
+                .await
+                .unwrap()
+        });
+        ash_async_utils::block_on(async {
+            sqlx::query("UPDATE project_commands SET result_json = ?1")
+                .bind(&record)
+                .execute(&mut *connection.lock().await)
+                .await
+                .unwrap()
+        });
         drop(connection);
 
-        let reopened = ProjectCoordinator::new(Arc::new(SqliteProjectStore::open(&path).unwrap()));
+        let reopened = ProjectCoordinator::new(Arc::new(
+            ash_async_utils::block_on(SqliteProjectStore::open(&path)).unwrap(),
+        ));
         assert_eq!(reopened.list().unwrap(), vec![legacy.clone()]);
         let updated = reopened
             .apply(ProjectCommandRequest {
@@ -111,16 +125,19 @@ fn sqlite_projects_reopen_and_replay_with_missing_legacy_timestamps() {
 fn sqlite_projects_reject_removed_schema_versions() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
-    drop(SqliteProjectStore::open(&path).unwrap());
-    let connection = Connection::open(&path).unwrap();
+    drop(ash_async_utils::block_on(SqliteProjectStore::open(&path)).unwrap());
+    let connection = fixture(&path);
     for version in [2, 3] {
-        connection
-            .execute(
+        ash_async_utils::block_on(async {
+            sqlx::query(
                 "UPDATE ash_schema_migrations SET version = ?1 WHERE component = 'projects'",
-                [version],
             )
-            .unwrap();
-        let Err(error) = SqliteProjectStore::open(&path) else {
+            .bind(version)
+            .execute(&mut *connection.lock().await)
+            .await
+            .unwrap()
+        });
+        let Err(error) = ash_async_utils::block_on(SqliteProjectStore::open(&path)) else {
             panic!("removed projects schema version {version} was accepted");
         };
         assert_eq!(
@@ -134,18 +151,20 @@ fn sqlite_projects_reject_removed_schema_versions() {
 fn sqlite_projects_reject_row_metadata_corruption() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
-    let coordinator = ProjectCoordinator::new(Arc::new(SqliteProjectStore::open(&path).unwrap()));
+    let coordinator = ProjectCoordinator::new(Arc::new(
+        ash_async_utils::block_on(SqliteProjectStore::open(&path)).unwrap(),
+    ));
     let create = create_request();
     coordinator.apply(create.clone()).unwrap();
     drop(coordinator);
-    Connection::open(&path)
-        .unwrap()
-        .execute(
-            "UPDATE projects SET revision = 99 WHERE project_id = ?1",
-            [create.project_id.as_str()],
-        )
-        .unwrap();
-    assert!(SqliteProjectStore::open(&path).is_err());
+    ash_async_utils::block_on(async {
+        sqlx::query("UPDATE projects SET revision = 99 WHERE project_id = ?1")
+            .bind(create.project_id.as_str())
+            .execute(&mut *fixture(&path).lock().await)
+            .await
+            .unwrap()
+    });
+    assert!(ash_async_utils::block_on(SqliteProjectStore::open(&path)).is_err());
 }
 
 fn create_request() -> ProjectCommandRequest {
@@ -170,7 +189,9 @@ fn create_request() -> ProjectCommandRequest {
 fn sqlite_project_deletion_survives_reopen_and_replays_its_receipt() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
-    let coordinator = ProjectCoordinator::new(Arc::new(SqliteProjectStore::open(&path).unwrap()));
+    let coordinator = ProjectCoordinator::new(Arc::new(
+        ash_async_utils::block_on(SqliteProjectStore::open(&path)).unwrap(),
+    ));
     let create = create_request();
     coordinator.apply(create.clone()).unwrap();
     let deletion = ProjectCommandRequest {
@@ -181,7 +202,9 @@ fn sqlite_project_deletion_survives_reopen_and_replays_its_receipt() {
     };
     coordinator.apply(deletion.clone()).unwrap();
     drop(coordinator);
-    let reopened = ProjectCoordinator::new(Arc::new(SqliteProjectStore::open(&path).unwrap()));
+    let reopened = ProjectCoordinator::new(Arc::new(
+        ash_async_utils::block_on(SqliteProjectStore::open(&path)).unwrap(),
+    ));
     assert!(reopened.list().unwrap().is_empty());
     assert!(matches!(
         reopened.read(&create.project_id),
@@ -197,7 +220,9 @@ fn sqlite_project_deletion_survives_reopen_and_replays_its_receipt() {
 fn project_links_transfer_atomically_and_replay_without_stealing_ownership() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("projects.sqlite3");
-    let projects = ProjectCoordinator::new(Arc::new(SqliteProjectStore::open(&path).unwrap()));
+    let projects = ProjectCoordinator::new(Arc::new(
+        ash_async_utils::block_on(SqliteProjectStore::open(&path)).unwrap(),
+    ));
     let a = create_request();
     let b = ProjectCommandRequest {
         project_id: ProjectId::new("project-b").unwrap(),
@@ -249,7 +274,9 @@ fn project_links_transfer_atomically_and_replay_without_stealing_ownership() {
             Some(moved.project)
         );
     }
-    let reopened = ProjectCoordinator::new(Arc::new(SqliteProjectStore::open(&path).unwrap()));
+    let reopened = ProjectCoordinator::new(Arc::new(
+        ash_async_utils::block_on(SqliteProjectStore::open(&path)).unwrap(),
+    ));
     let destination = reopened.read(&b.project_id).unwrap();
     assert_eq!(
         reopened.active_for_session(&session).unwrap().as_ref(),
@@ -270,33 +297,33 @@ fn legacy_duplicate_memberships_are_repaired_once() {
         ..create_request()
     };
     // Build a pre-index catalog, where duplicate links were possible.
-    let mut connection = Connection::open(&path).unwrap();
-    ash_sqlite::Migrator::new(
+    let connection = fixture(&path);
+    ash_async_utils::block_on(connection.migrate(&ash_sqlite::Migrator::new(
         "projects",
         &[ash_sqlite::Migration::sql(
             1,
             include_str!("../migrations/0001_projects.sql"),
         )],
-    )
-    .run(&mut connection)
+    )))
     .unwrap();
     for request in [a.clone(), b.clone()] {
         let mut project = crate::reducer::apply(None, &request, 1).unwrap();
         project.session_ids.insert(SessionId::new("same").unwrap());
         project.external_conversation_ids.insert("external".into());
-        connection
-            .execute(
-                "INSERT INTO projects VALUES (?1, 1, ?2)",
-                rusqlite::params![
-                    project.project_id.as_str(),
-                    serde_json::to_string(&project).unwrap()
-                ],
-            )
-            .unwrap();
+        ash_async_utils::block_on(async {
+            sqlx::query("INSERT INTO projects VALUES (?1, 1, ?2)")
+                .bind(project.project_id.as_str())
+                .bind(serde_json::to_string(&project).unwrap())
+                .execute(&mut *connection.lock().await)
+                .await
+                .unwrap()
+        });
     }
     drop(connection);
     for _ in 0..2 {
-        let reopened = ProjectCoordinator::new(Arc::new(SqliteProjectStore::open(&path).unwrap()));
+        let reopened = ProjectCoordinator::new(Arc::new(
+            ash_async_utils::block_on(SqliteProjectStore::open(&path)).unwrap(),
+        ));
         let owner = reopened.read(&a.project_id).unwrap();
         let other = reopened.read(&b.project_id).unwrap();
         assert_eq!(
@@ -313,4 +340,11 @@ fn legacy_duplicate_memberships_are_repaired_once() {
         assert!(other.session_ids.is_empty());
         assert!(other.external_conversation_ids.is_empty());
     }
+}
+fn fixture(path: &std::path::Path) -> ash_sqlite::Database {
+    ash_async_utils::block_on(ash_sqlite::Database::open(
+        path,
+        ash_sqlite::SqliteDurability::Durable,
+    ))
+    .unwrap()
 }

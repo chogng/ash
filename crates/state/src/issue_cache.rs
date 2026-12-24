@@ -1,13 +1,11 @@
 use crate::SqliteDurability;
-use crate::open_sqlite_database;
 use ash_sqlite::Migration;
 use ash_sqlite::Migrator;
 use github::IssuePage;
 use github::Repository;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
+use sqlx::Connection;
+use sqlx::Row;
 use std::path::Path;
-use std::sync::Mutex;
 
 const MIGRATOR: Migrator<'_> = Migrator::new(
     "issue-cache",
@@ -23,7 +21,7 @@ const MAX_PAGE_BYTES: usize = 1024 * 1024;
 
 /// Rebuildable issue summaries; clearing these rows never deletes issue-task context.
 pub struct SqliteIssueCache {
-    connection: Mutex<Connection>,
+    connection: ash_sqlite::Database,
 }
 
 pub struct IssueCacheKey<'a> {
@@ -40,40 +38,35 @@ pub struct CachedIssuePage {
 }
 
 impl SqliteIssueCache {
-    pub fn open(path: &Path) -> Result<Self, String> {
-        let mut connection = open_sqlite_database(path, SqliteDurability::Rebuildable)?;
-        MIGRATOR.run(&mut connection)?;
-        Ok(Self {
-            connection: Mutex::new(connection),
-        })
+    pub async fn open(path: &Path) -> Result<Self, String> {
+        let db = ash_sqlite::Database::open(path, SqliteDurability::Rebuildable).await?;
+        let mut connection = db.lock().await;
+        MIGRATOR.run_async(&mut connection).await?;
+        drop(connection);
+        Ok(Self { connection: db })
     }
 
-    pub fn read(
+    pub async fn read(
         &self,
         key: &IssueCacheKey<'_>,
         now: u64,
     ) -> Result<Option<CachedIssuePage>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "Issue cache lock poisoned")?;
-        let stored: Option<(i64, String)> = connection
-            .query_row(
-                "SELECT fetched_at, value FROM issue_pages
+        let mut connection = self.connection.lock().await;
+        let stored: Option<(i64, String)> = sqlx::query(
+            "SELECT fetched_at, value FROM issue_pages
              WHERE repository=?1 AND state=?2 AND query=?3 AND page=?4
                AND fetched_at>?5 AND fetched_at<=?6",
-                (
-                    identity(key),
-                    key.state,
-                    key.query,
-                    key.page,
-                    timestamp(now.saturating_sub(RETENTION_SECONDS))?,
-                    timestamp(now)?,
-                ),
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .map_err(|error| error.to_string())?;
+        )
+        .bind(identity(key))
+        .bind(&key.state)
+        .bind(&key.query)
+        .bind(&key.page)
+        .bind(timestamp(now.saturating_sub(RETENTION_SECONDS))?)
+        .bind(timestamp(now)?)
+        .try_map(|row: sqlx::sqlite::SqliteRow| Ok((row.try_get(0)?, row.try_get(1)?)))
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(|error| error.to_string())?;
         stored
             .map(|(fetched_at, value)| {
                 let page = serde_json::from_str(&value)
@@ -88,7 +81,12 @@ impl SqliteIssueCache {
     }
 
     /// Replaces a page atomically; a refreshed first page invalidates its previous continuation.
-    pub fn write(&self, key: &IssueCacheKey<'_>, page: &IssuePage, now: u64) -> Result<(), String> {
+    pub async fn write(
+        &self,
+        key: &IssueCacheKey<'_>,
+        page: &IssuePage,
+        now: u64,
+    ) -> Result<(), String> {
         let mut page = page.clone();
         for issue in &mut page.issues {
             issue.body = None;
@@ -97,18 +95,15 @@ impl SqliteIssueCache {
         if value.len() > MAX_PAGE_BYTES {
             return Err("Issue summary page exceeds the 1 MiB cache limit".into());
         }
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "Issue cache lock poisoned")?;
-        let transaction = connection
-            .transaction()
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin()
+            .await
             .map_err(|error| error.to_string())?;
         let repository = identity(key);
         let fetched_at = timestamp(now)?;
-        let written = transaction
-            .execute(
-                "INSERT INTO issue_pages(repository,state,query,page,fetched_at,value)
+        let written = sqlx::query(
+            "INSERT INTO issue_pages(repository,state,query,page,fetched_at,value)
              SELECT ?1,?2,?3,?4,?5,?6 WHERE ?4=1 OR NOT EXISTS (
                  SELECT 1 FROM issue_pages WHERE repository=?1 AND state=?2 AND query=?3
                    AND page=1 AND fetched_at>?5
@@ -116,40 +111,46 @@ impl SqliteIssueCache {
              ON CONFLICT(repository,state,query,page) DO UPDATE
              SET fetched_at=excluded.fetched_at,value=excluded.value
              WHERE excluded.fetched_at>=issue_pages.fetched_at",
-                (
-                    &repository,
-                    key.state,
-                    key.query,
-                    key.page,
-                    fetched_at,
-                    value,
-                ),
-            )
-            .map_err(|error| error.to_string())?;
+        )
+        .bind(&repository)
+        .bind(&key.state)
+        .bind(&key.query)
+        .bind(&key.page)
+        .bind(&fetched_at)
+        .bind(&value)
+        .execute(&mut *transaction)
+        .await
+        .map(|result| result.rows_affected())
+        .map_err(|error| error.to_string())?;
         if written != 0 && key.page == 1 {
-            transaction
-                .execute(
-                    "DELETE FROM issue_pages WHERE repository=?1 AND state=?2 AND query=?3
+            sqlx::query(
+                "DELETE FROM issue_pages WHERE repository=?1 AND state=?2 AND query=?3
                      AND page>1 AND fetched_at<=?4",
-                    (&repository, key.state, key.query, fetched_at),
-                )
-                .map_err(|error| error.to_string())?;
+            )
+            .bind(&repository)
+            .bind(&key.state)
+            .bind(&key.query)
+            .bind(&fetched_at)
+            .execute(&mut *transaction)
+            .await
+            .map_err(|error| error.to_string())?;
         }
-        prune(&transaction, now)?;
-        transaction.execute("DELETE FROM issue_pages WHERE rowid IN (SELECT rowid FROM issue_pages ORDER BY fetched_at DESC, rowid DESC LIMIT -1 OFFSET ?1)", [MAX_PAGES as u32]).map_err(|error| error.to_string())?;
-        transaction.commit().map_err(|error| error.to_string())
+        prune(&mut transaction, now).await?;
+        sqlx::query(
+            "DELETE FROM issue_pages WHERE rowid IN (SELECT rowid FROM issue_pages ORDER BY fetched_at DESC, rowid DESC LIMIT -1 OFFSET ?1)",
+        ).bind(MAX_PAGES as u32).execute(&mut *transaction).await.map_err(|error| error.to_string())?;
+        transaction
+            .commit()
+            .await
+            .map_err(|error| error.to_string())
     }
 
-    pub fn clear(&self, key: &IssueCacheKey<'_>) -> Result<(), String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "Issue cache lock poisoned")?;
-        connection
-            .execute(
-                "DELETE FROM issue_pages WHERE repository=?1",
-                [identity(key)],
-            )
+    pub async fn clear(&self, key: &IssueCacheKey<'_>) -> Result<(), String> {
+        let mut connection = self.connection.lock().await;
+        sqlx::query("DELETE FROM issue_pages WHERE repository=?1")
+            .bind(identity(key))
+            .execute(&mut *connection)
+            .await
             .map_err(|error| error.to_string())?;
         Ok(())
     }
@@ -167,12 +168,11 @@ fn identity(key: &IssueCacheKey<'_>) -> String {
     )
 }
 
-fn prune(connection: &Connection, now: u64) -> Result<(), String> {
-    connection
-        .execute(
-            "DELETE FROM issue_pages WHERE fetched_at <= ?1",
-            [timestamp(now.saturating_sub(RETENTION_SECONDS))?],
-        )
+async fn prune(connection: &mut sqlx::SqliteConnection, now: u64) -> Result<(), String> {
+    sqlx::query("DELETE FROM issue_pages WHERE fetched_at <= ?1")
+        .bind(timestamp(now.saturating_sub(RETENTION_SECONDS))?)
+        .execute(&mut *connection)
+        .await
         .map_err(|error| error.to_string())?;
     Ok(())
 }

@@ -14,13 +14,14 @@ use crate::VectorSearchHit;
 /// across generations or embedding models, preserve Directory chunk identities, and make deletion idempotent.
 /// Similarity search returns candidates in descending relevance order; final rerank policy remains
 /// with [`crate::CodebaseSemanticService`].
+#[async_trait::async_trait]
 pub trait CodebaseVectorStore: Send + Sync {
     /// Loads reusable embeddings for stable chunks in input order.
     ///
     /// Implementations may reuse a vector only when the Directory root, embedding model, relative
     /// path, language, and stable chunk key match. A generation mismatch alone must not prevent
     /// reuse because lexical generations advance after restart and rebuild.
-    fn reusable_embeddings(
+    async fn reusable_embeddings(
         &self,
         root_id: &crate::IndexRootId,
         embedding_index_key: &EmbeddingIndexKey,
@@ -32,7 +33,7 @@ pub trait CodebaseVectorStore: Send + Sync {
     /// Implementations must key cached vectors by the exact root, model, path, language, stable
     /// chunk identity, and content identity. Cached vectors are rebuildable and must never make a
     /// partial generation searchable.
-    fn cache_embeddings(
+    async fn cache_embeddings(
         &self,
         root_id: &crate::IndexRootId,
         embedding_index_key: &EmbeddingIndexKey,
@@ -40,14 +41,14 @@ pub trait CodebaseVectorStore: Send + Sync {
     ) -> Result<(), CodebaseVectorStoreError>;
 
     /// Returns the currently published searchable generation, if any.
-    fn published_generation(
+    async fn published_generation(
         &self,
         root_id: &crate::IndexRootId,
         embedding_index_key: &EmbeddingIndexKey,
     ) -> Result<Option<u64>, CodebaseVectorStoreError>;
 
     /// Atomically publishes all chunks for one exact lexical generation.
-    fn replace_generation(
+    async fn replace_generation(
         &self,
         root_id: &crate::IndexRootId,
         generation: u64,
@@ -56,7 +57,7 @@ pub trait CodebaseVectorStore: Send + Sync {
     ) -> Result<(), CodebaseVectorStoreError>;
 
     /// Returns descending-similarity candidates only for the exact root, generation, and model.
-    fn search(
+    async fn search(
         &self,
         root_id: &crate::IndexRootId,
         generation: u64,
@@ -66,5 +67,8 @@ pub trait CodebaseVectorStore: Send + Sync {
     ) -> Result<Vec<VectorSearchHit>, CodebaseVectorStoreError>;
 
     /// Deletes the rebuildable projection for the given root and succeeds when it is already gone.
-    fn delete_index(&self, root_id: &crate::IndexRootId) -> Result<(), CodebaseVectorStoreError>;
+    async fn delete_index(
+        &self,
+        root_id: &crate::IndexRootId,
+    ) -> Result<(), CodebaseVectorStoreError>;
 }

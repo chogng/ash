@@ -241,13 +241,13 @@ impl<B: ash_sandboxing::SandboxBackend> PluginFileAccess for LocalToolSuite<B> {
             })
             .transpose()?;
         let resolve = |value: &str, existing, access| {
-            self.resolve(
+            ash_async_utils::block_on(self.resolve(
                 value,
                 existing,
                 identity.map(|id| id.session_id()),
                 identity.map(|id| id.thread_id()),
                 access,
-            )
+            ))
             .map_err(CoreError::Policy)
         };
         let source_files = call
@@ -376,7 +376,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         self
     }
 
-    fn execute_references(
+    async fn execute_references(
         &self,
         call: &ToolCall,
         identity: &ash_core::ToolExecutionIdentity,
@@ -384,7 +384,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
     ) -> Result<ToolExecutionOutput, CoreError> {
         let path = string_arg(&call.arguments, "path")?;
         let position = symbol_position(&call.arguments)?;
-        let resolve = |path: &str| {
+        let resolve = async |path: &str| {
             self.resolve(
                 path,
                 false,
@@ -392,8 +392,9 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 Some(identity.thread_id()),
                 DirPermission::ReadFiles,
             )
+            .await
         };
-        let resolved = resolve(&path).map_err(CoreError::Policy)?;
+        let resolved = resolve(&path).await.map_err(CoreError::Policy)?;
         let documents = self.symbol_documents(identity)?;
         let result = documents
             .references(
@@ -402,6 +403,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 &resolved.authorization,
                 cancellation,
             )
+            .await
             .map_err(|error| CoreError::Execution(error.to_string()))?;
         let TextDocumentReferencesResult::References {
             locations,
@@ -420,23 +422,28 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 TextDocumentReferencesResult::References { .. } => unreachable!(),
             }));
         };
-        let locations = locations
-            .into_iter()
-            .filter(|location| location.path.is_absolute())
-            .filter_map(|location| {
-                let target = resolve(location.path.to_str()?).ok()?;
-                let start = location.selection_range.start;
-                let end = location.selection_range.end;
-                Some(json!({
-                    "path": target.absolute,
-                    "line": u64::from(start.line_index) + 1,
-                    "column": u64::from(start.column_index) + 1,
-                    "end_line": u64::from(end.line_index) + 1,
-                    "end_column": u64::from(end.column_index) + 1,
-                }))
-            })
-            .take(101)
-            .collect::<Vec<_>>();
+        let mut visible = Vec::new();
+        for location in locations.into_iter().filter(|item| item.path.is_absolute()) {
+            let Some(path) = location.path.to_str() else {
+                continue;
+            };
+            let Ok(target) = resolve(path).await else {
+                continue;
+            };
+            let start = location.selection_range.start;
+            let end = location.selection_range.end;
+            visible.push(json!({
+                "path": target.absolute,
+                "line": u64::from(start.line_index) + 1,
+                "column": u64::from(start.column_index) + 1,
+                "end_line": u64::from(end.line_index) + 1,
+                "end_column": u64::from(end.column_index) + 1,
+            }));
+            if visible.len() == 101 {
+                break;
+            }
+        }
+        let locations = visible;
         Ok(ToolExecutionOutput::Success(
             json!({
                 "truncated": truncated || locations.len() > 100,
@@ -460,7 +467,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             .ok_or_else(unavailable)
     }
 
-    fn execute_rename(
+    async fn execute_rename(
         &self,
         call: &ToolCall,
         facts: &ToolExecutionFacts,
@@ -477,6 +484,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         let thread = Some(identity.thread_id());
         let source = self
             .resolve(&path, true, session, thread, DirPermission::WriteFiles)
+            .await
             .map_err(CoreError::Policy)?;
         let reviewed = facts
             .reviewed_action()
@@ -500,6 +508,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 &source.authorization,
                 cancellation,
             )
+            .await
             .map_err(|error| CoreError::Execution(error.to_string()))?;
         let paths = match result {
             TextDocumentPrepareRenameResult::Prepared { paths } => paths,
@@ -518,7 +527,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 return Ok(ToolExecutionOutput::Failure(message));
             }
         };
-        let targets = (|| {
+        let targets = async {
             source
                 .authorization
                 .ensure_active()
@@ -529,36 +538,35 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 ));
             }
             let mut seen = std::collections::BTreeSet::new();
-            paths
-                .into_iter()
-                .map(|path| {
-                    let path_text =
-                        path.to_str()
-                            .filter(|_| path.is_absolute())
-                            .ok_or_else(|| {
-                                CoreError::Policy(
-                                    "Rename target must be an absolute file path".into(),
-                                )
-                            })?;
-                    let resolved = self
-                        .resolve(path_text, true, session, thread, DirPermission::WriteFiles)
-                        .map_err(CoreError::Policy)?;
-                    if super::is_protected_write_path(&path)
-                        || super::is_protected_write_path(&resolved.absolute)
-                        || !seen.insert(resolved.absolute.clone())
-                    {
-                        return Err(CoreError::Policy(
-                            "Rename includes a protected or repeated file".into(),
-                        ));
-                    }
-                    Ok(RenameWriteTarget {
-                        relative: resolved.relative,
-                        canonical: resolved.absolute,
-                        authorization: resolved.authorization,
-                    })
-                })
-                .collect::<Result<Vec<_>, CoreError>>()
-        })();
+            let mut targets = Vec::with_capacity(paths.len());
+            for path in paths {
+                let path_text = path
+                    .to_str()
+                    .filter(|_| path.is_absolute())
+                    .ok_or_else(|| {
+                        CoreError::Policy("Rename target must be an absolute file path".into())
+                    })?;
+                let resolved = self
+                    .resolve(path_text, true, session, thread, DirPermission::WriteFiles)
+                    .await
+                    .map_err(CoreError::Policy)?;
+                if super::is_protected_write_path(&path)
+                    || super::is_protected_write_path(&resolved.absolute)
+                    || !seen.insert(resolved.absolute.clone())
+                {
+                    return Err(CoreError::Policy(
+                        "Rename includes a protected or repeated file".into(),
+                    ));
+                }
+                targets.push(RenameWriteTarget {
+                    relative: resolved.relative,
+                    canonical: resolved.absolute,
+                    authorization: resolved.authorization,
+                });
+            }
+            Ok(targets)
+        }
+        .await;
         let targets = match targets {
             Ok(targets) => targets,
             Err(error) => {
@@ -566,7 +574,10 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 return Err(error);
             }
         };
-        match documents.apply_rename(snapshot, targets, cancellation) {
+        match documents
+            .apply_rename(snapshot, targets, cancellation)
+            .await
+        {
             Ok(TextDocumentApplyResult::Applied) => Ok(ToolExecutionOutput::Success(
                 "Semantic rename applied in the editor".into(),
             )),
@@ -587,7 +598,81 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         }
     }
 
+    async fn execute_files(
+        &self,
+        call: &ToolCall,
+        cancellation: &CancellationToken,
+        facts: &ToolExecutionFacts,
+        sink: &mut dyn ToolOutputSink,
+    ) -> Result<ToolExecutionOutput, CoreError> {
+        let identity = facts.execution_identity().ok_or_else(|| {
+            CoreError::Execution("local tools require durable caller identity".into())
+        })?;
+        let scope = format!("{}:{}", identity.thread_id(), identity.turn_id());
+        let session_id = identity.session_id();
+        let editor = self
+            .documents
+            .as_ref()
+            .map(|provider| provider.for_turn(identity.thread_id(), identity.turn_id()))
+            .transpose()
+            .map_err(|error| CoreError::Execution(error.to_string()))?
+            .flatten();
+        let output = if call.name.as_str() == "grep" {
+            core_api::run_sync_callback(|| {
+                self.grep(
+                    call,
+                    cancellation,
+                    Some(session_id),
+                    Some(identity.thread_id()),
+                    editor.as_deref(),
+                )
+            })
+            .await?
+        } else {
+            let reviewed = facts.reviewed_action().and_then(|(_, write)| write);
+            if call.name.as_str() != "read_file" && reviewed.is_none() {
+                return Err(CoreError::Policy(
+                    "file write requires a reviewed target".into(),
+                ));
+            }
+            self.execute_document_tool_async(
+                call,
+                &scope,
+                Some(session_id),
+                Some(identity.thread_id()),
+                editor,
+                reviewed,
+                cancellation,
+            )
+            .await?
+        };
+        if let ToolExecutionOutput::Success(text) = &output {
+            sink.emit(ToolOutputStream::Stdout, text.clone())?;
+        }
+        Ok(output)
+    }
     fn execute_document_tool(
+        &self,
+        call: &ToolCall,
+        scope: &str,
+        session: Option<&SessionId>,
+        thread: Option<&ThreadId>,
+        editor: Option<Arc<dyn TextDocumentEditor>>,
+        reviewed: Option<&FileWriteReview>,
+        cancellation: &CancellationToken,
+    ) -> Result<ToolExecutionOutput, CoreError> {
+        ash_async_utils::block_on(self.execute_document_tool_async(
+            call,
+            scope,
+            session,
+            thread,
+            editor,
+            reviewed,
+            cancellation,
+        ))
+    }
+
+    async fn execute_document_tool_async(
         &self,
         call: &ToolCall,
         scope: &str,
@@ -614,6 +699,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                     DirPermission::WriteFiles
                 },
             )
+            .await
             .map_err(CoreError::Execution)?;
         if !reading {
             let relative = resolved
@@ -640,16 +726,16 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 None => Arc::new(FileTextDocuments::new(resolved.root.clone())),
             };
         let document_owner = editor.clone();
-        let editor: Arc<dyn TextDocumentEditor> =
-            Arc::new(ash_file_system::AuthorizedTextDocuments::new(
-                resolved.authorization.clone(),
-                editor,
-                [],
-            ));
+        let editor = Arc::new(ash_file_system::AuthorizedTextDocuments::new(
+            resolved.authorization.clone(),
+            editor,
+            [],
+        ));
         let key = (scope.to_string(), resolved.absolute.clone());
         if reading {
             let snapshot = editor
-                .read(&resolved.absolute, cancellation)
+                .read_async(&resolved.absolute, cancellation)
+                .await
                 .map_err(|e| CoreError::Execution(e.to_string()))?
                 .ok_or_else(|| CoreError::Execution(format!("file not found: {path}")))?;
             if snapshot.text.len() > MAX_READ_FILE_BYTES as usize {
@@ -705,9 +791,11 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 // After our own write a fresh lease is needed, but the previous content baseline
                 // still prevents silently overwriting a user's intervening edit.
                 self.resolve(&path, false, session, thread, DirPermission::ReadFiles)
+                    .await
                     .map_err(CoreError::Execution)?;
                 let snapshot = editor
-                    .read(&resolved.absolute, cancellation)
+                    .read_async(&resolved.absolute, cancellation)
+                    .await
                     .map_err(|e| CoreError::Execution(e.to_string()))?;
                 snapshot.map(|snapshot| DocumentRead {
                     editor: document_owner.clone(),
@@ -789,7 +877,10 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             owner,
             snapshots,
         );
-        match editor.apply(vec![change], cancellation) {
+        match Arc::new(editor)
+            .apply_async(vec![change], cancellation)
+            .await
+        {
             Ok(()) => {}
             Err(TextDocumentError::OutcomeUnknown(message)) => {
                 return Ok(ToolExecutionOutput::OutcomeUnknown(message));
@@ -813,27 +904,27 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         }
     }
 
-    fn sandbox_scope_for(
+    async fn sandbox_scope_for(
         &self,
         authorization: &Authorization,
         session: Option<&SessionId>,
         thread: Option<&ThreadId>,
     ) -> Result<ash_sandboxing::SandboxScope, CoreError> {
         self.command_scope_for(authorization, session, thread)
+            .await
             .map(|(scope, _)| scope)
     }
 
-    fn command_scope_for(
+    async fn command_scope_for(
         &self,
         authorization: &Authorization,
         session: Option<&SessionId>,
         thread: Option<&ThreadId>,
     ) -> Result<(ash_sandboxing::SandboxScope, Vec<Authorization>), CoreError> {
-        let turn = thread
-            .zip(self.permission_requests.as_ref())
-            .map(|(thread, requests)| super::running_turn(&requests.threads, thread))
-            .transpose()?
-            .flatten();
+        let turn = match thread.zip(self.permission_requests.as_ref()) {
+            Some((thread, requests)) => super::running_turn(&requests.threads, thread).await?,
+            None => None,
+        };
         let files = super::local_file_authorizations(
             &self.grant,
             &self.dir_grants,
@@ -846,7 +937,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         if let (Some(session), Some(thread), Some(requests)) =
             (session, thread, &self.permission_requests)
         {
-            let snapshot = requests.threads.read_thread(thread)?;
+            let snapshot = requests.threads.read_thread(thread).await?;
             if let Some(turn) = snapshot
                 .turns
                 .iter()
@@ -871,7 +962,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         Ok((scope, authorizations))
     }
 
-    fn resolve(
+    async fn resolve(
         &self,
         value: &str,
         existing: bool,
@@ -939,6 +1030,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             let snapshot = requests
                 .threads
                 .read_thread(thread)
+                .await
                 .map_err(|error| error.to_string())?;
             if let Some(turn) = snapshot
                 .turns
@@ -1039,7 +1131,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         })
     }
 
-    fn review(
+    async fn review(
         &self,
         call: &ToolCall,
         session_id: Option<&SessionId>,
@@ -1060,6 +1152,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             });
         let resolved = self
             .resolve(path, false, session_id, thread_id, permission)
+            .await
             .map_err(CoreError::Policy)?;
         self.file_review(call, path, &resolved, permission, None, None)
     }
@@ -1157,7 +1250,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         })
     }
 
-    fn grep(
+    async fn grep(
         &self,
         call: &ToolCall,
         cancellation: &CancellationToken,
@@ -1181,6 +1274,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 thread_id,
                 DirPermission::SearchFiles,
             )
+            .await
             .map_err(CoreError::Execution)?;
         let glob = nullable_string(&call.arguments, "glob")?;
         let insensitive = nullable_bool(&call.arguments, "case_insensitive")?.unwrap_or(false);
@@ -1209,7 +1303,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         )
     }
 
-    fn glob(
+    async fn glob(
         &self,
         call: &ToolCall,
         cancellation: &CancellationToken,
@@ -1232,6 +1326,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 thread_id,
                 DirPermission::BrowseFiles,
             )
+            .await
             .map_err(CoreError::Execution)?;
         let mut include_patterns = Vec::new();
         let mut exclude_patterns = super::LOCAL_DENIED_GLOBS
@@ -1283,7 +1378,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         Ok(ToolExecutionOutput::Success(text))
     }
 
-    fn shell_session(
+    async fn shell_session(
         &self,
         call: &ToolCall,
         authorization: &ToolAuthorization,
@@ -1294,6 +1389,51 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
     ) -> Result<ToolExecutionOutput, CoreError> {
         let action = string_arg(&call.arguments, "action")?;
         let owner = command_session_owner(session_id, thread_id);
+        if matches!(action.as_str(), "read" | "wait") {
+            let id = command_session_id(&call.arguments)?;
+            let cursor = CommandSessionCursor {
+                stdout: nullable_u64(&call.arguments, "stdout_cursor")?.unwrap_or(0),
+                stderr: nullable_u64(&call.arguments, "stderr_cursor")?.unwrap_or(0),
+            };
+            let update = if action == "read" {
+                self.shell
+                    .executor
+                    .read_session_async(
+                        &owner,
+                        &id,
+                        cursor,
+                        duration_arg(&call.arguments, "wait_ms")?,
+                        cancellation,
+                    )
+                    .await
+            } else {
+                let wait_ms = nullable_u64(&call.arguments, "wait_ms")?.unwrap_or(43_200_000);
+                if wait_ms > 43_200_000 {
+                    return Err(CoreError::InvalidInput(
+                        "wait_ms must not exceed 43200000".into(),
+                    ));
+                }
+                self.shell
+                    .executor
+                    .wait_session(
+                        &owner,
+                        &id,
+                        cursor,
+                        Duration::from_millis(wait_ms),
+                        cancellation,
+                    )
+                    .await
+            }
+            .map_err(|error| match error {
+                ash_shell_command::ExecutionError::CancelledBeforeStart(reason) => {
+                    CoreError::Cancelled(reason)
+                }
+                error => CoreError::Execution(super::execution_error(error)),
+            })?;
+            return Ok(ToolExecutionOutput::Success(session_update_json(
+                &update, false,
+            )?));
+        }
         let controlled_command = if matches!(
             action.as_str(),
             "write" | "close_input" | "interrupt" | "resize"
@@ -1303,8 +1443,8 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         } else {
             None
         };
-        let execute = || match action.as_str() {
-            "start" => {
+        if action == "start" {
+            return async {
                 let program = required_nullable_string(&call.arguments, "program")?;
                 let arguments = required_nullable_strings(&call.arguments, "arguments")?;
                 let command = format!("{program} {}", json!(arguments));
@@ -1332,6 +1472,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                         Some(thread_id),
                         DirPermission::ExecuteCommands,
                     )
+                    .await
                     .map_err(CoreError::Execution)?;
                 let command_directory = if resolved.relative.as_os_str().is_empty() {
                     PathBuf::from(".")
@@ -1346,11 +1487,9 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                             .environments
                             .resolve(Some(session_id), Some(thread_id))?,
                     );
-                let (scope, authorizations) = self.command_scope_for(
-                    &resolved.authorization,
-                    Some(session_id),
-                    Some(thread_id),
-                )?;
+                let (scope, authorizations) = self
+                    .command_scope_for(&resolved.authorization, Some(session_id), Some(thread_id))
+                    .await?;
                 let command_authorization = self
                     .dir_grants
                     .authorize_command(authorizations, cancellation)?;
@@ -1419,53 +1558,9 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                     }
                 }
             }
-            "read" => {
-                let id = command_session_id(&call.arguments)?;
-                let update = self
-                    .shell
-                    .executor
-                    .read_session(
-                        &owner,
-                        &id,
-                        CommandSessionCursor {
-                            stdout: nullable_u64(&call.arguments, "stdout_cursor")?.unwrap_or(0),
-                            stderr: nullable_u64(&call.arguments, "stderr_cursor")?.unwrap_or(0),
-                        },
-                        duration_arg(&call.arguments, "wait_ms")?,
-                    )
-                    .map_err(|error| CoreError::Execution(super::execution_error(error)))?;
-                Ok(ToolExecutionOutput::Success(session_update_json(
-                    &update, false,
-                )?))
-            }
-            "wait" => {
-                let id = command_session_id(&call.arguments)?;
-                let wait_ms = nullable_u64(&call.arguments, "wait_ms")?.unwrap_or(43_200_000);
-                if wait_ms > 43_200_000 {
-                    return Err(CoreError::InvalidInput(
-                        "wait_ms must not exceed 43200000".into(),
-                    ));
-                }
-                let update = pollster::block_on(self.shell.executor.wait_session(
-                    &owner,
-                    &id,
-                    CommandSessionCursor {
-                        stdout: nullable_u64(&call.arguments, "stdout_cursor")?.unwrap_or(0),
-                        stderr: nullable_u64(&call.arguments, "stderr_cursor")?.unwrap_or(0),
-                    },
-                    Duration::from_millis(wait_ms),
-                    cancellation,
-                ))
-                .map_err(|error| match error {
-                    ash_shell_command::ExecutionError::CancelledBeforeStart(reason) => {
-                        CoreError::Cancelled(reason)
-                    }
-                    error => CoreError::Execution(super::execution_error(error)),
-                })?;
-                Ok(ToolExecutionOutput::Success(session_update_json(
-                    &update, false,
-                )?))
-            }
+            .await;
+        }
+        let execute = || match action.as_str() {
             "write" => {
                 let id = command_session_id(&call.arguments)?;
                 let input = required_nullable_string(&call.arguments, "input")?;
@@ -1514,31 +1609,33 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 "unsupported shell-session action: {action}"
             ))),
         };
-        if let Some(id) = controlled_command {
-            // Keep ownership fixed until the operation reaches the existing grant gate.
-            let commands = self
-                .command_authorizations
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let access = commands
-                .get(&id)
-                .filter(|access| access.owner == owner)
-                .ok_or_else(|| {
-                    CoreError::Policy("command session authorization was not found".into())
-                })?;
-            if access.controller.is_some() {
-                return Err(CoreError::Policy(
-                    "the user controls this command's terminal input".into(),
-                ));
+        core_api::run_sync_callback(|| {
+            if let Some(id) = controlled_command {
+                // Keep ownership fixed until the operation reaches the existing grant gate.
+                let commands = self
+                    .command_authorizations
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let access = commands
+                    .get(&id)
+                    .filter(|access| access.owner == owner)
+                    .ok_or_else(|| {
+                        CoreError::Policy("command session authorization was not found".into())
+                    })?;
+                if access.controller.is_some() {
+                    return Err(CoreError::Policy(
+                        "the user controls this command's terminal input".into(),
+                    ));
+                }
+                self.dir_grants
+                    .execute_command(&access.authorization, execute)
+            } else {
+                execute()
             }
-            self.dir_grants
-                .execute_command(&access.authorization, execute)
-        } else {
-            execute()
-        }
+        })
     }
 
-    fn review_shell_session(
+    async fn review_shell_session(
         &self,
         call: &ToolCall,
         session_id: Option<&SessionId>,
@@ -1557,6 +1654,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                     thread_id,
                     DirPermission::ExecuteCommands,
                 )
+                .await
                 .map_err(CoreError::Policy)?;
             let request = ShellCommandRequest::new(program, arguments, &resolved.relative)
                 .map_err(|error| CoreError::Policy(error.to_string()))?;
@@ -1564,7 +1662,9 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 request,
                 &resolved.authorization,
                 resolved.relative,
-                &self.sandbox_scope_for(&resolved.authorization, session_id, thread_id)?,
+                &self
+                    .sandbox_scope_for(&resolved.authorization, session_id, thread_id)
+                    .await?,
             );
         }
         let canonical = serde_json::to_vec(&json!({
@@ -1822,6 +1922,13 @@ impl<B: ash_sandboxing::SandboxBackend> ToolService for LocalToolSuite<B> {
         }
     }
 
+    fn supports_parallel(&self, call: &ToolCall) -> bool {
+        matches!(
+            self.tool_category(&call.name),
+            Some(ash_protocol::ToolCategory::Read | ash_protocol::ToolCategory::Search)
+        )
+    }
+
     fn tool_category(&self, name: &ToolName) -> Option<ash_protocol::ToolCategory> {
         use ash_protocol::ToolCategory;
         match name.as_str() {
@@ -1897,9 +2004,9 @@ impl<B: ash_sandboxing::SandboxBackend> ToolService for LocalToolSuite<B> {
                 .prepare(call);
         }
         if call.name.as_str() == "shell-session" {
-            return self.review_shell_session(call, None, None);
+            return ash_async_utils::block_on(self.review_shell_session(call, None, None));
         }
-        self.review(call, None, None)
+        ash_async_utils::block_on(self.review(call, None, None))
     }
 
     fn prepare_with_facts(
@@ -1918,17 +2025,17 @@ impl<B: ash_sandboxing::SandboxBackend> ToolService for LocalToolSuite<B> {
             CoreError::Policy("local tools require durable caller identity".into())
         })?;
         if call.name.as_str() == "shell-session" {
-            return self.review_shell_session(
+            return ash_async_utils::block_on(self.review_shell_session(
                 call,
                 Some(identity.session_id()),
                 Some(identity.thread_id()),
-            );
+            ));
         }
-        self.review(
+        ash_async_utils::block_on(self.review(
             call,
             Some(identity.session_id()),
             Some(identity.thread_id()),
-        )
+        ))
     }
 
     fn execute(
@@ -1937,7 +2044,14 @@ impl<B: ash_sandboxing::SandboxBackend> ToolService for LocalToolSuite<B> {
         authorization: &ToolAuthorization,
         cancellation: &CancellationToken,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_scoped(call, authorization, cancellation, "direct", None, None)
+        ash_async_utils::block_on(self.execute_scoped(
+            call,
+            authorization,
+            cancellation,
+            "direct",
+            None,
+            None,
+        ))
     }
 
     fn execute_with_facts(
@@ -1970,60 +2084,34 @@ impl<B: ash_sandboxing::SandboxBackend> ToolService for LocalToolSuite<B> {
         let scope = format!("{}:{}", identity.thread_id(), identity.turn_id());
         let session_id = identity.session_id();
         if call.name.as_str() == "find_symbol_references" {
-            return self.execute_references(call, identity, cancellation);
+            return ash_async_utils::block_on(self.execute_references(
+                call,
+                identity,
+                cancellation,
+            ));
         }
         if call.name.as_str() == "rename_symbol" {
-            return self.execute_rename(call, facts, identity, cancellation);
+            return ash_async_utils::block_on(self.execute_rename(
+                call,
+                facts,
+                identity,
+                cancellation,
+            ));
         }
         if matches!(
             call.name.as_str(),
             "read_file" | "write_file" | "edit" | "grep"
         ) {
-            let editor = self
-                .documents
-                .as_ref()
-                .map(|provider| provider.for_turn(identity.thread_id(), identity.turn_id()))
-                .transpose()
-                .map_err(|error| CoreError::Execution(error.to_string()))?
-                .flatten();
-            let output = if call.name.as_str() == "grep" {
-                self.grep(
-                    call,
-                    cancellation,
-                    Some(session_id),
-                    Some(identity.thread_id()),
-                    editor.as_deref(),
-                )?
-            } else {
-                let reviewed = facts.reviewed_action().and_then(|(_, write)| write);
-                if call.name.as_str() != "read_file" && reviewed.is_none() {
-                    return Err(CoreError::Policy(
-                        "file write requires a reviewed target".into(),
-                    ));
-                }
-                self.execute_document_tool(
-                    call,
-                    &scope,
-                    Some(session_id),
-                    Some(identity.thread_id()),
-                    editor,
-                    reviewed,
-                    cancellation,
-                )?
-            };
-            if let ToolExecutionOutput::Success(text) = &output {
-                sink.emit(ToolOutputStream::Stdout, text.clone())?;
-            }
-            return Ok(output);
+            return ash_async_utils::block_on(self.execute_files(call, cancellation, facts, sink));
         }
-        let output = self.execute_scoped(
+        let output = ash_async_utils::block_on(self.execute_scoped(
             call,
             authorization,
             cancellation,
             &scope,
             Some(session_id),
             Some(identity.thread_id()),
-        )?;
+        ))?;
         if let ToolExecutionOutput::Success(text) = &output {
             sink.emit(ToolOutputStream::Stdout, text.clone())?;
         }
@@ -2037,12 +2125,92 @@ impl<B: ash_sandboxing::SandboxBackend> ToolService for LocalToolSuite<B> {
         cancellation: &CancellationToken,
         sink: &mut dyn ToolOutputSink,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        let output =
-            self.execute_scoped(call, authorization, cancellation, "direct", None, None)?;
+        let output = ash_async_utils::block_on(self.execute_scoped(
+            call,
+            authorization,
+            cancellation,
+            "direct",
+            None,
+            None,
+        ))?;
         if let ToolExecutionOutput::Success(text) = &output {
             sink.emit(ToolOutputStream::Stdout, text.clone())?;
         }
         Ok(output)
+    }
+
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        authorization: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        facts: &'a ToolExecutionFacts,
+        interactions: Arc<dyn ash_core::ToolInteractionService>,
+        sink: &'a mut dyn ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            if call.name.as_str() == "request_permissions" {
+                return self
+                    .permission_requests
+                    .as_ref()
+                    .ok_or_else(|| CoreError::Policy("permission requests are unavailable".into()))?
+                    .execute(call, cancellation, facts, interactions.as_ref())
+                    .await;
+            }
+
+            let identity = facts.execution_identity().ok_or_else(|| {
+                CoreError::Execution("local tools require durable caller identity".into())
+            })?;
+            if call.name.as_str() == "find_symbol_references" {
+                return self.execute_references(call, identity, cancellation).await;
+            }
+            if call.name.as_str() == "rename_symbol" {
+                return self
+                    .execute_rename(call, facts, identity, cancellation)
+                    .await;
+            }
+            if matches!(
+                call.name.as_str(),
+                "read_file" | "write_file" | "edit" | "grep"
+            ) {
+                return self.execute_files(call, cancellation, facts, sink).await;
+            }
+            if call.name.as_str() != "shell-session" {
+                return core_api::run_sync_callback(|| {
+                    self.execute_streaming_with_facts(
+                        call,
+                        authorization,
+                        cancellation,
+                        facts,
+                        sink,
+                    )
+                });
+            }
+            let starts_process =
+                call.arguments.get("action").and_then(Value::as_str) == Some("start");
+            let review = core_api::run_sync_callback(|| self.prepare_with_facts(call, facts))?;
+            let network = if starts_process
+                && matches!(review.sandbox(), SandboxCompatibility::Supported(policy) if policy.network() == ash_sandboxing::NetworkAccess::Managed)
+            {
+                Some(crate::network_policy::for_execution(review, interactions))
+            } else {
+                None
+            };
+            let output = self
+                .shell_session(
+                    call,
+                    authorization,
+                    cancellation,
+                    identity.session_id(),
+                    identity.thread_id(),
+                    network.as_ref(),
+                )
+                .await?;
+            if let ToolExecutionOutput::Success(text) = &output {
+                sink.emit(ToolOutputStream::Stdout, text.clone())?;
+            }
+            Ok(output)
+        })
     }
 
     fn execute_streaming_with_facts_and_interactions(
@@ -2054,52 +2222,19 @@ impl<B: ash_sandboxing::SandboxBackend> ToolService for LocalToolSuite<B> {
         interactions: Arc<dyn ash_core::ToolInteractionService>,
         sink: &mut dyn ToolOutputSink,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        if call.name.as_str() == "request_permissions" {
-            return self
-                .permission_requests
-                .as_ref()
-                .ok_or_else(|| CoreError::Policy("permission requests are unavailable".into()))?
-                .execute(call, cancellation, facts, interactions.as_ref());
-        }
-        if call.name.as_str() != "shell-session" {
-            return self.execute_streaming_with_facts(
-                call,
-                authorization,
-                cancellation,
-                facts,
-                sink,
-            );
-        }
-        let identity = facts.execution_identity().ok_or_else(|| {
-            CoreError::Execution("local tools require durable caller identity".into())
-        })?;
-        let starts_process = call.arguments.get("action").and_then(Value::as_str) == Some("start");
-        let review = self.prepare_with_facts(call, facts)?;
-        let network = if starts_process
-            && matches!(review.sandbox(), SandboxCompatibility::Supported(policy) if policy.network() == ash_sandboxing::NetworkAccess::Managed)
-        {
-            Some(crate::network_policy::for_execution(review, interactions))
-        } else {
-            None
-        };
-        let output = self.execute_scoped_with_network(
+        ash_async_utils::block_on(self.execute_async(
             call,
             authorization,
             cancellation,
-            &identity.thread_id().to_string(),
-            Some(identity.session_id()),
-            Some(identity.thread_id()),
-            network.as_ref(),
-        )?;
-        if let ToolExecutionOutput::Success(text) = &output {
-            sink.emit(ToolOutputStream::Stdout, text.clone())?;
-        }
-        Ok(output)
+            facts,
+            interactions,
+            sink,
+        ))
     }
 }
 
 impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
-    fn execute_scoped(
+    async fn execute_scoped(
         &self,
         call: &ToolCall,
         authorization: &ToolAuthorization,
@@ -2117,9 +2252,10 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             thread_id,
             None,
         )
+        .await
     }
 
-    fn execute_scoped_with_network(
+    async fn execute_scoped_with_network(
         &self,
         call: &ToolCall,
         authorization: &ToolAuthorization,
@@ -2136,14 +2272,16 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             let thread_id = thread_id.ok_or_else(|| {
                 CoreError::Execution("shell-session requires a durable Thread owner".into())
             })?;
-            return self.shell_session(
-                call,
-                authorization,
-                cancellation,
-                session_id,
-                thread_id,
-                network_policy,
-            );
+            return self
+                .shell_session(
+                    call,
+                    authorization,
+                    cancellation,
+                    session_id,
+                    thread_id,
+                    network_policy,
+                )
+                .await;
         }
         cancellation
             .check()
@@ -2158,8 +2296,11 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 None,
                 cancellation,
             ),
-            "grep" => self.grep(call, cancellation, session_id, thread_id, None),
-            "glob" => self.glob(call, cancellation, session_id, thread_id),
+            "grep" => {
+                self.grep(call, cancellation, session_id, thread_id, None)
+                    .await
+            }
+            "glob" => self.glob(call, cancellation, session_id, thread_id).await,
             _ => Ok(ToolExecutionOutput::Failure(format!(
                 "tool is not available: {}",
                 call.name

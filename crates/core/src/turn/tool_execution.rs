@@ -1,6 +1,7 @@
 use super::policy_feedback::denied_feedback;
 use super::policy_feedback::safer_action_feedback;
 use super::review_context::attach_review_context;
+use super::tool_scheduler::BatchSlot;
 use crate::ActionPolicyService;
 use crate::AutoReviewedToolGrant;
 use crate::CoreError;
@@ -51,9 +52,9 @@ use ash_protocol::ToolExecutionAuthority;
 use ash_protocol::ToolExecutionAuthority::Sandboxed;
 use ash_protocol::ToolOutputStream;
 use ash_protocol::TurnId;
+use ash_turn_milestones::ToolTimingGuard;
 use ash_turn_milestones::TurnMilestones;
 use ash_utils_critical_path::CriticalPath;
-use ash_utils_critical_path::Work;
 use std::sync::Arc;
 
 const MAX_DENIAL_REASON_CHARS: usize = 500;
@@ -67,7 +68,7 @@ pub(super) enum ToolExecutionCompletion {
 
 pub(super) enum ToolTiming {
     Disabled,
-    Direct(Arc<TurnMilestones>),
+    Direct(Arc<TurnMilestones>, Arc<ToolTimingGuard>),
     #[cfg(feature = "code-mode")]
     Nested(CriticalPath),
 }
@@ -76,7 +77,7 @@ impl ToolTiming {
     pub(super) fn path(&self) -> Option<&CriticalPath> {
         match self {
             Self::Disabled => None,
-            Self::Direct(turn) => Some(turn.path()),
+            Self::Direct(_, call) => Some(call.path()),
             #[cfg(feature = "code-mode")]
             Self::Nested(path) => Some(path),
         }
@@ -84,6 +85,7 @@ impl ToolTiming {
 }
 
 pub(super) struct ToolExecutionContext<'a> {
+    slot: Option<Arc<BatchSlot>>,
     session_id: &'a ash_protocol::SessionId,
     thread_id: &'a ThreadId,
     turn_id: &'a TurnId,
@@ -113,8 +115,10 @@ impl<'a> ToolExecutionContext<'a> {
         frozen_policy_revision: &'a str,
         cancellation: &'a CancellationToken,
         timing: &'a ToolTiming,
+        slot: Option<Arc<BatchSlot>>,
     ) -> Self {
         Self {
+            slot,
             session_id: &snapshot.session_id,
             thread_id: &snapshot.thread_id,
             turn_id: &turn.turn_id,
@@ -126,6 +130,20 @@ impl<'a> ToolExecutionContext<'a> {
             approval_mode: turn.approval_mode,
             cancellation,
         }
+    }
+
+    pub(super) async fn wait_for_commit(&self) -> Result<(), CoreError> {
+        if let Some(slot) = &self.slot {
+            let ready = std::time::Instant::now();
+            slot.wait().await?;
+            if let ToolTiming::Direct(_, call) = self.timing {
+                call.join_completed_since(ready);
+            }
+            self.cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+        }
+        Ok(())
     }
 
     pub(super) fn thread_id(&self) -> &ThreadId {
@@ -174,13 +192,13 @@ pub(super) struct ToolExecutionOrchestrator {
 impl ToolExecutionOrchestrator {
     /// Environment sources live outside the Thread journal. A sequence check alone cannot catch
     /// a profile edit or changed deployment configuration while the reviewer was running.
-    fn validate_review_environment(
+    async fn validate_review_environment(
         &self,
         thread: &ThreadId,
         reviewed: &ActionReviewRequest,
     ) -> Result<(), CoreError> {
         if let Some(environment) = &self.review_environment {
-            let current = environment.evidence(thread, reviewed)?;
+            let current = environment.evidence(thread, reviewed).await?;
             let original = reviewed
                 .context()
                 .evidence()
@@ -217,138 +235,88 @@ impl ToolExecutionOrchestrator {
         }
     }
 
-    pub(super) fn execute(
+    pub(super) async fn execute(
         &self,
         context: &ToolExecutionContext<'_>,
         call: ToolCall,
         reviewed: &ActionReviewRequest,
         authorization: ToolAuthorization,
     ) -> Result<ToolExecutionCompletion, CoreError> {
-        if self.policy.revision() != context.frozen_policy_revision {
-            return Err(CoreError::Policy(
-                "permission policy changed before execution".into(),
-            ));
-        }
-        self.policy.check_approval_mode(context.approval_mode)?;
-        self.policy.validate_execution_in_context(
-            &context.policy_context(),
-            reviewed,
-            execution_authority(&authorization),
-            context.cancellation,
-        )?;
-        if matches!(authorization, ToolAuthorization::AutoReviewed(_)) {
-            self.validate_review_environment(context.thread_id, reviewed)?;
-        }
-        let sequence = self.threads.record_tool_execution_started(
-            context.thread_id,
-            context.turn_id,
-            RecordToolExecutionStart {
-                tool_call_id: call.id.clone(),
-                action_digest: reviewed.action().digest().as_str().to_owned(),
-                policy_revision: reviewed.action_policy_revision().as_str().to_owned(),
-                authority: execution_authority(&authorization),
-                expected_review_sequence: matches!(
-                    authorization,
-                    ToolAuthorization::AutoReviewed(_)
-                )
-                .then_some(context.review_sequence),
-            },
-        )?;
-        self.publish_execution_start(context.thread_id, sequence)?;
+        self.register_execution(context, &call, reviewed, &authorization)
+            .await?;
 
-        if let Err(error) = self
-            .execution_observer
-            .tool_will_execute(&TurnToolExecutionStarted {
-                session_id: context.session_id.clone(),
-                thread_id: context.thread_id.clone(),
-                turn_id: context.turn_id.clone(),
-                tool_call_id: call.id.clone(),
-                name: call.name.clone(),
-                arguments: call.arguments.clone(),
-                write_capable: reviewed
-                    .action()
-                    .required_capabilities()
-                    .iter()
-                    .any(|capability| capability.kind() == &CapabilityKind::FileWrite),
-            })
+        if let Err(error) = core_api::run_sync_callback(|| {
+            self.execution_observer
+                .tool_will_execute(&TurnToolExecutionStarted {
+                    session_id: context.session_id.clone(),
+                    thread_id: context.thread_id.clone(),
+                    turn_id: context.turn_id.clone(),
+                    tool_call_id: call.id.clone(),
+                    name: call.name.clone(),
+                    arguments: call.arguments.clone(),
+                    write_capable: reviewed
+                        .action()
+                        .required_capabilities()
+                        .iter()
+                        .any(|capability| capability.kind() == &CapabilityKind::FileWrite),
+                })
+        }) {
+            context.wait_for_commit().await?;
+            self.threads
+                .record_tool_result(
+                    context.thread_id,
+                    context.turn_id,
+                    RecordToolResultRequest {
+                        tool_call_id: call.id,
+                        output: ToolCallOutput::Failure(error.to_string()),
+                    },
+                )
+                .await?;
+            return Ok(ToolExecutionCompletion::Complete);
+        }
+
+        let (output, completion) = match self
+            .execute_initial_attempt(context, &call, reviewed, authorization)
+            .await
         {
-            self.threads.record_tool_result(
+            Ok(ToolAttempt::WaitingForApproval) => {
+                return Ok(ToolExecutionCompletion::WaitingForApproval);
+            }
+            Ok(ToolAttempt::Commit { output, completion }) => (output, completion),
+            Err(error @ CoreError::Cancelled(_)) => return Err(error),
+            Err(error) => (
+                ToolCallOutput::Failure(format!(
+                    "tool execution outcome is unknown after execution started: {error}"
+                )),
+                ToolExecutionCompletion::Complete,
+            ),
+        };
+        self.threads
+            .record_tool_result(
                 context.thread_id,
                 context.turn_id,
                 RecordToolResultRequest {
                     tool_call_id: call.id,
-                    output: ToolCallOutput::Failure(error.to_string()),
+                    output,
                 },
-            )?;
-            return Ok(ToolExecutionCompletion::Complete);
-        }
-
-        let (output, completion) =
-            match self.execute_initial_attempt(context, &call, reviewed, authorization) {
-                Ok(ToolAttempt::WaitingForApproval) => {
-                    return Ok(ToolExecutionCompletion::WaitingForApproval);
-                }
-                Ok(ToolAttempt::Commit { output, completion }) => (output, completion),
-                Err(error @ CoreError::Cancelled(_)) => return Err(error),
-                Err(error) => (
-                    ToolCallOutput::Failure(format!(
-                        "tool execution outcome is unknown after execution started: {error}"
-                    )),
-                    ToolExecutionCompletion::Complete,
-                ),
-            };
-        self.threads.record_tool_result(
-            context.thread_id,
-            context.turn_id,
-            RecordToolResultRequest {
-                tool_call_id: call.id,
-                output,
-            },
-        )?;
+            )
+            .await?;
         Ok(completion)
     }
 
     /// Executes one Core-owned control Tool while retaining the ordinary durable start/result
     /// boundary. The operation itself runs only after the start fact is committed.
-    pub(super) fn execute_core_control(
+    pub(super) async fn execute_core_control(
         &self,
         context: &ToolExecutionContext<'_>,
         call: ToolCall,
         reviewed: &ActionReviewRequest,
         authorization: ToolAuthorization,
-        operation: impl FnOnce() -> Result<ToolExecutionOutput, CoreError>,
+        operation: impl AsyncFnOnce() -> Result<ToolExecutionOutput, CoreError>,
     ) -> Result<ToolExecutionCompletion, CoreError> {
-        if self.policy.revision() != context.frozen_policy_revision {
-            return Err(CoreError::Policy(
-                "permission policy changed before isolated execution".into(),
-            ));
-        }
-        self.policy.check_approval_mode(context.approval_mode)?;
-        self.policy.validate_execution_in_context(
-            &context.policy_context(),
-            reviewed,
-            execution_authority(&authorization),
-            context.cancellation,
-        )?;
-        let sequence = self.threads.record_tool_execution_started(
-            context.thread_id,
-            context.turn_id,
-            RecordToolExecutionStart {
-                tool_call_id: call.id.clone(),
-                action_digest: reviewed.action().digest().as_str().to_owned(),
-                policy_revision: reviewed.action_policy_revision().as_str().to_owned(),
-                authority: execution_authority(&authorization),
-                expected_review_sequence: matches!(
-                    authorization,
-                    ToolAuthorization::AutoReviewed(_)
-                )
-                .then_some(context.review_sequence),
-            },
-        )?;
-        self.publish_execution_start(context.thread_id, sequence)?;
-        let tool = context.timing.path().map(|path| path.measure(Work::Tools));
-        let result = operation();
-        drop(tool);
+        self.register_execution(context, &call, reviewed, &authorization)
+            .await?;
+        let result = operation().await;
         let output = match result {
             Ok(output) => output,
             Err(error @ CoreError::Cancelled(_)) => return Err(error),
@@ -357,19 +325,47 @@ impl ToolExecutionOrchestrator {
             )),
         };
         self.complete_execution_interaction(context, call, output)
+            .await
     }
 
-    pub(super) fn start_execution_interaction(
+    /// Revalidate authority and persist the start before handing off to a
+    /// local handler, a Core control operation, or a dynamic tool owner.
+    pub(super) async fn register_execution(
         &self,
         context: &ToolExecutionContext<'_>,
         call: &ToolCall,
         reviewed: &ActionReviewRequest,
         authorization: &ToolAuthorization,
     ) -> Result<(), CoreError> {
-        let sequence = self.threads.record_tool_execution_started(
-            context.thread_id,
-            context.turn_id,
-            RecordToolExecutionStart {
+        if self.policy.revision() != context.frozen_policy_revision {
+            return Err(CoreError::Policy(
+                "permission policy changed before execution".into(),
+            ));
+        }
+        self.policy.check_approval_mode(context.approval_mode)?;
+        crate::turn_policy::wait_for_policy(
+            self.policy.validate_execution_async(
+                &context.policy_context(),
+                reviewed,
+                execution_authority(authorization),
+                context.cancellation,
+            ),
+            context.cancellation,
+        )
+        .await?;
+        if matches!(authorization, ToolAuthorization::AutoReviewed(_)) {
+            self.validate_review_environment(context.thread_id, reviewed)
+                .await?;
+        }
+        context
+            .cancellation
+            .check()
+            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+        let sequence = {
+            let thread = context.thread_id.clone();
+            let turn = context.turn_id.clone();
+            let token = context.cancellation.clone();
+            let record = RecordToolExecutionStart {
                 tool_call_id: call.id.clone(),
                 action_digest: reviewed.action().digest().as_str().to_owned(),
                 policy_revision: reviewed.action_policy_revision().as_str().to_owned(),
@@ -379,25 +375,46 @@ impl ToolExecutionOrchestrator {
                     ToolAuthorization::AutoReviewed(_)
                 )
                 .then_some(context.review_sequence),
-            },
-        )?;
-        self.publish_execution_start(context.thread_id, sequence)?;
+            };
+            let batch = context.slot.as_ref().map(|slot| slot.calls.clone());
+            {
+                token
+                    .check()
+                    .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+                self.threads
+                    .record_tool_execution_started_in_batch(
+                        &thread,
+                        &turn,
+                        record,
+                        batch.as_deref(),
+                    )
+                    .await
+            }
+        }?;
+        self.publish_execution_start(context.thread_id, sequence)
+            .await?;
         Ok(())
     }
 
     /// Notify readers before entering a potentially silent or blocking tool operation.
-    fn publish_execution_start(
+    async fn publish_execution_start(
         &self,
         thread_id: &ThreadId,
         sequence: u64,
     ) -> Result<(), CoreError> {
-        for update in self.threads.thread_updates_after(thread_id, sequence - 1)? {
+        for update in self
+            .threads
+            .thread_updates_after(thread_id, sequence - 1)
+            .await?
+            .into_iter()
+            .take_while(|update| update.durable_sequence <= sequence)
+        {
             self.updates.publish(update);
         }
         Ok(())
     }
 
-    pub(super) fn complete_execution_interaction(
+    pub(super) async fn complete_execution_interaction(
         &self,
         context: &ToolExecutionContext<'_>,
         call: ToolCall,
@@ -405,7 +422,7 @@ impl ToolExecutionOrchestrator {
     ) -> Result<ToolExecutionCompletion, CoreError> {
         let output = match output {
             ToolExecutionOutput::NeedsResultConfirmation(review) => {
-                self.review_result(context, &call, review)?
+                self.review_result(context, &call, review).await?
             }
             ToolExecutionOutput::Success(text) => ToolCallOutput::Success(text),
             ToolExecutionOutput::Failure(text) => ToolCallOutput::Failure(text),
@@ -419,18 +436,20 @@ impl ToolExecutionOrchestrator {
                 denial.reason()
             )),
         };
-        self.threads.record_tool_result(
-            context.thread_id,
-            context.turn_id,
-            RecordToolResultRequest {
-                tool_call_id: call.id,
-                output,
-            },
-        )?;
+        self.threads
+            .record_tool_result(
+                context.thread_id,
+                context.turn_id,
+                RecordToolResultRequest {
+                    tool_call_id: call.id,
+                    output,
+                },
+            )
+            .await?;
         Ok(ToolExecutionCompletion::Complete)
     }
 
-    pub(super) fn execute_approved_escalation(
+    pub(super) async fn execute_approved_escalation(
         &self,
         context: &ToolExecutionContext<'_>,
         call: ToolCall,
@@ -444,31 +463,48 @@ impl ToolExecutionOrchestrator {
             ));
         }
         self.policy.check_approval_mode(context.approval_mode)?;
-        self.policy.validate_execution_in_context(
-            &context.policy_context(),
-            reviewed,
-            execution_authority(&authorization),
+        crate::turn_policy::wait_for_policy(
+            self.policy.validate_execution_async(
+                &context.policy_context(),
+                reviewed,
+                execution_authority(&authorization),
+                context.cancellation,
+            ),
             context.cancellation,
-        )?;
+        )
+        .await?;
         context
             .cancellation
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        self.threads.record_tool_execution_escalated(
-            context.thread_id,
-            context.turn_id,
-            RecordToolExecutionEscalation {
+        {
+            let thread = context.thread_id.clone();
+            let turn = context.turn_id.clone();
+            let token = context.cancellation.clone();
+            let record = RecordToolExecutionEscalation {
                 tool_call_id: call.id.clone(),
                 action_digest: reviewed.action().digest().as_str().to_owned(),
                 policy_revision: reviewed.action_policy_revision().as_str().to_owned(),
                 denial,
                 authority: execution_authority(&authorization),
                 expected_review_sequence: None,
-            },
-        )?;
-        let output = match self.execute_service(context, &call, reviewed, &authorization) {
+            };
+
+            {
+                token
+                    .check()
+                    .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+                self.threads
+                    .record_tool_execution_escalated(&thread, &turn, record)
+                    .await
+            }
+        }?;
+        let output = match self
+            .execute_service(context, &call, reviewed, &authorization)
+            .await
+        {
             Ok(ToolExecutionOutput::NeedsResultConfirmation(review)) => {
-                self.review_result(context, &call, review)?
+                self.review_result(context, &call, review).await?
             }
             Ok(ToolExecutionOutput::Success(text)) => ToolCallOutput::Success(text),
             Ok(ToolExecutionOutput::Failure(text)) => ToolCallOutput::Failure(text),
@@ -492,28 +528,33 @@ impl ToolExecutionOrchestrator {
                  {error}"
             )),
         };
-        self.threads.record_tool_result(
-            context.thread_id,
-            context.turn_id,
-            RecordToolResultRequest {
-                tool_call_id: call.id,
-                output,
-            },
-        )?;
+        self.threads
+            .record_tool_result(
+                context.thread_id,
+                context.turn_id,
+                RecordToolResultRequest {
+                    tool_call_id: call.id,
+                    output,
+                },
+            )
+            .await?;
         Ok(ToolExecutionCompletion::Complete)
     }
 
-    fn execute_initial_attempt(
+    async fn execute_initial_attempt(
         &self,
         context: &ToolExecutionContext<'_>,
         call: &ToolCall,
         reviewed: &ActionReviewRequest,
         authorization: ToolAuthorization,
     ) -> Result<ToolAttempt, CoreError> {
-        let result = self.execute_service(context, call, reviewed, &authorization);
+        let result = self
+            .execute_service(context, call, reviewed, &authorization)
+            .await;
+        context.wait_for_commit().await?;
         match result {
             Ok(ToolExecutionOutput::NeedsResultConfirmation(review)) => Ok(ToolAttempt::Commit {
-                output: self.review_result(context, call, review)?,
+                output: self.review_result(context, call, review).await?,
                 completion: ToolExecutionCompletion::Complete,
             }),
             Ok(ToolExecutionOutput::Success(text)) => Ok(ToolAttempt::Commit {
@@ -561,12 +602,13 @@ impl ToolExecutionOrchestrator {
                     });
                 }
                 self.review_denial_and_retry(context, call, reviewed, denial)
+                    .await
             }
             Err(error) => Err(error),
         }
     }
 
-    fn execute_service(
+    async fn execute_service(
         &self,
         context: &ToolExecutionContext<'_>,
         call: &ToolCall,
@@ -574,13 +616,16 @@ impl ToolExecutionOrchestrator {
         authorization: &ToolAuthorization,
     ) -> Result<ToolExecutionOutput, CoreError> {
         let catalog = self.tools.agent_tool_catalog();
-        let (facts, before_sequence) =
+        let thread_id = context.thread_id.clone();
+        let turn_id = context.turn_id.clone();
+        let (facts, before_sequence) = {
             self.threads
-                .with_thread_snapshot(context.thread_id, |snapshot| {
-                    let facts =
-                        ToolExecutionFacts::for_turn(&snapshot, context.turn_id, catalog.tools)?;
+                .with_thread_snapshot(&thread_id, |snapshot| {
+                    let facts = ToolExecutionFacts::for_turn(&snapshot, &turn_id, catalog.tools)?;
                     Ok((facts, snapshot.sequence))
-                })?;
+                })
+                .await
+        }?;
         let facts = facts
             .with_reviewed_action(reviewed)
             .with_delegation_tool_sets(catalog.sets);
@@ -602,54 +647,67 @@ impl ToolExecutionOrchestrator {
         };
         let interactions =
             Arc::new(self.tool_interactions(context, call, reviewed.tool_call_scope()));
-        if let ToolTiming::Direct(milestones) = context.timing
-            && let Some(binding) = context.binding
-            && let Some(matched) = milestones.match_direct_tool_start(&call.id, &call.name, binding)
-            && !context.cancellation.is_cancelled()
-        {
-            matched.record();
-        }
-        let tool = context.timing.path().map(|path| path.measure(Work::Tools));
-        let output = self.tools.execute_streaming_with_facts_and_interactions(
-            call,
-            authorization,
-            context.cancellation,
-            &facts,
-            interactions,
-            &mut stream,
-        );
-        drop(tool);
+        // The start observer may have blocked while the turn was cancelled.
+        let cancelled = context.cancellation.check().err();
+        let output = if let Some(signal) = &cancelled {
+            Err(CoreError::Cancelled(signal.reason().to_string()))
+        } else {
+            if let ToolTiming::Direct(milestones, invocation) = context.timing
+                && let Some(binding) = context.binding
+                && let Some(matched) =
+                    milestones.match_direct_tool_start(&call.id, &call.name, binding)
+            {
+                matched.record_direct(invocation);
+            }
+            if let Some(slot) = &context.slot {
+                slot.dispatched();
+            }
+            self.tools
+                .execute_async(
+                    call,
+                    authorization,
+                    context.cancellation,
+                    &facts,
+                    interactions,
+                    &mut stream,
+                )
+                .await
+        };
         let outcome_unknown = match &output {
-            Err(_) | Ok(ToolExecutionOutput::OutcomeUnknown(_)) => true,
+            Err(_) | Ok(ToolExecutionOutput::OutcomeUnknown(_)) => cancelled.is_none(),
             Ok(ToolExecutionOutput::SandboxDenied(denial)) => {
                 denial.replay_safety() == ToolReplaySafety::MayHaveSideEffects
             }
             Ok(_) => false,
         };
-        self.execution_observer
-            .tool_did_finish(&TurnToolExecutionFinished {
-                session_id: context.session_id.clone(),
-                thread_id: context.thread_id.clone(),
-                turn_id: context.turn_id.clone(),
-                tool_call_id: call.id.clone(),
-                name: call.name.clone(),
-                arguments: call.arguments.clone(),
-                outcome_unknown,
-                completed_without_review: matches!(
-                    &output,
-                    Ok(ToolExecutionOutput::Success(_) | ToolExecutionOutput::SuccessContent(_))
-                ),
-            });
+        core_api::run_sync_callback(|| {
+            self.execution_observer
+                .tool_did_finish(&TurnToolExecutionFinished {
+                    session_id: context.session_id.clone(),
+                    thread_id: context.thread_id.clone(),
+                    turn_id: context.turn_id.clone(),
+                    tool_call_id: call.id.clone(),
+                    name: call.name.clone(),
+                    arguments: call.arguments.clone(),
+                    outcome_unknown,
+                    completed_without_review: matches!(
+                        &output,
+                        Ok(ToolExecutionOutput::Success(_)
+                            | ToolExecutionOutput::SuccessContent(_))
+                    ),
+                })
+        });
         for update in self
             .threads
-            .thread_updates_after(context.thread_id, before_sequence)?
+            .thread_updates_after(context.thread_id, before_sequence)
+            .await?
         {
             self.updates.publish(update);
         }
         output
     }
 
-    fn review_denial_and_retry(
+    async fn review_denial_and_retry(
         &self,
         context: &ToolExecutionContext<'_>,
         call: &ToolCall,
@@ -658,7 +716,7 @@ impl ToolExecutionOrchestrator {
     ) -> Result<ToolAttempt, CoreError> {
         let denial_reason = truncate(denial.reason(), MAX_DENIAL_REASON_CHARS);
         let denial_output = truncate(denial.output().aggregated_output(), MAX_DENIAL_OUTPUT_CHARS);
-        let snapshot = self.threads.read_thread(context.thread_id)?;
+        let snapshot = self.threads.read_thread(context.thread_id).await?;
         let turn = snapshot
             .turns
             .iter()
@@ -680,7 +738,11 @@ impl ToolExecutionOrchestrator {
             ));
         let mut evidence = self.tools.review_evidence(call)?;
         if let Some(environment) = &self.review_environment {
-            evidence.extend(environment.evidence(&snapshot.thread_id, &second_review)?);
+            evidence.extend(
+                environment
+                    .evidence(&snapshot.thread_id, &second_review)
+                    .await?,
+            );
         }
         let second_review = attach_review_context(
             second_review,
@@ -688,7 +750,8 @@ impl ToolExecutionOrchestrator {
             &snapshot,
             context.item_id,
             evidence,
-        )?;
+        )
+        .await?;
         let policy_context = core_api::ActionPolicyContext {
             session: context.session_id,
             thread: context.thread_id,
@@ -702,7 +765,9 @@ impl ToolExecutionOrchestrator {
             context.cancellation,
             Some(&policy_context),
             context.timing.path(),
-        ) {
+        )
+        .await
+        {
             Ok(decision) => decision,
             Err(error @ CoreError::Cancelled(_)) => return Err(error),
             Err(error) => {
@@ -782,17 +847,19 @@ impl ToolExecutionOrchestrator {
                 let mut request =
                     durable_sandbox_escalation_approval_request(&second_review, &approval, denial)?;
                 request.allowed_decisions = self.policy.approval_decisions(&second_review);
-                self.threads.request_turn_interaction_on_path(
-                    context.thread_id,
-                    context.turn_id,
-                    RequestTurnInteraction {
-                        request_id: self.threads.next_interaction_request_id(),
-                        item_id: Some(context.item_id.clone()),
-                        request: AgentRequest::Approval { request },
-                        deadline: None,
-                    },
-                    context.timing.path(),
-                )?;
+                self.threads
+                    .request_turn_interaction_on_path(
+                        context.thread_id,
+                        context.turn_id,
+                        RequestTurnInteraction {
+                            request_id: self.threads.next_interaction_request_id(),
+                            item_id: Some(context.item_id.clone()),
+                            request: AgentRequest::Approval { request },
+                            deadline: None,
+                        },
+                        context.timing.path(),
+                    )
+                    .await?;
                 return Ok(ToolAttempt::WaitingForApproval);
             }
             ExecutionDecision::Block(reason) => {
@@ -820,7 +887,7 @@ impl ToolExecutionOrchestrator {
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
         let authority = execution_authority(&authorization);
         if matches!(authorization, ToolAuthorization::AutoReviewed(_)) {
-            match self.validate_review_environment(context.thread_id, &second_review) {
+            match self.validate_review_environment(context.thread_id, &second_review).await {
                 Err(CoreError::ReviewContextChanged) => return Ok(ToolAttempt::Commit {
                     output: ToolCallOutput::Failure("review environment changed before outside-sandbox retry; the exact call was not retried".into()),
                     completion: ToolExecutionCompletion::Complete,
@@ -828,10 +895,11 @@ impl ToolExecutionOrchestrator {
                 result => result?,
             }
         }
-        let escalated = self.threads.record_tool_execution_escalated(
-            context.thread_id,
-            context.turn_id,
-            RecordToolExecutionEscalation {
+        let escalated = {
+            let thread = context.thread_id.clone();
+            let turn = context.turn_id.clone();
+            let token = context.cancellation.clone();
+            let record = RecordToolExecutionEscalation {
                 tool_call_id: call.id.clone(),
                 action_digest: reviewed.action().digest().as_str().to_owned(),
                 policy_revision: reviewed.action_policy_revision().as_str().to_owned(),
@@ -842,8 +910,17 @@ impl ToolExecutionOrchestrator {
                     ToolAuthorization::AutoReviewed(_)
                 )
                 .then_some(snapshot.sequence),
-            },
-        );
+            };
+
+            {
+                token
+                    .check()
+                    .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+                self.threads
+                    .record_tool_execution_escalated(&thread, &turn, record)
+                    .await
+            }
+        };
         if matches!(escalated, Err(CoreError::ReviewContextChanged)) {
             return Ok(ToolAttempt::Commit {
                 output: ToolCallOutput::Failure(
@@ -854,9 +931,12 @@ impl ToolExecutionOrchestrator {
         }
         escalated?;
 
-        let output = match self.execute_service(context, call, &second_review, &authorization) {
+        let output = match self
+            .execute_service(context, call, &second_review, &authorization)
+            .await
+        {
             Ok(ToolExecutionOutput::NeedsResultConfirmation(review)) => {
-                self.review_result(context, call, review)?
+                self.review_result(context, call, review).await?
             }
             Ok(ToolExecutionOutput::Success(text)) => ToolCallOutput::Success(text),
             Ok(ToolExecutionOutput::Failure(text)) => ToolCallOutput::Failure(text),
@@ -891,6 +971,7 @@ impl ToolExecutionOrchestrator {
         scope: Option<&ash_action_policy::ToolCallScope>,
     ) -> CoreToolInteractions {
         CoreToolInteractions {
+            slot: context.slot.clone(),
             threads: Arc::clone(&self.threads),
             updates: Arc::clone(&self.updates),
             thread_id: context.thread_id.clone(),
@@ -906,23 +987,25 @@ impl ToolExecutionOrchestrator {
         }
     }
 
-    fn review_result(
+    async fn review_result(
         &self,
         context: &ToolExecutionContext<'_>,
         call: &ToolCall,
         review: ash_protocol::ToolResultReview,
     ) -> Result<ToolCallOutput, CoreError> {
         let interactions = self.tool_interactions(context, call, None);
-        let outcome = interactions.request_live(
-            AgentRequest::ToolResultReview {
-                request: ash_protocol::ToolResultReviewRequest {
-                    tool_call_id: call.id.clone(),
-                    tool_name: call.name.clone(),
-                    review: review.clone(),
+        let outcome = interactions
+            .request_live(
+                AgentRequest::ToolResultReview {
+                    request: ash_protocol::ToolResultReviewRequest {
+                        tool_call_id: call.id.clone(),
+                        tool_name: call.name.clone(),
+                        review: review.clone(),
+                    },
                 },
-            },
-            context.cancellation,
-        )?;
+                context.cancellation,
+            )
+            .await?;
         match outcome {
             crate::thread_controller::live_interaction::LiveInteractionOutcome::Response(
                 AgentResponse::ToolResultReview { response },
@@ -936,21 +1019,23 @@ impl ToolExecutionOrchestrator {
         }
     }
 
-    pub(super) fn complete_result_review(
+    pub(super) async fn complete_result_review(
         &self,
         context: &ToolExecutionContext<'_>,
         call: ToolCall,
         request: &ash_protocol::ToolResultReviewRequest,
         decision: ash_protocol::ToolResultReviewDecision,
     ) -> Result<(), CoreError> {
-        self.threads.record_tool_result(
-            context.thread_id,
-            context.turn_id,
-            RecordToolResultRequest {
-                tool_call_id: call.id,
-                output: result_review_output(&request.review, decision),
-            },
-        )?;
+        self.threads
+            .record_tool_result(
+                context.thread_id,
+                context.turn_id,
+                RecordToolResultRequest {
+                    tool_call_id: call.id,
+                    output: result_review_output(&request.review, decision),
+                },
+            )
+            .await?;
         Ok(())
     }
 }
@@ -973,6 +1058,7 @@ fn result_review_output(
 }
 
 struct CoreToolInteractions {
+    slot: Option<Arc<BatchSlot>>,
     path: Option<CriticalPath>,
     threads: Arc<ThreadController>,
     updates: Arc<dyn ThreadUpdateSink>,
@@ -993,156 +1079,202 @@ impl ToolInteractionService for CoreToolInteractions {
         request: &ActionReviewRequest,
         cancellation: &CancellationToken,
     ) -> Result<ash_protocol::ActionApprovalDecision, CoreError> {
-        use ash_protocol::ActionApprovalDecision;
-        self.cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.to_string()))?;
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.to_string()))?;
-        if request.action().kind() != &ash_protocol::ActionKind::NetworkRequest
-            || !matches!(request.phase(), ash_protocol::ActionReviewPhase::Initial)
-            || request.provenance().source_id() != self.source_id
-            || request.action().required_capabilities().iter().count() != 1
-            || request
-                .action()
-                .required_capabilities()
-                .iter()
-                .any(|capability| capability.kind() != &CapabilityKind::Network)
-            || !matches!(
-                request.sandbox(),
-                ash_action_policy::SandboxCompatibility::NotApplicable { .. }
-            )
-        {
-            return Err(CoreError::Policy(
+        core_api::run_sync_callback(|| {
+            ash_async_utils::block_on(self.approve_network_async(request, cancellation))
+        })
+    }
+
+    fn approve_network_async<'a>(
+        &'a self,
+        request: &'a ash_action_policy::ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> crate::ToolInteractionFuture<'a, ash_protocol::ActionApprovalDecision> {
+        Box::pin(async move {
+            use ash_protocol::ActionApprovalDecision;
+            self.cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.to_string()))?;
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.to_string()))?;
+            if request.action().kind() != &ash_protocol::ActionKind::NetworkRequest
+                || !matches!(request.phase(), ash_protocol::ActionReviewPhase::Initial)
+                || request.provenance().source_id() != self.source_id
+                || request.action().required_capabilities().iter().count() != 1
+                || request
+                    .action()
+                    .required_capabilities()
+                    .iter()
+                    .any(|capability| capability.kind() != &CapabilityKind::Network)
+                || !matches!(
+                    request.sandbox(),
+                    ash_action_policy::SandboxCompatibility::NotApplicable { .. }
+                )
+            {
+                return Err(CoreError::Policy(
                 "live network review must describe exactly one network capability for this tool"
                     .into(),
             ));
-        }
-        let session_id = self
-            .threads
-            .with_thread_snapshot(&self.thread_id, |snapshot| Ok(snapshot.session_id.clone()))?;
-        // Network requests are separate actions of this same running tool call.
-        let scoped = self
-            .tool_call_scope
-            .as_ref()
-            .map(|scope| request.clone().with_tool_call_scope(scope.clone()));
-        let request = scoped.as_ref().unwrap_or(request);
-        let context = core_api::ActionPolicyContext {
-            session: &session_id,
-            thread: &self.thread_id,
-            turn: &self.turn_id,
-        };
-        let decision = crate::turn_policy::decide_turn_action_in_context(
-            self.policy.as_ref(),
-            &self.frozen_policy_revision,
-            self.approval_mode,
-            request,
-            cancellation,
-            Some(&context),
-            self.path.as_ref(),
-        )?;
-        match decision {
-            ExecutionDecision::RunExecPolicyGranted(grant)
-                if grant.matches(
-                    request.action().digest(),
-                    request.action().required_capabilities(),
-                    request.action_policy_revision(),
-                ) =>
-            {
-                Ok(ActionApprovalDecision::ApproveOnce)
             }
-            ExecutionDecision::RunAutoReviewed(grant)
-                if grant.matches(
-                    request.action().digest(),
-                    request.action().required_capabilities(),
-                    request.action_policy_revision(),
-                ) =>
-            {
-                Ok(ActionApprovalDecision::ApproveOnce)
-            }
-            ExecutionDecision::RunWithPermissionBypass(grant)
-                if grant.matches(
-                    request.action().digest(),
-                    request.action().required_capabilities(),
-                    request.action_policy_revision(),
-                ) =>
-            {
-                Ok(ActionApprovalDecision::ApproveOnce)
-            }
-            ExecutionDecision::RunUnsandboxed { .. } => Ok(ActionApprovalDecision::ApproveOnce),
-            ExecutionDecision::AskUser(approval) => {
-                let mut durable =
-                    crate::approval_request::durable_approval_request(request, &approval)?;
-                durable.allowed_decisions = self.policy.approval_decisions(request);
-                match self.request_live(AgentRequest::Approval { request: durable }, cancellation)? {
+            let session_id = self
+                .threads
+                .with_thread_snapshot(&self.thread_id, |snapshot| Ok(snapshot.session_id.clone()))
+                .await?;
+            // Network requests are separate actions of this same running tool call.
+            let scoped = self
+                .tool_call_scope
+                .as_ref()
+                .map(|scope| request.clone().with_tool_call_scope(scope.clone()));
+            let request = scoped.as_ref().unwrap_or(request);
+            let context = core_api::ActionPolicyContext {
+                session: &session_id,
+                thread: &self.thread_id,
+                turn: &self.turn_id,
+            };
+            let decision = crate::turn_policy::decide_turn_action_in_context(
+                self.policy.as_ref(),
+                &self.frozen_policy_revision,
+                self.approval_mode,
+                request,
+                cancellation,
+                Some(&context),
+                self.path.as_ref(),
+            )
+            .await?;
+            match decision {
+                ExecutionDecision::RunExecPolicyGranted(grant)
+                    if grant.matches(
+                        request.action().digest(),
+                        request.action().required_capabilities(),
+                        request.action_policy_revision(),
+                    ) =>
+                {
+                    Ok(ActionApprovalDecision::ApproveOnce)
+                }
+                ExecutionDecision::RunAutoReviewed(grant)
+                    if grant.matches(
+                        request.action().digest(),
+                        request.action().required_capabilities(),
+                        request.action_policy_revision(),
+                    ) =>
+                {
+                    Ok(ActionApprovalDecision::ApproveOnce)
+                }
+                ExecutionDecision::RunWithPermissionBypass(grant)
+                    if grant.matches(
+                        request.action().digest(),
+                        request.action().required_capabilities(),
+                        request.action_policy_revision(),
+                    ) =>
+                {
+                    Ok(ActionApprovalDecision::ApproveOnce)
+                }
+                ExecutionDecision::RunUnsandboxed { .. } => Ok(ActionApprovalDecision::ApproveOnce),
+                ExecutionDecision::AskUser(approval) => {
+                    let mut durable =
+                        crate::approval_request::durable_approval_request(request, &approval)?;
+                    durable.allowed_decisions = self.policy.approval_decisions(request);
+                    match self.request_live(AgentRequest::Approval { request: durable }, cancellation).await? {
                     crate::thread_controller::live_interaction::LiveInteractionOutcome::Response(AgentResponse::Approval { response }) => {
                         if self.policy.revision() != self.frozen_policy_revision { return Ok(ActionApprovalDecision::Decline); }
-                        self.policy.record_approval(&context, request, response.decision)?;
+                        self.policy.record_approval_async(&context, request, response.decision).await?;
                         Ok(response.decision)
                     },
                     crate::thread_controller::live_interaction::LiveInteractionOutcome::Cancelled(_) => Ok(ActionApprovalDecision::Decline),
                     _ => Err(CoreError::Journal("network approval resolved with the wrong response kind".into())),
                 }
+                }
+                _ => Ok(ActionApprovalDecision::Decline),
             }
-            _ => Ok(ActionApprovalDecision::Decline),
-        }
+        })
     }
 
     fn request_permissions(
         &self,
         request: ash_protocol::PermissionRequest,
     ) -> Result<Option<ash_protocol::PermissionResponse>, CoreError> {
-        match self.request_live(
-            AgentRequest::Permissions {
-                request: request.clone(),
-            },
-            &self.cancellation,
-        )? {
-            crate::thread_controller::live_interaction::LiveInteractionOutcome::Response(
-                AgentResponse::Permissions { response },
-            ) if request.accepts(&response) => {
-                if self.policy.revision() != self.frozen_policy_revision {
-                    return Err(CoreError::Policy(
-                        "permission policy changed while awaiting the permission response".into(),
-                    ));
+        core_api::run_sync_callback(|| {
+            ash_async_utils::block_on(self.request_permissions_async(request))
+        })
+    }
+
+    fn request_permissions_async<'a>(
+        &'a self,
+        request: ash_protocol::PermissionRequest,
+    ) -> crate::ToolInteractionFuture<'a, Option<ash_protocol::PermissionResponse>> {
+        Box::pin(async move {
+            match self
+                .request_live(
+                    AgentRequest::Permissions {
+                        request: request.clone(),
+                    },
+                    &self.cancellation,
+                )
+                .await?
+            {
+                crate::thread_controller::live_interaction::LiveInteractionOutcome::Response(
+                    AgentResponse::Permissions { response },
+                ) if request.accepts(&response) => {
+                    if self.policy.revision() != self.frozen_policy_revision {
+                        return Err(CoreError::Policy(
+                            "permission policy changed while awaiting the permission response"
+                                .into(),
+                        ));
+                    }
+                    self.policy.check_approval_mode(self.approval_mode)?;
+                    Ok(Some(response))
                 }
-                self.policy.check_approval_mode(self.approval_mode)?;
-                Ok(Some(response))
+                crate::thread_controller::live_interaction::LiveInteractionOutcome::Cancelled(
+                    _,
+                ) => Ok(None),
+                _ => Err(CoreError::Policy(
+                    "permission response exceeds the requested scope".into(),
+                )),
             }
-            crate::thread_controller::live_interaction::LiveInteractionOutcome::Cancelled(_) => {
-                Ok(None)
-            }
-            _ => Err(CoreError::Policy(
-                "permission response exceeds the requested scope".into(),
-            )),
-        }
+        })
     }
 
     fn request_user_input(
         &self,
         request: RequestUserInput,
     ) -> Result<ToolUserInputOutcome, CoreError> {
-        match self.request_live(AgentRequest::UserInput { request }, &self.cancellation)? {
-            crate::thread_controller::live_interaction::LiveInteractionOutcome::Response(
-                AgentResponse::UserInput { response },
-            ) => Ok(ToolUserInputOutcome::Answered(response)),
-            crate::thread_controller::live_interaction::LiveInteractionOutcome::Cancelled(
-                reason,
-            ) => Ok(ToolUserInputOutcome::Cancelled(reason)),
-            _ => Err(CoreError::Journal(
-                "live Tool user-input interaction resolved with the wrong response kind".into(),
-            )),
-        }
+        core_api::run_sync_callback(|| {
+            ash_async_utils::block_on(self.request_user_input_async(request))
+        })
+    }
+
+    fn request_user_input_async<'a>(
+        &'a self,
+        request: RequestUserInput,
+    ) -> crate::ToolInteractionFuture<'a, ToolUserInputOutcome> {
+        Box::pin(async move {
+            match self
+                .request_live(AgentRequest::UserInput { request }, &self.cancellation)
+                .await?
+            {
+                crate::thread_controller::live_interaction::LiveInteractionOutcome::Response(
+                    AgentResponse::UserInput { response },
+                ) => Ok(ToolUserInputOutcome::Answered(response)),
+                crate::thread_controller::live_interaction::LiveInteractionOutcome::Cancelled(
+                    reason,
+                ) => Ok(ToolUserInputOutcome::Cancelled(reason)),
+                _ => Err(CoreError::Journal(
+                    "live Tool user-input interaction resolved with the wrong response kind".into(),
+                )),
+            }
+        })
     }
 }
 
 impl CoreToolInteractions {
-    fn request_live(
+    async fn request_live(
         &self,
         request: AgentRequest,
         cancellation: &CancellationToken,
     ) -> Result<crate::thread_controller::live_interaction::LiveInteractionOutcome, CoreError> {
+        if let Some(slot) = &self.slot {
+            slot.wait().await?;
+        }
         cancellation
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.to_string()))?;
@@ -1156,51 +1288,93 @@ impl CoreToolInteractions {
             request_id: request_id.clone(),
         };
         let waiter = self.threads.live_interactions.register(key)?;
-        let before_sequence = self.threads.thread_sequence(&self.thread_id)?;
-        self.threads.request_turn_interaction_on_path(
-            &self.thread_id,
-            &self.turn_id,
-            RequestTurnInteraction {
-                request_id: request_id.clone(),
-                item_id: Some(self.item_id.clone()),
-                request,
-                deadline: None,
-            },
-            self.path.as_ref(),
-        )?;
+        let before_sequence = self.threads.thread_sequence(&self.thread_id).await?;
+        self.threads
+            .request_turn_interaction_on_path(
+                &self.thread_id,
+                &self.turn_id,
+                RequestTurnInteraction {
+                    request_id: request_id.clone(),
+                    item_id: Some(self.item_id.clone()),
+                    request,
+                    deadline: None,
+                },
+                self.path.as_ref(),
+            )
+            .await?;
+        let mut pending = PendingLiveRequest {
+            owner: self,
+            id: Some(request_id),
+        };
         for update in self
             .threads
-            .thread_updates_after(&self.thread_id, before_sequence)?
+            .thread_updates_after(&self.thread_id, before_sequence)
+            .await?
         {
             self.updates.publish(update);
         }
-        let outcome = waiter.wait(cancellation);
+        let outcome = waiter.wait(cancellation).await;
         if outcome.is_err() {
-            let snapshot = self.threads.read_thread(&self.thread_id)?;
-            if snapshot.turns.iter().any(|turn| {
-                turn.turn_id == self.turn_id
-                    && turn
-                        .pending_interaction
-                        .as_ref()
-                        .is_some_and(|pending| pending.request_id == request_id)
-            }) {
-                self.threads.cancel_turn_interaction(
+            pending.cancel()?;
+        } else {
+            pending.id = None;
+        }
+        outcome
+    }
+
+    async fn cancel_live_request(
+        &self,
+        request_id: ash_protocol::RequestId,
+    ) -> Result<(), CoreError> {
+        let snapshot = self.threads.read_thread(&self.thread_id).await?;
+        if snapshot.turns.iter().any(|turn| {
+            turn.turn_id == self.turn_id
+                && turn
+                    .pending_interaction
+                    .as_ref()
+                    .is_some_and(|pending| pending.request_id == request_id)
+        }) {
+            self.threads
+                .cancel_turn_interaction(
                     &self.thread_id,
                     crate::CancelTurnInteractionRequest {
                         turn_id: self.turn_id.clone(),
                         request_id,
                         reason: ash_protocol::InteractionCancelReason::OwnerDisconnected,
                     },
-                )?;
-                for update in self
-                    .threads
-                    .thread_updates_after(&self.thread_id, snapshot.sequence)?
-                {
-                    self.updates.publish(update);
-                }
+                )
+                .await?;
+            for update in self
+                .threads
+                .thread_updates_after(&self.thread_id, snapshot.sequence)
+                .await?
+            {
+                self.updates.publish(update);
             }
         }
-        outcome
+        Ok(())
+    }
+}
+
+// A handler can drop an interaction future without cancelling the entire
+// turn. Close only the durable request owned by that future.
+struct PendingLiveRequest<'a> {
+    owner: &'a CoreToolInteractions,
+    id: Option<ash_protocol::RequestId>,
+}
+
+impl PendingLiveRequest<'_> {
+    fn cancel(&mut self) -> Result<(), CoreError> {
+        if let Some(id) = self.id.take() {
+            ash_async_utils::block_on(self.owner.cancel_live_request(id))?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for PendingLiveRequest<'_> {
+    fn drop(&mut self) {
+        let _ = self.cancel();
     }
 }
 

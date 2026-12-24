@@ -367,7 +367,7 @@ pub struct AppServer {
     voices: voice_operations::Voices,
     dictation: realtime_voice::DictationManager,
     dictation_models: realtime_voice::DictationModelManager,
-    microphone_gate: Mutex<()>,
+    microphone_gate: tokio::sync::Mutex<()>,
     collaboration_processor: collaboration_operations::CollaborationRequestProcessor,
     channels: ash_collab::channel_client::ChannelAccount,
     pub(super) extensions: Mutex<ExtensionPackages>,
@@ -417,7 +417,7 @@ pub struct AppServer {
     kimi: Option<Arc<ash_kimi::KimiOAuth>>,
     supergrok: Option<Arc<supergrok::SuperGrokOAuth>>,
     glm_accounts: std::collections::BTreeMap<String, Arc<ash_glm::GlmOAuth>>,
-    pub(super) environment_runtime_gate: Arc<Mutex<()>>,
+    pub(super) environment_runtime_gate: Arc<async_lock::Mutex<()>>,
     environment_runtime: Arc<RwLock<EnvironmentRuntime>>,
     web_configuration: Arc<RwLock<Option<browser_workspace::ConfigurationFile>>>,
     turn_backend: Arc<turn_backend_router::TurnBackendHandle>,
@@ -731,7 +731,22 @@ fn connection_state(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Own the cancellation entry even while the request is queued or suspended.
+/// A dropped dispatch future must release it just like a completed response.
+struct RequestRegistration {
+    registry: RequestCancellationRegistry,
+    connection_id: u64,
+    request_id: u64,
+}
+
+impl Drop for RequestRegistration {
+    fn drop(&mut self) {
+        self.registry.finish(self.connection_id, self.request_id);
+    }
+}
+
 struct PreparedRequest {
+    registration: RequestRegistration,
     request: JsonRpcRequest<Value>,
     cancellation: CancellationToken,
     scope: Option<request_serialization::RequestSerializationScope>,
@@ -1323,7 +1338,7 @@ impl AppServer {
             );
         self.documents_processor =
             documents_processor::DocumentPublication::new(documents, completions);
-        self.documents_processor.publish_native(&self.updates);
+        ash_async_utils::block_on(self.documents_processor.publish_native(&self.updates));
         let executor = self
             .turn_executor_snapshot()
             .with_thread_updates(self.thread_update_sink());
@@ -1392,7 +1407,7 @@ impl AppServer {
         threads
             .install_extensions(Arc::clone(&agent_extensions))
             .expect("a new Thread controller accepts its initial extension registry");
-        let environment_runtime_gate = Arc::new(Mutex::new(()));
+        let environment_runtime_gate = Arc::new(async_lock::Mutex::new(()));
         let interaction_deadline_watcher = interaction_runtime::InteractionDeadlineWatcher::start(
             threads.clone(),
             updates.clone(),
@@ -1469,7 +1484,7 @@ impl AppServer {
                 let browser_threads = browser_threads
                     .upgrade()
                     .ok_or(core_api::BrowserError::CapabilityUnavailable)?;
-                browser_file_access::read(
+                ash_async_utils::block_on(browser_file_access::read(
                     &browser_files,
                     &browser_config,
                     &browser_threads,
@@ -1477,7 +1492,7 @@ impl AppServer {
                     turn,
                     paths,
                     cancellation,
-                )
+                ))
             }),
         ));
         let browser_tool_source = crate::tool_composition::ToolSource::host(
@@ -1541,7 +1556,7 @@ impl AppServer {
             voices: voice_operations::Voices::default(),
             dictation,
             dictation_models,
-            microphone_gate: Mutex::new(()),
+            microphone_gate: tokio::sync::Mutex::new(()),
             channels,
             collaboration_processor: collaboration_operations::CollaborationRequestProcessor::new(
                 Arc::clone(&updates),
@@ -1619,7 +1634,10 @@ impl AppServer {
             git_attribution_policy: None,
             notes: None,
             message_board: None,
-            workflows: Arc::new(workflows::Store::in_memory().expect("new workflow store")),
+            workflows: Arc::new(
+                ash_async_utils::block_on(workflows::Store::in_memory())
+                    .expect("new workflow store"),
+            ),
             skills: None,
             _skill_watcher: None,
             _config_watcher: None,
@@ -1647,12 +1665,16 @@ impl AppServer {
         }
     }
 
-    fn with_git_turn_changes_runtime(
+    async fn with_git_turn_changes_runtime(
         mut self,
         runtime: Arc<git_turn_changes_runtime::GitTurnChangesRuntime>,
     ) -> Result<Self, String> {
         self.thread_worktree_binder = runtime.clone();
-        if let Err(error) = self.threads.collect_message_checkpoints(runtime.as_ref()) {
+        if let Err(error) = self
+            .threads
+            .collect_message_checkpoints(runtime.as_ref())
+            .await
+        {
             log::warn!("message checkpoint cleanup remains pending: {error}");
         }
         let callbacks = Arc::new(git_turn_changes_runtime::GitRuntimeHandle(Arc::downgrade(
@@ -1738,7 +1760,7 @@ impl AppServer {
         self
     }
 
-    pub(crate) fn with_local_dir_services(
+    pub(crate) async fn with_local_dir_services(
         self,
         profile_root: &std::path::Path,
         dir_root: &std::path::Path,
@@ -1770,7 +1792,8 @@ impl AppServer {
             Arc::downgrade(&self.environment_runtime),
             Arc::downgrade(&self.language),
             &self.threads,
-        )?;
+        )
+        .await?;
         let runtime = git_turn_changes_runtime::GitTurnChangesRuntime::open(
             turn_changes,
             config,
@@ -1779,8 +1802,9 @@ impl AppServer {
             Arc::clone(&dirs),
             Arc::clone(&self.updates),
             workflows,
-        )?;
-        let mut server = self.with_git_turn_changes_runtime(runtime)?;
+        )
+        .await?;
+        let mut server = self.with_git_turn_changes_runtime(runtime).await?;
         server.dir_services = Some(dirs);
         server.issue_processor = Some(Arc::new(issue_operations::IssueRequestProcessor::open(
             dir_root,
@@ -1803,7 +1827,7 @@ impl AppServer {
         database_path: &std::path::Path,
     ) -> Result<Self, String> {
         let store: Arc<dyn ash_projects::ProjectStore> = Arc::new(
-            ash_projects::SqliteProjectStore::open(database_path)
+            ash_async_utils::block_on(ash_projects::SqliteProjectStore::open(database_path))
                 .map_err(|error| error.to_string())?
                 .with_delete_hook(ash_symphony::retire_shared_project),
         );
@@ -1822,7 +1846,8 @@ impl AppServer {
     #[cfg(test)]
     pub(crate) fn with_local_teams(self, database_path: &std::path::Path) -> Result<Self, String> {
         let store: Arc<dyn ash_teams::TeamStore> = Arc::new(
-            ash_state::SqliteTeamStore::open(database_path).map_err(|error| error.to_string())?,
+            ash_async_utils::block_on(ash_state::SqliteTeamStore::open(database_path))
+                .map_err(|error| error.to_string())?,
         );
         self.with_teams(Arc::new(ash_teams::TeamCoordinator::new(store)))
     }
@@ -1842,7 +1867,8 @@ impl AppServer {
     #[cfg(test)]
     pub(crate) fn with_local_assets(self, database_path: &std::path::Path) -> Result<Self, String> {
         let store = Arc::new(
-            ash_state::SqliteAssetStore::open(database_path).map_err(|error| error.to_string())?,
+            ash_async_utils::block_on(ash_state::SqliteAssetStore::open(database_path))
+                .map_err(|error| error.to_string())?,
         );
         Ok(self.with_asset_store(store))
     }
@@ -1858,8 +1884,8 @@ impl AppServer {
         self,
         database_path: &std::path::Path,
     ) -> Result<Self, String> {
-        let store =
-            ash_state::SqliteMemoryStore::open(database_path).map_err(|error| error.to_string())?;
+        let store = ash_async_utils::block_on(ash_state::SqliteMemoryStore::open(database_path))
+            .map_err(|error| error.to_string())?;
         self.with_memories(Some(Arc::new(memories::Memories::new(Arc::new(store)))))
     }
 
@@ -2047,6 +2073,10 @@ impl AppServer {
 
     /// Releases connection-scoped subscriptions and runtime resources.
     pub fn close_connection(&self, connection: ConnectionState) {
+        ash_async_utils::block_on(self.close_connection_async(connection));
+    }
+
+    pub(crate) async fn close_connection_async(&self, connection: ConnectionState) {
         if !connection.mark_closed() {
             return;
         }
@@ -2059,7 +2089,7 @@ impl AppServer {
         self.memory_diagnostics_processor.connection_closed(id);
         self.feedback.close(id);
         self.voices.close(id);
-        self.calls.close(id);
+        self.calls.close(id).await;
         self.dictation.close(id);
         self.request_scheduler.cancel_connection(id);
         self.request_cancellations.cancel_connection(id);
@@ -2072,7 +2102,10 @@ impl AppServer {
         self.ide_processor().disconnect(id);
         self.browser_processor().connection_closed(id);
         let lost_dynamic_tools = self.updates.unregister(id);
-        self.cancel_lost_dynamic_tool_owners(lost_dynamic_tools);
+        if !lost_dynamic_tools.is_empty() {
+            self.cancel_lost_dynamic_tool_owners(lost_dynamic_tools)
+                .await;
+        }
         connection.outbound_notifications.close();
         self.resources_processor().connection_closed(id);
         self.attachment_processor().connection_closed(id);
@@ -2090,17 +2123,22 @@ impl AppServer {
         self.browser_processor().synchronize_tool_availability()
     }
 
-    fn cancel_lost_dynamic_tool_owners(&self, requests: Vec<ash_protocol::AgentRequestEnvelope>) {
+    async fn cancel_lost_dynamic_tool_owners(
+        &self,
+        requests: Vec<ash_protocol::AgentRequestEnvelope>,
+    ) {
         for request in requests {
-            let Ok(_mutation) = self.environment_runtime_gate.lock() else {
-                return;
-            };
-            if let Err(error) = self.agent_runtime().cancel_interaction(
-                &request.thread_id,
-                &request.turn_id,
-                &request.interaction.request_id,
-                InteractionCancelReason::OwnerDisconnected,
-            ) {
+            let _mutation = self.environment_runtime_gate.lock().await;
+            if let Err(error) = self
+                .agent_runtime()
+                .cancel_interaction(
+                    &request.thread_id,
+                    &request.turn_id,
+                    &request.interaction.request_id,
+                    InteractionCancelReason::OwnerDisconnected,
+                )
+                .await
+            {
                 log::warn!("Agent interaction cancellation failed: {error}");
             }
         }
@@ -2982,12 +3020,13 @@ impl AppServer {
 
     /// Creates a root Thread using this environment's directory authority.
     /// The profile-wide Thread controller must not retain a mutable environment binder.
-    pub fn start_thread(
+    pub async fn start_thread(
         &self,
         request: core_api::StartThreadRequest,
     ) -> Result<ash_core::ThreadSnapshot, core_api::CoreError> {
         self.threads
             .start_thread(self.thread_worktree_binder.as_ref(), request)
+            .await
     }
 
     /// Installs validated model guidance before environment tools are composed.
@@ -3040,11 +3079,11 @@ impl AppServer {
         Ok(())
     }
 
-    pub(crate) fn release_switched_session_directory(&self, session_id: &SessionId) {
+    pub(crate) async fn release_switched_session_directory(&self, session_id: &SessionId) {
         let Ok(thread) = ash_protocol::ThreadId::new(session_id.as_str()) else {
             return;
         };
-        let members = match self.threads.read_session_catalog(session_id) {
+        let members = match self.threads.read_session_catalog(session_id).await {
             Ok(Some(session)) => session.threads,
             Ok(None) => return,
             Err(error) => {
@@ -3052,28 +3091,32 @@ impl AppServer {
                 return;
             }
         };
-        if let Err(error) = self.threads.with_execution_target(&thread, |target| {
-            if matches!(target, Some(ash_protocol::SessionExecutionTarget::Local { root })
+        if let Err(error) = self
+            .threads
+            .with_execution_target(&thread, |target| {
+                if matches!(target, Some(ash_protocol::SessionExecutionTarget::Local { root })
                 if self.dir_services.as_ref().is_some_and(|dirs| &dirs.root == root))
-            {
-                return;
-            }
-            if let Some(runtime) = &self.git_turn_changes {
-                for member in members {
-                    runtime.release_switched_directory(&member.thread_id);
+                {
+                    return;
                 }
-            }
-            self.release_session_directory_resources(session_id);
-        }) {
+                if let Some(runtime) = &self.git_turn_changes {
+                    for member in members {
+                        runtime.release_switched_directory(&member.thread_id);
+                    }
+                }
+                self.release_session_directory_resources(session_id);
+            })
+            .await
+        {
             log::warn!("Cannot retire old Session directory: {error}");
         }
     }
 
-    pub(super) fn collect_message_checkpoints(
+    pub(super) async fn collect_message_checkpoints(
         &self,
         source: &dyn core_api::MessageCheckpointSource,
     ) -> Result<(), CoreError> {
-        self.threads.collect_message_checkpoints(source)
+        self.threads.collect_message_checkpoints(source).await
     }
 
     pub(crate) fn with_queue_store(
@@ -3113,7 +3156,7 @@ impl AppServer {
         &self.threads
     }
 
-    fn agent_tools_read(
+    async fn agent_tools_read(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -3139,6 +3182,7 @@ impl AppServer {
             if self
                 .agent_runtime()
                 .read_session_catalog(&session)
+                .await
                 .map_err(core_error)?
                 .is_none()
             {
@@ -3147,6 +3191,7 @@ impl AppServer {
             if let Some(store) = &self.history_store {
                 disabled_mcp = store
                     .disabled_mcp_servers(&session)
+                    .await
                     .map_err(|error| core_error(error.into()))?;
             }
         }
@@ -3177,7 +3222,7 @@ impl AppServer {
     }
 
     #[cfg(test)]
-    pub(super) fn admit_bound_turn(
+    pub(super) async fn admit_bound_turn(
         &self,
         thread: &ash_protocol::ThreadId,
         request: ash_core::StartTurnRequest,
@@ -3185,9 +3230,10 @@ impl AppServer {
         document_mode: crate::client_host::TextDocumentMode,
     ) -> Result<ash_core::StartTurnResult, CoreError> {
         self.admit_bound_turn_with_ide(thread, request, connection, document_mode, None, None, None)
+            .await
     }
 
-    pub(super) fn admit_bound_turn_with_ide(
+    pub(super) async fn admit_bound_turn_with_ide(
         &self,
         thread: &ash_protocol::ThreadId,
         mut request: ash_core::StartTurnRequest,
@@ -3197,7 +3243,7 @@ impl AppServer {
         model_routing: Option<ash_protocol::TurnModelRouting>,
         precondition: Option<&thread_store::ThreadEventPrecondition>,
     ) -> Result<ash_core::StartTurnResult, CoreError> {
-        let record = self.threads.thread_catalog_record(thread)?;
+        let record = self.threads.thread_catalog_record(thread).await?;
         let intent = ash_protocol::ArtifactIntent::from_input(&request.input);
         if intent.is_some()
             && (self.local_tool_runtime().is_none()
@@ -3212,12 +3258,10 @@ impl AppServer {
         }
         if let (Some(ports), Some(profile)) = (self.local_tool_runtime(), &mut request.tool_profile)
         {
-            let disabled = self
-                .history_store
-                .as_ref()
-                .map(|store| store.disabled_mcp_servers(&record.session_id))
-                .transpose()?
-                .unwrap_or_default();
+            let disabled = match &self.history_store {
+                Some(store) => store.disabled_mcp_servers(&record.session_id).await?,
+                None => Default::default(),
+            };
             let host = connection.and_then(|id| self.client_host.app_tools_capability(id));
             ports.restrict_turn_tools(
                 profile,
@@ -3232,7 +3276,8 @@ impl AppServer {
             )?;
         }
         let route = session_execution_router::SessionExecutionRouter::new(&self.threads)
-            .resolve(&record.session_id)?;
+            .resolve(&record.session_id)
+            .await?;
         if record.directory_configured
             && record.execution_target.is_none()
             && self.dir_services.is_some()
@@ -3253,42 +3298,48 @@ impl AppServer {
         }
         let directory = self.bound_turn_directory(thread);
         let mut started = None;
-        self.client_host.submit_turn_with_ide(
-            thread,
-            connection,
-            document_mode,
-            expected_ide,
-            || {
-                let result = self.threads.start_turn_with_admission(
-                    thread,
-                    request,
-                    directory,
-                    model_routing,
-                    precondition,
-                )?;
-                let receipt = core_api::TurnReceipt {
-                    turn_id: result.turn_id.clone(),
-                    sequence: result.sequence,
-                };
-                started = Some(result);
-                Ok(receipt)
-            },
-        )?;
+        self.client_host
+            .submit_turn_with_ide(
+                thread,
+                connection,
+                document_mode,
+                expected_ide,
+                async || {
+                    let result = self
+                        .threads
+                        .start_turn_with_admission(
+                            thread,
+                            request,
+                            directory,
+                            model_routing,
+                            precondition,
+                        )
+                        .await?;
+                    let receipt = core_api::TurnReceipt {
+                        turn_id: result.turn_id.clone(),
+                        sequence: result.sequence,
+                    };
+                    started = Some(result);
+                    Ok(receipt)
+                },
+            )
+            .await?;
         Ok(started.expect("successful admission retains its receipt"))
     }
 
-    fn resolve_turn_approval_mode(
+    async fn resolve_turn_approval_mode(
         &self,
         session_id: &SessionId,
         requested: Option<ash_protocol::ApprovalMode>,
     ) -> Result<ash_protocol::ApprovalMode, RpcError> {
         session_execution_router::SessionExecutionRouter::new(&self.threads)
             .resolve(session_id)
+            .await
             .map_err(core_error)?
             .approval_mode(requested, || self.agent_processor().default_approval_mode())
     }
 
-    pub(super) fn submit_workflow(
+    pub(super) async fn submit_workflow(
         &self,
         thread: &ash_protocol::ThreadId,
         command: workflows::Command,
@@ -3299,83 +3350,89 @@ impl AppServer {
         precondition: Option<&thread_store::ThreadEventPrecondition>,
     ) -> Result<workflows::Receipt, CoreError> {
         let model_routing = request.model_routing;
-        self.workflow_runtime().execute_with_turn_submission(
-            thread,
-            command,
-            ash_core::StartTurnRequest {
-                context_policy: request.context_policy,
+        self.workflow_runtime()
+            .execute_with_turn_submission(
+                thread,
+                command,
+                ash_core::StartTurnRequest {
+                    context_policy: request.context_policy,
 
-                command_id: request.command_id,
-                expected_sequence: request.expected_sequence,
-                model: request.model,
-                reasoning_effort: request.reasoning_effort,
-                advisor: request.advisor,
-                kind: request.kind,
-                instructions: request.instructions,
-                policy_revision: self.turn_executor_snapshot().policy_revision(),
-                approval_mode: request.approval_mode,
-                tool_mode: request.tool_mode,
-                tool_profile: Some(self.agent_runtime().tool_profile()?),
-                activated_skills: request.activated_skills,
-                input: request.input,
-            },
-            model_routing,
-            precondition.cloned(),
-            |thread, request, model_routing| {
-                self.admit_bound_turn_with_ide(
-                    thread,
-                    request,
-                    connection,
-                    document_mode,
-                    expected_ide,
-                    model_routing,
-                    precondition,
-                )
-            },
-        )
+                    command_id: request.command_id,
+                    expected_sequence: request.expected_sequence,
+                    model: request.model,
+                    reasoning_effort: request.reasoning_effort,
+                    advisor: request.advisor,
+                    kind: request.kind,
+                    instructions: request.instructions,
+                    policy_revision: self.turn_executor_snapshot().policy_revision(),
+                    approval_mode: request.approval_mode,
+                    tool_mode: request.tool_mode,
+                    tool_profile: Some(self.agent_runtime().tool_profile()?),
+                    activated_skills: request.activated_skills,
+                    input: request.input,
+                },
+                model_routing,
+                precondition.cloned(),
+                async |thread, request, model_routing| {
+                    self.admit_bound_turn_with_ide(
+                        thread,
+                        request,
+                        connection,
+                        document_mode,
+                        expected_ide,
+                        model_routing,
+                        precondition,
+                    )
+                    .await
+                },
+            )
+            .await
     }
 
-    pub(crate) fn bind_session_extensions(&self) -> Result<(), CoreError> {
-        for session_id in self.session_ids()? {
+    pub(crate) async fn bind_session_extensions(&self) -> Result<(), CoreError> {
+        for session_id in self.session_ids().await? {
             self.bind_session_runtime(&session_id)?;
         }
         Ok(())
     }
 
     /// Reconciles durable Agent spawn/delivery sagas and starts newly materialized child Turns.
-    pub fn resume_recovered_agent_coordinations(&self) -> Result<usize, CoreError> {
-        let workflows =
-            self.workflow_runtime()
-                .recover(|thread, request, routing, precondition| {
-                    let command = request.command_id.clone();
-                    self.with_workflow_recovery_admission(
-                        thread,
-                        &command,
-                        precondition,
-                        |admission| {
-                            self.threads.start_turn_with_admission(
-                                thread, request, None, routing, admission,
-                            )
-                        },
-                    )
-                })?;
-        Ok(workflows + self.agent_runtime().recover_agents()?)
+    pub async fn resume_recovered_agent_coordinations(&self) -> Result<usize, CoreError> {
+        let workflows = self
+            .workflow_runtime()
+            .recover(async |thread, request, routing, precondition| {
+                let command = request.command_id.clone();
+                self.with_workflow_recovery_admission(
+                    thread,
+                    &command,
+                    precondition,
+                    async |admission| {
+                        self.threads
+                            .start_turn_with_admission(thread, request, None, routing, admission)
+                            .await
+                    },
+                )
+                .await
+            })
+            .await?;
+        Ok(workflows + self.agent_runtime().recover_agents().await?)
     }
 
     /// Re-enqueues durable running Tool continuations after host services are installed.
-    pub fn resume_recovered_tool_continuations(&self) -> Result<usize, CoreError> {
-        self.agent_runtime().recover_tools()
+    pub async fn resume_recovered_tool_continuations(&self) -> Result<usize, CoreError> {
+        self.agent_runtime().recover_tools().await
     }
 
     /// Restarts extension-owned work after the local runtime has been restored.
-    pub fn resume_recovered_extension_turns(&self) -> Result<usize, CoreError> {
-        self.agent_runtime().recover_extensions()
+    pub async fn resume_recovered_extension_turns(&self) -> Result<usize, CoreError> {
+        self.agent_runtime().recover_extensions().await
     }
 
-    fn session_ids(&self) -> Result<BTreeSet<ash_protocol::SessionId>, CoreError> {
+    async fn session_ids(&self) -> Result<BTreeSet<ash_protocol::SessionId>, CoreError> {
         Ok(self
             .threads
-            .list_sessions()?
+            .list_sessions()
+            .await?
             .into_iter()
             .map(|session| session.session_id)
             .collect())
@@ -3573,7 +3630,7 @@ impl AppServer {
                 }
                 Ok::<(), std::io::Error>(())
             });
-            let read_result = (|| {
+            let read_result = ash_async_utils::block_on(async {
                 while let Some(line) = reader.read_message()? {
                     let mut line = request_dispatch::IncomingRequest::from(line);
                     let envelope = serde_json::from_str::<Value>(&line).map_err(|error| {
@@ -3621,12 +3678,13 @@ impl AppServer {
                                     "App Server outbound writer closed",
                                 )
                             })
-                        })?;
+                        })
+                        .await?;
                         line.clear();
                     }
                 }
                 Ok::<(), std::io::Error>(())
-            })();
+            });
             if read_result.is_err() || matches!(input_end, InputEnd::Disconnect) {
                 self.cancel_connection_requests(&connection);
             } else {
@@ -3651,25 +3709,8 @@ impl AppServer {
         })
     }
 
-    fn dispatch(
-        &self,
-        connection: &mut ConnectionState,
-        request: &mut JsonRpcRequest<Value>,
-        cancellation: &CancellationToken,
-        admitted_git_runtime: Option<&Arc<git_runtime::GitRuntime>>,
-    ) -> Result<Value, RpcError> {
-        if connection.is_initialized() && request.method.starts_with("git/") {
-            if let Some(client) = git_operations::request_client(&request.params)? {
-                return crate::git_service::with_client(client, || {
-                    self.dispatch_request(connection, request, cancellation, admitted_git_runtime)
-                });
-            }
-        }
-        self.dispatch_request(connection, request, cancellation, admitted_git_runtime)
-    }
-
-    fn check_workspace_session_access(&self, params: &Value) -> Result<(), RpcError> {
-        let check_session = |id: &str| {
+    async fn check_workspace_session_access(&self, params: &Value) -> Result<(), RpcError> {
+        let check_session = async |id: &str| {
             let id = SessionId::new(id)
                 .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
             read_scoped_session(
@@ -3677,13 +3718,12 @@ impl AppServer {
                 queue::ReferenceReadScope::Workspace,
                 &id,
             )
+            .await
         };
-        let session = params
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .map(check_session)
-            .transpose()?
-            .flatten();
+        let session = match params.get("sessionId").and_then(Value::as_str) {
+            Some(id) => check_session(id).await?,
+            None => None,
+        };
         if let Some(thread_id) = params.get("threadId").and_then(Value::as_str)
             && !session.as_ref().is_some_and(|session| {
                 session
@@ -3695,9 +3735,9 @@ impl AppServer {
             // A request may carry a Thread without a Session, or an unrelated Session ID.
             let thread_id = ThreadId::new(thread_id)
                 .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-            match self.threads.thread_catalog_record(&thread_id) {
+            match self.threads.thread_catalog_record(&thread_id).await {
                 Ok(record) => {
-                    check_session(record.session_id.as_str())?;
+                    check_session(record.session_id.as_str()).await?;
                 }
                 Err(CoreError::NotFound(_)) => {}
                 Err(error) => return Err(core_error(error)),
@@ -3707,12 +3747,12 @@ impl AppServer {
             .pointer("/request/destinationSessionId")
             .and_then(Value::as_str)
         {
-            check_session(destination)?;
+            check_session(destination).await?;
         }
         Ok(())
     }
 
-    fn dispatch_request(
+    async fn dispatch_request(
         &self,
         connection: &mut ConnectionState,
         request: &mut JsonRpcRequest<Value>,
@@ -3733,7 +3773,7 @@ impl AppServer {
             return Err(RpcError::new(-32001, AppServerErrorName::NotInitialized));
         }
         if connection.workspace_sessions_only() {
-            self.check_workspace_session_access(&request.params)?;
+            self.check_workspace_session_access(&request.params).await?;
         }
         let git = || {
             self.git_processor(
@@ -3748,16 +3788,18 @@ impl AppServer {
             }
             Some(ClientMethod::StorageOverview) => {
                 self.storage_overview(connection, decode(&request.params)?, cancellation)
+                    .await
             }
             Some(ClientMethod::StorageWorktrees) => {
                 decode::<ash_app_server_protocol::protocol::common::EmptyParams>(&request.params)?;
-                self.storage_worktrees(connection, cancellation)
+                self.storage_worktrees(connection, cancellation).await
             }
             Some(ClientMethod::StorageWorktreeConfigure) => {
                 self.configure_storage_worktrees(connection, decode(&request.params)?)
             }
             Some(ClientMethod::StorageWorktreeCleanup) => {
                 self.storage_worktree_cleanup(connection, decode(&request.params)?)
+                    .await
             }
             Some(ClientMethod::BrowserConfigure) => self
                 .browser_processor()
@@ -3767,11 +3809,15 @@ impl AppServer {
                 | ClientMethod::BrowserTcpRead
                 | ClientMethod::BrowserTcpWrite
                 | ClientMethod::BrowserTcpClose,
-            ) => self.browser_processor().tcp(
-                connection,
-                client_method(&request.method).unwrap(),
-                &request.params,
-            ),
+            ) => {
+                self.browser_processor()
+                    .tcp(
+                        connection,
+                        client_method(&request.method).unwrap(),
+                        &request.params,
+                    )
+                    .await
+            }
             Some(ClientMethod::BrowserNetworkAuthorize) => self
                 .browser_processor()
                 .authorize_network(connection, &request.params, cancellation),
@@ -3792,38 +3838,56 @@ impl AppServer {
                     .set_sharing(connection, &request.params, cancellation)
             }
             Some(ClientMethod::EnvDirRead) => {
-                self.environment_processor().env_dir_read(&request.params)
+                self.environment_processor()
+                    .env_dir_read(&request.params)
+                    .await
             }
-            Some(ClientMethod::EnvDirsSet) => self
-                .environment_processor()
-                .env_dirs_set(connection, &request.params),
-            Some(ClientMethod::SessionDirMove) => self
-                .environment_processor()
-                .session_dir_move(connection, &request.params),
-            Some(ClientMethod::SessionDirList) => self
-                .environment_processor()
-                .session_dir_list(connection, &request.params),
-            Some(ClientMethod::SessionDirAdd) => self
-                .environment_processor()
-                .session_dir_add(connection, &request.params),
-            Some(ClientMethod::SessionDirRemove) => self
-                .environment_processor()
-                .session_dir_remove(connection, &request.params),
-            Some(ClientMethod::SessionDirectoryGrantSet) => self
-                .environment_processor()
-                .session_directory_grant_set(connection, &request.params),
+            Some(ClientMethod::EnvDirsSet) => {
+                self.environment_processor()
+                    .env_dirs_set(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::SessionDirMove) => {
+                self.environment_processor()
+                    .session_dir_move(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::SessionDirList) => {
+                self.environment_processor()
+                    .session_dir_list(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::SessionDirAdd) => {
+                self.environment_processor()
+                    .session_dir_add(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::SessionDirRemove) => {
+                self.environment_processor()
+                    .session_dir_remove(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::SessionDirectoryGrantSet) => {
+                self.environment_processor()
+                    .session_directory_grant_set(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::DirectoryGrantsRead) => self
                 .config_processor()
                 .directory_grants_read(connection, &request.params),
             Some(ClientMethod::DirectoryGrantsList) => {
                 self.config_processor().directory_grants_list(connection)
             }
-            Some(ClientMethod::DirectoryGrantsSet) => self
-                .config_processor()
-                .directory_grants_set(connection, &request.params),
-            Some(ClientMethod::DirectoryGrantsForget) => self
-                .config_processor()
-                .directory_grants_forget(connection, &request.params),
+            Some(ClientMethod::DirectoryGrantsSet) => {
+                self.config_processor()
+                    .directory_grants_set(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::DirectoryGrantsForget) => {
+                self.config_processor()
+                    .directory_grants_forget(connection, &request.params)
+                    .await
+            }
             Some(
                 method @ (ClientMethod::CallStart
                 | ClientMethod::CallRead
@@ -3836,9 +3900,11 @@ impl AppServer {
                 | ClientMethod::CallInvite
                 | ClientMethod::CallRemove
                 | ClientMethod::CallRole),
-            ) => self
-                .call_processor()
-                .call_operation(connection, method, &request.params),
+            ) => {
+                self.call_processor()
+                    .call_operation(connection, method, &request.params)
+                    .await
+            }
             Some(
                 method @ (ClientMethod::ChannelConnect
                 | ClientMethod::ChannelRead
@@ -3918,13 +3984,16 @@ impl AppServer {
                 | ClientMethod::GitHubLabelCreate
                 | ClientMethod::GitHubLabelUpdate
                 | ClientMethod::GitHubAssigneesList),
-            ) => github_processor::GitHubRequestProcessor::request_blocking(
-                self.github_processor.as_deref(),
-                self.history_store.as_deref(),
-                method,
-                &request.params,
-                cancellation,
-            ),
+            ) => {
+                github_processor::GitHubRequestProcessor::dispatch(
+                    self.github_processor.as_deref(),
+                    self.history_store.as_deref(),
+                    method,
+                    &request.params,
+                    cancellation,
+                )
+                .await
+            }
             Some(
                 method @ (ClientMethod::GitHubAccountList | ClientMethod::GitHubAccountConnect),
             ) => github_processor::account_request(
@@ -3940,9 +4009,11 @@ impl AppServer {
                 | ClientMethod::GitHubSessionIssues
                 | ClientMethod::GitHubSessionIssueAttach
                 | ClientMethod::GitHubSessionIssueDetach),
-            ) => self
-                .session_github_processor()
-                .session_github_references(method, &request.params),
+            ) => {
+                self.session_github_processor()
+                    .session_github_references(method, &request.params)
+                    .await
+            }
             Some(ClientMethod::GitHubCancel) => github_processor::cancel(
                 &self.request_scheduler,
                 &self.request_cancellations,
@@ -3953,7 +4024,7 @@ impl AppServer {
                 self.config_processor().issue_configure(&request.params)
             }
             Some(method @ (ClientMethod::IssueList | ClientMethod::IssueRead)) => {
-                issue_operations::IssueRequestProcessor::request_blocking(
+                issue_operations::IssueRequestProcessor::dispatch(
                     self.issue_processor.as_deref(),
                     method,
                     &request.params,
@@ -3961,6 +4032,7 @@ impl AppServer {
                     self.config.as_deref(),
                     cancellation,
                 )
+                .await
             }
             Some(ClientMethod::IssueReporterRead) => {
                 self.issue_reporter_processor().issue_reporter_read()
@@ -3994,9 +4066,11 @@ impl AppServer {
                     variables: variables.map(SessionEnvironmentVariables),
                 })
             })(),
-            Some(ClientMethod::SessionCreate) => self
-                .session_processor()
-                .session_create(connection, &request.params),
+            Some(ClientMethod::SessionCreate) => {
+                self.session_processor()
+                    .session_create(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::SessionRuntimeInvoke) => {
                 session_runtime_processor::SessionRuntimeRequestProcessor::invoke(
                     self.session_runtimes.as_ref(),
@@ -4008,7 +4082,7 @@ impl AppServer {
                 .session_runtime_processor()
                 .cancel(connection, &request.params),
             Some(ClientMethod::SessionRead) => {
-                self.session_processor().session_read(&request.params)
+                self.session_processor().session_read(&request.params).await
             }
             Some(ClientMethod::WireLogStart) => {
                 let params: ash_app_server_protocol::protocol::diagnostics::WireLogParams =
@@ -4034,13 +4108,16 @@ impl AppServer {
                 )
             }
             Some(ClientMethod::SessionTraceRead) => {
-                self.session_processor().session_trace_read(&request.params)
+                self.session_processor()
+                    .session_trace_read(&request.params)
+                    .await
             }
             Some(ClientMethod::SessionDebugLogsCollect) => {
                 let params: ash_app_server_protocol::protocol::diagnostics::AgentHostDebugLogsParams =
                     decode(&request.params)?;
                 self.threads
                     .read_session_catalog(&params.session_id)
+                    .await
                     .map_err(core_error)?
                     .ok_or_else(|| {
                         RpcError::new(-32011, AppServerErrorName::CoreOperationFailed)
@@ -4048,28 +4125,44 @@ impl AppServer {
                 self.diagnostics_processor()
                     .collect_debug_logs(connection, cancellation)
             }
-            Some(ClientMethod::SessionTraceDiagnosticsRead) => self
-                .session_processor()
-                .session_trace_diagnostics_read(&request.params),
-            Some(ClientMethod::SessionTracePayloadRead) => self
-                .session_processor()
-                .session_trace_payload_read(&request.params),
-            Some(ClientMethod::SessionTraceGraphRead) => self
-                .session_processor()
-                .session_trace_graph_read(&request.params),
-            Some(ClientMethod::SessionCatalogRead) => self
-                .session_processor()
-                .session_catalog_read(&request.params),
+            Some(ClientMethod::SessionTraceDiagnosticsRead) => {
+                self.session_processor()
+                    .session_trace_diagnostics_read(&request.params)
+                    .await
+            }
+            Some(ClientMethod::SessionTracePayloadRead) => {
+                self.session_processor()
+                    .session_trace_payload_read(&request.params)
+                    .await
+            }
+            Some(ClientMethod::SessionTraceGraphRead) => {
+                self.session_processor()
+                    .session_trace_graph_read(&request.params)
+                    .await
+            }
+            Some(ClientMethod::SessionCatalogRead) => {
+                self.session_processor()
+                    .session_catalog_read(&request.params)
+                    .await
+            }
             Some(ClientMethod::MessageCheckpoints) => {
-                self.agent_processor().message_checkpoints(&request.params)
+                self.agent_processor()
+                    .message_checkpoints(&request.params)
+                    .await
             }
             Some(ClientMethod::VoiceHistoryRead) => {
-                self.session_processor().voice_history_read(&request.params)
+                self.session_processor()
+                    .voice_history_read(&request.params)
+                    .await
             }
             Some(ClientMethod::ThreadHistoryState) => {
-                self.agent_processor().thread_history_state(&request.params)
+                self.agent_processor()
+                    .thread_history_state(&request.params)
+                    .await
             }
-            Some(ClientMethod::AgentRead) => self.session_processor().agent_read(&request.params),
+            Some(ClientMethod::AgentRead) => {
+                self.session_processor().agent_read(&request.params).await
+            }
             Some(ClientMethod::AgentRoleList) => self.session_processor().agent_roles_list(),
             Some(ClientMethod::AgentRoleCatalog) => self.session_processor().agent_role_catalog(),
             Some(ClientMethod::AgentRoleUserCreate) => self
@@ -4080,126 +4173,195 @@ impl AppServer {
                 .agent_role_user_update(connection, &request.params),
             Some(ClientMethod::AgentRoleUserDelete) => {
                 self.agent_role_user_delete(connection, &request.params)
+                    .await
             }
             Some(ClientMethod::AgentCapabilitiesRead) => {
                 self.agent_processor().agent_capabilities_read(connection)
             }
             Some(ClientMethod::AgentToolsRead) => {
-                self.agent_tools_read(connection, &request.params)
+                self.agent_tools_read(connection, &request.params).await
             }
-            Some(ClientMethod::SessionUsageBySession) => self
-                .session_processor()
-                .usage_by_session(connection, &request.params),
-            Some(ClientMethod::SessionUsageClear) => self
-                .session_processor()
-                .clear_usage(connection, &request.params),
-            Some(ClientMethod::SessionUsage) => self
-                .session_processor()
-                .session_usage(connection, &request.params),
-            Some(ClientMethod::SessionList) => self
-                .session_processor()
-                .session_list(connection, &request.params),
-            Some(ClientMethod::SessionCatalogSubscribe) => self
-                .session_processor()
-                .session_catalog_subscribe(connection, &request.params),
+            Some(ClientMethod::SessionUsageBySession) => {
+                self.session_processor()
+                    .usage_by_session(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::SessionUsageClear) => {
+                self.session_processor()
+                    .clear_usage(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::SessionUsage) => {
+                self.session_processor()
+                    .session_usage(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::SessionList) => {
+                self.session_processor()
+                    .session_list(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::SessionCatalogSubscribe) => {
+                self.session_processor()
+                    .session_catalog_subscribe(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::SessionCatalogUnsubscribe) => self
                 .session_processor()
                 .session_catalog_unsubscribe(connection),
-            Some(ClientMethod::SessionSubscribe) => self
-                .session_processor()
-                .session_subscribe(connection, &request.params),
-            Some(ClientMethod::SessionActivityTitle) => self
-                .agent_processor()
-                .activity_title(&request.params, cancellation),
-            Some(ClientMethod::SessionRequest) => self
-                .agent_processor()
-                .session_request(connection, &request.params),
-            Some(ClientMethod::SessionUnsubscribe) => self
-                .session_processor()
-                .session_unsubscribe(connection, &request.params),
-            Some(ClientMethod::ContextRead) => self
-                .agent_processor()
-                .context_read(connection, &request.params),
-            Some(ClientMethod::SessionThreadRead) => {
-                self.agent_processor().session_thread_read(&request.params)
+            Some(ClientMethod::SessionSubscribe) => {
+                self.session_processor()
+                    .session_subscribe(connection, &request.params)
+                    .await
             }
-            Some(ClientMethod::ToolResultTextRead) => self
-                .agent_processor()
-                .tool_result_text_read(&request.params),
+            Some(ClientMethod::SessionActivityTitle) => {
+                self.agent_processor()
+                    .activity_title(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::SessionRequest) => {
+                self.agent_processor()
+                    .session_request(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::SessionUnsubscribe) => {
+                self.session_processor()
+                    .session_unsubscribe(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::ContextRead) => {
+                self.agent_processor()
+                    .context_read(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::SessionThreadRead) => {
+                self.agent_processor()
+                    .session_thread_read(&request.params)
+                    .await
+            }
+            Some(ClientMethod::ToolResultTextRead) => {
+                self.agent_processor()
+                    .tool_result_text_read(&request.params)
+                    .await
+            }
             Some(ClientMethod::ThreadGoalGet) => {
-                self.agent_processor().thread_goal_get(&request.params)
+                self.agent_processor()
+                    .thread_goal_get(&request.params)
+                    .await
             }
             Some(ClientMethod::ThreadGoalSet) => {
-                self.agent_processor().thread_goal_set(&request.params)
+                self.agent_processor()
+                    .thread_goal_set(&request.params)
+                    .await
             }
             Some(ClientMethod::ThreadGoalClear) => {
-                self.agent_processor().thread_goal_clear(&request.params)
+                self.agent_processor()
+                    .thread_goal_clear(&request.params)
+                    .await
             }
-            Some(ClientMethod::SessionThreadSubscribe) => self
-                .agent_processor()
-                .session_thread_subscribe(connection, &request.params),
-            Some(ClientMethod::SessionThreadUnsubscribe) => self
-                .agent_processor()
-                .session_thread_unsubscribe(connection, &request.params),
-            Some(ClientMethod::TurnChangesList) => self
-                .git_turn_changes_processor()
-                .turn_changes_list(&request.params),
-            Some(ClientMethod::TurnChangesSummary) => self
-                .git_turn_changes_processor()
-                .turn_changes_summary(&request.params),
-            Some(ClientMethod::TurnChangesSummaryFile) => self
-                .git_turn_changes_processor()
-                .turn_changes_summary_file(&request.params),
-            Some(ClientMethod::TurnChangesRead) => self
-                .git_turn_changes_processor()
-                .turn_changes_read(&request.params),
-            Some(ClientMethod::TurnChangesReadFile) => self
-                .git_turn_changes_processor()
-                .turn_changes_read_file(&request.params),
-            Some(ClientMethod::TurnChangesGenerateMessage) => self
-                .git_turn_changes_processor()
-                .turn_changes_generate_message(&request.params),
-            Some(ClientMethod::TurnChangesUpdateDraft) => self
-                .git_turn_changes_processor()
-                .turn_changes_update_draft(&request.params),
-            Some(ClientMethod::TurnChangesPrepareCommit) => self
-                .git_turn_changes_processor()
-                .turn_changes_prepare_commit(&request.params),
-            Some(ClientMethod::TurnChangesReadCommit) => self
-                .git_turn_changes_processor()
-                .turn_changes_read_commit(&request.params),
-            Some(ClientMethod::TurnChangesReadCommitFile) => self
-                .git_turn_changes_processor()
-                .turn_changes_read_commit_file(&request.params),
-            Some(ClientMethod::TurnChangesCommit) => self
-                .git_turn_changes_processor()
-                .turn_changes_commit(&request.params),
-            Some(ClientMethod::TurnChangesDiscardThread) => self
-                .git_turn_changes_processor()
-                .turn_changes_discard_thread(&request.params),
+            Some(ClientMethod::SessionThreadSubscribe) => {
+                self.agent_processor()
+                    .session_thread_subscribe(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::SessionThreadUnsubscribe) => {
+                self.agent_processor()
+                    .session_thread_unsubscribe(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TurnChangesList) => {
+                self.git_turn_changes_processor()
+                    .turn_changes_list(&request.params)
+                    .await
+            }
+            Some(ClientMethod::TurnChangesSummary) => {
+                self.git_turn_changes_processor()
+                    .turn_changes_summary(&request.params)
+                    .await
+            }
+            Some(ClientMethod::TurnChangesSummaryFile) => {
+                self.git_turn_changes_processor()
+                    .turn_changes_summary_file(&request.params)
+                    .await
+            }
+            Some(ClientMethod::TurnChangesRead) => {
+                self.git_turn_changes_processor()
+                    .turn_changes_read(&request.params)
+                    .await
+            }
+            Some(ClientMethod::TurnChangesReadFile) => {
+                self.git_turn_changes_processor()
+                    .turn_changes_read_file(&request.params)
+                    .await
+            }
+            Some(ClientMethod::TurnChangesGenerateMessage) => {
+                self.git_turn_changes_processor()
+                    .turn_changes_generate_message(&request.params)
+                    .await
+            }
+            Some(ClientMethod::TurnChangesUpdateDraft) => {
+                self.git_turn_changes_processor()
+                    .turn_changes_update_draft(&request.params)
+                    .await
+            }
+            Some(ClientMethod::TurnChangesPrepareCommit) => {
+                self.git_turn_changes_processor()
+                    .turn_changes_prepare_commit(&request.params)
+                    .await
+            }
+            Some(ClientMethod::TurnChangesReadCommit) => {
+                self.git_turn_changes_processor()
+                    .turn_changes_read_commit(&request.params)
+                    .await
+            }
+            Some(ClientMethod::TurnChangesReadCommitFile) => {
+                self.git_turn_changes_processor()
+                    .turn_changes_read_commit_file(&request.params)
+                    .await
+            }
+            Some(ClientMethod::TurnChangesCommit) => {
+                self.git_turn_changes_processor()
+                    .turn_changes_commit(&request.params)
+                    .await
+            }
+            Some(ClientMethod::TurnChangesDiscardThread) => {
+                self.git_turn_changes_processor()
+                    .turn_changes_discard_thread(&request.params)
+                    .await
+            }
             Some(ClientMethod::ProjectList) => self
                 .project_processor()
                 .project_list(connection, &request.params),
             Some(ClientMethod::ExtensionItems) => {
-                self.queue_processor().extension_items(&request.params)
+                self.queue_processor()
+                    .extension_items(&request.params)
+                    .await
             }
-            Some(ClientMethod::QueueEdit) => self
-                .queue_processor()
-                .queue_edit(connection, &request.params),
-            Some(ClientMethod::QueueEnqueue) => self
-                .queue_processor()
-                .queue_enqueue(connection, &request.params),
-            Some(ClientMethod::QueueList) => self.queue_processor().queue_list(&request.params),
-            Some(ClientMethod::QueueCancel) => self.queue_processor().queue_cancel(&request.params),
+            Some(ClientMethod::QueueEdit) => {
+                self.queue_processor()
+                    .queue_edit(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::QueueEnqueue) => {
+                self.queue_processor()
+                    .queue_enqueue(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::QueueList) => {
+                self.queue_processor().queue_list(&request.params).await
+            }
+            Some(ClientMethod::QueueCancel) => {
+                self.queue_processor().queue_cancel(&request.params).await
+            }
             Some(
                 method @ (ClientMethod::TaskSnapshotInfo
                 | ClientMethod::TaskReceive
                 | ClientMethod::TaskRead),
-            ) => self.task_delivery_processor().task_delivery_request(
-                method,
-                &request.params,
-                cancellation,
-            ),
+            ) => {
+                self.task_delivery_processor()
+                    .task_delivery_request(method, &request.params, cancellation)
+                    .await
+            }
             Some(ClientMethod::NetworkRead) => self.network_processor().network_read(),
             Some(ClientMethod::SpeechInstructionsRead) => speech_instructions::request(
                 self.home.as_deref(),
@@ -4243,62 +4405,85 @@ impl AppServer {
             Some(ClientMethod::MemoryDiagnosticsExport) => self
                 .memory_diagnostics_processor
                 .export(connection, &request.params),
-            Some(ClientMethod::MemoryCitationRead) => self
-                .memories_processor()
-                .memory_citation_read(connection, &request.params),
-            Some(ClientMethod::MemoryPolicyRead) => self
-                .memories_processor()
-                .memory_policy_read(connection, &request.params),
-            Some(ClientMethod::MemoryPolicyUpdate) => self
-                .memories_processor()
-                .memory_policy_update(connection, &request.params),
-            Some(ClientMethod::MemoryScopes) => self
-                .memories_processor()
-                .memory_scopes(connection, &request.params),
+            Some(ClientMethod::MemoryCitationRead) => {
+                self.memories_processor()
+                    .memory_citation_read(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::MemoryPolicyRead) => {
+                self.memories_processor()
+                    .memory_policy_read(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::MemoryPolicyUpdate) => {
+                self.memories_processor()
+                    .memory_policy_update(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::MemoryScopes) => {
+                self.memories_processor()
+                    .memory_scopes(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::MemoryUpdate) => {
                 self.memories_processor()
                     .memory_update(connection, &request.params, cancellation)
+                    .await
             }
             Some(ClientMethod::MemoryAdd) => {
                 self.memories_processor()
                     .memory_add(connection, &request.params, cancellation)
+                    .await
             }
-            Some(ClientMethod::MemoryList) => self
-                .memories_processor()
-                .memory_list(connection, &request.params),
-            Some(ClientMethod::MemoryRead) => self
-                .memories_processor()
-                .memory_read(connection, &request.params),
-            Some(ClientMethod::MemorySearch) => self
-                .memories_processor()
-                .memory_search(connection, &request.params),
-            Some(ClientMethod::MemoryDelete) => self
-                .memories_processor()
-                .memory_delete(connection, &request.params),
-            Some(ClientMethod::SymphonyRead) => self.symphony_processor().symphony_read(),
+            Some(ClientMethod::MemoryList) => {
+                self.memories_processor()
+                    .memory_list(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::MemoryRead) => {
+                self.memories_processor()
+                    .memory_read(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::MemorySearch) => {
+                self.memories_processor()
+                    .memory_search(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::MemoryDelete) => {
+                self.memories_processor()
+                    .memory_delete(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::SymphonyRead) => self.symphony_processor().symphony_read().await,
             Some(ClientMethod::SymphonySubmit) => {
                 self.symphony_processor()
                     .symphony_submit(connection, &request.params, cancellation)
+                    .await
             }
-            Some(ClientMethod::SymphonyPublish) => self.symphony_processor().symphony_publish(
-                connection,
-                &request.params,
-                cancellation,
-            ),
-            Some(ClientMethod::SymphonyIssueRead) => self.symphony_processor().symphony_issue_read(
-                connection,
-                &request.params,
-                cancellation,
-            ),
-            Some(ClientMethod::SymphonyIssueUpdate) => self
-                .symphony_processor()
-                .symphony_issue_update(connection, &request.params, cancellation),
+            Some(ClientMethod::SymphonyPublish) => {
+                self.symphony_processor()
+                    .symphony_publish(connection, &request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::SymphonyIssueRead) => {
+                self.symphony_processor()
+                    .symphony_issue_read(connection, &request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::SymphonyIssueUpdate) => {
+                self.symphony_processor()
+                    .symphony_issue_update(connection, &request.params, cancellation)
+                    .await
+            }
             Some(ClientMethod::SymphonyControl) => {
                 self.symphony_processor().symphony_control(&request.params)
             }
-            Some(ClientMethod::SymphonyIssueSettingsUpdate) => self
-                .symphony_processor()
-                .symphony_update_issue_settings(connection, &request.params),
+            Some(ClientMethod::SymphonyIssueSettingsUpdate) => {
+                self.symphony_processor()
+                    .symphony_update_issue_settings(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::SymphonyEnable) => self
                 .symphony_processor()
                 .symphony_enable(connection, &request.params),
@@ -4306,7 +4491,9 @@ impl AppServer {
                 .symphony_processor()
                 .symphony_pull(connection, &request.params),
             Some(ClientMethod::SymphonyMessages) => {
-                self.symphony_processor().symphony_messages(&request.params)
+                self.symphony_processor()
+                    .symphony_messages(&request.params)
+                    .await
             }
             Some(ClientMethod::SymphonyProjectList) => self
                 .symphony_project_processor()
@@ -4314,29 +4501,43 @@ impl AppServer {
             Some(ClientMethod::SymphonyProjectRead) => self
                 .symphony_project_processor()
                 .read(connection, &request.params),
-            Some(ClientMethod::SymphonyProjectCreate) => self
-                .symphony_project_processor()
-                .create(connection, &request.params),
-            Some(ClientMethod::SymphonyProjectUpdate) => self
-                .symphony_project_processor()
-                .update(connection, &request.params),
+            Some(ClientMethod::SymphonyProjectCreate) => {
+                self.symphony_project_processor()
+                    .create(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::SymphonyProjectUpdate) => {
+                self.symphony_project_processor()
+                    .update(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::SymphonyProjectDelete) => self
                 .symphony_project_processor()
                 .delete(connection, &request.params),
-            Some(ClientMethod::SymphonyProjectTeamEnsure) => self
-                .symphony_project_processor()
-                .ensure_team(connection, &request.params),
-            Some(ClientMethod::SymphonyProjectBotRemove) => self
-                .symphony_project_processor()
-                .remove_bot(connection, &request.params),
-            Some(ClientMethod::MessageHistoryAppend) => self
-                .message_history_processor
-                .append(connection.authority, &request.params),
-            Some(ClientMethod::MessageHistoryRead) => self
-                .message_history_processor
-                .read(connection.authority, &request.params),
+            Some(ClientMethod::SymphonyProjectTeamEnsure) => {
+                self.symphony_project_processor()
+                    .ensure_team(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::SymphonyProjectBotRemove) => {
+                self.symphony_project_processor()
+                    .remove_bot(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::MessageHistoryAppend) => {
+                self.message_history_processor
+                    .append(connection.authority, &request.params)
+                    .await
+            }
+            Some(ClientMethod::MessageHistoryRead) => {
+                self.message_history_processor
+                    .read(connection.authority, &request.params)
+                    .await
+            }
             Some(ClientMethod::MessageHistoryClear) => {
-                self.message_history_processor.clear(connection.authority)
+                self.message_history_processor
+                    .clear(connection.authority)
+                    .await
             }
             Some(ClientMethod::AutomationList) => {
                 let include_chat = if request.params.is_null() {
@@ -4370,6 +4571,7 @@ impl AppServer {
                 if params.status == ash_protocol::AutomationStatus::Enabled
                     && !self
                         .artifact_binding_is_current(&params.definition)
+                        .await
                         .map_err(|message| core_error(core_api::CoreError::Execution(message)))?
                 {
                     return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
@@ -4377,7 +4579,7 @@ impl AppServer {
                 let response = self
                     .automation_processor
                     .automation_write(params, connection.automation_scope())?;
-                self.advance_stopping_automations()?;
+                self.advance_stopping_automations().await?;
                 Ok(response)
             }
             Some(ClientMethod::AutomationDelete) => self
@@ -4396,7 +4598,7 @@ impl AppServer {
                 let response = self
                     .automation_processor
                     .automation_stop(decode(&request.params)?, connection.automation_scope())?;
-                self.advance_stopping_automations()?;
+                self.advance_stopping_automations().await?;
                 Ok(response)
             }
             Some(ClientMethod::ProjectRead) => self
@@ -4408,12 +4610,16 @@ impl AppServer {
             Some(ClientMethod::ProjectDetailsUpdate) => self
                 .project_processor()
                 .project_details_update(connection, &request.params),
-            Some(ClientMethod::ProjectTeamEnsure) => self
-                .project_processor()
-                .project_team_ensure(connection, &request.params),
-            Some(ClientMethod::ProjectBotRemove) => self
-                .project_processor()
-                .project_bot_remove(connection, &request.params),
+            Some(ClientMethod::ProjectTeamEnsure) => {
+                self.project_processor()
+                    .project_team_ensure(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::ProjectBotRemove) => {
+                self.project_processor()
+                    .project_bot_remove(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::ProjectAppearanceUpdate) => self
                 .project_processor()
                 .project_appearance_update(connection, &request.params),
@@ -4426,9 +4632,11 @@ impl AppServer {
             Some(ClientMethod::ProjectRootRemove) => self
                 .project_processor()
                 .project_root_remove(connection, &request.params),
-            Some(ClientMethod::ProjectSessionLink) => self
-                .project_processor()
-                .project_session_link(connection, &request.params),
+            Some(ClientMethod::ProjectSessionLink) => {
+                self.project_processor()
+                    .project_session_link(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::ProjectSessionUnlink) => self
                 .project_processor()
                 .project_session_unlink(connection, &request.params),
@@ -4445,42 +4653,66 @@ impl AppServer {
                 .project_processor()
                 .project_delete(connection, &request.params),
             Some(ClientMethod::TeamList) => {
-                self.team_processor().team_list(connection, &request.params)
+                self.team_processor()
+                    .team_list(connection, &request.params)
+                    .await
             }
             Some(ClientMethod::TeamRead) => {
-                self.team_processor().team_read(connection, &request.params)
+                self.team_processor()
+                    .team_read(connection, &request.params)
+                    .await
             }
-            Some(ClientMethod::TeamCommand) => self
-                .team_processor()
-                .team_command(connection, &request.params),
-            Some(ClientMethod::TeamRunStart) => self
-                .team_processor()
-                .team_run_start(connection, &request.params),
-            Some(ClientMethod::TeamRunAttach) => self
-                .team_processor()
-                .team_run_attach(connection, &request.params),
-            Some(ClientMethod::TeamRunRead) => self
-                .team_processor()
-                .team_run_read(connection, &request.params),
-            Some(ClientMethod::TeamRunList) => self
-                .team_processor()
-                .team_run_list(connection, &request.params),
-            Some(ClientMethod::TeamMessagePost) => self
-                .team_processor()
-                .team_message_post(connection, &request.params),
-            Some(ClientMethod::TeamMessageList) => self
-                .team_processor()
-                .team_message_list(connection, &request.params),
+            Some(ClientMethod::TeamCommand) => {
+                self.team_processor()
+                    .team_command(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TeamRunStart) => {
+                self.team_processor()
+                    .team_run_start(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TeamRunAttach) => {
+                self.team_processor()
+                    .team_run_attach(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TeamRunRead) => {
+                self.team_processor()
+                    .team_run_read(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TeamRunList) => {
+                self.team_processor()
+                    .team_run_list(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TeamMessagePost) => {
+                self.team_processor()
+                    .team_message_post(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TeamMessageList) => {
+                self.team_processor()
+                    .team_message_list(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::ConfigRead) => self.config_processor().config_read(),
-            Some(ClientMethod::ApprovalEnvironmentRead) => self
-                .approval_environment_processor()
-                .approval_environment_read(connection, &request.params),
-            Some(ClientMethod::ApprovalEnvironmentScan) => self
-                .approval_environment_processor()
-                .approval_environment_scan(connection, &request.params, cancellation),
-            Some(ClientMethod::ApprovalEnvironmentSave) => self
-                .approval_environment_processor()
-                .approval_environment_save(connection, &request.params),
+            Some(ClientMethod::ApprovalEnvironmentRead) => {
+                self.approval_environment_processor()
+                    .approval_environment_read(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::ApprovalEnvironmentScan) => {
+                self.approval_environment_processor()
+                    .approval_environment_scan(connection, &request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::ApprovalEnvironmentSave) => {
+                self.approval_environment_processor()
+                    .approval_environment_save(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::ApprovalEnvironmentCancel) => self
                 .approval_environment_processor()
                 .approval_environment_cancel(connection, &request.params),
@@ -4743,7 +4975,9 @@ impl AppServer {
                 .config_processor()
                 .tool_search_configure(&request.params),
             Some(ClientMethod::CodebaseConfigure) => {
-                self.config_processor().codebase_configure(&request.params)
+                self.config_processor()
+                    .codebase_configure(&request.params)
+                    .await
             }
             Some(ClientMethod::CommitMessageAuthorize) => self
                 .config_processor()
@@ -4782,7 +5016,7 @@ impl AppServer {
             Some(ClientMethod::SessionMcpServersRead) => {
                 let params: ash_app_server_protocol::protocol::mcp::SessionMcpServersParams =
                     decode(&request.params)?;
-                self.session_mcp_servers(&params.session_id, None)
+                self.session_mcp_servers(&params.session_id, None).await
             }
             Some(ClientMethod::SessionMcpServerEnablementSet) => {
                 let params: ash_app_server_protocol::protocol::mcp::SessionMcpServerEnablementParams = decode(&request.params)?;
@@ -4790,6 +5024,7 @@ impl AppServer {
                     &params.session_id,
                     Some((&params.server_id, params.enabled)),
                 )
+                .await
             }
             Some(ClientMethod::McpServerConnect) => {
                 self.mcp_processor().mcp_server_connect(&request.params)
@@ -4842,7 +5077,9 @@ impl AppServer {
                 self.agent_tools(connection, Some(decode(&request.params)?))
             }
             Some(ClientMethod::HookList) => {
-                self.extension_config_processor().hook_list(&request.params)
+                self.extension_config_processor()
+                    .hook_list(&request.params)
+                    .await
             }
             Some(ClientMethod::HookUpsert) => self
                 .extension_config_processor()
@@ -4853,21 +5090,29 @@ impl AppServer {
             Some(ClientMethod::HookSetEnablement) => self
                 .extension_config_processor()
                 .hook_set_enablement(&request.params),
-            Some(ClientMethod::ProjectHookSetEnablement) => self
-                .extension_config_processor()
-                .project_hook_set_enablement(&request.params),
+            Some(ClientMethod::ProjectHookSetEnablement) => {
+                self.extension_config_processor()
+                    .project_hook_set_enablement(&request.params)
+                    .await
+            }
             Some(ClientMethod::HookEventSetEnablement) => self
                 .extension_config_processor()
                 .hook_event_set_enablement(&request.params),
-            Some(ClientMethod::ProjectHookEventSetEnablement) => self
-                .extension_config_processor()
-                .project_hook_event_set_enablement(&request.params),
-            Some(ClientMethod::InstructionImportPreview) => self
-                .instruction_import_processor()
-                .instruction_import_preview(&request.params),
-            Some(ClientMethod::InstructionImport) => self
-                .instruction_import_processor()
-                .instruction_import(&request.params),
+            Some(ClientMethod::ProjectHookEventSetEnablement) => {
+                self.extension_config_processor()
+                    .project_hook_event_set_enablement(&request.params)
+                    .await
+            }
+            Some(ClientMethod::InstructionImportPreview) => {
+                self.instruction_import_processor()
+                    .instruction_import_preview(&request.params)
+                    .await
+            }
+            Some(ClientMethod::InstructionImport) => {
+                self.instruction_import_processor()
+                    .instruction_import(&request.params)
+                    .await
+            }
             Some(ClientMethod::InstructionList) => self
                 .instruction_processor()
                 .instruction_list(&request.params),
@@ -4908,30 +5153,42 @@ impl AppServer {
             Some(ClientMethod::ExtensionHostInvokeCancel) => self
                 .extension_host_processor()
                 .extension_host_invoke_cancel(connection, &request.params),
-            Some(ClientMethod::AssetCatalog) => self.asset_processor.asset_catalog(&request.params),
-            Some(ClientMethod::AssetCatalogUpdate) => {
-                self.asset_processor.asset_catalog_update(&request.params)
+            Some(ClientMethod::AssetCatalog) => {
+                self.asset_processor.asset_catalog(&request.params).await
             }
-            Some(ClientMethod::AssetCollectionCreate) => self
-                .asset_processor
-                .asset_collection_create(&request.params),
-            Some(ClientMethod::AssetCollectionDelete) => self
-                .asset_processor
-                .asset_collection_delete(&request.params),
+            Some(ClientMethod::AssetCatalogUpdate) => {
+                self.asset_processor
+                    .asset_catalog_update(&request.params)
+                    .await
+            }
+            Some(ClientMethod::AssetCollectionCreate) => {
+                self.asset_processor
+                    .asset_collection_create(&request.params)
+                    .await
+            }
+            Some(ClientMethod::AssetCollectionDelete) => {
+                self.asset_processor
+                    .asset_collection_delete(&request.params)
+                    .await
+            }
             Some(ClientMethod::AssetImportStart) => self
                 .asset_processor
                 .asset_import_start(connection, &request.params),
             Some(ClientMethod::AssetImportWrite) => self
                 .asset_processor
                 .asset_import_write(connection, &request.params),
-            Some(ClientMethod::AssetImportFinish) => self
-                .asset_processor
-                .asset_import_finish(connection, &request.params),
+            Some(ClientMethod::AssetImportFinish) => {
+                self.asset_processor
+                    .asset_import_finish(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::AssetImportCancel) => self
                 .asset_processor
                 .asset_import_cancel(connection, &request.params),
-            Some(ClientMethod::AssetVersion) => self.asset_processor.asset_version(&request.params),
-            Some(ClientMethod::AssetRead) => self.asset_processor.asset_read(&request.params),
+            Some(ClientMethod::AssetVersion) => {
+                self.asset_processor.asset_version(&request.params).await
+            }
+            Some(ClientMethod::AssetRead) => self.asset_processor.asset_read(&request.params).await,
             Some(ClientMethod::PdfOpen) => self.pdf_open(connection, &request.params),
             Some(ClientMethod::PdfOpenResource) => {
                 self.pdf_open_resource(connection, &request.params)
@@ -4964,6 +5221,7 @@ impl AppServer {
             Some(ClientMethod::VoiceStart) => {
                 self.voice_processor()
                     .voice_start(connection, &request.params, cancellation)
+                    .await
             }
             Some(
                 ClientMethod::VoiceStartCancel
@@ -4973,40 +5231,56 @@ impl AppServer {
                 | ClientMethod::VoiceInterrupt
                 | ClientMethod::VoiceRejectDelegation
                 | ClientMethod::VoiceOptions,
-            ) => self.voice_processor().voice_operation(
-                connection,
-                client_method(&request.method).expect("matched Voice method"),
-                &request.params,
-            ),
-            Some(ClientMethod::ToolAppList) => self.mcp_processor().tool_app_list(&request.params),
+            ) => {
+                self.voice_processor()
+                    .voice_operation(
+                        connection,
+                        client_method(&request.method).expect("matched Voice method"),
+                        &request.params,
+                    )
+                    .await
+            }
+            Some(ClientMethod::ToolAppList) => {
+                self.mcp_processor().tool_app_list(&request.params).await
+            }
             Some(ClientMethod::ToolAppCall) => {
                 self.mcp_processor()
                     .tool_app_call(connection, &request.params, cancellation)
+                    .await
             }
-            Some(ClientMethod::ToolAppResourceOpen) => self.mcp_processor().tool_app_resource_open(
-                connection,
-                &request.params,
-                cancellation,
-            ),
-            Some(ClientMethod::ToolAppCancel) => self
-                .mcp_processor()
-                .tool_resource_cancel(connection, &request.params),
+            Some(ClientMethod::ToolAppResourceOpen) => {
+                self.mcp_processor()
+                    .tool_app_resource_open(connection, &request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::ToolAppCancel) => {
+                self.mcp_processor()
+                    .tool_resource_cancel(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::ToolResourceOpen) => {
                 self.mcp_processor()
                     .tool_resource_open(connection, &request.params, cancellation)
+                    .await
             }
-            Some(ClientMethod::ToolResourceCancel) => self
-                .mcp_processor()
-                .tool_resource_cancel(connection, &request.params),
-            Some(ClientMethod::AttachmentResourceOpen) => self
-                .attachment_processor()
-                .attachment_resource_open(connection, &request.params),
+            Some(ClientMethod::ToolResourceCancel) => {
+                self.mcp_processor()
+                    .tool_resource_cancel(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::AttachmentResourceOpen) => {
+                self.attachment_processor()
+                    .attachment_resource_open(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::AttachmentUploadStart) => self
                 .attachment_processor()
                 .attachment_upload_start(connection, &request.params),
-            Some(ClientMethod::DictationStart) => self
-                .dictation_processor()
-                .dictation_start(connection, &request.params),
+            Some(ClientMethod::DictationStart) => {
+                self.dictation_processor()
+                    .dictation_start(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::DictationAudio) => self
                 .dictation_processor()
                 .dictation_audio(connection, &request.params),
@@ -5040,9 +5314,11 @@ impl AppServer {
             Some(ClientMethod::DictationModelCancel) => self
                 .dictation_processor()
                 .dictation_model_cancel(connection, &request.params),
-            Some(ClientMethod::DictationModelDelete) => self
-                .dictation_processor()
-                .dictation_model_delete(connection, &request.params),
+            Some(ClientMethod::DictationModelDelete) => {
+                self.dictation_processor()
+                    .dictation_model_delete(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::AttachmentUploadWrite) => self
                 .attachment_processor()
                 .attachment_upload_write(connection, &request.params),
@@ -5056,20 +5332,24 @@ impl AppServer {
                 .attachment_processor()
                 .attachment_import_remote(&request.params),
             Some(ClientMethod::FsGetMetadata) => {
-                self.fs_processor().fs_get_metadata(&request.params)
+                self.fs_processor().fs_get_metadata(&request.params).await
             }
             Some(ClientMethod::FsResolvePath) => {
-                self.fs_processor().fs_resolve_path(&request.params)
+                self.fs_processor().fs_resolve_path(&request.params).await
             }
-            Some(ClientMethod::FsReadPathCaseSensitivity) => self
-                .fs_processor()
-                .fs_read_path_case_sensitivity(&request.params),
+            Some(ClientMethod::FsReadPathCaseSensitivity) => {
+                self.fs_processor()
+                    .fs_read_path_case_sensitivity(&request.params)
+                    .await
+            }
             Some(ClientMethod::FsReadDirectory) => {
-                self.fs_processor().fs_read_directory(&request.params)
+                self.fs_processor().fs_read_directory(&request.params).await
             }
-            Some(ClientMethod::FsReadFile) => self
-                .fs_processor()
-                .fs_read_file(connection.connection_id, &request.params),
+            Some(ClientMethod::FsReadFile) => {
+                self.fs_processor()
+                    .fs_read_file(connection.connection_id, &request.params)
+                    .await
+            }
             Some(ClientMethod::TextDocumentConfirmRename) => {
                 let params: ash_app_server_protocol::protocol::text_document::TextDocumentConfirmRenameParams =
                     decode(&request.params)?;
@@ -5093,30 +5373,45 @@ impl AppServer {
             Some(ClientMethod::ArtifactCatalogList) => self
                 .artifact_catalog_processor
                 .list(connection.authority, &request.params),
-            Some(ClientMethod::BackupWorkspaces) => self
-                .backup_processor
-                .workspaces(connection.authority, &request.params),
-            Some(ClientMethod::BackupList) => self
-                .backup_processor
-                .list(connection.authority, &request.params),
-            Some(ClientMethod::BackupListPage) => self
-                .backup_processor
-                .list_page(connection.authority, &request.params),
-            Some(ClientMethod::BackupRead) => self
-                .backup_processor
-                .read(connection.authority, &request.params),
-            Some(ClientMethod::BackupWrite) => self
-                .backup_processor
-                .write(connection.authority, &request.params),
-            Some(ClientMethod::BackupMove) => self
-                .backup_processor
-                .move_records(connection.authority, &request.params),
-            Some(ClientMethod::BackupDiscard) => self
-                .backup_processor
-                .discard(connection.authority, &request.params),
+            Some(ClientMethod::BackupWorkspaces) => {
+                self.backup_processor
+                    .workspaces(connection.authority, &request.params)
+                    .await
+            }
+            Some(ClientMethod::BackupList) => {
+                self.backup_processor
+                    .list(connection.authority, &request.params)
+                    .await
+            }
+            Some(ClientMethod::BackupListPage) => {
+                self.backup_processor
+                    .list_page(connection.authority, &request.params)
+                    .await
+            }
+            Some(ClientMethod::BackupRead) => {
+                self.backup_processor
+                    .read(connection.authority, &request.params)
+                    .await
+            }
+            Some(ClientMethod::BackupWrite) => {
+                self.backup_processor
+                    .write(connection.authority, &request.params)
+                    .await
+            }
+            Some(ClientMethod::BackupMove) => {
+                self.backup_processor
+                    .move_records(connection.authority, &request.params)
+                    .await
+            }
+            Some(ClientMethod::BackupDiscard) => {
+                self.backup_processor
+                    .discard(connection.authority, &request.params)
+                    .await
+            }
             Some(ClientMethod::FsReadBinaryFile) => {
                 self.fs_processor()
                     .fs_read_binary_file(connection, &request.params, cancellation)
+                    .await
             }
             Some(ClientMethod::FsCancelBinaryRead) => self
                 .fs_processor()
@@ -5150,169 +5445,259 @@ impl AppServer {
             Some(ClientMethod::IdeRequest) => {
                 self.ide_processor()
                     .ide_request(connection, &request.params, cancellation)
+                    .await
             }
-            Some(ClientMethod::LanguageServers) => self
-                .language_processor(connection.connection_id)
-                .language_servers(&request.params),
-            Some(ClientMethod::LanguageServerControl) => self
-                .language_processor(connection.connection_id)
-                .language_server_control(&request.params),
-            Some(ClientMethod::LanguageSynchronize) => self
-                .language_processor(connection.connection_id)
-                .language_synchronize(&request.params, cancellation),
-            Some(ClientMethod::LanguageSave) => self
-                .language_processor(connection.connection_id)
-                .language_save(&request.params),
-            Some(ClientMethod::LanguageClose) => self
-                .language_processor(connection.connection_id)
-                .language_close(&request.params, cancellation),
+            Some(ClientMethod::LanguageServers) => {
+                self.language_processor(connection.connection_id)
+                    .language_servers(&request.params)
+                    .await
+            }
+            Some(ClientMethod::LanguageServerControl) => {
+                self.language_processor(connection.connection_id)
+                    .language_server_control(&request.params)
+                    .await
+            }
+            Some(ClientMethod::LanguageSynchronize) => {
+                self.language_processor(connection.connection_id)
+                    .language_synchronize(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageSave) => {
+                self.language_processor(connection.connection_id)
+                    .language_save(&request.params)
+                    .await
+            }
+            Some(ClientMethod::LanguageClose) => {
+                self.language_processor(connection.connection_id)
+                    .language_close(&request.params, cancellation)
+                    .await
+            }
             Some(ClientMethod::LanguageCancel) => self
                 .language_processor(connection.connection_id)
                 .language_cancel(connection, &request.params),
-            Some(ClientMethod::LanguageHover) => self
-                .language_processor(connection.connection_id)
-                .language_hover(&request.params, cancellation),
-            Some(ClientMethod::LanguageCompletions) => self
-                .language_processor(connection.connection_id)
-                .language_completions(&request.params, cancellation),
-            Some(ClientMethod::LanguageResolveCompletion) => self
-                .language_processor(connection.connection_id)
-                .language_resolve_completion(&request.params, cancellation),
-            Some(ClientMethod::LanguageExecuteCommand) => self
-                .language_processor(connection.connection_id)
-                .language_execute_command(&request.params, cancellation),
-            Some(ClientMethod::LanguageDocumentDiagnostics) => self
-                .language_processor(connection.connection_id)
-                .language_document_diagnostics(&request.params, cancellation),
-            Some(ClientMethod::LanguageDirectoryDiagnostics) => self
-                .language_processor(connection.connection_id)
-                .language_directory_diagnostics(&request.params, cancellation),
-            Some(ClientMethod::LanguageDocumentFormatting) => self
-                .language_processor(connection.connection_id)
-                .language_document_formatting(&request.params, cancellation),
-            Some(ClientMethod::LanguageRangeFormatting) => self
-                .language_processor(connection.connection_id)
-                .language_range_formatting(&request.params, cancellation),
-            Some(ClientMethod::LanguageOnTypeFormatting) => self
-                .language_processor(connection.connection_id)
-                .language_on_type_formatting(&request.params, cancellation),
-            Some(ClientMethod::LanguageSignatureHelp) => self
-                .language_processor(connection.connection_id)
-                .language_signature_help(&request.params, cancellation),
-            Some(ClientMethod::LanguageInlayHints) => self
-                .language_processor(connection.connection_id)
-                .language_inlay_hints(&request.params, cancellation),
-            Some(ClientMethod::LanguageLinkedEditingRanges) => self
-                .language_processor(connection.connection_id)
-                .language_linked_editing_ranges(&request.params, cancellation),
-            Some(ClientMethod::LanguageSemanticTokens) => self
-                .language_processor(connection.connection_id)
-                .language_semantic_tokens(&request.params, cancellation),
-            Some(ClientMethod::LanguageDocumentSymbols) => self
-                .language_document_processor(connection.connection_id)
-                .language_document_symbols(&request.params, cancellation),
-            Some(ClientMethod::LanguageCodeLenses) => self
-                .language_document_processor(connection.connection_id)
-                .language_code_lenses(&request.params, cancellation),
-            Some(ClientMethod::LanguageResolveCodeLens) => self
-                .language_document_processor(connection.connection_id)
-                .language_resolve_code_lens(&request.params, cancellation),
-            Some(ClientMethod::LanguageDocumentLinks) => self
-                .language_document_processor(connection.connection_id)
-                .language_document_links(&request.params, cancellation),
-            Some(ClientMethod::LanguageResolveDocumentLink) => self
-                .language_document_processor(connection.connection_id)
-                .language_resolve_document_link(&request.params, cancellation),
-            Some(ClientMethod::LanguageDocumentColors) => self
-                .language_document_processor(connection.connection_id)
-                .language_document_colors(&request.params, cancellation),
-            Some(ClientMethod::LanguageColorPresentations) => self
-                .language_document_processor(connection.connection_id)
-                .language_color_presentations(&request.params, cancellation),
-            Some(ClientMethod::LanguageFoldingRanges) => self
-                .language_document_processor(connection.connection_id)
-                .language_folding_ranges(&request.params, cancellation),
-            Some(ClientMethod::LanguageLocations) => self
-                .language_processor(connection.connection_id)
-                .language_locations(&request.params, cancellation),
-            Some(ClientMethod::LanguageHierarchy) => self
-                .language_processor(connection.connection_id)
-                .language_hierarchy(&request.params, cancellation),
-            Some(ClientMethod::LanguageDirectorySymbols) => self
-                .language_processor(connection.connection_id)
-                .language_directory_symbols(&request.params, cancellation),
-            Some(ClientMethod::LanguagePrepareRename) => self
-                .language_processor(connection.connection_id)
-                .language_prepare_rename(&request.params, cancellation),
-            Some(ClientMethod::LanguageRename) => self
-                .language_processor(connection.connection_id)
-                .language_rename(&request.params, cancellation),
-            Some(ClientMethod::LanguageCodeActions) => self
-                .language_processor(connection.connection_id)
-                .language_code_actions(&request.params, cancellation),
-            Some(ClientMethod::LanguageResolveCodeAction) => self
-                .language_processor(connection.connection_id)
-                .language_resolve_code_action(&request.params, cancellation),
-            Some(ClientMethod::FsWriteFile) => self
-                .fs_processor()
-                .fs_write_file(connection, &request.params),
-            Some(ClientMethod::FsWriteFileElevated) => self.fs_processor().fs_write_file_elevated(
-                connection,
-                &request.params,
-                cancellation,
-            ),
+            Some(ClientMethod::LanguageHover) => {
+                self.language_processor(connection.connection_id)
+                    .language_hover(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageCompletions) => {
+                self.language_processor(connection.connection_id)
+                    .language_completions(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageResolveCompletion) => {
+                self.language_processor(connection.connection_id)
+                    .language_resolve_completion(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageExecuteCommand) => {
+                self.language_processor(connection.connection_id)
+                    .language_execute_command(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageDocumentDiagnostics) => {
+                self.language_processor(connection.connection_id)
+                    .language_document_diagnostics(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageDirectoryDiagnostics) => {
+                self.language_processor(connection.connection_id)
+                    .language_directory_diagnostics(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageDocumentFormatting) => {
+                self.language_processor(connection.connection_id)
+                    .language_document_formatting(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageRangeFormatting) => {
+                self.language_processor(connection.connection_id)
+                    .language_range_formatting(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageOnTypeFormatting) => {
+                self.language_processor(connection.connection_id)
+                    .language_on_type_formatting(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageSignatureHelp) => {
+                self.language_processor(connection.connection_id)
+                    .language_signature_help(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageInlayHints) => {
+                self.language_processor(connection.connection_id)
+                    .language_inlay_hints(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageLinkedEditingRanges) => {
+                self.language_processor(connection.connection_id)
+                    .language_linked_editing_ranges(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageSemanticTokens) => {
+                self.language_processor(connection.connection_id)
+                    .language_semantic_tokens(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageDocumentSymbols) => {
+                self.language_document_processor(connection.connection_id)
+                    .language_document_symbols(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageCodeLenses) => {
+                self.language_document_processor(connection.connection_id)
+                    .language_code_lenses(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageResolveCodeLens) => {
+                self.language_document_processor(connection.connection_id)
+                    .language_resolve_code_lens(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageDocumentLinks) => {
+                self.language_document_processor(connection.connection_id)
+                    .language_document_links(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageResolveDocumentLink) => {
+                self.language_document_processor(connection.connection_id)
+                    .language_resolve_document_link(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageDocumentColors) => {
+                self.language_document_processor(connection.connection_id)
+                    .language_document_colors(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageColorPresentations) => {
+                self.language_document_processor(connection.connection_id)
+                    .language_color_presentations(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageFoldingRanges) => {
+                self.language_document_processor(connection.connection_id)
+                    .language_folding_ranges(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageLocations) => {
+                self.language_processor(connection.connection_id)
+                    .language_locations(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageHierarchy) => {
+                self.language_processor(connection.connection_id)
+                    .language_hierarchy(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageDirectorySymbols) => {
+                self.language_processor(connection.connection_id)
+                    .language_directory_symbols(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguagePrepareRename) => {
+                self.language_processor(connection.connection_id)
+                    .language_prepare_rename(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageRename) => {
+                self.language_processor(connection.connection_id)
+                    .language_rename(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageCodeActions) => {
+                self.language_processor(connection.connection_id)
+                    .language_code_actions(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::LanguageResolveCodeAction) => {
+                self.language_processor(connection.connection_id)
+                    .language_resolve_code_action(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::FsWriteFile) => {
+                self.fs_processor()
+                    .fs_write_file(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::FsWriteFileElevated) => {
+                self.fs_processor()
+                    .fs_write_file_elevated(connection, &request.params, cancellation)
+                    .await
+            }
             Some(ClientMethod::FsCancelElevatedWrite) => self
                 .fs_processor()
                 .fs_cancel_elevated_write(connection, &request.params),
-            Some(ClientMethod::FsWriteBinaryFile) => self
-                .fs_processor()
-                .fs_write_binary_file(connection, &request.params),
-            Some(ClientMethod::FsUploadStart) => self
-                .fs_processor()
-                .fs_upload_start(connection, &request.params),
+            Some(ClientMethod::FsWriteBinaryFile) => {
+                self.fs_processor()
+                    .fs_write_binary_file(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::FsUploadStart) => {
+                self.fs_processor()
+                    .fs_upload_start(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::FsUploadWrite) => self
                 .fs_processor()
                 .fs_upload_write(connection, &request.params),
             Some(ClientMethod::FsUploadFinish) => {
                 self.fs_processor()
                     .fs_upload_finish(connection, &request.params, cancellation)
+                    .await
             }
             Some(ClientMethod::FsUploadCancel) => self
                 .fs_processor()
                 .fs_upload_cancel(connection, &request.params),
-            Some(ClientMethod::FsCreateFile) => self.fs_processor().fs_create_file(&request.params),
+            Some(ClientMethod::FsCreateFile) => {
+                self.fs_processor().fs_create_file(&request.params).await
+            }
             Some(ClientMethod::FsCreateDirectory) => {
-                self.fs_processor().fs_create_directory(&request.params)
+                self.fs_processor()
+                    .fs_create_directory(&request.params)
+                    .await
             }
-            Some(ClientMethod::FsCopy) => self.fs_processor().fs_copy(&request.params),
+            Some(ClientMethod::FsCopy) => self.fs_processor().fs_copy(&request.params).await,
             Some(ClientMethod::FsPasteSystemFiles) => {
-                self.fs_processor().fs_paste_system_files(&request.params)
+                self.fs_processor()
+                    .fs_paste_system_files(&request.params)
+                    .await
             }
-            Some(ClientMethod::FsRename) => self.fs_processor().fs_rename(&request.params),
-            Some(ClientMethod::FsDelete) => self.fs_processor().fs_delete(&request.params),
-            Some(ClientMethod::FsDeleteFileIfUnchanged) => self
-                .fs_processor()
-                .fs_delete_file_if_unchanged(&request.params),
-            Some(ClientMethod::GitInit) => git().git_init(&request.params, cancellation),
+            Some(ClientMethod::FsRename) => self.fs_processor().fs_rename(&request.params).await,
+            Some(ClientMethod::FsDelete) => self.fs_processor().fs_delete(&request.params).await,
+            Some(ClientMethod::FsDeleteFileIfUnchanged) => {
+                self.fs_processor()
+                    .fs_delete_file_if_unchanged(&request.params)
+                    .await
+            }
+            Some(ClientMethod::GitInit) => git().git_init(&request.params, cancellation).await,
             Some(ClientMethod::GitCatalog) => git().git_catalog(&request.params),
             Some(ClientMethod::GitCommand) => git().git_command(&request.params, cancellation),
             Some(ClientMethod::GitIndexDiff) => git().git_index_diff(&request.params),
             Some(ClientMethod::GitIndexEdit) => git().git_index_edit(&request.params),
             Some(ClientMethod::GitRepositoryContexts) => {
-                git().git_repository_contexts(&request.params, cancellation)
+                git()
+                    .git_repository_contexts(&request.params, cancellation)
+                    .await
             }
             Some(ClientMethod::GitSessionComparison) => {
-                git().git_session_comparison(&request.params, cancellation)
+                git()
+                    .git_session_comparison(&request.params, cancellation)
+                    .await
             }
             Some(ClientMethod::GitWorktreeChanges) => {
                 git().git_worktree_changes(connection, &request.params, cancellation)
             }
-            Some(ClientMethod::GitRepositories) => git().git_repositories(&request.params),
+            Some(ClientMethod::GitRepositories) => git().git_repositories(&request.params).await,
             Some(ClientMethod::GitClone) => {
-                git().git_clone(connection, &request.params, cancellation)
+                git()
+                    .git_clone(connection, &request.params, cancellation)
+                    .await
             }
             Some(ClientMethod::GitCloneTo) => {
-                git().git_clone_to(connection, &request.params, cancellation)
+                git()
+                    .git_clone_to(connection, &request.params, cancellation)
+                    .await
             }
             Some(ClientMethod::GitCloneCancel) => {
                 git().git_clone_cancel(connection, &request.params)
@@ -5325,7 +5710,7 @@ impl AppServer {
             Some(ClientMethod::GitTransportCancel) => {
                 git().git_check_ignore_cancel(connection, &request.params)
             }
-            Some(ClientMethod::GitVersion) => git().git_version(&request.params),
+            Some(ClientMethod::GitVersion) => git().git_version(&request.params).await,
             Some(ClientMethod::GitPullPreflight) => git().git_pull_preflight(&request.params),
             Some(ClientMethod::GitBlame) => git().git_blame(&request.params),
             Some(ClientMethod::GitFileHistory) => git().git_file_history(&request.params),
@@ -5355,17 +5740,25 @@ impl AppServer {
             Some(ClientMethod::GitBranchSwitch) => git().git_branch_switch(&request.params),
             Some(ClientMethod::GitBranchCreate) => git().git_branch_create(&request.params),
             Some(ClientMethod::GitBranchDelete) => git().git_branch_delete(&request.params),
-            Some(ClientMethod::GitWorktreeCreate) => git().git_worktree_create(&request.params),
-            Some(ClientMethod::GitWorktreeDelete) => git().git_worktree_delete(&request.params),
-            Some(ClientMethod::GitWorktreeList) => {
-                git().git_worktree_list(connection, &request.params)
+            Some(ClientMethod::GitWorktreeCreate) => {
+                git().git_worktree_create(&request.params).await
             }
-            Some(ClientMethod::GitWorktreeWatch) => git().git_worktree_watch(&request.params),
+            Some(ClientMethod::GitWorktreeDelete) => {
+                git().git_worktree_delete(&request.params).await
+            }
+            Some(ClientMethod::GitWorktreeList) => {
+                git().git_worktree_list(connection, &request.params).await
+            }
+            Some(ClientMethod::GitWorktreeWatch) => git().git_worktree_watch(&request.params).await,
             Some(ClientMethod::GitWorktreeUnwatch) => git().git_worktree_unwatch(&request.params),
-            Some(ClientMethod::GitWorktreeResolve) => git().git_worktree_resolve(&request.params),
+            Some(ClientMethod::GitWorktreeResolve) => {
+                git().git_worktree_resolve(&request.params).await
+            }
             Some(ClientMethod::GitStage) => git().git_stage(&request.params),
             Some(ClientMethod::GitUnstage) => git().git_unstage(&request.params),
-            Some(ClientMethod::GitAIContribution) => git().git_ai_contribution(&request.params),
+            Some(ClientMethod::GitAIContribution) => {
+                git().git_ai_contribution(&request.params).await
+            }
             Some(ClientMethod::GitReviewRemoval) => git().git_review_removal(&request.params),
             Some(ClientMethod::GitRemoveFiles) => git().git_remove_files(&request.params),
             Some(ClientMethod::GitDiscardWorktree) => git().git_discard_worktree(&request.params),
@@ -5373,14 +5766,18 @@ impl AppServer {
             Some(ClientMethod::GitFetch) => git().git_fetch(&request.params, cancellation),
             Some(ClientMethod::GitPull) => git().git_pull(&request.params, cancellation),
             Some(ClientMethod::GitPush) => git().git_push(&request.params, cancellation),
-            Some(ClientMethod::FileGlob) => self
-                .search_processor()
-                .file_glob(&request.params, cancellation),
-            Some(ClientMethod::FileFuzzy) => self
-                .search_processor()
-                .file_fuzzy(&request.params, cancellation),
+            Some(ClientMethod::FileGlob) => {
+                self.search_processor()
+                    .file_glob(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::FileFuzzy) => {
+                self.search_processor()
+                    .file_fuzzy(&request.params, cancellation)
+                    .await
+            }
             Some(ClientMethod::InputCompletions) => {
-                self.input_completions(&request.params, cancellation)
+                self.input_completions(&request.params, cancellation).await
             }
             Some(ClientMethod::InputCompletionsCancel | ClientMethod::DictationCleanupCancel) => {
                 self.search_processor()
@@ -5392,38 +5789,54 @@ impl AppServer {
             Some(ClientMethod::FileGlobCancel) => self
                 .search_processor()
                 .file_glob_cancel(connection, &request.params),
-            Some(ClientMethod::ContentSearchStart) => self
-                .search_processor()
-                .content_search_start(connection, &request.params),
-            Some(ClientMethod::ContentSearchRead) => self
-                .search_processor()
-                .content_search_read(connection, &request.params),
-            Some(ClientMethod::ContentSearchCancel) => self
-                .search_processor()
-                .content_search_cancel(connection, &request.params),
+            Some(ClientMethod::ContentSearchStart) => {
+                self.search_processor()
+                    .content_search_start(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::ContentSearchRead) => {
+                self.search_processor()
+                    .content_search_read(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::ContentSearchCancel) => {
+                self.search_processor()
+                    .content_search_cancel(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::CodebaseStatus) => {
                 self.codebase_processor().codebase_status(&request.params)
             }
             Some(ClientMethod::CodebaseSearch) => {
-                self.codebase_processor().codebase_search(&request.params)
+                self.codebase_processor()
+                    .codebase_search(&request.params)
+                    .await
             }
             Some(ClientMethod::CodebaseSymbolsStatus) => {
                 self.symbol_processor().symbol_index_status(&request.params)
             }
             Some(ClientMethod::CodebaseSymbolsSearch) => {
-                self.symbol_processor().symbol_index_search(&request.params)
+                self.symbol_processor()
+                    .symbol_index_search(&request.params)
+                    .await
             }
-            Some(ClientMethod::DocumentOverlaySynchronize) => self
-                .symbol_processor()
-                .document_overlay_synchronize(&request.params),
+            Some(ClientMethod::DocumentOverlaySynchronize) => {
+                self.symbol_processor()
+                    .document_overlay_synchronize(&request.params)
+                    .await
+            }
             Some(ClientMethod::DocumentOverlayClose) => self
                 .symbol_processor()
                 .document_overlay_close(&request.params),
             Some(ClientMethod::CodebaseRetrieve) => {
-                self.retrieval_processor().code_retrieve(&request.params)
+                self.retrieval_processor()
+                    .code_retrieve(&request.params)
+                    .await
             }
             Some(ClientMethod::CodebaseRebuild) => {
-                self.codebase_processor().codebase_rebuild(&request.params)
+                self.codebase_processor()
+                    .codebase_rebuild(&request.params)
+                    .await
             }
             Some(ClientMethod::GrepIndexStatus) => {
                 self.search_processor().grep_index_status(&request.params)
@@ -5434,42 +5847,66 @@ impl AppServer {
             Some(ClientMethod::GrepIndexDisableAndDelete) => self
                 .config_processor()
                 .grep_index_disable_and_delete(&request.params),
-            Some(ClientMethod::CloudCodebaseStatus) => self
-                .cloud_codebase_processor()
-                .cloud_codebase_status(&request.params),
-            Some(ClientMethod::CloudCodebasePreview) => self
-                .cloud_codebase_processor()
-                .cloud_codebase_preview(&request.params),
-            Some(ClientMethod::CloudCodebaseAuthorize) => self
-                .cloud_codebase_processor()
-                .cloud_codebase_authorize(&request.params),
-            Some(ClientMethod::CloudCodebaseSync) => self
-                .cloud_codebase_processor()
-                .cloud_codebase_sync(&request.params),
-            Some(ClientMethod::CloudCodebaseRevoke) => self
-                .cloud_codebase_processor()
-                .cloud_codebase_revoke(&request.params),
-            Some(ClientMethod::TerminalProfileList) => self
-                .terminal_processor()
-                .terminal_profile_list(&request.params),
-            Some(ClientMethod::TerminalProfileResolve) => self
-                .terminal_processor()
-                .terminal_profile_resolve(&request.params),
-            Some(ClientMethod::TerminalEnvironmentRead) => self
-                .terminal_processor()
-                .terminal_environment_read(&request.params),
-            Some(ClientMethod::TerminalCreate) => self
-                .terminal_processor()
-                .terminal_create(connection, &request.params),
-            Some(ClientMethod::TerminalCreateInSessionDirectory) => self
-                .terminal_processor()
-                .terminal_create_in_session_directory(connection, &request.params),
-            Some(ClientMethod::TerminalDetach) => self
-                .terminal_processor()
-                .terminal_detach(connection, &request.params),
-            Some(ClientMethod::TerminalAttach) => self
-                .terminal_processor()
-                .terminal_attach(connection, &request.params),
+            Some(ClientMethod::CloudCodebaseStatus) => {
+                self.cloud_codebase_processor()
+                    .cloud_codebase_status(&request.params)
+                    .await
+            }
+            Some(ClientMethod::CloudCodebasePreview) => {
+                self.cloud_codebase_processor()
+                    .cloud_codebase_preview(&request.params)
+                    .await
+            }
+            Some(ClientMethod::CloudCodebaseAuthorize) => {
+                self.cloud_codebase_processor()
+                    .cloud_codebase_authorize(&request.params)
+                    .await
+            }
+            Some(ClientMethod::CloudCodebaseSync) => {
+                self.cloud_codebase_processor()
+                    .cloud_codebase_sync(&request.params)
+                    .await
+            }
+            Some(ClientMethod::CloudCodebaseRevoke) => {
+                self.cloud_codebase_processor()
+                    .cloud_codebase_revoke(&request.params)
+                    .await
+            }
+            Some(ClientMethod::TerminalProfileList) => {
+                self.terminal_processor()
+                    .terminal_profile_list(&request.params)
+                    .await
+            }
+            Some(ClientMethod::TerminalProfileResolve) => {
+                self.terminal_processor()
+                    .terminal_profile_resolve(&request.params)
+                    .await
+            }
+            Some(ClientMethod::TerminalEnvironmentRead) => {
+                self.terminal_processor()
+                    .terminal_environment_read(&request.params)
+                    .await
+            }
+            Some(ClientMethod::TerminalCreate) => {
+                self.terminal_processor()
+                    .terminal_create(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TerminalCreateInSessionDirectory) => {
+                self.terminal_processor()
+                    .terminal_create_in_session_directory(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TerminalDetach) => {
+                self.terminal_processor()
+                    .terminal_detach(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TerminalAttach) => {
+                self.terminal_processor()
+                    .terminal_attach(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::TerminalCommandSession) => self
                 .terminal_processor()
                 .terminal_command_session(connection, &request.params),
@@ -5479,30 +5916,46 @@ impl AppServer {
             Some(ClientMethod::TerminalBackgroundShellStop) => self
                 .terminal_processor()
                 .terminal_background_shell_stop(connection, &request.params),
-            Some(ClientMethod::TerminalWrite) => self
-                .terminal_processor()
-                .terminal_write(connection, &request.params),
-            Some(ClientMethod::TerminalWriteBinary) => self
-                .terminal_processor()
-                .terminal_write_binary(connection, &request.params),
-            Some(ClientMethod::TerminalProcessInfo) => self
-                .terminal_processor()
-                .terminal_process_info(connection, &request.params),
-            Some(ClientMethod::TerminalSendSignal) => self
-                .terminal_processor()
-                .terminal_send_signal(connection, &request.params),
-            Some(ClientMethod::TerminalSetAutoReplies) => self
-                .terminal_processor()
-                .terminal_set_auto_replies(connection, &request.params),
-            Some(ClientMethod::TerminalResize) => self
-                .terminal_processor()
-                .terminal_resize(connection, &request.params),
-            Some(ClientMethod::TerminalRead) => self
-                .terminal_processor()
-                .terminal_read(connection, &request.params),
-            Some(ClientMethod::TerminalClose) => self
-                .terminal_processor()
-                .terminal_close(connection, &request.params),
+            Some(ClientMethod::TerminalWrite) => {
+                self.terminal_processor()
+                    .terminal_write(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TerminalWriteBinary) => {
+                self.terminal_processor()
+                    .terminal_write_binary(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TerminalProcessInfo) => {
+                self.terminal_processor()
+                    .terminal_process_info(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TerminalSendSignal) => {
+                self.terminal_processor()
+                    .terminal_send_signal(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TerminalSetAutoReplies) => {
+                self.terminal_processor()
+                    .terminal_set_auto_replies(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TerminalResize) => {
+                self.terminal_processor()
+                    .terminal_resize(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TerminalRead) => {
+                self.terminal_processor()
+                    .terminal_read(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::TerminalClose) => {
+                self.terminal_processor()
+                    .terminal_close(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::DebugAdapterStart) => self
                 .debug_processor()
                 .debug_adapter_start(connection, &request.params),
@@ -5598,7 +6051,7 @@ impl ThreadUpdateSink for AppServerThreadUpdates {
     fn publish(&self, update: ThreadUpdateEnvelope) {
         if let ash_protocol::ThreadUpdate::Committed { event } = &update.update {
             if matches!(event, ash_protocol::ThreadEvent::TurnCompleted { .. }) {
-                self.documents.publish_native(&self.updates);
+                ash_async_utils::block_on(self.documents.publish_native(&self.updates));
             }
             match event {
                 ash_protocol::ThreadEvent::TurnCompleted { turn_id, .. }
@@ -5639,20 +6092,20 @@ impl ThreadUpdateSink for AppServerThreadUpdates {
                 )),
                 ash_protocol::ThreadEvent::ModelUsageRecorded { turn_id, .. }
                 | ash_protocol::ThreadEvent::ModelInvocationRecorded { turn_id, .. }
-                | ash_protocol::ThreadEvent::TurnFailed { turn_id, .. } => self
-                    .threads
-                    .get_goal(&update.thread_id)
-                    .ok()
-                    .flatten()
-                    .map(|goal| {
-                        GoalNotification::Updated(
+                | ash_protocol::ThreadEvent::TurnFailed { turn_id, .. } => {
+                    ash_async_utils::block_on(self.threads.get_goal(&update.thread_id))
+                        .ok()
+                        .flatten()
+                        .map(|goal| {
+                            GoalNotification::Updated(
                             ash_app_server_protocol::protocol::goal::ThreadGoalUpdatedNotification {
                                 thread_id: update.thread_id.clone(),
                                 turn_id: Some(turn_id.clone()),
                                 goal,
                             },
                         )
-                    }),
+                        })
+                }
                 _ => None,
             },
             _ => None,
@@ -5807,12 +6260,12 @@ pub(super) fn result<T: serde::Serialize>(value: &T) -> Result<Value, RpcError> 
         .map_err(|_| RpcError::new(-32000, AppServerErrorName::InternalError))
 }
 
-fn read_scoped_session(
+async fn read_scoped_session(
     runtime: &impl AgentRuntime,
     scope: queue::ReferenceReadScope,
     id: &SessionId,
 ) -> Result<Option<ash_protocol::Session>, RpcError> {
-    let session = runtime.read_session_catalog(id).map_err(core_error)?;
+    let session = runtime.read_session_catalog(id).await.map_err(core_error)?;
     if matches!(scope, queue::ReferenceReadScope::Workspace)
         && session
             .as_ref()
@@ -5823,7 +6276,7 @@ fn read_scoped_session(
     Ok(session)
 }
 
-fn check_chat_reference_sources<'a>(
+async fn check_chat_reference_sources<'a>(
     runtime: &impl AgentRuntime,
     scope: queue::ReferenceReadScope,
     references: impl IntoIterator<Item = (&'a SessionId, &'a ThreadId)>,
@@ -5831,7 +6284,7 @@ fn check_chat_reference_sources<'a>(
     for (session_id, thread_id) in references {
         // Authorize the source pair without loading its history. Core also binds the
         // excerpt to this pair when it reads the thread, so moves cannot redirect it.
-        let session = read_scoped_session(runtime, scope, session_id)?;
+        let session = read_scoped_session(runtime, scope, session_id).await?;
         if !session.is_some_and(|session| {
             session
                 .threads
@@ -5927,15 +6380,16 @@ struct AppServerAgentTurnSubmission {
     directories: Option<std::sync::Weak<git_turn_changes_runtime::GitTurnChangesRuntime>>,
 }
 
+#[async_trait::async_trait]
 impl ash_core::AgentTurnSubmission for AppServerAgentTurnSubmission {
-    fn submit(
+    async fn submit(
         &self,
         parent_thread: &ash_protocol::ThreadId,
         parent_turn: &ash_protocol::TurnId,
         child_thread: &ash_protocol::ThreadId,
         request: ash_core::StartTurnRequest,
     ) -> Result<ash_core::StartTurnResult, core_api::CoreError> {
-        let child = self.threads.read_thread(child_thread)?;
+        let child = self.threads.read_thread(child_thread).await?;
         let replayed_turn = child
             .commands
             .iter()
@@ -5957,7 +6411,7 @@ impl ash_core::AgentTurnSubmission for AppServerAgentTurnSubmission {
                     )
             })
         }) {
-            return self.threads.start_turn(child_thread, request);
+            return self.threads.start_turn(child_thread, request).await;
         }
         let directories = self
             .directories
@@ -5993,17 +6447,20 @@ impl ash_core::AgentTurnSubmission for AppServerAgentTurnSubmission {
             },
             None => (crate::client_host::TextDocumentMode::Client, None),
         };
-        self.clients.submit_agent_turn(
-            parent_thread,
-            parent_turn,
-            child_thread,
-            replayed_turn,
-            mode,
-            || {
-                self.threads
-                    .start_turn_in_directory(child_thread, request, directory)
-            },
-        )
+        self.clients
+            .submit_agent_turn(
+                parent_thread,
+                parent_turn,
+                child_thread,
+                replayed_turn,
+                mode,
+                async || {
+                    self.threads
+                        .start_turn_in_directory(child_thread, request, directory)
+                        .await
+                },
+            )
+            .await
     }
 }
 
@@ -6018,7 +6475,8 @@ impl AppServer {
         database: &std::path::Path,
     ) -> Result<Self, String> {
         let store = std::sync::Arc::new(
-            ash_state::SqliteEnvironmentStore::open(database).map_err(|error| error.to_string())?,
+            ash_async_utils::block_on(ash_state::SqliteEnvironmentStore::open(database))
+                .map_err(|error| error.to_string())?,
         );
         Ok(self.with_approval_environment_store(store))
     }
@@ -6082,7 +6540,7 @@ impl AppServer {
     ) -> Result<Option<(ash_protocol::SessionId, std::path::PathBuf)>, String> {
         environment_runtime::session_directory_from_workspace_id(dir_id)
     }
-    pub(crate) fn poll_symphony(
+    pub(crate) async fn poll_symphony(
         &self,
         workflow: &ash_symphony::Workflow,
         input: &ash_symphony::SyncInput,
@@ -6090,21 +6548,25 @@ impl AppServer {
     ) -> Result<ash_symphony::IssueBatch, ash_symphony::SyncError> {
         self.symphony_tracker_processor()
             .poll_symphony(workflow, input, cancellation)
+            .await
     }
 }
 
 impl AppServer {
-    pub fn queued_message_ready(&self, message: &queue::QueuedMessage) -> Result<bool, String> {
-        self.queue_processor().queued_message_ready(message)
+    pub async fn queued_message_ready(
+        &self,
+        message: &queue::QueuedMessage,
+    ) -> Result<bool, String> {
+        self.queue_processor().queued_message_ready(message).await
     }
-    pub fn queue_needs_host(&self) -> Result<bool, String> {
-        self.queue_processor().queue_needs_host()
+    pub async fn queue_needs_host(&self) -> Result<bool, String> {
+        self.queue_processor().queue_needs_host().await
     }
-    pub fn deliver_queued_message(
+    pub async fn deliver_queued_message(
         &self,
         message: &queue::QueuedMessage,
     ) -> Result<queue::Delivery, String> {
-        self.queue_processor().deliver_queued_message(message)
+        self.queue_processor().deliver_queued_message(message).await
     }
 }
 #[cfg(test)]

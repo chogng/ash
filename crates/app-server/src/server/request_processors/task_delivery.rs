@@ -4,6 +4,7 @@ use ash_async_utils::FutureCancellationExt;
 use serde_json::Value;
 use std::sync::Arc;
 use task_delivery::TaskPackage;
+use tokio_util::context::RuntimeExt as _;
 
 /// Adapts task delivery without taking ownership of its provisioning runtime.
 pub(super) struct TaskDeliveryRequestProcessor<'a> {
@@ -20,7 +21,7 @@ impl<'a> TaskDeliveryRequestProcessor<'a> {
             updates,
         }
     }
-    pub(super) fn task_delivery_request(
+    pub(super) async fn task_delivery_request(
         &self,
         method: ClientMethod,
         params: &Value,
@@ -30,55 +31,62 @@ impl<'a> TaskDeliveryRequestProcessor<'a> {
         let service = self.task_delivery.as_ref().ok_or_else(|| {
             crate::server::RpcError::new(-32200, AppServerErrorName::TaskDeliveryUnavailable)
         })?;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| {
-                crate::server::RpcError::new(-32000, AppServerErrorName::ServerOverloaded)
-            })?;
-        let output = match method {
-            ClientMethod::TaskSnapshotInfo => {
-                let _: ash_app_server_protocol::protocol::common::EmptyParams =
-                    serde_json::from_value(params.clone()).map_err(|_| {
-                        crate::server::RpcError::new(-32602, AppServerErrorName::InvalidParams)
-                    })?;
-                runtime
-                    .block_on(
+        let runtime = super::request_dispatch::runtime().map_err(|_| {
+            crate::server::RpcError::new(-32000, AppServerErrorName::ServerOverloaded)
+        })?;
+        let output = runtime
+            .wrap(async {
+                Ok::<_, crate::server::RpcError>(match method {
+                    ClientMethod::TaskSnapshotInfo => {
+                        let _: ash_app_server_protocol::protocol::common::EmptyParams =
+                            serde_json::from_value(params.clone()).map_err(|_| {
+                                crate::server::RpcError::new(
+                                    -32602,
+                                    AppServerErrorName::InvalidParams,
+                                )
+                            })?;
                         service
                             .snapshot_info()
-                            .with_cancellation(cancellation.clone()),
-                    )
-                    .map_err(|_| {
-                        crate::server::RpcError::new(-32800, AppServerErrorName::RequestCancelled)
-                    })?
-                    .and_then(|value| serde_json::to_value(value).map_err(Into::into))
-            }
-            ClientMethod::TaskReceive => {
-                let package: TaskPackage =
-                    serde_json::from_value(params.clone()).map_err(|_| {
-                        crate::server::RpcError::new(-32602, AppServerErrorName::InvalidParams)
-                    })?;
-                // Once provisioning begins, finish durable acceptance even if the sending socket
-                // closes. A lost response is resolved by replaying the same immutable package.
-                runtime
-                    .block_on(service.receive(&package))
-                    .and_then(|value| {
-                        self.updates.publish_session_changed(&value.session_id);
-                        self.updates
-                            .publish_queue_changed(&value.session_id, Some(&value.thread_id));
-                        serde_json::to_value(value).map_err(Into::into)
-                    })
-            }
-            ClientMethod::TaskRead => {
-                let params = serde_json::from_value(params.clone()).map_err(|_| {
-                    crate::server::RpcError::new(-32602, AppServerErrorName::InvalidParams)
-                })?;
-                service
-                    .read(&params)
-                    .and_then(|value| serde_json::to_value(value).map_err(Into::into))
-            }
-            _ => unreachable!("task delivery dispatch"),
-        };
+                            .with_cancellation(cancellation.clone())
+                            .await
+                            .map_err(|_| {
+                                crate::server::RpcError::new(
+                                    -32800,
+                                    AppServerErrorName::RequestCancelled,
+                                )
+                            })?
+                            .and_then(|value| serde_json::to_value(value).map_err(Into::into))
+                    }
+                    ClientMethod::TaskReceive => {
+                        let package: TaskPackage =
+                            serde_json::from_value(params.clone()).map_err(|_| {
+                                crate::server::RpcError::new(
+                                    -32602,
+                                    AppServerErrorName::InvalidParams,
+                                )
+                            })?;
+                        // Once provisioning begins, finish durable acceptance even if the sending socket
+                        // closes. A lost response is resolved by replaying the same immutable package.
+                        service.receive(&package).await.and_then(|value| {
+                            self.updates.publish_session_changed(&value.session_id);
+                            self.updates
+                                .publish_queue_changed(&value.session_id, Some(&value.thread_id));
+                            serde_json::to_value(value).map_err(Into::into)
+                        })
+                    }
+                    ClientMethod::TaskRead => {
+                        let params = serde_json::from_value(params.clone()).map_err(|_| {
+                            crate::server::RpcError::new(-32602, AppServerErrorName::InvalidParams)
+                        })?;
+                        service
+                            .read(&params)
+                            .await
+                            .and_then(|value| serde_json::to_value(value).map_err(Into::into))
+                    }
+                    _ => unreachable!("task delivery dispatch"),
+                })
+            })
+            .await?;
         output.map_err(|error| {
             let (code, name) = match error {
                 task_delivery::Error::Invalid(_) => (-32602, AppServerErrorName::InvalidParams),

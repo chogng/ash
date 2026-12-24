@@ -227,6 +227,15 @@ impl Drop for TelemetrySpan {
 }
 
 impl ash_client::ClientTelemetry for Telemetry {
+    fn finish_async(&self, event: ash_client::ClientTelemetryEvent) {
+        let now = SystemTime::now();
+        let span = self.start_at(
+            Activity::Model,
+            now.checked_sub(event.elapsed).unwrap_or(now),
+        );
+        ash_client::ClientTelemetrySpan::finish(Box::new(span), event);
+    }
+
     fn start(
         &self,
         _: ash_client::ClientOperation,
@@ -249,6 +258,15 @@ impl ash_client::ClientTelemetrySpan for TelemetrySpan {
 }
 
 impl ash_http_client::HttpClientTelemetry for Telemetry {
+    fn finish_async(&self, event: ash_http_client::HttpClientTelemetryEvent) {
+        let now = SystemTime::now();
+        let span = self.start_at(
+            Activity::Http,
+            now.checked_sub(event.elapsed).unwrap_or(now),
+        );
+        ash_http_client::HttpClientTelemetrySpan::finish(Box::new(span), event);
+    }
+
     fn start(&self) -> Box<dyn ash_http_client::HttpClientTelemetrySpan + '_> {
         Box::new(self.start(Activity::Http))
     }

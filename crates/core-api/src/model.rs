@@ -16,7 +16,7 @@ use ash_utils_image::PromptImageDetailLimits;
 ///
 /// Implementations must preserve event order and should return an error when the receiving
 /// execution can no longer safely consume a delta, such as after cancellation.
-pub trait ModelStreamSink {
+pub trait ModelStreamSink: Send {
     /// Observes the provider-neutral request after attachment materialization, before transport.
     /// Diagnostic consumers record this locally; other consumers incur no additional work.
     fn request_prepared(&mut self, _: &ModelRequest) {}
@@ -34,12 +34,36 @@ pub enum ModelSelection<'a> {
     Session(&'a ModelRef),
 }
 
+pub type MeasurementFuture<'a> = std::pin::Pin<
+    Box<dyn Future<Output = Result<ContextTokenMeasurementOutcome, CoreError>> + Send + 'a>,
+>;
+pub type ModelFuture<'a> =
+    std::pin::Pin<Box<dyn Future<Output = Result<ModelResponse, CoreError>> + Send + 'a>>;
+
 /// Executes one provider-independent model invocation.
 ///
 /// Implementations receive a complete immutable request assembled by Core. They must not read
 /// Thread state or mutable product configuration. Implementations should observe `cancellation`
 /// before beginning expensive work and at every safe checkpoint supported by their transport.
 pub trait ModelService: Send + Sync {
+    fn supports_async(&self) -> bool {
+        false
+    }
+    fn execute_async<'a>(
+        &'a self,
+        selection: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut dyn ModelStreamSink>,
+    ) -> ModelFuture<'a> {
+        Box::pin(async move {
+            crate::run_sync_callback(|| match sink {
+                Some(sink) => self.stream(selection, request, cancellation, sink),
+                None => self.invoke(selection, request, cancellation),
+            })
+        })
+    }
+
     /// Reports the selected runtime's actual output path. Unary services never synthesize deltas;
     /// configuration-backed services and their frozen snapshots delegate to the selected invoker.
     fn output_transport(
@@ -121,6 +145,14 @@ pub trait ModelService: Send + Sync {
         Ok(ContextTokenMeasurementCapability::Unavailable)
     }
 
+    fn measure_input_async<'a>(
+        &'a self,
+        selection: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+    ) -> MeasurementFuture<'a> {
+        Box::pin(async move { self.measure_input(selection, request, cancellation) })
+    }
     /// Measures one fully assembled candidate request before invocation.
     ///
     /// Implementations must measure the same immutable model and canonical request snapshot that

@@ -59,11 +59,12 @@ impl EmbeddingInvoker for SemanticEmbedding {
 }
 
 impl QueryEnhancement {
-    fn new(index: &Codebase) -> Self {
+    async fn new(index: &Codebase) -> Self {
         Self {
             root_id: index.root_id().clone(),
             published: index
                 .manifest()
+                .await
                 .expect("manifest")
                 .chunks
                 .into_iter()
@@ -75,12 +76,13 @@ impl QueryEnhancement {
     }
 }
 
+#[async_trait::async_trait]
 impl CodebaseEnhancement for QueryEnhancement {
     fn root_id(&self) -> &IndexRootId {
         &self.root_id
     }
 
-    fn query(
+    async fn query(
         &self,
         _text: &str,
         result_limit: NonZeroUsize,
@@ -96,15 +98,16 @@ impl CodebaseEnhancement for QueryEnhancement {
     }
 }
 
-#[test]
-fn local_retrieval_returns_verified_source_excerpt() {
+#[tokio::test]
+async fn local_retrieval_returns_verified_source_excerpt() {
     let dir = dir("pub fn local_recall_marker() {}\n");
     let index = index(&dir);
-    index.rebuild().expect("rebuild");
+    index.rebuild().await.expect("rebuild");
     let service = CodebaseRetrievalService::local(index);
 
     let result = service
         .retrieve(&query("local_recall_marker"))
+        .await
         .expect("retrieve");
 
     assert_eq!(result.hits.len(), 1);
@@ -116,16 +119,17 @@ fn local_retrieval_returns_verified_source_excerpt() {
     assert!(result.degradations.is_empty());
 }
 
-#[test]
-fn hybrid_retrieval_fuses_and_deduplicates_the_same_excerpt() {
+#[tokio::test]
+async fn hybrid_retrieval_fuses_and_deduplicates_the_same_excerpt() {
     let dir = dir("pub fn shared_recall_marker() {}\n");
     let index = index(&dir);
-    index.rebuild().expect("rebuild");
-    let enhancement = Arc::new(QueryEnhancement::new(&index));
+    index.rebuild().await.expect("rebuild");
+    let enhancement = Arc::new(QueryEnhancement::new(&index).await);
     let service = CodebaseRetrievalService::enhanced(index, enhancement).expect("enhanced");
 
     let result = service
         .retrieve(&query("shared_recall_marker"))
+        .await
         .expect("retrieve");
 
     assert_eq!(result.hits.len(), 1);
@@ -139,19 +143,22 @@ fn hybrid_retrieval_fuses_and_deduplicates_the_same_excerpt() {
     assert!(result.degradations.is_empty());
 }
 
-#[test]
-fn local_semantic_retrieval_adds_dense_candidates_without_cloud() {
+#[tokio::test]
+async fn local_semantic_retrieval_adds_dense_candidates_without_cloud() {
     let dir = dir("pub fn semantic_target() {}\n");
     std::fs::write(dir.path().join("other.rs"), "pub fn unrelated_code() {}\n")
         .expect("other source");
     let index = index(&dir);
-    index.rebuild().expect("rebuild");
+    index.rebuild().await.expect("rebuild");
     let semantic = semantic_service(Arc::clone(&index));
-    semantic.sync().expect("semantic sync");
+    semantic.sync().await.expect("semantic sync");
     let service =
         CodebaseRetrievalService::local_semantic(index, semantic).expect("local semantic");
 
-    let result = service.retrieve(&query("meaning query")).expect("retrieve");
+    let result = service
+        .retrieve(&query("meaning query"))
+        .await
+        .expect("retrieve");
 
     assert_eq!(result.hits.len(), 2);
     assert_eq!(
@@ -165,8 +172,8 @@ fn local_semantic_retrieval_adds_dense_candidates_without_cloud() {
     assert!(result.degradations.is_empty());
 }
 
-#[test]
-fn hybrid_retrieval_preserves_cloud_provider_ranking() {
+#[tokio::test]
+async fn hybrid_retrieval_preserves_cloud_provider_ranking() {
     let dir = dir("pub fn first_cloud_candidate() {}\n");
     std::fs::write(
         dir.path().join("second.rs"),
@@ -174,8 +181,8 @@ fn hybrid_retrieval_preserves_cloud_provider_ranking() {
     )
     .expect("second source");
     let index = index(&dir);
-    index.rebuild().expect("rebuild");
-    let enhancement = Arc::new(QueryEnhancement::new(&index));
+    index.rebuild().await.expect("rebuild");
+    let enhancement = Arc::new(QueryEnhancement::new(&index).await);
     enhancement
         .reverse_query_order
         .store(true, Ordering::Relaxed);
@@ -189,6 +196,7 @@ fn hybrid_retrieval_preserves_cloud_provider_ranking() {
 
     let result = service
         .retrieve(&query("cloud_only_query_without_lexical_hits"))
+        .await
         .expect("retrieve");
     let actual_paths = result
         .hits
@@ -205,17 +213,18 @@ fn hybrid_retrieval_preserves_cloud_provider_ranking() {
     );
 }
 
-#[test]
-fn cloud_query_failure_falls_back_to_local_results() {
+#[tokio::test]
+async fn cloud_query_failure_falls_back_to_local_results() {
     let dir = dir("pub fn fallback_marker() {}\n");
     let index = index(&dir);
-    index.rebuild().expect("rebuild");
-    let enhancement = Arc::new(QueryEnhancement::new(&index));
+    index.rebuild().await.expect("rebuild");
+    let enhancement = Arc::new(QueryEnhancement::new(&index).await);
     enhancement.fail_query.store(true, Ordering::Relaxed);
     let service = CodebaseRetrievalService::enhanced(index, enhancement).expect("enhanced");
 
     let result = service
         .retrieve(&query("fallback_marker"))
+        .await
         .expect("retrieve");
 
     assert_eq!(result.hits.len(), 1);
@@ -225,17 +234,18 @@ fn cloud_query_failure_falls_back_to_local_results() {
     );
 }
 
-#[test]
-fn verification_and_content_budgets_discard_unusable_candidates() {
+#[tokio::test]
+async fn verification_and_content_budgets_discard_unusable_candidates() {
     let dir = dir("pub fn budget_marker() {}\n");
     let index = index(&dir);
-    index.rebuild().expect("rebuild");
+    index.rebuild().await.expect("rebuild");
     let service = CodebaseRetrievalService::local(Arc::clone(&index)).with_budget(
         CodebaseRetrievalBudget::default()
             .with_max_item_bytes(NonZeroUsize::new(1).expect("item budget")),
     );
     let budgeted = service
         .retrieve(&query("budget_marker"))
+        .await
         .expect("budgeted retrieve");
     assert!(budgeted.hits.is_empty());
     assert_eq!(
@@ -246,6 +256,7 @@ fn verification_and_content_budgets_discard_unusable_candidates() {
     std::fs::write(dir.path().join("lib.rs"), "pub fn changed() {}\n").expect("mutate source");
     let stale = CodebaseRetrievalService::local(index)
         .retrieve(&query("budget_marker"))
+        .await
         .expect("stale retrieve");
     assert!(stale.hits.is_empty());
     assert_eq!(
@@ -254,11 +265,11 @@ fn verification_and_content_budgets_discard_unusable_candidates() {
     );
 }
 
-#[test]
-fn dirty_overlay_suppresses_old_disk_content_and_materializes_current_text() {
+#[tokio::test]
+async fn dirty_overlay_suppresses_old_disk_content_and_materializes_current_text() {
     let dir = dir("pub fn persisted_secret() {}\n");
     let index = index(&dir);
-    index.rebuild().expect("rebuild");
+    index.rebuild().await.expect("rebuild");
     index
         .synchronize_overlay(CodebaseOverlayDocument {
             relative_path: "lib.rs".into(),
@@ -266,41 +277,46 @@ fn dirty_overlay_suppresses_old_disk_content_and_materializes_current_text() {
             language: LanguageId::RUST,
             content: "pub fn unsaved_current() {}\n".into(),
         })
+        .await
         .expect("overlay");
     let service = CodebaseRetrievalService::local(index);
 
     assert!(
         service
             .retrieve(&query("persisted_secret"))
+            .await
             .expect("old query")
             .hits
             .is_empty()
     );
     let current = service
         .retrieve(&query("unsaved_current"))
+        .await
         .expect("current query");
     assert_eq!(current.hits.len(), 1);
     assert!(current.hits[0].content.contains("unsaved_current"));
 }
 
-#[test]
-fn symbol_retrieval_returns_the_exact_declaration_with_provenance() {
+#[tokio::test]
+async fn symbol_retrieval_returns_the_exact_declaration_with_provenance() {
     let dir = dir(
         "const PREFIX: &str = \"outside\";\n\npub fn precise_symbol() {\n    let local = 1;\n}\n",
     );
     let index = index(&dir);
-    index.rebuild().expect("rebuild");
+    index.rebuild().await.expect("rebuild");
     let symbols = Arc::new(
         SymbolIndex::open_memory(Arc::clone(&index), SymbolIndexLimits::default())
+            .await
             .expect("symbol index"),
     );
-    symbols.reconcile().expect("symbol reconcile");
+    symbols.reconcile().await.expect("symbol reconcile");
     let service = CodebaseRetrievalService::local(index)
         .with_symbol_index(symbols)
         .expect("matching symbol root");
 
     let result = service
         .retrieve(&query("precise_symbol"))
+        .await
         .expect("retrieve");
     let hit = result
         .hits

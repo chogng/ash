@@ -20,7 +20,7 @@ sha2 = { workspace = true }
 tokio = { workspace = true, features = ["rt"] }
 url = { workspace = true }
 ash-api = { workspace = true }
-ash-async-utils = { workspace = true }
+ash-async-utils = { workspace = true, features = ["wait"] }
 ash-chatgpt = { workspace = true }
 ash-client = { workspace = true }
 ash-context-engine = { workspace = true }

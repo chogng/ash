@@ -25,6 +25,7 @@ use core_api::ThreadWorktreeBinder;
 use core_api::ThreadWorktreeBindingRequest;
 use std::path::Path;
 use std::time::Duration;
+use tokio_util::context::RuntimeExt as _;
 
 enum Assignment {
     Individual,
@@ -35,13 +36,14 @@ enum Assignment {
 impl AppServer {
     // Resolve the project only on first dispatch. Retries, continuations and host
     // restarts use the committed run, even after the roster or project changes.
-    fn symphony_assignment(&self, job: &Job) -> Result<Assignment, String> {
+    async fn symphony_assignment(&self, job: &Job) -> Result<Assignment, String> {
         let Some(project_id) = &job.project_id else {
             return Ok(Assignment::Individual);
         };
         let teams = self.teams.as_ref().ok_or("Team service is unavailable")?;
         if let Some((_, run)) = teams
             .read_run_command(&command("team", &job.id, 0)?)
+            .await
             .map_err(|error| error.to_string())?
         {
             return Ok(Assignment::Resume(run));
@@ -71,7 +73,7 @@ impl AppServer {
         else {
             return Ok(Assignment::Individual);
         };
-        let team = teams.read(&id).map_err(|error| error.to_string())?;
+        let team = teams.read(&id).await.map_err(|error| error.to_string())?;
         if team.status != TeamStatus::Active {
             return Err("The Symphony issue team is archived".into());
         }
@@ -136,7 +138,7 @@ impl AppServer {
         Ok(())
     }
 
-    pub(crate) fn cleanup_symphony(
+    pub(crate) async fn cleanup_symphony(
         &self,
         job: &Job,
         cancellation: &CancellationToken,
@@ -162,7 +164,7 @@ impl AppServer {
                     job.issue.identifier
                 );
             }
-            runtime.cleanup_workflow_thread(thread)?;
+            runtime.cleanup_workflow_thread(thread).await?;
         } else {
             let directory = root.join(workspace_key(&job.issue.identifier));
             if directory.is_dir() {
@@ -193,7 +195,7 @@ impl AppServer {
 
     /// Read only PRs already linked to this session. A GitHub issue cannot route
     /// a worker to a different repository through a link in the issue body.
-    pub(crate) fn review_symphony(
+    pub(crate) async fn review_symphony(
         &self,
         job: &Job,
         workflow: &ash_symphony::Workflow,
@@ -205,14 +207,20 @@ impl AppServer {
             return Ok(Review::Detached);
         };
         let root = ash_protocol::ThreadId::new(session.as_str()).map_err(|e| e.to_string())?;
-        let links = || history.list_pull_requests(&root).map_err(|e| e.to_string());
-        let references = links()?;
+        let links = async || {
+            history
+                .list_pull_requests(&root)
+                .await
+                .map_err(|e| e.to_string())
+        };
+        let references = links().await?;
         if references.is_empty() {
             return Ok(Review::Detached);
         }
         let snapshot = self
             .agent_runtime()
             .read_thread(thread)
+            .await
             .map_err(|e| e.to_string())?;
         if snapshot.archived_at_unix_ms.is_some() || snapshot.session_id != *session {
             return Ok(Review::Detached);
@@ -261,13 +269,14 @@ impl AppServer {
                 continue;
             }
             let feedback = runtime
-                .block_on(async {
+                .wrap(async {
                     tokio::time::timeout(
                         Duration::from_secs(30),
                         client.pull_request_feedback(repository, *number),
                     )
                     .await
                 })
+                .await
                 .map_err(|_| "PR review timed out".to_owned())?
                 .map_err(|e| e.to_string())?;
             match feedback {
@@ -289,7 +298,7 @@ impl AppServer {
                     if job
                         .rework_key()
                         .map_or_else(|| !job.handled_review(&key), |expected| key == expected)
-                        && links()?.contains(link)
+                        && links().await?.contains(link)
                     {
                         client.validate_authorization().map_err(|e| e.to_string())?;
                         return Ok(Review::Changes { key, context });
@@ -304,7 +313,7 @@ impl AppServer {
         Ok(result)
     }
 
-    pub(crate) fn advance_symphony(
+    pub(crate) async fn advance_symphony(
         &self,
         original: &Job,
         cancellation: &CancellationToken,
@@ -321,11 +330,11 @@ impl AppServer {
             let workflow = store
                 .workflow(&job.workflow_id)
                 .map_err(|error| error.to_string())?;
-            match self.symphony_tracker_processor().refresh_symphony(
-                &workflow,
-                &job.issue.id,
-                cancellation,
-            ) {
+            match self
+                .symphony_tracker_processor()
+                .refresh_symphony(&workflow, &job.issue.id, cancellation)
+                .await
+            {
                 Ok(issue) => {
                     job = store
                         .revalidate(&job, issue)
@@ -357,7 +366,7 @@ impl AppServer {
         let session_command = command("session", &job.id, 0)?;
         cancellation.check().map_err(|error| error.to_string())?;
         let assignment = if job.desired == SymphonyControl::Run && job.turn_id.is_none() {
-            match self.symphony_assignment(&job) {
+            match self.symphony_assignment(&job).await {
                 Ok(assignment) => assignment,
                 Err(error) => {
                     observed.status = SymphonyTaskStatus::Retrying;
@@ -380,10 +389,12 @@ impl AppServer {
             Some(id) => self
                 .agent_runtime()
                 .read_thread(id)
+                .await
                 .map_err(|error| error.to_string())?,
             None => match self
                 .agent_runtime()
                 .read_started_thread(&session_command)
+                .await
                 .map_err(|error| error.to_string())?
             {
                 Some(snapshot) => snapshot,
@@ -432,12 +443,14 @@ impl AppServer {
                                 ),
                             },
                         )
+                        .await
                         .map(Into::<core_api::ThreadView>::into)
                     {
                         Ok(snapshot) => snapshot,
                         Err(error) => match self
                             .agent_runtime()
                             .read_started_thread(&session_command)
+                            .await
                             .map_err(|error| error.to_string())?
                         {
                             Some(snapshot) => snapshot,
@@ -484,6 +497,7 @@ impl AppServer {
                     .as_ref()
                     .ok_or("Team service is unavailable")?
                     .start_run(&request)
+                    .await
                     .map_err(|error| error.to_string())?;
                 Some(run)
             }
@@ -494,6 +508,7 @@ impl AppServer {
         if let Some(root) = &job.workspace_root {
             binder
                 .bind_issue_directory(&snapshot.thread_id, Path::new(root))
+                .await
                 .map_err(|error| error.to_string())?;
         }
         self.bind_session_runtime(&snapshot.session_id)
@@ -505,6 +520,7 @@ impl AppServer {
         let accepted = self
             .agent_runtime()
             .accepted_turn(&snapshot.thread_id, &turn_command)
+            .await
             .map_err(|error| error.to_string())?;
         if accepted.is_none() {
             if job.desired != SymphonyControl::Run {
@@ -514,7 +530,10 @@ impl AppServer {
             if job.rework_key().is_some() && job.turn_number == 1 {
                 // An accepted turn is reconciled above even after a link is removed.
                 // An unaccepted turn must still have current, actionable feedback.
-                match self.review_symphony(&job, &invocation.workflow, cancellation) {
+                match self
+                    .review_symphony(&job, &invocation.workflow, cancellation)
+                    .await
+                {
                     Ok(Review::Changes { .. })
                         if store.rework_enabled(&job).map_err(|e| e.to_string())? => {}
                     Ok(_) => {
@@ -630,38 +649,48 @@ impl AppServer {
                 } else {
                     ash_protocol::TaskExecution::Swarm
                 };
-                self.resolve_turn_approval_mode(&snapshot.session_id, Some(approval_mode))
-                    .and_then(|mode| {
-                        self.agent_processor().start_agent_turn_request(
-                            mutation,
-                            snapshot.thread_id.clone(),
-                            mode,
-                            execution,
-                            TurnToolModeSelection::ConfiguredDefault,
-                            vec![ash_protocol::UserInput::Text { text: prompt }],
-                            ash_protocol::TurnKind::Coding,
-                            TurnInstructionSelection::TaskCommand,
-                            model_selection,
-                            reasoning_effort,
-                        )
-                    })
+                match self
+                    .resolve_turn_approval_mode(&snapshot.session_id, Some(approval_mode))
+                    .await
+                {
+                    Ok(mode) => {
+                        self.agent_processor()
+                            .start_agent_turn_request(
+                                mutation,
+                                snapshot.thread_id.clone(),
+                                mode,
+                                execution,
+                                TurnToolModeSelection::ConfiguredDefault,
+                                vec![ash_protocol::UserInput::Text { text: prompt }],
+                                ash_protocol::TurnKind::Coding,
+                                TurnInstructionSelection::TaskCommand,
+                                model_selection,
+                                reasoning_effort,
+                            )
+                            .await
+                    }
+                    Err(error) => Err(error),
+                }
             } else {
-                self.agent_processor().start_turn_request(
-                    mutation,
-                    snapshot.thread_id.clone(),
-                    Some(approval_mode),
-                    model_selection,
-                    reasoning_effort,
-                    None,
-                    ash_protocol::CommandInterpretation::Product,
-                    vec![InputItem::Text {
-                        text: invocation.prompt.clone(),
-                    }],
-                )
+                self.agent_processor()
+                    .start_turn_request(
+                        mutation,
+                        snapshot.thread_id.clone(),
+                        Some(approval_mode),
+                        model_selection,
+                        reasoning_effort,
+                        None,
+                        ash_protocol::CommandInterpretation::Product,
+                        vec![InputItem::Text {
+                            text: invocation.prompt.clone(),
+                        }],
+                    )
+                    .await
             };
             if self
                 .agent_runtime()
                 .accepted_turn(&snapshot.thread_id, &turn_command)
+                .await
                 .map_err(|error| error.to_string())?
                 .is_none()
             {
@@ -678,10 +707,12 @@ impl AppServer {
         let snapshot = self
             .agent_runtime()
             .read_thread(&snapshot.thread_id)
+            .await
             .map_err(|error| error.to_string())?;
         let turn_id = self
             .agent_runtime()
             .accepted_turn(&snapshot.thread_id, &turn_command)
+            .await
             .map_err(|error| error.to_string())?
             .ok_or("Symphony Turn receipt is missing")?;
         let turn = snapshot
@@ -742,11 +773,11 @@ impl AppServer {
                 && !job.issue.local
                 && job.desired == SymphonyControl::Run
             {
-                match self.symphony_tracker_processor().refresh_symphony(
-                    &current_workflow,
-                    &job.issue.id,
-                    cancellation,
-                ) {
+                match self
+                    .symphony_tracker_processor()
+                    .refresh_symphony(&current_workflow, &job.issue.id, cancellation)
+                    .await
+                {
                     Ok(issue) => {
                         completed_job = store
                             .revalidate(&job, issue)
@@ -799,6 +830,7 @@ impl AppServer {
                     snapshot.thread_id,
                     turn_id,
                 )
+                .await
                 .map_err(|error| error.to_string())?;
             observed.status = SymphonyTaskStatus::Stopping;
         }
@@ -918,26 +950,35 @@ struct SymphonyBinder<'a> {
 }
 
 impl ThreadWorktreeBinder for SymphonyBinder<'_> {
-    fn provision(&self, request: &ThreadWorktreeBindingRequest) -> Result<(), CoreError> {
-        match self.workspace {
-            DispatchWorkspace::Worktree => self.server.thread_worktree_binder.provision(request),
-            DispatchWorkspace::Project(path) => self
-                .server
-                .git_turn_changes
-                .as_ref()
-                .ok_or_else(|| {
-                    CoreError::InvalidInput("Symphony requires directory services".into())
-                })?
-                .bind_project_directory(&request.thread_id, path),
-            DispatchWorkspace::IssueDirectory(root) => {
-                self.bind_issue_directory(&request.thread_id, root)
+    fn provision<'a>(
+        &'a self,
+        request: &'a ThreadWorktreeBindingRequest,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<(), CoreError>> + Send + 'a>> {
+        Box::pin(async move {
+            match self.workspace {
+                DispatchWorkspace::Worktree => {
+                    self.server.thread_worktree_binder.provision(request).await
+                }
+                DispatchWorkspace::Project(path) => {
+                    self.server
+                        .git_turn_changes
+                        .as_ref()
+                        .ok_or_else(|| {
+                            CoreError::InvalidInput("Symphony requires directory services".into())
+                        })?
+                        .bind_project_directory(&request.thread_id, path)
+                        .await
+                }
+                DispatchWorkspace::IssueDirectory(root) => {
+                    self.bind_issue_directory(&request.thread_id, root).await
+                }
             }
-        }
+        })
     }
 }
 
 impl SymphonyBinder<'_> {
-    fn bind_issue_directory(
+    async fn bind_issue_directory(
         &self,
         thread: &ash_protocol::ThreadId,
         root: &Path,
@@ -971,7 +1012,7 @@ impl SymphonyBinder<'_> {
         let binding = runtime
             .dirs
             .runtime
-            .block_on(runtime.dirs.worktrees.adopt_directory(
+            .wrap(runtime.dirs.worktrees.adopt_directory(
                 root,
                 &directory,
                 &runtime.dirs.root,
@@ -980,6 +1021,7 @@ impl SymphonyBinder<'_> {
                     thread_id: thread.to_string(),
                 },
             ))
+            .await
             .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
         self.server
             .symphony
@@ -987,6 +1029,6 @@ impl SymphonyBinder<'_> {
             .ok_or_else(|| CoreError::InvalidInput("Symphony store is unavailable".into()))?
             .bound_workspace(&self.job.id, root.to_string_lossy().into_owned())
             .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
-        runtime.bind_prepared_directory(thread, binding)
+        runtime.bind_prepared_directory(thread, binding).await
     }
 }

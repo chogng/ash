@@ -32,6 +32,7 @@ impl ActionPolicyService for DomainPolicy {
         &self,
         request: &ActionReviewRequest,
         _: &CancellationToken,
+        _: Option<ash_utils_critical_path::ReviewExecution>,
     ) -> Result<Option<ExecutionDecision>, CoreError> {
         assert!(!request.file_write().is_some_and(|write| write.protected));
         Ok(None)

@@ -131,7 +131,7 @@ impl SessionExecutionRouter {
         }
     }
 
-    pub(super) fn resolve(
+    pub(super) async fn resolve(
         &self,
         session_id: &SessionId,
     ) -> Result<SessionExecutionRoute, CoreError> {
@@ -141,12 +141,14 @@ impl SessionExecutionRouter {
             .ok_or_else(|| CoreError::Context("Session execution router is unavailable".into()))?;
         // Read the owning Session so every thread resolves the same access boundary.
         let session = threads
-            .read_session_catalog(session_id)?
+            .read_session_catalog(session_id)
+            .await?
             .ok_or_else(|| CoreError::NotFound(session_id.to_string()))?;
         let mut route = SessionExecutionRoute::new(session.access, session.execution_target);
         if route.target.is_none() {
             let root = threads
-                .session_thread_catalog(session_id)?
+                .session_thread_catalog(session_id)
+                .await?
                 .into_iter()
                 .find(|record| record.thread.thread_id.as_str() == session_id.as_str());
             if let Some(root) = root {
@@ -157,17 +159,17 @@ impl SessionExecutionRouter {
         Ok(route)
     }
 
-    pub(super) fn allows_workspace(&self, session_id: &SessionId) -> Result<bool, CoreError> {
-        Ok(self.resolve(session_id)?.allows_workspace())
+    pub(super) async fn allows_workspace(&self, session_id: &SessionId) -> Result<bool, CoreError> {
+        Ok(self.resolve(session_id).await?.allows_workspace())
     }
 
-    pub(super) fn hook_workspace_grant(
+    pub(super) async fn hook_workspace_grant(
         &self,
         session_id: &SessionId,
         thread_id: Option<&ash_protocol::ThreadId>,
         workspace: ash_file_access::Grant,
     ) -> Option<ash_file_access::Grant> {
-        let route = self.resolve(session_id).ok()?;
+        let route = self.resolve(session_id).await.ok()?;
         if !route.allows_workspace() {
             return None;
         }
@@ -176,6 +178,7 @@ impl SessionExecutionRouter {
                 .threads
                 .upgrade()?
                 .thread_catalog_record(thread_id)
+                .await
                 .ok()?;
             if &record.session_id != session_id
                 || (record.directory_configured && record.execution_target.is_none())
@@ -239,7 +242,7 @@ impl HarnessContextProvider for RoutedHarness {
         request: &HarnessContextRequest<'_>,
     ) -> Result<Arc<HarnessContext>, CoreError> {
         if let Some(session_id) = request.scope.session_id()
-            && !self.router.allows_workspace(session_id)?
+            && !ash_async_utils::block_on(self.router.allows_workspace(session_id))?
         {
             return match &self.profile {
                 Some(profile) => profile.snapshot(request),
@@ -263,14 +266,15 @@ struct WorkspaceEvidence {
     source: Arc<dyn ContextSource>,
 }
 
+#[async_trait::async_trait]
 impl ContextSource for WorkspaceEvidence {
-    fn collect(
+    async fn collect(
         &self,
         request: &ContextSourceRequest<'_>,
         cancellation: &CancellationToken,
     ) -> Result<Vec<ContextEvidence>, CoreError> {
-        if self.router.allows_workspace(request.session_id)? {
-            self.source.collect(request, cancellation)
+        if self.router.allows_workspace(request.session_id).await? {
+            self.source.collect(request, cancellation).await
         } else {
             Ok(Vec::new())
         }
@@ -298,9 +302,7 @@ impl SessionSkillSourceProvider for RoutedSkills {
         &self,
         session_id: &SessionId,
     ) -> Result<Option<DynamicSkillSourceSnapshot>, String> {
-        if self
-            .router
-            .allows_workspace(session_id)
+        if ash_async_utils::block_on(self.router.allows_workspace(session_id))
             .map_err(|error| error.to_string())?
         {
             self.snapshot(session_id).map(Some)

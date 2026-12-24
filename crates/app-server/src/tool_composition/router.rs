@@ -166,6 +166,10 @@ impl ToolService for ToolRouter {
     fn tool_sets(&self) -> Vec<ash_protocol::ToolSetDefinition> {
         self.tool_sets.clone()
     }
+    fn supports_parallel(&self, call: &ToolCall) -> bool {
+        matches!(self.runtime(call), Ok((_, ToolRoute::Service(service))) if service.supports_parallel(call))
+    }
+
     fn tool_category(&self, name: &ToolName) -> Option<ash_protocol::ToolCategory> {
         self.categories.get(name).copied().flatten()
     }
@@ -577,6 +581,45 @@ impl ToolService for ToolRouter {
         }
     }
 
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        authorization: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        facts: &'a ToolExecutionFacts,
+        interactions: Arc<dyn ash_core::ToolInteractionService>,
+        sink: &'a mut dyn ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            if let Some(result) =
+                self.execute_mcp_search(call, authorization, cancellation, Some(facts))
+            {
+                return result;
+            }
+            let (binding, runtime) = self.runtime(call)?;
+            match runtime {
+                ToolRoute::Service(service) => {
+                    service
+                        .execute_async(call, authorization, cancellation, facts, interactions, sink)
+                        .await
+                }
+                ToolRoute::Executor(executor) => {
+                    executor
+                        .execute_with_interactions(
+                            binding,
+                            call,
+                            authorization,
+                            cancellation,
+                            facts,
+                            interactions,
+                            sink,
+                        )
+                        .await
+                }
+            }
+        })
+    }
+
     fn execute_streaming_with_facts_and_interactions(
         &self,
         call: &ToolCall,
@@ -586,31 +629,14 @@ impl ToolService for ToolRouter {
         interactions: Arc<dyn ash_core::ToolInteractionService>,
         sink: &mut dyn ToolOutputSink,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        if let Some(result) =
-            self.execute_mcp_search(call, authorization, cancellation, Some(facts))
-        {
-            return result;
-        }
-        let (binding, runtime) = self.runtime(call)?;
-        match runtime {
-            ToolRoute::Service(service) => service.execute_streaming_with_facts_and_interactions(
-                call,
-                authorization,
-                cancellation,
-                facts,
-                interactions,
-                sink,
-            ),
-            ToolRoute::Executor(executor) => executor.execute_with_interactions(
-                binding,
-                call,
-                authorization,
-                cancellation,
-                facts,
-                interactions,
-                sink,
-            ),
-        }
+        ash_async_utils::block_on(self.execute_async(
+            call,
+            authorization,
+            cancellation,
+            facts,
+            interactions,
+            sink,
+        ))
     }
 }
 

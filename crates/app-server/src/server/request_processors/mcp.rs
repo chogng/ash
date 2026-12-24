@@ -33,7 +33,7 @@ const MCP_OAUTH_DISCONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait McpRequestProcessorContext: Send + Sync {
     fn agent_runtime(&self) -> impl core_api::AgentRuntime + '_;
-    fn read_session_thread(
+    async fn read_session_thread(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
@@ -58,7 +58,7 @@ pub(super) trait McpRequestProcessorContext: Send + Sync {
         uri: &str,
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<ash_protocol::ToolOutputArtifact, core_api::CoreError>;
-    fn completed_tool_result(
+    async fn completed_tool_result(
         &self,
         thread_id: &ash_protocol::ThreadId,
         turn_id: &ash_protocol::TurnId,
@@ -105,7 +105,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
 }
 
 impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> {
-    fn app_tool_origin(
+    async fn app_tool_origin(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
@@ -113,7 +113,10 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         content_index: usize,
     ) -> Result<(u64, ash_protocol::ToolCall, ash_protocol::ToolCallBinding), RpcError> {
         use ash_protocol::{ContentPart, ThreadItem, ToolOutputArtifactSource};
-        let thread = self.context.read_session_thread(session_id, thread_id)?;
+        let thread = self
+            .context
+            .read_session_thread(session_id, thread_id)
+            .await?;
         let (turn, item) = thread
             .turns
             .iter()
@@ -166,14 +169,16 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         }
     }
 
-    pub(super) fn tool_app_list(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn tool_app_list(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::mcp::ToolAppListParams = decode(params)?;
-        let (_, origin, binding) = self.app_tool_origin(
-            &params.session_id,
-            &params.thread_id,
-            &params.item_id,
-            params.content_index,
-        )?;
+        let (_, origin, binding) = self
+            .app_tool_origin(
+                &params.session_id,
+                &params.thread_id,
+                &params.item_id,
+                params.content_index,
+            )
+            .await?;
         let tools = self
             .context
             .list_app_tools(&origin, &binding)
@@ -181,7 +186,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         result(&ash_app_server_protocol::protocol::mcp::ToolAppListResult { tools })
     }
 
-    pub(super) fn tool_app_call(
+    pub(super) async fn tool_app_call(
         &self,
         connection: &super::ConnectionState,
         params: &Value,
@@ -201,12 +206,14 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         if !arguments.is_object() {
             return Err(invalid_params());
         }
-        let (sequence, origin, binding) = self.app_tool_origin(
-            &params.session_id,
-            &params.thread_id,
-            &params.item_id,
-            params.content_index,
-        )?;
+        let (sequence, origin, binding) = self
+            .app_tool_origin(
+                &params.session_id,
+                &params.thread_id,
+                &params.item_id,
+                params.content_index,
+            )
+            .await?;
         let id = ash_protocol::ToolCallId::new(format!(
             "app-tool-{}-{}",
             connection.connection_id, params.operation_id
@@ -241,36 +248,47 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
                     binding,
                 },
             )
+            .await
             .map_err(super::core_error)?;
         loop {
             if let Some(item) = self
                 .context
                 .completed_tool_result(&params.thread_id, &receipt.turn_id, &id)
+                .await
                 .map_err(super::core_error)?
             {
                 return result(&ash_app_server_protocol::protocol::mcp::ToolAppCallResult { item });
             }
             if cancellation.is_cancelled() {
-                let _ = self.context.agent_runtime().interrupt_turn(
-                    &params.thread_id,
-                    core_api::InterruptTurnRequest {
-                        command_id: ash_protocol::CommandId::new(format!(
-                            "app-cancel-{}-{}",
-                            connection.connection_id, params.operation_id
-                        ))
-                        .map_err(|_| invalid_params())?,
-                        expected_sequence: core_api::SequenceExpectation::Any,
-                        turn_id: receipt.turn_id,
-                    },
-                );
+                let _ = self
+                    .context
+                    .agent_runtime()
+                    .interrupt_turn(
+                        &params.thread_id,
+                        core_api::InterruptTurnRequest {
+                            command_id: ash_protocol::CommandId::new(format!(
+                                "app-cancel-{}-{}",
+                                connection.connection_id, params.operation_id
+                            ))
+                            .map_err(|_| invalid_params())?,
+                            expected_sequence: core_api::SequenceExpectation::Any,
+                            turn_id: receipt.turn_id,
+                        },
+                    )
+                    .await;
                 return Err(RpcError::new(-32800, AppServerErrorName::RequestCancelled));
             }
             // Core owns the operation and approvals. This request holds no Session lock or parallel state.
-            std::thread::sleep(Duration::from_millis(50));
+            let _ = ash_async_utils::wait_until(
+                std::future::pending::<()>(),
+                std::time::Instant::now() + Duration::from_millis(50),
+                cancellation,
+            )
+            .await;
         }
     }
 
-    pub(super) fn tool_resource_cancel(
+    pub(super) async fn tool_resource_cancel(
         &self,
         connection: &super::ConnectionState,
         params: &Value,
@@ -278,7 +296,8 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         let params: ash_app_server_protocol::protocol::mcp::ToolResourceCancelParams =
             decode(params)?;
         self.context
-            .read_session_thread(&params.session_id, &params.thread_id)?;
+            .read_session_thread(&params.session_id, &params.thread_id)
+            .await?;
         if params.operation_id.is_empty() || params.operation_id.len() > 256 {
             return Err(invalid_params());
         }
@@ -288,7 +307,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         result(&())
     }
 
-    pub(super) fn tool_resource_open(
+    pub(super) async fn tool_resource_open(
         &self,
         connection: &super::ConnectionState,
         params: &Value,
@@ -297,9 +316,10 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         let params: ash_app_server_protocol::protocol::mcp::ToolResourceOpenParams =
             decode(params)?;
         self.open_tool_resource(connection, params, None, cancellation)
+            .await
     }
 
-    pub(super) fn tool_app_resource_open(
+    pub(super) async fn tool_app_resource_open(
         &self,
         connection: &super::ConnectionState,
         params: &Value,
@@ -325,9 +345,10 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
             Some(&params.uri),
             cancellation,
         )
+        .await
     }
 
-    fn open_tool_resource(
+    async fn open_tool_resource(
         &self,
         connection: &super::ConnectionState,
         params: ash_app_server_protocol::protocol::mcp::ToolResourceOpenParams,
@@ -343,7 +364,8 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         }
         let thread = self
             .context
-            .read_session_thread(&params.session_id, &params.thread_id)?;
+            .read_session_thread(&params.session_id, &params.thread_id)
+            .await?;
         let (turn, item) = thread
             .turns
             .iter()
@@ -772,7 +794,7 @@ struct McpOAuthCompleteMetadata {
 }
 
 impl super::AppServer {
-    pub(super) fn session_mcp_servers(
+    pub(super) async fn session_mcp_servers(
         &self,
         session: &ash_protocol::SessionId,
         change: Option<(&str, bool)>,
@@ -786,6 +808,7 @@ impl super::AppServer {
         if self
             .agent_runtime()
             .read_session_catalog(session)
+            .await
             .map_err(super::core_error)?
             .is_none()
         {
@@ -801,12 +824,14 @@ impl super::AppServer {
             }
             store
                 .set_session_mcp_enabled(session, server, enabled)
+                .await
                 .map_err(|error| super::core_error(error.into()))?;
             self.updates
                 .publish_agent_tools_changed(Some(session.clone()));
         }
         let disabled_server_ids = store
             .disabled_mcp_servers(session)
+            .await
             .map_err(|error| super::core_error(error.into()))?
             .into_iter()
             .collect();

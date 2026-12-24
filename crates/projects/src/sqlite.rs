@@ -8,18 +8,15 @@ use crate::ProjectStoreOutcome;
 use ash_protocol::CommandId;
 use ash_protocol::ProjectId;
 use ash_protocol::SessionId;
+use ash_sqlite::Database;
 use ash_sqlite::Migration;
 use ash_sqlite::Migrator;
 use ash_sqlite::SqliteDurability;
-use ash_sqlite::open_sqlite_database;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::TransactionBehavior;
-use rusqlite::params;
+use sqlx::Connection;
+use sqlx::SqliteConnection;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::Mutex;
 
 const MIGRATOR: Migrator<'_> = Migrator::new(
     "projects",
@@ -46,35 +43,45 @@ fn from_sql_integer(value: i64) -> Result<u64, String> {
     u64::try_from(value).map_err(|_| "Negative project revision".into())
 }
 
-type DeleteHook = fn(&Connection, &ProjectId) -> Result<(), String>;
+type DeleteHook = for<'a> fn(
+    &'a mut SqliteConnection,
+    &'a ProjectId,
+) -> std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>,
+>;
 
 /// SQLite implementation of complete Project records and retry-safe command receipts.
 pub struct SqliteProjectStore {
     path: PathBuf,
     on_delete: Option<DeleteHook>,
-    connection: Mutex<Connection>,
+    connection: Database,
 }
 
 impl SqliteProjectStore {
-    pub fn open(path: impl Into<PathBuf>) -> Result<Self, ProjectStoreError> {
+    pub async fn open(path: impl Into<PathBuf>) -> Result<Self, ProjectStoreError> {
         let path = path.into();
-        let mut connection = open_sqlite_database(&path, SqliteDurability::Durable)
+        let db = Database::open(&path, SqliteDurability::Durable)
+            .await
             .map_err(ProjectStoreError::Storage)?;
-        MIGRATOR
-            .run(&mut connection)
+        db.migrate(&MIGRATOR)
+            .await
             .map_err(ProjectStoreError::Storage)?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = db.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage_error)?;
-        repair_legacy_memberships(&transaction)?;
+        repair_legacy_memberships(&mut transaction).await?;
         SESSION_OWNERS
-            .run_in_transaction(&transaction)
+            .run_in_transaction_async(&mut transaction)
+            .await
             .map_err(ProjectStoreError::Storage)?;
-        transaction.commit().map_err(storage_error)?;
+        transaction.commit().await.map_err(storage_error)?;
+        drop(connection);
         Ok(Self {
             path,
             on_delete: None,
-            connection: Mutex::new(connection),
+            connection: db,
         })
     }
 
@@ -85,85 +92,80 @@ impl SqliteProjectStore {
     }
 
     /// Import a retired catalog and its receipts exactly once, under the same lock as project writes.
-    pub fn import_once(
+    pub async fn import_once(
         &self,
         source: &str,
-        load: impl FnOnce(&Connection, &[Project]) -> Result<(Vec<Project>, Vec<ProjectCommit>), String>,
+        load: impl AsyncFnOnce(
+            &mut SqliteConnection,
+            &[Project],
+        ) -> Result<(Vec<Project>, Vec<ProjectCommit>), String>,
     ) -> Result<(), ProjectStoreError> {
-        let mut connection = self.connection()?;
-        let tx = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut tx = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage_error)?;
-        tx.execute(
-            "CREATE TABLE IF NOT EXISTS project_imports (source TEXT PRIMARY KEY)",
-            [],
-        )
-        .map_err(storage_error)?;
-        if tx
-            .execute(
-                "INSERT OR IGNORE INTO project_imports VALUES (?1)",
-                [source],
-            )
+        sqlx::query("CREATE TABLE IF NOT EXISTS project_imports (source TEXT PRIMARY KEY)")
+            .execute(&mut *tx)
+            .await
+            .map_err(storage_error)?;
+        if sqlx::query("INSERT OR IGNORE INTO project_imports VALUES (?1)")
+            .bind(source)
+            .execute(&mut *tx)
+            .await
             .map_err(storage_error)?
+            .rows_affected()
             == 0
         {
             return Ok(());
         }
-        let (projects, receipts) =
-            load(&tx, &read_projects(&tx)?).map_err(ProjectStoreError::Storage)?;
+        let (projects, receipts) = {
+            let existing = read_projects(&mut tx).await?;
+            load(&mut tx, &existing).await
+        }
+        .map_err(ProjectStoreError::Storage)?;
         for project in projects {
             validate_project(&project)?;
-            tx.execute(
-                "INSERT INTO projects (project_id,revision,record_json) VALUES (?1,?2,?3)",
-                params![
-                    project.project_id.as_str(),
-                    to_sql_integer(project.revision).map_err(ProjectStoreError::Storage)?,
-                    serialize(&project)?
-                ],
-            )
-            .map_err(storage_error)?;
+            sqlx::query("INSERT INTO projects (project_id,revision,record_json) VALUES (?1,?2,?3)")
+                .bind(project.project_id.as_str())
+                .bind(to_sql_integer(project.revision).map_err(ProjectStoreError::Storage)?)
+                .bind(serialize(&project)?)
+                .execute(&mut *tx)
+                .await
+                .map_err(storage_error)?;
         }
         for receipt in receipts {
             validate_commit(&receipt)?;
-            save_receipt(&tx, &receipt)?;
+            save_receipt(&mut tx, &receipt).await?;
         }
-        tx.commit().map_err(storage_error)
+        tx.commit().await.map_err(storage_error)
     }
 
     pub fn path(&self) -> &Path {
         &self.path
     }
-
-    fn connection(&self) -> Result<std::sync::MutexGuard<'_, Connection>, ProjectStoreError> {
-        self.connection
-            .lock()
-            .map_err(|_| ProjectStoreError::Storage("Project SQLite lock poisoned".into()))
-    }
 }
 
+#[async_trait::async_trait]
 impl ProjectStore for SqliteProjectStore {
-    fn list(&self) -> Result<Vec<Project>, ProjectStoreError> {
-        let connection = self.connection()?;
-        read_projects(&connection)
+    async fn list(&self) -> Result<Vec<Project>, ProjectStoreError> {
+        let mut connection = self.connection.lock().await;
+        read_projects(&mut connection).await
     }
 
-    fn find_by_session(&self, session: &SessionId) -> Result<Option<Project>, ProjectStoreError> {
-        let connection = self.connection()?;
-        let row = connection
-            .query_row(
-                "SELECT project_id, revision, record_json FROM project_session_owners
-                 JOIN projects USING (project_id) WHERE session_id = ?1",
-                [session.as_str()],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, String>(2)?,
-                    ))
-                },
-            )
-            .optional()
-            .map_err(storage_error)?;
+    async fn find_by_session(
+        &self,
+        session: &SessionId,
+    ) -> Result<Option<Project>, ProjectStoreError> {
+        let mut connection = self.connection.lock().await;
+        let row = sqlx::query_as::<_, (String, i64, String)>(
+            "SELECT project_id, revision, record_json FROM project_session_owners JOIN
+             projects USING (project_id) WHERE session_id = ?1",
+        )
+        .bind(session.as_str())
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(storage_error)?;
         row.map(|(id, revision, record)| {
             deserialize_project(
                 &ProjectId::new(id).map_err(storage_error)?,
@@ -174,48 +176,48 @@ impl ProjectStore for SqliteProjectStore {
         .transpose()
     }
 
-    fn load(&self, project_id: &ProjectId) -> Result<Project, ProjectStoreError> {
-        let connection = self.connection()?;
-        let row = connection
-            .query_row(
-                "SELECT revision, record_json FROM projects WHERE project_id = ?1",
-                [project_id.as_str()],
-                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
-            )
-            .optional()
-            .map_err(storage_error)?
-            .ok_or_else(|| ProjectStoreError::NotFound(project_id.to_string()))?;
+    async fn load(&self, project_id: &ProjectId) -> Result<Project, ProjectStoreError> {
+        let mut connection = self.connection.lock().await;
+        let row = sqlx::query_as::<_, (i64, String)>(
+            "SELECT revision, record_json FROM projects WHERE project_id = ?1",
+        )
+        .bind(project_id.as_str())
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(storage_error)?
+        .ok_or_else(|| ProjectStoreError::NotFound(project_id.to_string()))?;
         deserialize_project(project_id, row.0, &row.1)
     }
 
-    fn load_command(
+    async fn load_command(
         &self,
         command_id: &CommandId,
     ) -> Result<Option<ProjectCommit>, ProjectStoreError> {
-        let connection = self.connection()?;
-        load_command(&connection, command_id)
+        let mut connection = self.connection.lock().await;
+        load_command(&mut connection, command_id).await
     }
 
-    fn commit(&self, commit: &ProjectCommit) -> Result<ProjectStoreOutcome, ProjectStoreError> {
+    async fn commit(
+        &self,
+        commit: &ProjectCommit,
+    ) -> Result<ProjectStoreOutcome, ProjectStoreError> {
         validate_commit(commit)?;
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage_error)?;
-        if let Some(existing) = load_command(&transaction, &commit.request.command_id)? {
+        if let Some(existing) = load_command(&mut transaction, &commit.request.command_id).await? {
             if existing.request != commit.request {
                 return Err(ProjectStoreError::CommandConflict);
             }
-            transaction.commit().map_err(storage_error)?;
+            transaction.commit().await.map_err(storage_error)?;
             return Ok(ProjectStoreOutcome::Replayed(existing.result));
         }
-        let actual = transaction
-            .query_row(
-                "SELECT revision FROM projects WHERE project_id = ?1",
-                [commit.request.project_id.as_str()],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()
+        let actual = sqlx::query_scalar("SELECT revision FROM projects WHERE project_id = ?1")
+            .bind(commit.request.project_id.as_str())
+            .fetch_optional(&mut *transaction)
+            .await
             .map_err(storage_error)?
             .map(from_sql_integer)
             .transpose()
@@ -227,36 +229,32 @@ impl ProjectStore for SqliteProjectStore {
                 actual,
             });
         }
-        let previous_owners = transfer_membership(&transaction, commit)?;
+        let previous_owners = transfer_membership(&mut transaction, commit).await?;
         let record = serialize(&commit.result)?;
         if actual == 0 {
-            transaction
-                .execute(
-                    "INSERT INTO projects (project_id, revision, record_json)
-                     VALUES (?1, ?2, ?3)",
-                    params![
-                        commit.result.project_id.as_str(),
-                        to_sql_integer(commit.result.revision)
-                            .map_err(ProjectStoreError::Storage)?,
-                        record,
-                    ],
-                )
-                .map_err(storage_error)?;
+            sqlx::query(
+                "INSERT INTO projects (project_id, revision, record_json) VALUES (?1, ?2,
+                 ?3)",
+            )
+            .bind(commit.result.project_id.as_str())
+            .bind(to_sql_integer(commit.result.revision).map_err(ProjectStoreError::Storage)?)
+            .bind(record)
+            .execute(&mut *transaction)
+            .await
+            .map_err(storage_error)?;
         } else {
-            let updated = transaction
-                .execute(
-                    "UPDATE projects SET revision = ?1, record_json = ?2
-                     WHERE project_id = ?3 AND revision = ?4",
-                    params![
-                        to_sql_integer(commit.result.revision)
-                            .map_err(ProjectStoreError::Storage)?,
-                        record,
-                        commit.result.project_id.as_str(),
-                        to_sql_integer(actual).map_err(ProjectStoreError::Storage)?,
-                    ],
-                )
-                .map_err(storage_error)?;
-            if updated != 1 {
+            let updated = sqlx::query(
+                "UPDATE projects SET revision = ?1, record_json = ?2 WHERE project_id = ?3
+                 AND revision = ?4",
+            )
+            .bind(to_sql_integer(commit.result.revision).map_err(ProjectStoreError::Storage)?)
+            .bind(record)
+            .bind(commit.result.project_id.as_str())
+            .bind(to_sql_integer(actual).map_err(ProjectStoreError::Storage)?)
+            .execute(&mut *transaction)
+            .await
+            .map_err(storage_error)?;
+            if updated.rows_affected() != 1 {
                 return Err(ProjectStoreError::RevisionConflict {
                     expected: commit.request.expected_revision,
                     actual,
@@ -266,54 +264,48 @@ impl ProjectStore for SqliteProjectStore {
         if matches!(commit.request.command, ProjectCommand::Delete)
             && let Some(hook) = self.on_delete
         {
-            hook(&transaction, &commit.request.project_id).map_err(ProjectStoreError::Storage)?;
+            hook(&mut transaction, &commit.request.project_id)
+                .await
+                .map_err(ProjectStoreError::Storage)?;
         }
-        save_receipt(&transaction, commit)?;
-        transaction.commit().map_err(storage_error)?;
+        save_receipt(&mut transaction, commit).await?;
+        transaction.commit().await.map_err(storage_error)?;
         Ok(ProjectStoreOutcome::Applied(previous_owners))
     }
 }
 
-fn save_receipt(transaction: &Connection, commit: &ProjectCommit) -> Result<(), ProjectStoreError> {
-    transaction
-        .execute(
-            "INSERT INTO project_commands
-                 (command_id, project_id, expected_revision, request_json,
-                  result_revision, result_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                commit.request.command_id.as_str(),
-                commit.request.project_id.as_str(),
-                to_sql_integer(commit.request.expected_revision)
-                    .map_err(ProjectStoreError::Storage)?,
-                serialize(&commit.request)?,
-                to_sql_integer(commit.result.revision).map_err(ProjectStoreError::Storage)?,
-                serialize(&commit.result)?,
-            ],
-        )
-        .map_err(storage_error)?;
+async fn save_receipt(
+    transaction: &mut SqliteConnection,
+    commit: &ProjectCommit,
+) -> Result<(), ProjectStoreError> {
+    sqlx::query(
+        "INSERT INTO project_commands (command_id, project_id, expected_revision,
+         request_json, result_revision, result_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    )
+    .bind(commit.request.command_id.as_str())
+    .bind(commit.request.project_id.as_str())
+    .bind(to_sql_integer(commit.request.expected_revision).map_err(ProjectStoreError::Storage)?)
+    .bind(serialize(&commit.request)?)
+    .bind(to_sql_integer(commit.result.revision).map_err(ProjectStoreError::Storage)?)
+    .bind(serialize(&commit.result)?)
+    .execute(&mut *transaction)
+    .await
+    .map_err(storage_error)?;
     Ok(())
 }
 
-fn read_projects(connection: &Connection) -> Result<Vec<Project>, ProjectStoreError> {
-    let mut statement = connection
-        .prepare(
-            "SELECT project_id, revision, record_json FROM projects
-                 ORDER BY project_id",
-        )
-        .map_err(storage_error)?;
-    let rows = statement
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })
-        .map_err(storage_error)?;
+async fn read_projects(
+    connection: &mut SqliteConnection,
+) -> Result<Vec<Project>, ProjectStoreError> {
+    let rows = sqlx::query_as::<_, (String, i64, String)>(
+        "SELECT project_id, revision, record_json FROM projects ORDER BY project_id",
+    )
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(storage_error)?;
     let mut projects = Vec::new();
     for row in rows {
-        let (project_id, revision, record) = row.map_err(storage_error)?;
+        let (project_id, revision, record) = row;
         let project_id = ProjectId::new(project_id)
             .map_err(|error| ProjectStoreError::Storage(error.to_string()))?;
         projects.push(deserialize_project(&project_id, revision, &record)?);
@@ -323,8 +315,10 @@ fn read_projects(connection: &Connection) -> Result<Vec<Project>, ProjectStoreEr
 
 // Older project copies shared links. Keep the oldest active owner, using the
 // stable project ID order to break ties. Conversation data and receipts stay intact.
-fn repair_legacy_memberships(connection: &Connection) -> Result<(), ProjectStoreError> {
-    let mut projects = read_projects(connection)?;
+async fn repair_legacy_memberships(
+    connection: &mut SqliteConnection,
+) -> Result<(), ProjectStoreError> {
+    let mut projects = read_projects(connection).await?;
     projects.sort_by_key(|project| (!project.is_active(), project.created_at_ms));
     let mut sessions = BTreeSet::new();
     let mut external = BTreeSet::new();
@@ -335,14 +329,14 @@ fn repair_legacy_memberships(connection: &Connection) -> Result<(), ProjectStore
             .external_conversation_ids
             .retain(|id| external.insert(id.clone()));
         if before != project.session_ids.len() + project.external_conversation_ids.len() {
-            save_previous_owner(connection, &mut project, None)?;
+            save_previous_owner(connection, &mut project, None).await?;
         }
     }
     Ok(())
 }
 
-fn transfer_membership(
-    connection: &Connection,
+async fn transfer_membership(
+    connection: &mut SqliteConnection,
     commit: &ProjectCommit,
 ) -> Result<Vec<Project>, ProjectStoreError> {
     let (query, id) = match &commit.request.command {
@@ -359,19 +353,15 @@ fn transfer_membership(
         ),
         _ => return Ok(Vec::new()),
     };
-    let mut statement = connection.prepare(query).map_err(storage_error)?;
-    let rows = statement
-        .query_map(params![commit.result.project_id.as_str(), id], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })
+    let rows = sqlx::query_as::<_, (String, i64, String)>(query)
+        .bind(commit.result.project_id.as_str())
+        .bind(id)
+        .fetch_all(&mut *connection)
+        .await
         .map_err(storage_error)?;
     let mut owners = Vec::new();
     for row in rows {
-        let (project_id, revision, record) = row.map_err(storage_error)?;
+        let (project_id, revision, record) = row;
         let project_id = ProjectId::new(project_id).map_err(storage_error)?;
         let mut project = deserialize_project(&project_id, revision, &record)?;
         match &commit.request.command {
@@ -386,13 +376,13 @@ fn transfer_membership(
         owners.push(project);
     }
     for project in &mut owners {
-        save_previous_owner(connection, project, commit.result.updated_at_ms)?;
+        save_previous_owner(connection, project, commit.result.updated_at_ms).await?;
     }
     Ok(owners)
 }
 
-fn save_previous_owner(
-    connection: &Connection,
+async fn save_previous_owner(
+    connection: &mut SqliteConnection,
     project: &mut Project,
     timestamp: Option<u64>,
 ) -> Result<(), ProjectStoreError> {
@@ -402,41 +392,28 @@ fn save_previous_owner(
         .ok_or_else(|| ProjectStoreError::Storage("Project revision overflow".into()))?;
     project.updated_at_ms = project.updated_at_ms.max(timestamp);
     validate_project(project)?;
-    connection
-        .execute(
-            "UPDATE projects SET revision = ?1, record_json = ?2 WHERE project_id = ?3",
-            params![
-                to_sql_integer(project.revision).map_err(ProjectStoreError::Storage)?,
-                serialize(project)?,
-                project.project_id.as_str()
-            ],
-        )
+    sqlx::query("UPDATE projects SET revision = ?1, record_json = ?2 WHERE project_id = ?3")
+        .bind(to_sql_integer(project.revision).map_err(ProjectStoreError::Storage)?)
+        .bind(serialize(project)?)
+        .bind(project.project_id.as_str())
+        .execute(&mut *connection)
+        .await
         .map_err(storage_error)?;
     Ok(())
 }
 
-fn load_command(
-    connection: &Connection,
+async fn load_command(
+    connection: &mut SqliteConnection,
     command_id: &CommandId,
 ) -> Result<Option<ProjectCommit>, ProjectStoreError> {
-    let row = connection
-        .query_row(
-            "SELECT project_id, expected_revision, request_json,
-                    result_revision, result_json
-             FROM project_commands WHERE command_id = ?1",
-            [command_id.as_str()],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, i64>(3)?,
-                    row.get::<_, String>(4)?,
-                ))
-            },
-        )
-        .optional()
-        .map_err(storage_error)?;
+    let row = sqlx::query_as::<_, (String, i64, String, i64, String)>(
+        "SELECT project_id, expected_revision, request_json, result_revision, result_json
+         FROM project_commands WHERE command_id = ?1",
+    )
+    .bind(command_id.as_str())
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(storage_error)?;
     row.map(
         |(project_id, expected_revision, request_json, result_revision, result_json)| {
             let request = serde_json::from_str::<ProjectCommandRequest>(&request_json)

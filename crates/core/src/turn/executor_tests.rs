@@ -113,6 +113,8 @@ mod context_inspection_tests;
 mod diagnostic_trace_tests;
 #[path = "loop_decision_tests.rs"]
 mod loop_decision_tests;
+#[path = "tool_batch_tests.rs"]
+mod tool_batch_tests;
 
 fn observe_milestones(
     threads: &ThreadController,
@@ -150,14 +152,15 @@ fn assert_same_start(a: ash_utils_critical_path::Snapshot, b: ash_utils_critical
     );
 }
 
-#[test]
-fn completes_a_text_turn_from_durable_context() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn completes_a_text_turn_from_durable_context() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([Ok(text_response("answer"))]));
     let executor = TurnExecutor::without_tools(threads.clone(), model.clone());
 
     let completion = executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     assert!(matches!(
@@ -175,6 +178,7 @@ fn completes_a_text_turn_from_durable_context() {
     assert_eq!(
         threads
             .read_thread(&thread_id)
+            .await
             .unwrap()
             .turns
             .last()
@@ -184,9 +188,9 @@ fn completes_a_text_turn_from_durable_context() {
     );
 }
 
-#[test]
-fn populates_configured_reasoning_on_model_request() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn populates_configured_reasoning_on_model_request() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let reasoning = ReasoningConfig {
         effort: ReasoningEffort::High,
         summary: false,
@@ -198,6 +202,7 @@ fn populates_configured_reasoning_on_model_request() {
 
     let completion = executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     assert!(matches!(
@@ -211,11 +216,12 @@ fn populates_configured_reasoning_on_model_request() {
     assert_eq!(model.requests()[0].reasoning, Some(reasoning));
 }
 
-#[test]
-fn turn_reasoning_effort_overrides_the_model_default() {
-    let (threads, thread_id, previous_turn_id) = started_turn();
+#[tokio::test]
+async fn turn_reasoning_effort_overrides_the_model_default() {
+    let (threads, thread_id, previous_turn_id) = started_turn().await;
     threads
         .complete_turn(&thread_id, &previous_turn_id, "previous answer".into())
+        .await
         .unwrap();
     let turn_id = threads
         .start_turn(
@@ -239,6 +245,7 @@ fn turn_reasoning_effort_overrides_the_model_default() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let model = Arc::new(
@@ -251,11 +258,13 @@ fn turn_reasoning_effort_overrides_the_model_default() {
 
     executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     assert_eq!(
         threads
             .read_thread(&thread_id)
+            .await
             .unwrap()
             .turns
             .last()
@@ -270,8 +279,8 @@ fn turn_reasoning_effort_overrides_the_model_default() {
 }
 
 #[cfg(feature = "code-mode")]
-#[test]
-fn tool_mode_controls_the_model_facing_catalog() {
+#[tokio::test]
+async fn tool_mode_controls_the_model_facing_catalog() {
     for (mode, expected) in [
         (
             ash_protocol::ToolMode::CodeMode,
@@ -279,7 +288,7 @@ fn tool_mode_controls_the_model_facing_catalog() {
         ),
         (ash_protocol::ToolMode::CodeModeOnly, vec!["exec", "wait"]),
     ] {
-        let (threads, thread_id, turn_id) = started_turn_with_tool_mode(mode);
+        let (threads, thread_id, turn_id) = started_turn_with_tool_mode(mode).await;
         let model = Arc::new(ScriptedModel::new([Ok(text_response("done"))]));
         let executor = TurnExecutor::new(
             threads,
@@ -290,6 +299,7 @@ fn tool_mode_controls_the_model_facing_catalog() {
 
         executor
             .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+            .await
             .unwrap();
 
         assert_eq!(
@@ -304,10 +314,10 @@ fn tool_mode_controls_the_model_facing_catalog() {
 }
 
 #[cfg(feature = "code-mode")]
-#[test]
-fn code_mode_exec_runs_javascript_through_the_durable_tool_path() {
+#[tokio::test]
+async fn code_mode_exec_runs_javascript_through_the_durable_tool_path() {
     let (threads, thread_id, turn_id) =
-        started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly);
+        started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly).await;
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
             output: vec![ResponseItem::ToolCall(ToolCall {
@@ -330,9 +340,10 @@ fn code_mode_exec_runs_javascript_through_the_durable_tool_path() {
 
     executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
-    assert!(threads.read_thread(&thread_id).unwrap().items.iter().any(|item| {
+    assert!(threads.read_thread(&thread_id).await.unwrap().items.iter().any(|item| {
         matches!(
             item,
             ThreadItem::ToolResult {
@@ -346,10 +357,10 @@ fn code_mode_exec_runs_javascript_through_the_durable_tool_path() {
 }
 
 #[cfg(feature = "code-mode")]
-#[test]
-fn code_mode_only_runs_concurrent_nested_tools_through_the_durable_scheduler() {
+#[tokio::test]
+async fn code_mode_only_runs_concurrent_nested_tools_through_the_durable_scheduler() {
     let (threads, thread_id, turn_id) =
-        started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly);
+        started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly).await;
     let (milestones, profiles) = observe_milestones(&threads, |_| true);
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
@@ -373,7 +384,7 @@ fn code_mode_only_runs_concurrent_nested_tools_through_the_durable_scheduler() {
         Arc::new(CodeModeControlPolicy),
     );
 
-    executor.start(&thread_id, &turn_id).unwrap();
+    executor.start(&thread_id, &turn_id).await.unwrap();
     let event = milestones.recv_timeout(Duration::from_secs(10)).unwrap();
     assert!(matches!(
         event.source,
@@ -385,7 +396,7 @@ fn code_mode_only_runs_concurrent_nested_tools_through_the_durable_scheduler() {
     assert!(path.durations.tools > Duration::ZERO);
     assert_same_start(event.snapshot, path);
 
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.turns[0].status, TurnStatus::Completed);
     let nested_calls = snapshot
         .items
@@ -436,14 +447,17 @@ fn code_mode_only_runs_concurrent_nested_tools_through_the_durable_scheduler() {
 }
 
 #[cfg(not(feature = "code-mode"))]
-#[test]
-fn explicit_code_mode_fails_closed_when_the_runtime_feature_is_absent() {
+#[tokio::test]
+async fn explicit_code_mode_fails_closed_when_the_runtime_feature_is_absent() {
     let (threads, thread_id, turn_id) =
-        started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly);
+        started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly).await;
     let model = Arc::new(ScriptedModel::new([Ok(text_response("must not run"))]));
     let executor = TurnExecutor::without_tools(threads, model.clone());
 
-    let error = match executor.execute(&thread_id, &turn_id, &CancellationSource::new().token()) {
+    let error = match executor
+        .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
+    {
         Ok(_) => panic!("Code Mode must fail when the runtime feature is absent"),
         Err(error) => error,
     };
@@ -456,8 +470,8 @@ fn explicit_code_mode_fails_closed_when_the_runtime_feature_is_absent() {
     assert!(model.requests().is_empty());
 }
 
-#[test]
-fn frozen_tool_profile_rejects_definition_drift_before_model_invocation() {
+#[tokio::test]
+async fn frozen_tool_profile_rejects_definition_drift_before_model_invocation() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -472,6 +486,7 @@ fn frozen_tool_profile_rejects_definition_drift_before_model_invocation() {
             thread_id: thread_id.clone(),
             title: "profile".into(),
         })
+        .await
         .unwrap();
     let model = Arc::new(ScriptedModel::new([
         Ok(text_response("first complete")),
@@ -516,10 +531,11 @@ fn frozen_tool_profile_rejects_definition_drift_before_model_invocation() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     assert_eq!(
-        threads.read_thread(&thread_id).unwrap().turns[0]
+        threads.read_thread(&thread_id).await.unwrap().turns[0]
             .tool_profile
             .as_ref(),
         Some(&profile)
@@ -527,6 +543,7 @@ fn frozen_tool_profile_rejects_definition_drift_before_model_invocation() {
 
     executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
     let requests = model.requests();
     assert_eq!(requests.len(), 1);
@@ -541,21 +558,23 @@ fn frozen_tool_profile_rejects_definition_drift_before_model_invocation() {
     assert!(requests[0].parallel_tool_calls);
 
     *tools.description.lock().unwrap() = "drifted definition".into();
-    let before_inspection = threads.read_thread(&thread_id).unwrap();
-    let inspect = || {
-        executor.inspect_context(core_api::ContextInspectionRequest {
-            context_policy: Default::default(),
-            scope: core_api::ContextInspectionScope::Thread(&thread_id),
-            model: None,
-            instructions: crate::test_turn_instructions(),
-            approval_mode: ash_protocol::ApprovalMode::Manual,
-            tool_mode: ash_protocol::ToolMode::Direct,
-        })
+    let before_inspection = threads.read_thread(&thread_id).await.unwrap();
+    let inspect = async || {
+        executor
+            .inspect_context(core_api::ContextInspectionRequest {
+                context_policy: Default::default(),
+                scope: core_api::ContextInspectionScope::Thread(&thread_id),
+                model: None,
+                instructions: crate::test_turn_instructions(),
+                approval_mode: ash_protocol::ApprovalMode::Manual,
+                tool_mode: ash_protocol::ToolMode::Direct,
+            })
+            .await
     };
-    let idle = inspect().unwrap();
+    let idle = inspect().await.unwrap();
     assert_eq!(idle.tool_definitions[0].description, "drifted definition");
     assert_eq!(
-        threads.read_thread(&thread_id).unwrap().sequence,
+        threads.read_thread(&thread_id).await.unwrap().sequence,
         before_inspection.sequence
     );
 
@@ -584,17 +603,21 @@ fn frozen_tool_profile_rejects_definition_drift_before_model_invocation() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
 
     assert!(
-        matches!(inspect(), Err(CoreError::Context(message)) if message.contains("frozen tool profile"))
+        matches!(inspect().await, Err(CoreError::Context(message)) if message.contains("frozen tool profile"))
     );
-    let error = match executor.execute(
-        &thread_id,
-        &drift_turn_id,
-        &CancellationSource::new().token(),
-    ) {
+    let error = match executor
+        .execute(
+            &thread_id,
+            &drift_turn_id,
+            &CancellationSource::new().token(),
+        )
+        .await
+    {
         Ok(_) => panic!("definition drift must fail before model invocation"),
         Err(error) => error,
     };
@@ -605,9 +628,9 @@ fn frozen_tool_profile_rejects_definition_drift_before_model_invocation() {
     assert_eq!(model.requests().len(), 1);
 }
 
-#[test]
-fn manual_context_compaction_commits_a_checkpoint_and_usage_before_completing() {
-    let (threads, thread_id, history_turn_id) = started_turn();
+#[tokio::test]
+async fn manual_context_compaction_commits_a_checkpoint_and_usage_before_completing() {
+    let (threads, thread_id, history_turn_id) = started_turn().await;
     let model_ref = ModelRef::new(
         ProviderId::new("provider").unwrap(),
         ModelId::new("compaction-model").unwrap(),
@@ -618,6 +641,7 @@ fn manual_context_compaction_commits_a_checkpoint_and_usage_before_completing() 
             &history_turn_id,
             "durable history that must remain available ".repeat(40),
         )
+        .await
         .unwrap();
     let compact_turn_id = threads
         .start_context_compaction(
@@ -636,6 +660,7 @@ fn manual_context_compaction_commits_a_checkpoint_and_usage_before_completing() 
                 retention_prompt: Some("preserve the deployment decision".into()),
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let model = Arc::new(ScriptedModel::new([Ok(ModelResponse {
@@ -660,8 +685,9 @@ fn manual_context_compaction_commits_a_checkpoint_and_usage_before_completing() 
             &compact_turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
 
     assert!(matches!(
         outcome,
@@ -766,15 +792,16 @@ impl core_api::HookService for CompactionHooks {
     }
 }
 
-#[test]
-fn manual_context_compaction_batches_a_prefix_that_exceeds_the_model_window() {
-    let (threads, thread_id, first_turn_id) = started_turn();
+#[tokio::test]
+async fn manual_context_compaction_batches_a_prefix_that_exceeds_the_model_window() {
+    let (threads, thread_id, first_turn_id) = started_turn().await;
     threads
         .complete_turn(
             &thread_id,
             &first_turn_id,
             "first durable history segment ".repeat(180),
         )
+        .await
         .unwrap();
     let second_turn_id = threads
         .start_turn(
@@ -798,6 +825,7 @@ fn manual_context_compaction_batches_a_prefix_that_exceeds_the_model_window() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     threads
@@ -806,6 +834,7 @@ fn manual_context_compaction_batches_a_prefix_that_exceeds_the_model_window() {
             &second_turn_id,
             "second durable history segment ".repeat(180),
         )
+        .await
         .unwrap();
     let compact_turn_id = threads
         .start_context_compaction(
@@ -819,6 +848,7 @@ fn manual_context_compaction_batches_a_prefix_that_exceeds_the_model_window() {
                 retention_prompt: None,
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let model = Arc::new(BatchedCompactionModel::default());
@@ -830,8 +860,9 @@ fn manual_context_compaction_batches_a_prefix_that_exceeds_the_model_window() {
             &compact_turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
 
     assert!(matches!(
         outcome,
@@ -846,15 +877,16 @@ fn manual_context_compaction_batches_a_prefix_that_exceeds_the_model_window() {
     assert_eq!(snapshot.usage.model_invocations, 2);
 }
 
-#[test]
-fn failed_manual_context_compaction_does_not_commit_a_checkpoint() {
-    let (threads, thread_id, history_turn_id) = started_turn();
+#[tokio::test]
+async fn failed_manual_context_compaction_does_not_commit_a_checkpoint() {
+    let (threads, thread_id, history_turn_id) = started_turn().await;
     threads
         .complete_turn(
             &thread_id,
             &history_turn_id,
             "history large enough to compact ".repeat(40),
         )
+        .await
         .unwrap();
     let compact_turn_id = threads
         .start_context_compaction(
@@ -868,6 +900,7 @@ fn failed_manual_context_compaction_does_not_commit_a_checkpoint() {
                 retention_prompt: None,
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let empty_response = || ModelResponse {
@@ -892,17 +925,18 @@ fn failed_manual_context_compaction_does_not_commit_a_checkpoint() {
                 &compact_turn_id,
                 &CancellationSource::new().token(),
             )
+            .await
             .is_err()
     );
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert!(snapshot.context_checkpoints.is_empty());
     assert_eq!(snapshot.usage.model_invocations, 1);
     assert_eq!(snapshot.turns.last().unwrap().status, TurnStatus::Failed);
 }
 
-#[test]
-fn manual_context_compaction_does_not_absorb_an_unfinished_tool_group() {
-    let (threads, thread_id, history_turn_id) = started_turn();
+#[tokio::test]
+async fn manual_context_compaction_does_not_absorb_an_unfinished_tool_group() {
+    let (threads, thread_id, history_turn_id) = started_turn().await;
     threads
         .record_tool_call(
             &thread_id,
@@ -914,6 +948,7 @@ fn manual_context_compaction_does_not_absorb_an_unfinished_tool_group() {
                 binding: None,
             },
         )
+        .await
         .unwrap();
     threads
         .fail_turn(
@@ -921,6 +956,7 @@ fn manual_context_compaction_does_not_absorb_an_unfinished_tool_group() {
             &history_turn_id,
             ash_protocol::StableTurnError::model_invocation_failed(),
         )
+        .await
         .unwrap();
     let compact_turn_id = threads
         .start_context_compaction(
@@ -934,6 +970,7 @@ fn manual_context_compaction_does_not_absorb_an_unfinished_tool_group() {
                 retention_prompt: None,
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let model = Arc::new(ScriptedModel::new([]));
@@ -945,8 +982,9 @@ fn manual_context_compaction_does_not_absorb_an_unfinished_tool_group() {
             &compact_turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
 
     assert!(matches!(
         outcome,
@@ -956,9 +994,9 @@ fn manual_context_compaction_does_not_absorb_an_unfinished_tool_group() {
     assert!(snapshot.context_checkpoints.is_empty());
 }
 
-#[test]
-fn steering_during_a_model_call_discards_its_stale_completion_and_replans() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn steering_during_a_model_call_discards_its_stale_completion_and_replans() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let (milestones, profiles) =
         observe_milestones(&threads, |candidate| candidate.stream_id.is_none());
     let activity = Arc::new(activity_tests::Activity::default());
@@ -973,16 +1011,16 @@ fn steering_during_a_model_call_discards_its_stale_completion_and_replans() {
         .with_execution_activity(activity.clone())
         .with_thread_updates(updates.clone());
 
-    executor.start(&thread_id, &turn_id).unwrap();
+    executor.start(&thread_id, &turn_id).await.unwrap();
     activity.wait_released(1);
     let requests = model.requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
     assert!(!request_contains(&requests[0], "steer toward tests"));
     assert!(request_contains(&requests[1], "steer toward tests"));
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.turns[0].status, TurnStatus::Completed);
     assert_eq!(snapshot.usage.model_invocations, 2);
-    assert!(threads.thread_updates_after(&thread_id, 0).unwrap().iter().any(|update| matches!(
+    assert!(threads.thread_updates_after(&thread_id, 0).await.unwrap().iter().any(|update| matches!(
         &update.update, ThreadUpdate::Committed { event: ash_protocol::ThreadEvent::ModelResponseEvaluated { decision, .. } }
         if decision.action == ash_protocol::TurnLoopAction::Superseded && decision.reason == ash_protocol::TurnLoopReason::NewInput
     )));
@@ -1030,9 +1068,9 @@ fn steering_during_a_model_call_discards_its_stale_completion_and_replans() {
     );
 }
 
-#[test]
-fn code_mode_nested_call_is_durable_and_reenters_the_ordinary_scheduler() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn code_mode_nested_call_is_durable_and_reenters_the_ordinary_scheduler() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([]));
     let executor = TurnExecutor::new(
         threads.clone(),
@@ -1051,10 +1089,11 @@ fn code_mode_nested_call_is_durable_and_reenters_the_ordinary_scheduler() {
             ToolName::new("weather").unwrap(),
             json!({"city": "Paris"}),
         )
+        .await
         .unwrap();
     let call = threads
         .read_thread(&thread_id)
-        .unwrap()
+        .await.unwrap()
         .items
         .into_iter()
         .find(|item| {
@@ -1075,11 +1114,13 @@ fn code_mode_nested_call_is_durable_and_reenters_the_ordinary_scheduler() {
     executor
         .tool_scheduler()
         .run_pending(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     assert!(
         threads
             .read_thread(&thread_id)
+            .await
             .unwrap()
             .items
             .iter()
@@ -1095,9 +1136,9 @@ fn code_mode_nested_call_is_durable_and_reenters_the_ordinary_scheduler() {
     );
 }
 
-#[test]
-fn first_invocation_injects_untrusted_evidence_once() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn first_invocation_injects_untrusted_evidence_once() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
             output: vec![ResponseItem::ToolCall(ToolCall {
@@ -1128,6 +1169,7 @@ fn first_invocation_injects_untrusted_evidence_once() {
 
     executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     let requests = model.requests();
@@ -1150,17 +1192,18 @@ fn first_invocation_injects_untrusted_evidence_once() {
     );
     assert!(!request_contains(&requests[1], "<context_evidence"));
     assert!(
-        !serde_json::to_string(&threads.read_thread(&thread_id).unwrap().items)
+        !serde_json::to_string(&threads.read_thread(&thread_id).await.unwrap().items)
             .unwrap()
             .contains("extension-memory")
     );
 }
 
-#[test]
-fn final_answer_may_complete_when_goal_usage_reaches_the_budget() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn final_answer_may_complete_when_goal_usage_reaches_the_budget() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     threads
         .create_goal(&thread_id, "finish the requested task".into(), Some(12))
+        .await
         .unwrap();
     let model = Arc::new(ScriptedModel::new([Ok(ModelResponse {
         output: vec![ResponseItem::Text("done".into())],
@@ -1177,21 +1220,22 @@ fn final_answer_may_complete_when_goal_usage_reaches_the_budget() {
 
     let outcome = TurnExecutor::without_tools(threads.clone(), model)
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     assert!(matches!(outcome, TurnExecutionOutcome::Completed(_)));
     assert_eq!(
-        threads.read_thread(&thread_id).unwrap().turns[0].status,
+        threads.read_thread(&thread_id).await.unwrap().turns[0].status,
         TurnStatus::Completed
     );
-    let goal = threads.read_thread(&thread_id).unwrap().goal.unwrap();
+    let goal = threads.read_thread(&thread_id).await.unwrap().goal.unwrap();
     assert_eq!(goal.tokens_used, 12);
     assert_eq!(goal.status, ash_protocol::ThreadGoalStatus::BudgetLimited);
 }
 
-#[test]
-fn successful_tool_search_result_loads_deferred_definition_for_next_model_step() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn successful_tool_search_result_loads_deferred_definition_for_next_model_step() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
             output: vec![ResponseItem::ToolCall(ToolCall {
@@ -1215,6 +1259,7 @@ fn successful_tool_search_result_loads_deferred_definition_for_next_model_step()
 
     let outcome = executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     assert!(matches!(outcome, TurnExecutionOutcome::Completed(_)));
@@ -1237,11 +1282,12 @@ fn successful_tool_search_result_loads_deferred_definition_for_next_model_step()
     );
 }
 
-#[test]
-fn compacts_durable_history_then_replans_with_the_verified_checkpoint() {
-    let (threads, thread_id, first_turn_id) = started_turn();
+#[tokio::test]
+async fn compacts_durable_history_then_replans_with_the_verified_checkpoint() {
+    let (threads, thread_id, first_turn_id) = started_turn().await;
     threads
         .complete_turn(&thread_id, &first_turn_id, "a".repeat(2_000))
+        .await
         .unwrap();
     for index in 0..3 {
         let turn_id = threads
@@ -1266,10 +1312,12 @@ fn compacts_durable_history_then_replans_with_the_verified_checkpoint() {
                     }],
                 },
             )
+            .await
             .unwrap()
             .turn_id;
         threads
             .complete_turn(&thread_id, &turn_id, "history".repeat(286))
+            .await
             .unwrap();
     }
     let current_turn_id = threads
@@ -1294,6 +1342,7 @@ fn compacts_durable_history_then_replans_with_the_verified_checkpoint() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let model = Arc::new(CompactingModel::default());
@@ -1305,10 +1354,11 @@ fn compacts_durable_history_then_replans_with_the_verified_checkpoint() {
             &current_turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
 
     assert!(matches!(outcome, TurnExecutionOutcome::Completed(_)));
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.context_checkpoints.len(), 1);
     assert_eq!(
         snapshot.context_checkpoints[0].summary,
@@ -1332,11 +1382,12 @@ fn compacts_durable_history_then_replans_with_the_verified_checkpoint() {
     assert_eq!(requests[1].max_output_tokens, Some(200));
 }
 
-#[test]
-fn provider_preflight_tightens_the_budget_and_rechecks_after_compaction() {
-    let (threads, thread_id, first_turn_id) = started_turn();
+#[tokio::test]
+async fn provider_preflight_tightens_the_budget_and_rechecks_after_compaction() {
+    let (threads, thread_id, first_turn_id) = started_turn().await;
     threads
         .complete_turn(&thread_id, &first_turn_id, "a".repeat(32_000))
+        .await
         .unwrap();
     let current_turn_id = threads
         .start_turn(
@@ -1360,6 +1411,7 @@ fn provider_preflight_tightens_the_budget_and_rechecks_after_compaction() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let model = Arc::new(PreflightCompactingModel::default());
@@ -1371,6 +1423,7 @@ fn provider_preflight_tightens_the_budget_and_rechecks_after_compaction() {
             &current_turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
 
     assert!(matches!(outcome, TurnExecutionOutcome::Completed(_)));
@@ -1378,6 +1431,7 @@ fn provider_preflight_tightens_the_budget_and_rechecks_after_compaction() {
     assert_eq!(
         threads
             .read_thread(&thread_id)
+            .await
             .unwrap()
             .context_checkpoints
             .len(),
@@ -1394,17 +1448,17 @@ fn provider_preflight_tightens_the_budget_and_rechecks_after_compaction() {
     assert!(request_contains(&requests[1], "measured checkpoint"));
 }
 
-#[test]
-fn explicit_skill_selection_uses_frozen_digest_and_layered_body() {
-    assert_skill_load(ash_extension_api::SKILL_TURN_INPUT_CONTRIBUTOR);
+#[tokio::test]
+async fn explicit_skill_selection_uses_frozen_digest_and_layered_body() {
+    assert_skill_load(ash_extension_api::SKILL_TURN_INPUT_CONTRIBUTOR).await;
 }
 
-#[test]
-fn a_fragment_cannot_impersonate_the_registered_skill_contributor() {
-    assert_skill_load("other-extension");
+#[tokio::test]
+async fn a_fragment_cannot_impersonate_the_registered_skill_contributor() {
+    assert_skill_load("other-extension").await;
 }
 
-fn assert_skill_load(contributor: &'static str) {
+async fn assert_skill_load(contributor: &'static str) {
     struct StreamingSkillModel(ScriptedModel);
 
     impl ModelService for StreamingSkillModel {
@@ -1442,6 +1496,7 @@ fn assert_skill_load(contributor: &'static str) {
             thread_id: thread_id.clone(),
             title: "skill".into(),
         })
+        .await
         .unwrap();
     let skill_id = SkillId::new(
         SkillSourceId::new("user:skill-source:test").unwrap(),
@@ -1481,6 +1536,7 @@ fn assert_skill_load(contributor: &'static str) {
                 ],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let model = Arc::new(StreamingSkillModel(ScriptedModel::new([Ok(
@@ -1501,6 +1557,7 @@ fn assert_skill_load(contributor: &'static str) {
 
     executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     let request = &model.0.requests()[0];
@@ -1510,7 +1567,7 @@ fn assert_skill_load(contributor: &'static str) {
     assert!(!request_contains(request, "reason=\"explicit\""));
     assert!(!request_contains(request, "catalog-generation"));
     assert_eq!(
-        threads.read_thread(&thread_id).unwrap().turns[0].activated_skills,
+        threads.read_thread(&thread_id).await.unwrap().turns[0].activated_skills,
         vec![activation.clone()]
     );
     let events = store.events();
@@ -1545,16 +1602,20 @@ fn assert_skill_load(contributor: &'static str) {
         ThreadUpdate::Committed { ref event } if matches!(event, ThreadEvent::TurnSkillsLoaded { .. })
     )));
     let reopened = ThreadController::with_store(store);
-    let history = reopened.read_thread(&thread_id).unwrap().public_thread();
+    let history = reopened
+        .read_thread(&thread_id)
+        .await
+        .unwrap()
+        .public_thread();
     assert_eq!(
         history.turns[0].skill_loads.as_ref().unwrap()[0].skill,
         activation
     );
 }
 
-#[test]
-fn executes_a_durable_tool_loop_before_the_next_model_invocation() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn executes_a_durable_tool_loop_before_the_next_model_invocation() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let call = ToolCall {
         id: ToolCallId::new("call_1").unwrap(),
         name: ToolName::new("weather").unwrap(),
@@ -1585,9 +1646,10 @@ fn executes_a_durable_tool_loop_before_the_next_model_invocation() {
 
     executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert!(snapshot.items.iter().any(
         |item| matches!(item, ThreadItem::ToolCall { tool_call_id, .. } if tool_call_id == &call.id)
     ));
@@ -1607,9 +1669,9 @@ fn executes_a_durable_tool_loop_before_the_next_model_invocation() {
     ));
 }
 
-#[test]
-fn repeated_identical_tool_failures_stop_at_five_with_a_stable_turn_error() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn repeated_identical_tool_failures_stop_at_five_with_a_stable_turn_error() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let mut responses = (1..=5)
         .map(|index| {
             Ok(ModelResponse {
@@ -1637,7 +1699,10 @@ fn repeated_identical_tool_failures_stop_at_five_with_a_stable_turn_error() {
         Arc::new(SandboxActionPolicyService),
     );
 
-    let error = match executor.execute(&thread_id, &turn_id, &CancellationSource::new().token()) {
+    let error = match executor
+        .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
+    {
         Ok(_) => panic!("the fifth repeated failure must stop the Turn"),
         Err(error) => error,
     };
@@ -1654,7 +1719,7 @@ fn repeated_identical_tool_failures_stop_at_five_with_a_stable_turn_error() {
                     if text.contains(crate::tool_failure_streak::TOOL_REPETITION_REMINDER)
             ))
     )));
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.turns[0].status, TurnStatus::Failed);
     assert_eq!(
         snapshot.turns[0].failure.as_ref().map(|error| error.code),
@@ -1670,9 +1735,9 @@ fn repeated_identical_tool_failures_stop_at_five_with_a_stable_turn_error() {
     );
 }
 
-#[test]
-fn rejects_a_model_tool_call_outside_the_invocation_capability_scope() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn rejects_a_model_tool_call_outside_the_invocation_capability_scope() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([Ok(ModelResponse {
         output: vec![ResponseItem::ToolCall(ToolCall {
             id: ToolCallId::new("invented-call").unwrap(),
@@ -1688,10 +1753,11 @@ fn rejects_a_model_tool_call_outside_the_invocation_capability_scope() {
     assert!(
         executor
             .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+            .await
             .is_err()
     );
 
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.turns[0].status, TurnStatus::Failed);
     assert!(
         snapshot
@@ -1701,9 +1767,9 @@ fn rejects_a_model_tool_call_outside_the_invocation_capability_scope() {
     );
 }
 
-#[test]
-fn durable_turn_instructions_stay_frozen_while_harness_context_refreshes() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn durable_turn_instructions_stay_frozen_while_harness_context_refreshes() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let instructions = Arc::new(MutableInstructions::new("first instructions"));
     let model = Arc::new(InstructionRefreshingModel {
         instructions: Arc::clone(&instructions),
@@ -1719,6 +1785,7 @@ fn durable_turn_instructions_stay_frozen_while_harness_context_refreshes() {
 
     executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     let requests = model.requests.lock().unwrap();
@@ -1754,11 +1821,11 @@ fn durable_turn_instructions_stay_frozen_while_harness_context_refreshes() {
     );
 }
 
-#[test]
-fn continues_beyond_two_hundred_model_invocations() {
+#[tokio::test]
+async fn continues_beyond_two_hundred_model_invocations() {
     const TOOL_ROUNDS: usize = 200;
 
-    let (threads, thread_id, turn_id) = started_turn();
+    let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(LongRunningToolModel::new(TOOL_ROUNDS));
     let executor = TurnExecutor::new(
         threads.clone(),
@@ -1769,6 +1836,7 @@ fn continues_beyond_two_hundred_model_invocations() {
 
     let outcome = executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     assert!(matches!(outcome, TurnExecutionOutcome::Completed(_)));
@@ -1776,6 +1844,7 @@ fn continues_beyond_two_hundred_model_invocations() {
     assert_eq!(
         threads
             .read_thread(&thread_id)
+            .await
             .unwrap()
             .turns
             .last()
@@ -1785,22 +1854,25 @@ fn continues_beyond_two_hundred_model_invocations() {
     );
 }
 
-#[test]
-fn cancellation_interrupts_the_turn_before_invoking_the_model() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn cancellation_interrupts_the_turn_before_invoking_the_model() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([Ok(text_response("unused"))]));
     let executor = TurnExecutor::without_tools(threads.clone(), model.clone());
     let cancellation = CancellationSource::new();
     cancellation.cancel();
 
     assert!(matches!(
-        executor.execute(&thread_id, &turn_id, &cancellation.token()),
+        executor
+            .execute(&thread_id, &turn_id, &cancellation.token())
+            .await,
         Err(CoreError::Cancelled(_))
     ));
     assert!(model.requests().is_empty());
     assert_eq!(
         threads
             .read_thread(&thread_id)
+            .await
             .unwrap()
             .turns
             .last()
@@ -1812,22 +1884,24 @@ fn cancellation_interrupts_the_turn_before_invoking_the_model() {
 
 struct CancelInputContribution(CancellationSource);
 impl ash_extension_api::TurnInputContributor for CancelInputContribution {
-    fn contribute(
-        &self,
-        input: ash_extension_api::TurnInputContext<'_>,
-    ) -> Result<Vec<ash_extension_api::PromptFragment>, ash_extension_api::ExtensionError> {
-        self.0.cancel();
-        input
-            .cancellation()
-            .check()
-            .map_err(|error| ash_extension_api::ExtensionError::new(error.to_string()))?;
-        Ok(Vec::new())
+    fn contribute<'a>(
+        &'a self,
+        input: ash_extension_api::TurnInputContext<'a>,
+    ) -> ash_extension_api::TurnInputFuture<'a> {
+        Box::pin(async move {
+            self.0.cancel();
+            input
+                .cancellation()
+                .check()
+                .map_err(|error| ash_extension_api::ExtensionError::new(error.to_string()))?;
+            Ok(Vec::new())
+        })
     }
 }
 
-#[test]
-fn cancellation_during_input_contribution_interrupts_without_invoking_the_model() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn cancellation_during_input_contribution_interrupts_without_invoking_the_model() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([Ok(text_response("unused"))]));
     let cancellation = CancellationSource::new();
     let mut extensions = ash_extension_api::ExtensionRegistryBuilder::new();
@@ -1838,19 +1912,21 @@ fn cancellation_during_input_contribution_interrupts_without_invoking_the_model(
     let executor = TurnExecutor::without_tools(threads.clone(), model.clone())
         .with_extensions(Arc::new(extensions.build()));
     assert!(matches!(
-        executor.execute(&thread_id, &turn_id, &cancellation.token()),
+        executor
+            .execute(&thread_id, &turn_id, &cancellation.token())
+            .await,
         Err(CoreError::Cancelled(_))
     ));
     assert!(model.requests().is_empty());
     assert_eq!(
-        threads.read_thread(&thread_id).unwrap().turns[0].status,
+        threads.read_thread(&thread_id).await.unwrap().turns[0].status,
         TurnStatus::Interrupted
     );
 }
 
-#[test]
-fn cancellation_after_a_model_response_preserves_its_usage() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn cancellation_after_a_model_response_preserves_its_usage() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let cancellation = CancellationSource::new();
     let model = Arc::new(CancellingResponseModel {
         cancellation: cancellation.clone(),
@@ -1858,10 +1934,12 @@ fn cancellation_after_a_model_response_preserves_its_usage() {
     let executor = TurnExecutor::without_tools(threads.clone(), model);
 
     assert!(matches!(
-        executor.execute(&thread_id, &turn_id, &cancellation.token()),
+        executor
+            .execute(&thread_id, &turn_id, &cancellation.token())
+            .await,
         Err(CoreError::Cancelled(_))
     ));
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.turns[0].status, TurnStatus::Interrupted);
     assert_eq!(snapshot.usage.model_invocations, 1);
     assert_eq!(snapshot.usage.input_tokens.reported, 9);
@@ -1874,9 +1952,9 @@ fn cancellation_after_a_model_response_preserves_its_usage() {
     );
 }
 
-#[test]
-fn model_failure_durably_fails_the_turn() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn model_failure_durably_fails_the_turn() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([Err(CoreError::Model(
         "offline".into(),
     ))]));
@@ -1887,12 +1965,13 @@ fn model_failure_durably_fails_the_turn() {
             &thread_id,
             &turn_id,
             &CancellationSource::new().token()
-        ),
+        ).await,
         Err(CoreError::Model(message)) if message == "offline"
     ));
     assert_eq!(
         threads
             .read_thread(&thread_id)
+            .await
             .unwrap()
             .turns
             .last()
@@ -1902,9 +1981,9 @@ fn model_failure_durably_fails_the_turn() {
     );
 }
 
-#[test]
-fn retries_transient_model_failures_before_completing() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn retries_transient_model_failures_before_completing() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([
         Err(CoreError::ModelTransient {
             failure: ash_protocol::StableTurnError::connection_failed(),
@@ -1920,15 +1999,16 @@ fn retries_transient_model_failures_before_completing() {
 
     let outcome = executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     assert!(matches!(outcome, TurnExecutionOutcome::Completed(_)));
     assert_eq!(model.requests().len(), 3);
 }
 
-#[test]
-fn retries_an_invalid_model_response_once_before_failing_stably() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn retries_an_invalid_model_response_once_before_failing_stably() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([
         Err(CoreError::ModelInvalidResponse),
         Err(CoreError::ModelInvalidResponse),
@@ -1937,18 +2017,20 @@ fn retries_an_invalid_model_response_once_before_failing_stably() {
     let executor = TurnExecutor::without_tools(threads.clone(), model.clone());
 
     assert!(matches!(
-        executor.execute(&thread_id, &turn_id, &CancellationSource::new().token()),
+        executor
+            .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+            .await,
         Err(CoreError::ModelInvalidResponse)
     ));
     assert_eq!(model.requests().len(), 2);
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     let failure = snapshot.turns.last().unwrap().failure.as_ref().unwrap();
     assert_eq!(failure.code, StableTurnErrorCode::InvalidResponse);
     assert!(failure.retryable);
 }
 
-#[test]
-fn semantic_model_failures_do_not_retry_and_keep_stable_turn_codes() {
+#[tokio::test]
+async fn semantic_model_failures_do_not_retry_and_keep_stable_turn_codes() {
     let cases = [
         (
             CoreError::ModelContextOverflow,
@@ -1968,7 +2050,7 @@ fn semantic_model_failures_do_not_retry_and_keep_stable_turn_codes() {
     ];
 
     for (error, code, retryable) in cases {
-        let (threads, thread_id, turn_id) = started_turn();
+        let (threads, thread_id, turn_id) = started_turn().await;
         let model = Arc::new(ScriptedModel::new([
             Err(error.clone()),
             Ok(text_response("must not be reached")),
@@ -1978,20 +2060,21 @@ fn semantic_model_failures_do_not_retry_and_keep_stable_turn_codes() {
         assert_eq!(
             executor
                 .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+                .await
                 .err(),
             Some(error)
         );
         assert_eq!(model.requests().len(), 1);
-        let snapshot = threads.read_thread(&thread_id).unwrap();
+        let snapshot = threads.read_thread(&thread_id).await.unwrap();
         let failure = snapshot.turns.last().unwrap().failure.as_ref().unwrap();
         assert_eq!(failure.code, code);
         assert_eq!(failure.retryable, retryable);
     }
 }
 
-#[test]
-fn critical_path_keeps_failed_sampling_and_compaction_before_the_retry() {
-    let (threads, thread_id, turn_id) = started_turn_with_history();
+#[tokio::test]
+async fn critical_path_keeps_failed_sampling_and_compaction_before_the_retry() {
+    let (threads, thread_id, turn_id) = started_turn_with_history().await;
     let (milestones, profiles) = observe_milestones(&threads, |_| true);
     let model = Arc::new(CheckpointObservingModel::new(
         threads.clone(),
@@ -2002,6 +2085,7 @@ fn critical_path_keeps_failed_sampling_and_compaction_before_the_retry() {
     TurnExecutor::without_tools(threads, model)
         .with_context_compaction_service(Arc::new(FixedOverflowCompaction::default()))
         .start(&thread_id, &turn_id)
+        .await
         .unwrap();
 
     let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Completed);
@@ -2017,9 +2101,9 @@ fn critical_path_keeps_failed_sampling_and_compaction_before_the_retry() {
     assert_same_start(first_text.snapshot, path);
 }
 
-#[test]
-fn failed_turn_records_one_terminal_path_without_a_text_milestone() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn failed_turn_records_one_terminal_path_without_a_text_milestone() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let (milestones, profiles) = observe_milestones(&threads, |_| true);
     let model = Arc::new(ScriptedModel::new([
         Err(CoreError::ModelInvalidResponse),
@@ -2029,22 +2113,23 @@ fn failed_turn_records_one_terminal_path_without_a_text_milestone() {
     TurnExecutor::without_tools(threads.clone(), model)
         .with_execution_activity(activity.clone())
         .start(&thread_id, &turn_id)
+        .await
         .unwrap();
     activity.wait_released(1);
     let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Failed);
     assert_eq!(path.durations.sampling_requests, 2);
     assert_eq!(path.durations.sampling_retries, 1);
     assert_eq!(
-        threads.read_thread(&thread_id).unwrap().turns[0].status,
+        threads.read_thread(&thread_id).await.unwrap().turns[0].status,
         TurnStatus::Failed
     );
     assert!(profiles.try_recv().is_err());
     assert!(milestones.try_recv().is_err());
 }
 
-#[test]
-fn context_overflow_commits_one_checkpoint_before_retrying_with_the_new_snapshot() {
-    let (threads, thread_id, turn_id) = started_turn_with_history();
+#[tokio::test]
+async fn context_overflow_commits_one_checkpoint_before_retrying_with_the_new_snapshot() {
+    let (threads, thread_id, turn_id) = started_turn_with_history().await;
     let model = Arc::new(CheckpointObservingModel::new(
         threads.clone(),
         thread_id.clone(),
@@ -2057,12 +2142,13 @@ fn context_overflow_commits_one_checkpoint_before_retrying_with_the_new_snapshot
 
     let outcome = executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     assert!(matches!(outcome, TurnExecutionOutcome::Completed(_)));
     assert_eq!(model.requests().len(), 2);
     assert_eq!(compaction.calls.load(Ordering::Relaxed), 1);
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.context_checkpoints.len(), 1);
     assert_eq!(snapshot.context_overflow_recoveries.len(), 1);
     assert_eq!(
@@ -2071,9 +2157,9 @@ fn context_overflow_commits_one_checkpoint_before_retrying_with_the_new_snapshot
     );
 }
 
-#[test]
-fn a_second_context_overflow_fails_stably_without_another_compaction() {
-    let (threads, thread_id, turn_id) = started_turn_with_history();
+#[tokio::test]
+async fn a_second_context_overflow_fails_stably_without_another_compaction() {
+    let (threads, thread_id, turn_id) = started_turn_with_history().await;
     let model = Arc::new(CheckpointObservingModel::new(
         threads.clone(),
         thread_id.clone(),
@@ -2087,21 +2173,22 @@ fn a_second_context_overflow_fails_stably_without_another_compaction() {
     assert_eq!(
         executor
             .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+            .await
             .err(),
         Some(CoreError::ModelContextOverflow)
     );
 
     assert_eq!(model.requests().len(), 2);
     assert_eq!(compaction.calls.load(Ordering::Relaxed), 1);
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.context_checkpoints.len(), 1);
     let failure = snapshot.turns.last().unwrap().failure.as_ref().unwrap();
     assert_eq!(failure.code, StableTurnErrorCode::ContextOverflow);
 }
 
-#[test]
-fn cancellation_during_overflow_compaction_prevents_the_checkpoint_and_retry() {
-    let (threads, thread_id, turn_id) = started_turn_with_history();
+#[tokio::test]
+async fn cancellation_during_overflow_compaction_prevents_the_checkpoint_and_retry() {
+    let (threads, thread_id, turn_id) = started_turn_with_history().await;
     let model = Arc::new(CheckpointObservingModel::new(
         threads.clone(),
         thread_id.clone(),
@@ -2112,7 +2199,7 @@ fn cancellation_during_overflow_compaction_prevents_the_checkpoint_and_retry() {
     let executor = TurnExecutor::without_tools(threads.clone(), model.clone())
         .with_context_compaction_service(compaction.clone());
 
-    executor.start(&thread_id, &turn_id).unwrap();
+    executor.start(&thread_id, &turn_id).await.unwrap();
     compaction.wait_until_entered();
     threads
         .interrupt_turn(
@@ -2123,21 +2210,22 @@ fn cancellation_during_overflow_compaction_prevents_the_checkpoint_and_retry() {
                 turn_id: turn_id.clone(),
             },
         )
+        .await
         .unwrap();
-    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Interrupted);
+    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Interrupted).await;
     wait_for_flag(
         &compaction.was_cancelled,
         "overflow compaction was not cancelled",
     );
 
     assert_eq!(model.requests().len(), 1);
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert!(snapshot.context_checkpoints.is_empty());
     assert!(snapshot.context_overflow_recoveries.is_empty());
 }
 
-#[test]
-fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_restart() {
+#[tokio::test]
+async fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_restart() {
     struct RecoveryModel(Arc<ScriptedModel>);
     impl ModelService for RecoveryModel {
         fn snapshot(
@@ -2160,7 +2248,7 @@ fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_restart() 
     }
     let store = Arc::new(InMemoryThreadStore::default());
     let (original, thread_id, turn_id) =
-        started_turn_with_store(ash_protocol::ToolMode::Direct, store.clone());
+        started_turn_with_store(ash_protocol::ToolMode::Direct, store.clone()).await;
     original
         .record_tool_call(
             &thread_id,
@@ -2172,6 +2260,7 @@ fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_restart() 
                 binding: None,
             },
         )
+        .await
         .unwrap();
     let healthy_thread = ThreadId::new("z-healthy-thread").unwrap();
     original
@@ -2184,6 +2273,7 @@ fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_restart() 
             thread_id: healthy_thread.clone(),
             title: "healthy task".into(),
         })
+        .await
         .unwrap();
     let healthy_turn = original
         .start_turn(
@@ -2210,6 +2300,7 @@ fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_restart() 
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     original
@@ -2223,11 +2314,12 @@ fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_restart() 
                 binding: None,
             },
         )
+        .await
         .unwrap();
     drop(original);
     let recovered = Arc::new(ThreadController::with_store(store.clone()));
-    let before = recovered.recover_thread(&thread_id).unwrap();
-    recovered.recover_thread(&healthy_thread).unwrap();
+    let before = recovered.recover_thread(&thread_id).await.unwrap();
+    recovered.recover_thread(&healthy_thread).await.unwrap();
     assert_eq!(before.turns[0].status, TurnStatus::Running);
     let (milestones, profiles) = observe_milestones(&recovered, |_| true);
     let activity = Arc::new(activity_tests::Activity::default());
@@ -2237,13 +2329,20 @@ fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_restart() 
         TurnExecutor::without_tools(recovered.clone(), Arc::new(RecoveryModel(model.clone())))
             .with_execution_activity(activity.clone())
             .with_thread_updates(updates.clone());
-    assert_eq!(executor.resume_recovered_tool_continuations().unwrap(), 1);
+    assert_eq!(
+        executor
+            .resume_recovered_tool_continuations()
+            .await
+            .unwrap(),
+        1
+    );
     wait_for_turn_status(
         &recovered,
         &healthy_thread,
         &healthy_turn,
         TurnStatus::Completed,
-    );
+    )
+    .await;
     assert_eq!(model.requests().len(), 1);
     activity.wait_released(1);
     assert!(
@@ -2254,7 +2353,7 @@ fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_restart() 
     assert_eq!(profile.turn_id, healthy_turn);
     assert!(profile.snapshot.is_none());
     assert!(profiles.try_recv().is_err());
-    let failed = recovered.read_thread(&thread_id).unwrap();
+    let failed = recovered.read_thread(&thread_id).await.unwrap();
     assert_eq!(failed.turns[0].status, TurnStatus::Failed);
     assert_eq!(
         failed.turns[0].failure,
@@ -2270,6 +2369,7 @@ fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_restart() 
     assert!(
         !recovered
             .thread_catalog_record(&thread_id)
+            .await
             .unwrap()
             .requires_startup_recovery
     );
@@ -2277,21 +2377,22 @@ fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_restart() 
     drop(recovered);
     let restarted = Arc::new(ThreadController::with_store(store));
     assert_eq!(
-        restarted.recover_thread(&thread_id).unwrap().sequence,
+        restarted.recover_thread(&thread_id).await.unwrap().sequence,
         failed.sequence
     );
     let unused = Arc::new(ScriptedModel::new([Ok(text_response("must not execute"))]));
     assert_eq!(
         TurnExecutor::without_tools(restarted, unused.clone())
             .resume_recovered_tool_continuations()
+            .await
             .unwrap(),
         0
     );
     assert!(unused.requests().is_empty());
 }
 
-#[test]
-fn failed_recovery_dispatch_propagates_failure_to_persist_the_terminal_state() {
+#[tokio::test]
+async fn failed_recovery_dispatch_propagates_failure_to_persist_the_terminal_state() {
     struct UnavailableModel;
     impl ModelService for UnavailableModel {
         fn snapshot(
@@ -2322,7 +2423,7 @@ fn failed_recovery_dispatch_propagates_failure_to_persist_the_terminal_state() {
     }
     let store = Arc::new(InMemoryThreadStore::default());
     let (source, thread_id, turn_id) =
-        started_turn_with_store(ash_protocol::ToolMode::Direct, store.clone());
+        started_turn_with_store(ash_protocol::ToolMode::Direct, store.clone()).await;
     source
         .record_tool_call(
             &thread_id,
@@ -2334,24 +2435,26 @@ fn failed_recovery_dispatch_propagates_failure_to_persist_the_terminal_state() {
                 binding: None,
             },
         )
+        .await
         .unwrap();
     let lease = Arc::new(RecoveryLease(AtomicBool::new(false)));
     let threads = Arc::new(ThreadController::with_store_and_lease(
         store.clone(),
         lease.clone(),
     ));
-    threads.recover_thread(&thread_id).unwrap();
+    threads.recover_thread(&thread_id).await.unwrap();
     lease.0.store(true, Ordering::Relaxed);
     let updates = Arc::new(RecordingUpdates::default());
     let executor = TurnExecutor::without_tools(threads.clone(), Arc::new(UnavailableModel))
         .with_thread_updates(updates.clone());
     assert_eq!(
-        executor.resume_recovered_tool_continuations(),
+        executor.resume_recovered_tool_continuations().await,
         Err(CoreError::Journal("writer unavailable".into()))
     );
     assert_eq!(
         ThreadController::with_store(store)
             .read_thread(&thread_id)
+            .await
             .unwrap()
             .turns[0]
             .status,
@@ -2360,8 +2463,8 @@ fn failed_recovery_dispatch_propagates_failure_to_persist_the_terminal_state() {
     assert!(updates.updates().is_empty());
 }
 
-#[test]
-fn restart_after_overflow_checkpoint_commit_does_not_replay_the_model_call() {
+#[tokio::test]
+async fn restart_after_overflow_checkpoint_commit_does_not_replay_the_model_call() {
     let store = Arc::new(InMemoryThreadStore::default());
     let original = Arc::new(ThreadController::with_store(store.clone()));
     let thread_id = ThreadId::new("overflow-restart-thread").unwrap();
@@ -2375,6 +2478,7 @@ fn restart_after_overflow_checkpoint_commit_does_not_replay_the_model_call() {
             thread_id: thread_id.clone(),
             title: "overflow restart".into(),
         })
+        .await
         .unwrap();
     let history_turn = original
         .start_turn(
@@ -2398,10 +2502,12 @@ fn restart_after_overflow_checkpoint_commit_does_not_replay_the_model_call() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     original
         .complete_turn(&thread_id, &history_turn, "answer".repeat(100))
+        .await
         .unwrap();
     let current_turn = original
         .start_turn(
@@ -2425,9 +2531,10 @@ fn restart_after_overflow_checkpoint_commit_does_not_replay_the_model_call() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
-    let source = original.read_thread(&thread_id).unwrap();
+    let source = original.read_thread(&thread_id).await.unwrap();
     let covered_end_sequence = source
         .items
         .iter()
@@ -2464,16 +2571,23 @@ fn restart_after_overflow_checkpoint_commit_does_not_replay_the_model_call() {
                 generator_model: None,
             },
         )
+        .await
         .unwrap();
 
     let recovered = Arc::new(ThreadController::with_store(store));
-    let snapshot = recovered.recover_thread(&thread_id).unwrap();
+    let snapshot = recovered.recover_thread(&thread_id).await.unwrap();
     let model = Arc::new(ScriptedModel::new([Ok(text_response(
         "must not be invoked",
     ))]));
     let executor = TurnExecutor::without_tools(recovered, model.clone());
 
-    assert_eq!(executor.resume_recovered_tool_continuations().unwrap(), 0);
+    assert_eq!(
+        executor
+            .resume_recovered_tool_continuations()
+            .await
+            .unwrap(),
+        0
+    );
     assert!(model.requests().is_empty());
     assert_eq!(
         snapshot
@@ -2488,9 +2602,9 @@ fn restart_after_overflow_checkpoint_commit_does_not_replay_the_model_call() {
     assert_eq!(snapshot.context_overflow_recoveries.len(), 1);
 }
 
-#[test]
-fn retries_one_empty_response_and_completes_refusal_as_agent_message() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn retries_one_empty_response_and_completes_refusal_as_agent_message() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
             output: Vec::new(),
@@ -2521,6 +2635,7 @@ fn retries_one_empty_response_and_completes_refusal_as_agent_message() {
 
     let outcome = executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     assert!(matches!(
@@ -2531,7 +2646,7 @@ fn retries_one_empty_response_and_completes_refusal_as_agent_message() {
         }) if text == "cannot comply"
     ));
     assert_eq!(model.requests().len(), 2);
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.usage.model_invocations, 2);
     assert_eq!(snapshot.usage.input_tokens.reported, 22);
     assert!(snapshot.usage.input_tokens.complete);
@@ -2544,15 +2659,15 @@ fn retries_one_empty_response_and_completes_refusal_as_agent_message() {
     assert_eq!(snapshot.turns[0].usage, snapshot.usage);
 }
 
-#[test]
-fn tool_steps_keep_unreported_results_in_the_estimate_without_inventing_usage() {
+#[tokio::test]
+async fn tool_steps_keep_unreported_results_in_the_estimate_without_inventing_usage() {
     let store = Arc::new(InMemoryThreadStore::default());
     let model = ModelRef::new(
         ProviderId::new("provider").unwrap(),
         ModelId::new("model").unwrap(),
     );
     let (threads, thread_id, turn_id) =
-        started_turn_with_model(ash_protocol::ToolMode::Direct, store.clone(), Some(model));
+        started_turn_with_model(ash_protocol::ToolMode::Direct, store.clone(), Some(model)).await;
     let forecast = |call_id: &str, usage| {
         Ok(ModelResponse {
             output: vec![ResponseItem::ToolCall(ToolCall {
@@ -2584,6 +2699,7 @@ fn tool_steps_keep_unreported_results_in_the_estimate_without_inventing_usage() 
         Arc::new(SandboxActionPolicyService),
     )
     .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+    .await
     .unwrap();
 
     let estimates = store
@@ -2605,14 +2721,14 @@ fn tool_steps_keep_unreported_results_in_the_estimate_without_inventing_usage() 
     // The reported 2040 covers the first call. Add its result, then one unreported call/result pair.
     assert_eq!(estimates[1].estimated_input_tokens, 2040 + 14);
     assert_eq!(estimates[2].estimated_input_tokens, 2040 + 14 + 18 + 14);
-    let usage = threads.read_thread(&thread_id).unwrap().usage;
+    let usage = threads.read_thread(&thread_id).await.unwrap().usage;
     assert_eq!(usage.model_invocations, 3);
     assert_eq!(usage.input_tokens.reported, 2000);
     assert_eq!(usage.output_tokens.reported, 40);
 }
 
-#[test]
-fn restored_usage_baseline_counts_only_new_input_after_restart() {
+#[tokio::test]
+async fn restored_usage_baseline_counts_only_new_input_after_restart() {
     let store = Arc::new(InMemoryThreadStore::default());
     let model = ModelRef::new(
         ProviderId::new("provider").unwrap(),
@@ -2622,7 +2738,8 @@ fn restored_usage_baseline_counts_only_new_input_after_restart() {
         ash_protocol::ToolMode::Direct,
         store.clone(),
         Some(model.clone()),
-    );
+    )
+    .await;
     let response = ModelResponse {
         usage: Some(ModelUsage {
             input_tokens: Some(2000),
@@ -2633,10 +2750,11 @@ fn restored_usage_baseline_counts_only_new_input_after_restart() {
     };
     TurnExecutor::without_tools(original, Arc::new(ScriptedModel::new([Ok(response)])))
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     let threads = Arc::new(ThreadController::with_store(store.clone()));
-    threads.recover_thread(&thread_id).unwrap();
+    threads.recover_thread(&thread_id).await.unwrap();
     let turn_id = threads
         .start_turn(
             &thread_id,
@@ -2659,6 +2777,7 @@ fn restored_usage_baseline_counts_only_new_input_after_restart() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     TurnExecutor::without_tools(
@@ -2666,6 +2785,7 @@ fn restored_usage_baseline_counts_only_new_input_after_restart() {
         Arc::new(ScriptedModel::new([Ok(text_response("done"))])),
     )
     .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+    .await
     .unwrap();
     let estimate = store
         .events()
@@ -2680,14 +2800,14 @@ fn restored_usage_baseline_counts_only_new_input_after_restart() {
         .unwrap();
     assert_eq!(estimate.estimator_revision, "reported-prefix-bytes-v1");
     assert_eq!(estimate.estimated_input_tokens, 2040 + 7);
-    let usage = threads.read_thread(&thread_id).unwrap().usage;
+    let usage = threads.read_thread(&thread_id).await.unwrap().usage;
     assert_eq!(usage.model_invocations, 2);
     assert_eq!(usage.input_tokens.reported, 2000);
     assert!(!usage.input_tokens.complete);
 }
 
-#[test]
-fn model_usage_and_goal_projection_are_identical_after_recovery() {
+#[tokio::test]
+async fn model_usage_and_goal_projection_are_identical_after_recovery() {
     let store = Arc::new(InMemoryThreadStore::default());
     let original = Arc::new(ThreadController::with_store(store.clone()));
     let thread_id = ThreadId::new("usage-recovery-thread").unwrap();
@@ -2701,6 +2821,7 @@ fn model_usage_and_goal_projection_are_identical_after_recovery() {
             thread_id: thread_id.clone(),
             title: "usage recovery".into(),
         })
+        .await
         .unwrap();
     let model_ref = ModelRef::new(
         ProviderId::new("provider").unwrap(),
@@ -2708,6 +2829,7 @@ fn model_usage_and_goal_projection_are_identical_after_recovery() {
     );
     original
         .create_goal(&thread_id, "finish the task".into(), Some(2))
+        .await
         .unwrap();
     let turn_id = original
         .start_turn(
@@ -2731,6 +2853,7 @@ fn model_usage_and_goal_projection_are_identical_after_recovery() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let model = Arc::new(ScriptedModel::new([Ok(ModelResponse {
@@ -2747,8 +2870,9 @@ fn model_usage_and_goal_projection_are_identical_after_recovery() {
     })]));
     TurnExecutor::without_tools(original.clone(), model)
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
-    let before_restart = original.read_thread(&thread_id).unwrap();
+    let before_restart = original.read_thread(&thread_id).await.unwrap();
     let before_calibration = before_restart
         .context_calibration(&model_ref, crate::context::CONTEXT_ESTIMATOR_REVISION)
         .cloned()
@@ -2777,7 +2901,7 @@ fn model_usage_and_goal_projection_are_identical_after_recovery() {
     ));
 
     let recovered = ThreadController::with_store(store);
-    let after_restart = recovered.recover_thread(&thread_id).unwrap();
+    let after_restart = recovered.recover_thread(&thread_id).await.unwrap();
 
     assert_eq!(after_restart.usage, before_restart.usage);
     assert_eq!(after_restart.usage.model_invocations, 1);
@@ -2792,9 +2916,9 @@ fn model_usage_and_goal_projection_are_identical_after_recovery() {
     assert_eq!(after_restart.goal, before_restart.goal);
 }
 
-#[test]
-fn unary_turns_commit_the_final_message_without_incremental_updates() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn unary_turns_commit_the_final_message_without_incremental_updates() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let updates = Arc::new(RecordingUpdates::default());
     let model = Arc::new(ScriptedModel::new([Ok(text_response("complete answer"))]));
     let executor = TurnExecutor::without_tools(threads.clone(), model.clone())
@@ -2802,6 +2926,7 @@ fn unary_turns_commit_the_final_message_without_incremental_updates() {
 
     let result = executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     assert!(
@@ -2816,20 +2941,20 @@ fn unary_turns_commit_the_final_message_without_incremental_updates() {
             .iter()
             .any(|update| matches!(update.update, ThreadUpdate::ItemDelta { .. }))
     );
-    assert!(threads.read_thread(&thread_id).unwrap().items.iter().any(
+    assert!(threads.read_thread(&thread_id).await.unwrap().items.iter().any(
         |item| matches!(item, ThreadItem::AgentMessage { text, .. } if text == "complete answer")
     ));
 }
 
-#[test]
-fn streaming_delta_and_final_item_share_one_identity() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn streaming_delta_and_final_item_share_one_identity() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let updates = Arc::new(RecordingUpdates::default());
     let executor = TurnExecutor::without_tools(threads.clone(), Arc::new(ChunkedModel))
         .with_thread_updates(updates.clone());
 
-    executor.start(&thread_id, &turn_id).unwrap();
-    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed);
+    executor.start(&thread_id, &turn_id).await.unwrap();
+    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed).await;
 
     let updates = updates.updates();
     let started_item_id = updates.iter().find_map(|update| match &update.update {
@@ -2843,7 +2968,7 @@ fn streaming_delta_and_final_item_share_one_identity() {
         ThreadUpdate::ItemDelta { item_id, .. } => Some(item_id.clone()),
         _ => None,
     });
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     let completed_item_id = snapshot.items.iter().find_map(|item| match item {
         ThreadItem::AgentMessage {
             item_id, citations, ..
@@ -2889,16 +3014,16 @@ fn streaming_delta_and_final_item_share_one_identity() {
     );
 }
 
-#[test]
-fn streaming_hidden_markup_is_filtered_across_chunk_boundaries() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn streaming_hidden_markup_is_filtered_across_chunk_boundaries() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let (milestones, profiles) = observe_milestones(&threads, |candidate| candidate.text == "lo");
     let updates = Arc::new(RecordingUpdates::default());
     let executor = TurnExecutor::without_tools(threads.clone(), Arc::new(HiddenMarkupChunkedModel))
         .with_thread_updates(updates.clone());
 
-    executor.start(&thread_id, &turn_id).unwrap();
-    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed);
+    executor.start(&thread_id, &turn_id).await.unwrap();
+    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed).await;
 
     let event = milestones.try_recv().unwrap();
     let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Completed);
@@ -2933,7 +3058,7 @@ fn streaming_hidden_markup_is_filtered_across_chunk_boundaries() {
             _ => None,
         })
         .collect::<String>();
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     let final_text = snapshot.items.iter().find_map(|item| match item {
         ThreadItem::AgentMessage { text, .. } => Some(text.as_str()),
         _ => None,
@@ -2945,9 +3070,9 @@ fn streaming_hidden_markup_is_filtered_across_chunk_boundaries() {
     assert!(!streamed_text.contains("private-source"));
 }
 
-#[test]
-fn per_thread_mailboxes_run_independently_and_interrupt_the_active_turn() {
-    let (threads, slow_thread_id, slow_turn_id) = started_turn();
+#[tokio::test]
+async fn per_thread_mailboxes_run_independently_and_interrupt_the_active_turn() {
+    let (threads, slow_thread_id, slow_turn_id) = started_turn().await;
     let (milestones, profiles) =
         observe_milestones(&threads, |candidate| candidate.text.ends_with("result"));
     let fast_thread_id = ThreadId::new("fast-thread").unwrap();
@@ -2961,6 +3086,7 @@ fn per_thread_mailboxes_run_independently_and_interrupt_the_active_turn() {
             thread_id: fast_thread_id.clone(),
             title: "fast".into(),
         })
+        .await
         .unwrap();
     let fast_turn_id = threads
         .start_turn(
@@ -2984,6 +3110,7 @@ fn per_thread_mailboxes_run_independently_and_interrupt_the_active_turn() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let model = Arc::new(BlockingFirstModel::default());
@@ -2993,16 +3120,23 @@ fn per_thread_mailboxes_run_independently_and_interrupt_the_active_turn() {
         .with_execution_activity(activity.clone())
         .with_thread_updates(updates.clone());
 
-    executor.start(&slow_thread_id, &slow_turn_id).unwrap();
+    executor
+        .start(&slow_thread_id, &slow_turn_id)
+        .await
+        .unwrap();
     model.wait_until_slow_invocation_enters();
     activity.assert_active(1);
-    executor.start(&fast_thread_id, &fast_turn_id).unwrap();
+    executor
+        .start(&fast_thread_id, &fast_turn_id)
+        .await
+        .unwrap();
     wait_for_turn_status(
         &threads,
         &fast_thread_id,
         &fast_turn_id,
         TurnStatus::Completed,
-    );
+    )
+    .await;
     activity.wait_released(1);
     activity.assert_active(1);
 
@@ -3015,13 +3149,15 @@ fn per_thread_mailboxes_run_independently_and_interrupt_the_active_turn() {
                 turn_id: slow_turn_id.clone(),
             },
         )
+        .await
         .unwrap();
     wait_for_turn_status(
         &threads,
         &slow_thread_id,
         &slow_turn_id,
         TurnStatus::Interrupted,
-    );
+    )
+    .await;
 
     wait_for_flag(&model.slow_was_cancelled, "slow model was not cancelled");
     activity.wait_released(2);
@@ -3052,9 +3188,9 @@ fn per_thread_mailboxes_run_independently_and_interrupt_the_active_turn() {
     )));
 }
 
-#[test]
-fn interrupt_propagates_to_the_active_tool_call() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn interrupt_propagates_to_the_active_tool_call() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let call = ToolCall {
         id: ToolCallId::new("blocking_call").unwrap(),
         name: ToolName::new("blocking").unwrap(),
@@ -3074,7 +3210,7 @@ fn interrupt_propagates_to_the_active_tool_call() {
         Arc::new(SandboxActionPolicyService),
     );
 
-    executor.start(&thread_id, &turn_id).unwrap();
+    executor.start(&thread_id, &turn_id).await.unwrap();
     tool.wait_until_entered();
     threads
         .interrupt_turn(
@@ -3085,14 +3221,15 @@ fn interrupt_propagates_to_the_active_tool_call() {
                 turn_id: turn_id.clone(),
             },
         )
+        .await
         .unwrap();
 
-    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Interrupted);
+    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Interrupted).await;
     wait_for_flag(
         &tool.was_cancelled,
         "active tool did not observe cancellation",
     );
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert!(
         snapshot
             .started_tool_calls
@@ -3103,9 +3240,9 @@ fn interrupt_propagates_to_the_active_tool_call() {
     ));
 }
 
-#[test]
-fn running_tool_user_input_is_durable_and_resumes_the_same_execution() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn running_tool_user_input_is_durable_and_resumes_the_same_execution() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let (milestones, profiles) = observe_milestones(&threads, |_| true);
     let call = ToolCall {
         id: ToolCallId::new("interactive_call").unwrap(),
@@ -3128,10 +3265,10 @@ fn running_tool_user_input_is_durable_and_resumes_the_same_execution() {
         Arc::new(SandboxActionPolicyService),
     );
 
-    executor.start(&thread_id, &turn_id).unwrap();
+    executor.start(&thread_id, &turn_id).await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(1);
     let pending = loop {
-        let snapshot = threads.read_thread(&thread_id).unwrap();
+        let snapshot = threads.read_thread(&thread_id).await.unwrap();
         if let Some(interaction) = snapshot.turns[0].pending_interaction.clone() {
             break (snapshot.sequence, interaction);
         }
@@ -3165,10 +3302,11 @@ fn running_tool_user_input_is_durable_and_resumes_the_same_execution() {
                 },
             },
         )
+        .await
         .unwrap();
     assert!(resolved.live_execution_woken);
 
-    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed);
+    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed).await;
     let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Completed);
     assert!(path.durations.tools > Duration::ZERO);
     assert!(path.durations.user_wait > Duration::ZERO);
@@ -3182,7 +3320,7 @@ fn running_tool_user_input_is_durable_and_resumes_the_same_execution() {
         milestones.try_recv().unwrap().snapshot.durations.user_wait,
         path.durations.user_wait
     );
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert!(snapshot.items.iter().any(|item| matches!(
         item,
         ThreadItem::ToolResult { text, is_error: false, .. } if text == "Paris"
@@ -3195,9 +3333,9 @@ struct ScriptedModel {
     reasoning: Option<ReasoningConfig>,
 }
 
-#[test]
-fn abandoned_network_request_cancels_approval_without_restarting_the_tool() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn abandoned_network_request_cancels_approval_without_restarting_the_tool() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let (milestones, profiles) = observe_milestones(&threads, |_| true);
     let request_lifetime = CancellationSource::new();
     let tools = Arc::new(NetworkApprovalTool {
@@ -3223,10 +3361,10 @@ fn abandoned_network_request_cancels_approval_without_restarting_the_tool() {
         tools.clone(),
         Arc::new(NetworkPromptPolicy),
     );
-    executor.start(&thread_id, &turn_id).unwrap();
+    executor.start(&thread_id, &turn_id).await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
-        let snapshot = threads.read_thread(&thread_id).unwrap();
+        let snapshot = threads.read_thread(&thread_id).await.unwrap();
         if matches!(
             snapshot.turns[0]
                 .pending_interaction
@@ -3243,7 +3381,7 @@ fn abandoned_network_request_cancels_approval_without_restarting_the_tool() {
         thread::sleep(Duration::from_millis(2));
     }
     request_lifetime.cancel();
-    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed);
+    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed).await;
     let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Completed);
     assert!(path.durations.tools > Duration::ZERO);
     assert!(path.durations.user_wait > Duration::ZERO);
@@ -3257,12 +3395,13 @@ fn abandoned_network_request_cancels_approval_without_restarting_the_tool() {
         milestones.try_recv().unwrap().snapshot.durations.user_wait,
         path.durations.user_wait
     );
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert!(snapshot.turns[0].pending_interaction.is_none());
     assert_eq!(tools.executions.load(Ordering::Relaxed), 1);
     assert!(
         threads
             .thread_updates_after(&thread_id, 0)
+            .await
             .unwrap()
             .iter()
             .any(|update| matches!(
@@ -3488,8 +3627,9 @@ impl ModelService for SteeringModel {
             requests.len()
         };
         if invocation == 1 {
-            let sequence = self.threads.read_thread(&self.thread_id)?.sequence;
-            self.threads.steer_turn(
+            let sequence =
+                ash_async_utils::block_on(self.threads.read_thread(&self.thread_id))?.sequence;
+            ash_async_utils::block_on(self.threads.steer_turn(
                 &self.thread_id,
                 SteerTurnRequest {
                     command_id: CommandId::new("steer-during-model").unwrap(),
@@ -3499,7 +3639,7 @@ impl ModelService for SteeringModel {
                         text: "steer toward tests".into(),
                     }],
                 },
-            )?;
+            ))?;
             Ok(ModelResponse {
                 output: vec![
                     ResponseItem::Reasoning("stale reasoning".into()),
@@ -3566,7 +3706,8 @@ impl ModelService for CheckpointObservingModel {
             return Err(CoreError::ModelContextOverflow);
         }
         assert_eq!(invocation, 1, "overflow recovery may retry only once");
-        let snapshot = self.threads.read_thread(&self.thread_id).unwrap();
+        let snapshot =
+            ash_async_utils::block_on(self.threads.read_thread(&self.thread_id)).unwrap();
         let checkpoint_id = snapshot
             .context_overflow_recoveries
             .get(&self.turn_id)
@@ -3660,8 +3801,9 @@ struct FixedContextSource {
     calls: AtomicUsize,
 }
 
+#[async_trait::async_trait]
 impl crate::ContextSource for FixedContextSource {
-    fn collect(
+    async fn collect(
         &self,
         request: &crate::ContextSourceRequest<'_>,
         _: &CancellationToken,
@@ -3683,15 +3825,16 @@ struct FixedSkillContributor {
 }
 
 impl ash_extension_api::TurnInputContributor for FixedSkillContributor {
-    fn contribute(
-        &self,
-        input: ash_extension_api::TurnInputContext<'_>,
-    ) -> Result<Vec<ash_extension_api::PromptFragment>, ash_extension_api::ExtensionError> {
-        assert_eq!(
-            input.activated_skills(),
-            std::slice::from_ref(&self.expected)
-        );
-        Ok(vec![ash_extension_api::PromptFragment::new(
+    fn contribute<'a>(
+        &'a self,
+        input: ash_extension_api::TurnInputContext<'a>,
+    ) -> ash_extension_api::TurnInputFuture<'a> {
+        Box::pin(async move {
+            assert_eq!(
+                input.activated_skills(),
+                std::slice::from_ref(&self.expected)
+            );
+            Ok(vec![ash_extension_api::PromptFragment::new(
             ash_extension_api::PromptFragmentSource::new(
                 "skill",
                 format!("{}:{}", self.expected.id.source, self.expected.id.name),
@@ -3708,6 +3851,7 @@ impl ash_extension_api::TurnInputContributor for FixedSkillContributor {
             ),
         )
         .with_registered_contributor(ash_extension_api::SKILL_TURN_INPUT_CONTRIBUTOR)])
+        })
     }
 }
 
@@ -4544,11 +4688,11 @@ impl ActionPolicyService for RejectingReviewPolicy {
     }
 }
 
-#[test]
-fn repeated_review_rejections_persist_a_non_retryable_policy_interruption() {
+#[tokio::test]
+async fn repeated_review_rejections_persist_a_non_retryable_policy_interruption() {
     let store = Arc::new(InMemoryThreadStore::default());
     let (threads, thread_id, turn_id) =
-        started_turn_with_store(ash_protocol::ToolMode::Direct, store.clone());
+        started_turn_with_store(ash_protocol::ToolMode::Direct, store.clone()).await;
     let model = Arc::new(ScriptedModel::new((1..=4).map(|attempt| {
         Ok(ModelResponse {
             output: vec![ResponseItem::ToolCall(ToolCall {
@@ -4568,13 +4712,16 @@ fn repeated_review_rejections_persist_a_non_retryable_policy_interruption() {
         Arc::new(RejectingReviewPolicy),
     );
     assert!(matches!(
-        executor.execute(&thread_id, &turn_id, &CancellationSource::new().token()),
+        executor
+            .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+            .await,
         Err(CoreError::PolicyCircuitBreaker(_))
     ));
     assert_eq!(model.requests().len(), 3);
-    let live = threads.read_thread(&thread_id).unwrap();
+    let live = threads.read_thread(&thread_id).await.unwrap();
     let restored = ThreadController::with_store(store)
         .read_thread(&thread_id)
+        .await
         .unwrap();
     assert_eq!(restored.turns, live.turns);
     let turn = restored.turns.last().unwrap();
@@ -4635,27 +4782,44 @@ impl ActionPolicyService for CodeModeControlPolicy {
     }
 }
 
-fn started_turn() -> (Arc<ThreadController>, ThreadId, TurnId) {
-    started_turn_with_tool_mode(ash_protocol::ToolMode::Direct)
+async fn started_turn() -> (Arc<ThreadController>, ThreadId, TurnId) {
+    started_turn_with_tool_mode(ash_protocol::ToolMode::Direct).await
 }
 
-fn started_turn_with_tool_mode(
+async fn started_turn_with_tool_mode(
     tool_mode: ash_protocol::ToolMode,
 ) -> (Arc<ThreadController>, ThreadId, TurnId) {
-    started_turn_with_store(tool_mode, Arc::new(InMemoryThreadStore::default()))
+    started_turn_with_store(tool_mode, Arc::new(InMemoryThreadStore::default())).await
 }
 
-fn started_turn_with_store(
+async fn started_turn_with_store(
     tool_mode: ash_protocol::ToolMode,
     store: Arc<InMemoryThreadStore>,
 ) -> (Arc<ThreadController>, ThreadId, TurnId) {
-    started_turn_with_model(tool_mode, store, None)
+    started_turn_with_model(tool_mode, store, None).await
 }
 
-fn started_turn_with_model(
+async fn started_turn_with_model(
     tool_mode: ash_protocol::ToolMode,
     store: Arc<InMemoryThreadStore>,
     model: Option<ModelRef>,
+) -> (Arc<ThreadController>, ThreadId, TurnId) {
+    started_turn_with_profile(
+        tool_mode,
+        store,
+        model,
+        None,
+        ash_protocol::ApprovalMode::Manual,
+    )
+    .await
+}
+
+async fn started_turn_with_profile(
+    tool_mode: ash_protocol::ToolMode,
+    store: Arc<InMemoryThreadStore>,
+    model: Option<ModelRef>,
+    tool_profile: Option<ash_protocol::ToolProfileSnapshot>,
+    approval_mode: ash_protocol::ApprovalMode,
 ) -> (Arc<ThreadController>, ThreadId, TurnId) {
     let threads = Arc::new(ThreadController::with_store(store));
     let thread_id = ThreadId::new("thread").unwrap();
@@ -4669,6 +4833,7 @@ fn started_turn_with_model(
             thread_id: thread_id.clone(),
             title: "test".into(),
         })
+        .await
         .unwrap();
     let turn_id = threads
         .start_turn(
@@ -4683,24 +4848,26 @@ fn started_turn_with_model(
                 model,
                 reasoning_effort: None,
                 policy_revision: "test-policy-v1".into(),
-                approval_mode: ash_protocol::ApprovalMode::Manual,
+                approval_mode,
                 tool_mode,
-                tool_profile: None,
+                tool_profile,
                 activated_skills: Vec::new(),
                 input: vec![UserInput::Text {
                     text: "hello".into(),
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     (threads, thread_id, turn_id)
 }
 
-fn started_turn_with_history() -> (Arc<ThreadController>, ThreadId, TurnId) {
-    let (threads, thread_id, history_turn_id) = started_turn();
+async fn started_turn_with_history() -> (Arc<ThreadController>, ThreadId, TurnId) {
+    let (threads, thread_id, history_turn_id) = started_turn().await;
     threads
         .complete_turn(&thread_id, &history_turn_id, "durable history ".repeat(400))
+        .await
         .unwrap();
     let turn_id = threads
         .start_turn(
@@ -4724,26 +4891,29 @@ fn started_turn_with_history() -> (Arc<ThreadController>, ThreadId, TurnId) {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     (threads, thread_id, turn_id)
 }
 
-#[test]
+#[tokio::test]
 #[ignore = "offline model step benchmark; run with --ignored --nocapture --test-threads=1"]
-fn long_thread_model_step_benchmark() {
+async fn long_thread_model_step_benchmark() {
     const SAMPLES: usize = 50;
 
     for history_items in [32, 512] {
-        let (threads, thread_id, history_turn) = started_turn();
+        let (threads, thread_id, history_turn) = started_turn().await;
         let text = "Inspect the relevant source and verify the reported outcome. ".repeat(64);
         for _ in 0..history_items {
             threads
                 .record_agent_message(&thread_id, &history_turn, text.clone())
+                .await
                 .unwrap();
         }
         threads
             .complete_turn_without_agent_message(&thread_id, &history_turn)
+            .await
             .unwrap();
         let turn_id = threads
             .start_turn(
@@ -4767,6 +4937,7 @@ fn long_thread_model_step_benchmark() {
                     }],
                 },
             )
+            .await
             .unwrap()
             .turn_id;
         let call = threads
@@ -4780,6 +4951,7 @@ fn long_thread_model_step_benchmark() {
                     binding: None,
                 },
             )
+            .await
             .unwrap();
         threads
             .record_tool_result(
@@ -4790,13 +4962,14 @@ fn long_thread_model_step_benchmark() {
                     output: crate::ToolCallOutput::Success("read result".into()),
                 },
             )
+            .await
             .unwrap();
 
         let executor =
             TurnExecutor::without_tools(threads.clone(), Arc::new(ScriptedModel::new([])));
         let read_full_snapshot =
             || {
-                let snapshot = threads.read_thread(&thread_id).unwrap();
+                let snapshot = ash_async_utils::block_on(threads.read_thread(&thread_id)).unwrap();
                 let tool_results = tool_activation_results(
                     snapshot
                         .items
@@ -4824,7 +4997,8 @@ fn long_thread_model_step_benchmark() {
                 (catalog, read_paths, None)
             };
         let read_step = || {
-            let step = threads.read_model_step(&thread_id, &turn_id).unwrap();
+            let step =
+                ash_async_utils::block_on(threads.read_model_step(&thread_id, &turn_id)).unwrap();
             let catalog = executor
                 .context_tool_catalog(
                     &step.tool_results,
@@ -4841,8 +5015,8 @@ fn long_thread_model_step_benchmark() {
             Option<String>,
         )| {
             std::hint::black_box((read_paths, query));
-            let ModelInvocationPreparation::Ready(invocation) = threads
-                .prepare_model_invocation(
+            let ModelInvocationPreparation::Ready(invocation) =
+                ash_async_utils::block_on(threads.prepare_model_invocation(
                     &thread_id,
                     PrepareModelInvocationRequest {
                         turn_id: &turn_id,
@@ -4852,7 +5026,7 @@ fn long_thread_model_step_benchmark() {
                         tools: catalog.shared_definitions(),
                         budget: ContextBudget::provider_managed(),
                     },
-                )
+                ))
                 .unwrap()
             else {
                 panic!("benchmark context must fit")
@@ -4882,12 +5056,20 @@ fn long_thread_model_step_benchmark() {
         let request_narrow = || {
             std::hint::black_box(request(read_step()));
         };
-        let sequence = threads.read_thread(&thread_id).unwrap().sequence;
+        let sequence = threads.read_thread(&thread_id).await.unwrap().sequence;
         let sequence_full = || {
-            assert_eq!(threads.read_thread(&thread_id).unwrap().sequence, sequence);
+            assert_eq!(
+                ash_async_utils::block_on(threads.read_thread(&thread_id))
+                    .unwrap()
+                    .sequence,
+                sequence
+            );
         };
         let sequence_only = || {
-            assert_eq!(threads.thread_sequence(&thread_id).unwrap(), sequence);
+            assert_eq!(
+                ash_async_utils::block_on(threads.thread_sequence(&thread_id)).unwrap(),
+                sequence
+            );
         };
         let stages: [(&str, &str, [&dyn Fn(); 2]); 3] = [
             (
@@ -4960,7 +5142,7 @@ fn request_contains(request: &ModelRequest, expected: &str) -> bool {
     })
 }
 
-fn wait_for_turn_status(
+async fn wait_for_turn_status(
     threads: &ThreadController,
     thread_id: &ThreadId,
     turn_id: &ash_protocol::TurnId,
@@ -4968,7 +5150,7 @@ fn wait_for_turn_status(
 ) {
     let deadline = Instant::now() + Duration::from_secs(1);
     loop {
-        let snapshot = threads.read_thread(thread_id).unwrap();
+        let snapshot = threads.read_thread(thread_id).await.unwrap();
         if snapshot
             .turns
             .iter()
@@ -4990,14 +5172,14 @@ fn wait_for_flag(flag: &AtomicBool, message: &str) {
     }
 }
 
-#[test]
-fn model_failure_details_survive_retry_exhaustion() {
+#[tokio::test]
+async fn model_failure_details_survive_retry_exhaustion() {
     for stable in [
         ash_protocol::StableTurnError::rate_limited(),
         ash_protocol::StableTurnError::provider_http(500),
         ash_protocol::StableTurnError::connection_failed(),
     ] {
-        let (threads, thread_id, turn_id) = started_turn();
+        let (threads, thread_id, turn_id) = started_turn().await;
         let error = CoreError::ModelTransient {
             failure: stable.clone(),
             retry_at: None,
@@ -5007,11 +5189,12 @@ fn model_failure_details_survive_retry_exhaustion() {
         assert_eq!(
             executor
                 .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+                .await
                 .err(),
             Some(error)
         );
         assert_eq!(model.requests().len(), 4);
-        let snapshot = threads.read_thread(&thread_id).unwrap();
+        let snapshot = threads.read_thread(&thread_id).await.unwrap();
         assert_eq!(
             snapshot.turns.last().unwrap().failure.as_ref(),
             Some(&stable)
@@ -5021,8 +5204,9 @@ fn model_failure_details_survive_retry_exhaustion() {
 
 struct NamedContextSource(&'static str);
 
+#[async_trait::async_trait]
 impl crate::ContextSource for NamedContextSource {
-    fn collect(
+    async fn collect(
         &self,
         _: &crate::ContextSourceRequest<'_>,
         _: &CancellationToken,
@@ -5042,20 +5226,22 @@ impl crate::ContextSource for NamedContextSource {
     }
 }
 
+#[async_trait::async_trait]
 impl ash_extension_api::ContextContributor for NamedContextSource {
-    fn collect(
+    async fn collect(
         &self,
         request: &crate::ContextSourceRequest<'_>,
         cancellation: &CancellationToken,
     ) -> Result<Vec<crate::ContextEvidence>, ash_extension_api::ExtensionError> {
         crate::ContextSource::collect(self, request, cancellation)
+            .await
             .map_err(|error| ash_extension_api::ExtensionError::new(error.to_string()))
     }
 }
 
-#[test]
-fn independent_context_sources_survive_rebinding_and_removal() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn independent_context_sources_survive_rebinding_and_removal() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([Ok(text_response("done"))]));
     let executor = TurnExecutor::without_tools(threads, model.clone())
         .with_context_source("codebase", Arc::new(NamedContextSource("old")))
@@ -5066,6 +5252,7 @@ fn independent_context_sources_survive_rebinding_and_removal() {
         .with_tool_service(Arc::new(WeatherTool), Arc::new(SandboxActionPolicyService));
     executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
     let request = &model.requests()[0];
     assert!(request_contains(request, "new evidence"));
@@ -5087,18 +5274,20 @@ fn independent_context_sources_survive_rebinding_and_removal() {
     }
 }
 
-#[test]
-fn context_cancellation_and_failure_never_invoke_the_model_with_partial_evidence() {
+#[tokio::test]
+async fn context_cancellation_and_failure_never_invoke_the_model_with_partial_evidence() {
     for name in ["cancel", "fail"] {
-        let (threads, thread_id, turn_id) = started_turn();
+        let (threads, thread_id, turn_id) = started_turn().await;
         let model = Arc::new(ScriptedModel::new([Ok(text_response("unexpected"))]));
         let executor = TurnExecutor::without_tools(threads.clone(), model.clone())
             .with_context_source("a", Arc::new(NamedContextSource("first")))
             .with_context_source("b", Arc::new(NamedContextSource(name)));
-        let result = executor.execute(&thread_id, &turn_id, &CancellationSource::new().token());
+        let result = executor
+            .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+            .await;
         assert!(result.is_err());
         assert!(model.requests().is_empty());
-        let snapshot = threads.read_thread(&thread_id).unwrap();
+        let snapshot = threads.read_thread(&thread_id).await.unwrap();
         assert_eq!(
             snapshot.turns[0].status,
             if name == "cancel" {
@@ -5150,9 +5339,9 @@ impl HarnessContextProvider for MissingToolInstructions {
     }
 }
 
-#[test]
-fn missing_instructions_return_to_model_without_starting_tool_or_requesting_approval() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn missing_instructions_return_to_model_without_starting_tool_or_requesting_approval() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let call_id = ToolCallId::new("requires-instructions").unwrap();
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
@@ -5176,8 +5365,9 @@ fn missing_instructions_return_to_model_without_starting_tool_or_requesting_appr
     .with_harness_context_provider(Arc::new(MissingToolInstructions));
     executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert!(!snapshot.started_tool_calls.contains(&call_id));
     assert!(snapshot.items.iter().any(|item| matches!(item, ThreadItem::ToolResult { tool_call_id, is_error: true, text, .. } if tool_call_id == &call_id && text.contains("instruction file"))));
     assert!(model.requests()[1].input.iter().any(|item| matches!(item, InputItem::ToolResult(result) if result.is_error && result.content.iter().any(|part| matches!(part, ContentPart::Text(text) if text.contains("Read the applicable instruction file before retrying"))))));
@@ -5232,9 +5422,9 @@ impl ToolService for InstructionBarrierTools {
     }
 }
 
-#[test]
-fn a_read_in_the_same_model_batch_does_not_satisfy_instruction_preflight() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn a_read_in_the_same_model_batch_does_not_satisfy_instruction_preflight() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let tools = Arc::new(InstructionBarrierTools(AtomicUsize::new(0)));
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
@@ -5275,8 +5465,9 @@ fn a_read_in_the_same_model_batch_does_not_satisfy_instruction_preflight() {
     .with_harness_context_provider(Arc::new(InstructionReadBarrier));
     executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert!(
         !snapshot
             .started_tool_calls
@@ -5291,19 +5482,19 @@ fn a_read_in_the_same_model_batch_does_not_satisfy_instruction_preflight() {
 }
 
 #[cfg(feature = "code-mode")]
-#[test]
-fn code_mode_publishes_nested_approval_while_the_parent_cell_is_waiting() {
-    run_nested_approval(TurnExecutionTerminalState::Completed);
+#[tokio::test]
+async fn code_mode_publishes_nested_approval_while_the_parent_cell_is_waiting() {
+    run_nested_approval(TurnExecutionTerminalState::Completed).await;
 }
 
 #[cfg(feature = "code-mode")]
-#[test]
-fn interrupt_in_nested_approval_retains_the_active_wait_without_a_cell_result() {
-    run_nested_approval(TurnExecutionTerminalState::Interrupted);
+#[tokio::test]
+async fn interrupt_in_nested_approval_retains_the_active_wait_without_a_cell_result() {
+    run_nested_approval(TurnExecutionTerminalState::Interrupted).await;
 }
 
 #[cfg(feature = "code-mode")]
-fn run_nested_approval(end: TurnExecutionTerminalState) {
+async fn run_nested_approval(end: TurnExecutionTerminalState) {
     struct ApprovalPolicy;
     impl ActionPolicyService for ApprovalPolicy {
         fn revision(&self) -> String {
@@ -5345,7 +5536,7 @@ fn run_nested_approval(end: TurnExecutionTerminalState) {
         }
     }
     let (threads, thread_id, turn_id) =
-        started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly);
+        started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly).await;
     let (milestones, profiles) = observe_milestones(&threads, |_| true);
     let updates = Arc::new(RecordingUpdates::default());
     let model = Arc::new(ScriptedModel::new([
@@ -5368,7 +5559,7 @@ fn run_nested_approval(end: TurnExecutionTerminalState) {
         Arc::new(ApprovalPolicy),
     )
     .with_thread_updates(updates.clone());
-    executor.start(&thread_id, &turn_id).unwrap();
+    executor.start(&thread_id, &turn_id).await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     let interaction = loop {
         let published = updates.updates();
@@ -5396,6 +5587,7 @@ fn run_nested_approval(end: TurnExecutionTerminalState) {
                     turn_id: turn_id.clone(),
                 },
             )
+            .await
             .unwrap();
         let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Interrupted);
         assert!(path.durations.user_wait > Duration::ZERO);
@@ -5419,8 +5611,9 @@ fn run_nested_approval(end: TurnExecutionTerminalState) {
                 },
             },
         )
+        .await
         .unwrap();
-    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed);
+    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed).await;
     let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Completed);
     assert!(path.durations.user_wait > Duration::ZERO);
     assert!(path.durations.tools > Duration::ZERO);
@@ -5431,6 +5624,7 @@ fn run_nested_approval(end: TurnExecutionTerminalState) {
     assert!(
         threads
             .read_thread(&thread_id)
+            .await
             .unwrap()
             .items
             .iter()
@@ -5441,10 +5635,10 @@ fn run_nested_approval(end: TurnExecutionTerminalState) {
 }
 
 #[cfg(feature = "code-mode")]
-#[test]
-fn code_mode_search_activates_tools_for_the_next_cell_without_replaying_nested_results() {
+#[tokio::test]
+async fn code_mode_search_activates_tools_for_the_next_cell_without_replaying_nested_results() {
     let (threads, thread_id, turn_id) =
-        started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly);
+        started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly).await;
     let exec = |id: &str, source: &str| {
         Ok(ModelResponse {
             output: vec![ResponseItem::ToolCall(ToolCall {
@@ -5473,6 +5667,7 @@ fn code_mode_search_activates_tools_for_the_next_cell_without_replaying_nested_r
     );
     executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
     let requests = model.requests.lock().unwrap();
     assert_eq!(requests.len(), 3);
@@ -5485,7 +5680,7 @@ fn code_mode_search_activates_tools_for_the_next_cell_without_replaying_nested_r
     }
     assert!(requests[2].input.iter().any(|item| matches!(item, InputItem::ToolResult(result)
         if result.call_id.as_str() == "weather-cell" && result.content == vec![ContentPart::Text(("raw-only-marker".len() * 4096).to_string())])));
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert!(
         snapshot
             .items
@@ -5501,10 +5696,10 @@ fn code_mode_search_activates_tools_for_the_next_cell_without_replaying_nested_r
 }
 
 #[cfg(feature = "code-mode")]
-#[test]
-fn code_mode_thread_values_survive_turn_completion_and_new_turn_authority() {
+#[tokio::test]
+async fn code_mode_thread_values_survive_turn_completion_and_new_turn_authority() {
     let (threads, thread_id, first_turn) =
-        started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly);
+        started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly).await;
     let exec = |id: &str, source: &str| {
         Ok(ModelResponse {
             output: vec![ResponseItem::ToolCall(ToolCall {
@@ -5535,6 +5730,7 @@ fn code_mode_thread_values_survive_turn_completion_and_new_turn_authority() {
     let first_cancel = CancellationSource::new();
     executor
         .execute(&thread_id, &first_turn, &first_cancel.token())
+        .await
         .unwrap();
     let _ = first_cancel.cancel();
     let second_turn = threads
@@ -5559,12 +5755,14 @@ fn code_mode_thread_values_survive_turn_completion_and_new_turn_authority() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     executor
         .execute(&thread_id, &second_turn, &CancellationSource::new().token())
+        .await
         .unwrap();
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert!(snapshot.items.iter().any(|item| matches!(
         item, ThreadItem::ToolResult { tool_call_id, is_error:false, text, .. }
             if tool_call_id.as_str() == "second" && text.contains("42") && text.contains("sunny")
@@ -5576,11 +5774,11 @@ fn code_mode_thread_values_survive_turn_completion_and_new_turn_authority() {
     )));
 }
 
-#[test]
-fn encrypted_reasoning_survives_tool_results_and_reloading_thread_history() {
+#[tokio::test]
+async fn encrypted_reasoning_survives_tool_results_and_reloading_thread_history() {
     let store = Arc::new(InMemoryThreadStore::default());
     let (threads, thread_id, turn_id) =
-        started_turn_with_store(ash_protocol::ToolMode::Direct, store.clone());
+        started_turn_with_store(ash_protocol::ToolMode::Direct, store.clone()).await;
     let state = ash_protocol::ReasoningState {
         token_estimate: None,
         context: None,
@@ -5612,10 +5810,11 @@ fn encrypted_reasoning_survives_tool_results_and_reloading_thread_history() {
     );
     executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
     let expected = InputItem::Reasoning(state.clone());
     assert!(model.requests()[1].input.contains(&expected));
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     let reasoning = snapshot
         .items
         .iter()
@@ -5651,17 +5850,19 @@ fn encrypted_reasoning_survives_tool_results_and_reloading_thread_history() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let model = Arc::new(ScriptedModel::new([Ok(text_response("continued"))]));
     TurnExecutor::without_tools(reloaded, model.clone())
         .execute(&thread_id, &next, &CancellationSource::new().token())
+        .await
         .unwrap();
     assert!(model.requests()[0].input.contains(&expected));
 }
 
-#[test]
-fn superseded_and_rejected_wakeups_reuse_the_frozen_model_until_the_turn_finishes() {
+#[tokio::test]
+async fn superseded_and_rejected_wakeups_reuse_the_frozen_model_until_the_turn_finishes() {
     enum Backlog {
         Superseded,
         Full,
@@ -5721,7 +5922,7 @@ fn superseded_and_rejected_wakeups_reuse_the_frozen_model_until_the_turn_finishe
         }
     }
     for backlog in [Backlog::Superseded, Backlog::Full] {
-        let (threads, thread_id, turn_id) = started_turn();
+        let (threads, thread_id, turn_id) = started_turn().await;
         let (blocker_entered_tx, blocker_entered_rx) = std::sync::mpsc::channel();
         let (blocker_release_tx, blocker_release_rx) = std::sync::mpsc::channel();
         threads
@@ -5731,6 +5932,7 @@ fn superseded_and_rejected_wakeups_reuse_the_frozen_model_until_the_turn_finishe
                     .recv_timeout(Duration::from_secs(5))
                     .unwrap();
             })
+            .await
             .unwrap();
         blocker_entered_rx
             .recv_timeout(Duration::from_secs(5))
@@ -5751,21 +5953,23 @@ fn superseded_and_rejected_wakeups_reuse_the_frozen_model_until_the_turn_finishe
         });
         let executor = TurnExecutor::without_tools(threads.clone(), model.clone())
             .with_execution_observer(observer.clone());
-        executor.start(&thread_id, &turn_id).unwrap();
+        executor.start(&thread_id, &turn_id).await.unwrap();
         let (drained_tx, drained_rx) = std::sync::mpsc::channel();
         let mut filler_count = 0;
         match backlog {
-            Backlog::Superseded => executor.resume(&thread_id, &turn_id).unwrap(),
+            Backlog::Superseded => executor.resume(&thread_id, &turn_id).await.unwrap(),
             Backlog::Full => {
                 for index in 0..64 {
                     let drained = drained_tx.clone();
-                    let result = threads.enqueue_turn_execution(
-                        &thread_id,
-                        &TurnId::new(format!("filler-{index}")).unwrap(),
-                        move |_| {
-                            let _ = drained.send(());
-                        },
-                    );
+                    let result = threads
+                        .enqueue_turn_execution(
+                            &thread_id,
+                            &TurnId::new(format!("filler-{index}")).unwrap(),
+                            move |_| {
+                                let _ = drained.send(());
+                            },
+                        )
+                        .await;
                     match result {
                         Ok(()) => filler_count += 1,
                         Err(CoreError::Execution(error)) if error.contains("mailbox is full") => {
@@ -5774,13 +5978,13 @@ fn superseded_and_rejected_wakeups_reuse_the_frozen_model_until_the_turn_finishe
                         Err(error) => panic!("unexpected enqueue error: {error}"),
                     }
                 }
-                assert!(executor.resume(&thread_id, &turn_id).is_err());
+                assert!(executor.resume(&thread_id, &turn_id).await.is_err());
             }
         }
         blocker_release_tx.send(()).unwrap();
         entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         // A discarded wakeup or failed admission must not make this resume snapshot again.
-        let _ = executor.resume(&thread_id, &turn_id);
+        let _ = executor.resume(&thread_id, &turn_id).await;
         let snapshots = model.snapshots.load(Ordering::SeqCst);
         release_tx.send(()).unwrap();
         finished_rx.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -5792,19 +5996,20 @@ fn superseded_and_rejected_wakeups_reuse_the_frozen_model_until_the_turn_finishe
             .enqueue_turn_execution(&thread_id, &TurnId::new("drained").unwrap(), move |_| {
                 let _ = done_tx.send(());
             })
+            .await
             .unwrap();
         done_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(snapshots, 1);
         assert_eq!(observer.starts.load(Ordering::SeqCst), 1);
         assert_eq!(
-            threads.read_thread(&thread_id).unwrap().turns[0].status,
+            threads.read_thread(&thread_id).await.unwrap().turns[0].status,
             TurnStatus::Completed
         );
     }
 }
 
-#[test]
-fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
+#[tokio::test]
+async fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
     struct Selector {
         snapshots: AtomicUsize,
         frozen: Mutex<std::sync::Weak<ScriptedModel>>,
@@ -5867,7 +6072,7 @@ fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
     }
 
     for wait_for_approval in [false, true] {
-        let (threads, thread_id, turn_id) = started_turn();
+        let (threads, thread_id, turn_id) = started_turn().await;
         let (_milestones, profiles) = observe_milestones(&threads, |_| true);
         let selector = Arc::new(Selector {
             snapshots: AtomicUsize::new(0),
@@ -5889,17 +6094,19 @@ fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
                 .enqueue_turn_execution(&thread_id, &TurnId::new("blocker").unwrap(), move |_| {
                     blocked.recv_timeout(Duration::from_secs(5)).unwrap();
                 })
+                .await
                 .unwrap();
             Some(unblock)
         };
 
-        executor.start(&thread_id, &turn_id).unwrap();
-        let drain_mailbox = || {
+        executor.start(&thread_id, &turn_id).await.unwrap();
+        let drain_mailbox = async || {
             let (drained_tx, drained_rx) = std::sync::mpsc::channel();
             threads
                 .enqueue_turn_execution(&thread_id, &TurnId::new("drained").unwrap(), move |_| {
                     drained_tx.send(()).unwrap();
                 })
+                .await
                 .unwrap();
             drained_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         };
@@ -5909,8 +6116,9 @@ fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
                 &thread_id,
                 &turn_id,
                 TurnStatus::WaitingForApproval,
-            );
-            drain_mailbox();
+            )
+            .await;
+            drain_mailbox().await;
         }
         assert!(selector.frozen.lock().unwrap().upgrade().is_some());
         assert_eq!(tools.finishes.load(Ordering::SeqCst), 0);
@@ -5920,15 +6128,21 @@ fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
             expected_sequence: SequenceExpectation::Any,
             turn_id: turn_id.clone(),
         };
-        threads.interrupt_turn(&thread_id, interrupt()).unwrap();
-        threads.interrupt_turn(&thread_id, interrupt()).unwrap();
-        executor.resume(&thread_id, &turn_id).unwrap();
+        threads
+            .interrupt_turn(&thread_id, interrupt())
+            .await
+            .unwrap();
+        threads
+            .interrupt_turn(&thread_id, interrupt())
+            .await
+            .unwrap();
+        executor.resume(&thread_id, &turn_id).await.unwrap();
 
         assert!(selector.frozen.lock().unwrap().upgrade().is_none());
         if let Some(unblock) = unblock {
             unblock.send(()).unwrap();
         }
-        drain_mailbox();
+        drain_mailbox().await;
         let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Interrupted);
         assert_eq!(path.durations.user_wait > Duration::ZERO, wait_for_approval);
         assert_eq!(
@@ -5942,14 +6156,14 @@ fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
             usize::from(wait_for_approval)
         );
         assert_eq!(
-            threads.read_thread(&thread_id).unwrap().turns[0].status,
+            threads.read_thread(&thread_id).await.unwrap().turns[0].status,
             TurnStatus::Interrupted,
         );
     }
 }
 
-#[test]
-fn connection_selection_is_frozen_at_turn_start_and_released_for_the_next_turn() {
+#[tokio::test]
+async fn connection_selection_is_frozen_at_turn_start_and_released_for_the_next_turn() {
     struct Selector {
         selected: AtomicUsize,
         entered: Arc<std::sync::Barrier>,
@@ -5998,7 +6212,7 @@ fn connection_selection_is_frozen_at_turn_start_and_released_for_the_next_turn()
             Ok(text_response("done"))
         }
     }
-    let (threads, thread_id, turn_id) = started_turn();
+    let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(Selector {
         selected: AtomicUsize::new(1),
         entered: Arc::new(std::sync::Barrier::new(2)),
@@ -6006,11 +6220,11 @@ fn connection_selection_is_frozen_at_turn_start_and_released_for_the_next_turn()
         used: Arc::default(),
     });
     let executor = TurnExecutor::without_tools(threads.clone(), model.clone());
-    executor.start(&thread_id, &turn_id).unwrap();
+    executor.start(&thread_id, &turn_id).await.unwrap();
     model.entered.wait();
     model.selected.store(2, Ordering::SeqCst);
     model.release.wait();
-    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed);
+    wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed).await;
     let next = threads
         .start_turn(
             &thread_id,
@@ -6033,6 +6247,7 @@ fn connection_selection_is_frozen_at_turn_start_and_released_for_the_next_turn()
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     // An extension continuation starts through the frozen executor from the previous Turn.
@@ -6042,30 +6257,31 @@ fn connection_selection_is_frozen_at_turn_start_and_released_for_the_next_turn()
         .unwrap()
         .unwrap();
     model.selected.store(3, Ordering::SeqCst);
-    continuation.start(&thread_id, &next).unwrap();
-    wait_for_turn_status(&threads, &thread_id, &next, TurnStatus::Completed);
+    continuation.start(&thread_id, &next).await.unwrap();
+    wait_for_turn_status(&threads, &thread_id, &next, TurnStatus::Completed).await;
     assert_eq!(*model.used.lock().unwrap(), [1, 3]);
 }
 
-fn selected_tool_turn(
+async fn selected_tool_turn(
     tools: Arc<dyn ToolService>,
     model: Arc<ScriptedModel>,
     mode: ash_protocol::ToolMode,
     disabled: &[&str],
 ) -> (Arc<ThreadController>, ThreadId, TurnId, TurnExecutor) {
-    scoped_tool_turn(tools, model, mode, disabled, None)
+    scoped_tool_turn(tools, model, mode, disabled, None).await
 }
 
-fn scoped_tool_turn(
+async fn scoped_tool_turn(
     tools: Arc<dyn ToolService>,
     model: Arc<ScriptedModel>,
     mode: ash_protocol::ToolMode,
     disabled: &[&str],
     allowed: Option<&[&str]>,
 ) -> (Arc<ThreadController>, ThreadId, TurnId, TurnExecutor) {
-    let (threads, thread_id, previous) = started_turn();
+    let (threads, thread_id, previous) = started_turn().await;
     threads
         .complete_turn(&thread_id, &previous, "previous".into())
+        .await
         .unwrap();
     let executor = TurnExecutor::new(
         threads.clone(),
@@ -6110,12 +6326,13 @@ fn scoped_tool_turn(
                 ],
             },
         )
+        .await
         .unwrap();
     (threads, thread_id, turn.turn_id, executor)
 }
 
-#[test]
-fn disabled_direct_tools_are_absent_and_malicious_model_calls_fail_before_execution() {
+#[tokio::test]
+async fn disabled_direct_tools_are_absent_and_malicious_model_calls_fail_before_execution() {
     let model = Arc::new(ScriptedModel::new([Ok(ModelResponse {
         output: vec![ResponseItem::ToolCall(ToolCall {
             id: ToolCallId::new("disabled-call").unwrap(),
@@ -6133,8 +6350,9 @@ fn disabled_direct_tools_are_absent_and_malicious_model_calls_fail_before_execut
         model.clone(),
         ash_protocol::ToolMode::Direct,
         &["weather"],
-    );
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    )
+    .await;
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     let facts =
         ToolExecutionFacts::for_turn(&snapshot, &turn_id, [ToolName::new("weather").unwrap()])
             .unwrap();
@@ -6144,10 +6362,11 @@ fn disabled_direct_tools_are_absent_and_malicious_model_calls_fail_before_execut
     assert!(
         executor
             .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+            .await
             .is_err()
     );
     assert!(model.requests()[0].tools.is_empty());
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.turns.last().unwrap().status, TurnStatus::Failed);
     assert!(
         snapshot
@@ -6157,8 +6376,8 @@ fn disabled_direct_tools_are_absent_and_malicious_model_calls_fail_before_execut
     );
 }
 
-#[test]
-fn disabled_deferred_tools_cannot_be_reactivated_by_search_results() {
+#[tokio::test]
+async fn disabled_deferred_tools_cannot_be_reactivated_by_search_results() {
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
             output: vec![ResponseItem::ToolCall(ToolCall {
@@ -6177,9 +6396,11 @@ fn disabled_deferred_tools_cannot_be_reactivated_by_search_results() {
         model.clone(),
         ash_protocol::ToolMode::Direct,
         &["weather"],
-    );
+    )
+    .await;
     executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
     assert_eq!(model.requests().len(), 2);
     for request in model.requests() {
@@ -6194,15 +6415,16 @@ fn disabled_deferred_tools_cannot_be_reactivated_by_search_results() {
     }
 }
 
-#[test]
-fn steering_cannot_replace_a_running_turns_frozen_tool_selection() {
+#[tokio::test]
+async fn steering_cannot_replace_a_running_turns_frozen_tool_selection() {
     let model = Arc::new(ScriptedModel::new([Ok(text_response("done"))]));
     let (threads, thread_id, turn_id, _) = selected_tool_turn(
         Arc::new(DeferredWeatherTools),
         model,
         ash_protocol::ToolMode::Direct,
         &["weather"],
-    );
+    )
+    .await;
     let request = SteerTurnRequest {
         command_id: CommandId::new("change-tools").unwrap(),
         expected_sequence: SequenceExpectation::Any,
@@ -6219,30 +6441,32 @@ fn steering_cannot_replace_a_running_turns_frozen_tool_selection() {
         ],
     };
     assert!(matches!(
-        threads.steer_turn(&thread_id, request),
+        threads.steer_turn(&thread_id, request).await,
         Err(CoreError::InvalidInput(_))
     ));
 }
 
 #[cfg(feature = "code-mode")]
-#[test]
-fn disabled_code_mode_brokers_stay_absent_after_catalog_augmentation() {
+#[tokio::test]
+async fn disabled_code_mode_brokers_stay_absent_after_catalog_augmentation() {
     let model = Arc::new(ScriptedModel::new([Ok(text_response("done"))]));
     let (_, thread_id, turn_id, executor) = selected_tool_turn(
         Arc::new(DeferredWeatherTools),
         model.clone(),
         ash_protocol::ToolMode::CodeModeOnly,
         &["exec", "wait", "weather"],
-    );
+    )
+    .await;
     executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
     assert!(model.requests()[0].tools.is_empty());
 }
 
 #[cfg(feature = "code-mode")]
-#[test]
-fn disabled_tools_are_unavailable_to_code_mode_nested_calls() {
+#[tokio::test]
+async fn disabled_tools_are_unavailable_to_code_mode_nested_calls() {
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
             output: vec![ResponseItem::ToolCall(ToolCall {
@@ -6263,12 +6487,14 @@ fn disabled_tools_are_unavailable_to_code_mode_nested_calls() {
         model,
         ash_protocol::ToolMode::CodeModeOnly,
         &["weather"],
-    );
+    )
+    .await;
     executor.policy = Arc::new(CodeModeControlPolicy);
     executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.turns.last().unwrap().status, TurnStatus::Completed);
     assert!(snapshot.items.iter().all(
         |item| !matches!(item, ThreadItem::ToolCall { name, .. } if name.as_str() == "weather")
@@ -6276,8 +6502,8 @@ fn disabled_tools_are_unavailable_to_code_mode_nested_calls() {
     assert!(snapshot.items.iter().any(|item| matches!(item, ThreadItem::ToolResult { tool_call_id, is_error: true, text, .. } if tool_call_id.as_str() == "disabled-code-cell" && text.contains("weather"))));
 }
 
-#[test]
-fn positive_tool_scope_rejects_direct_calls_and_keeps_empty_scope_empty() {
+#[tokio::test]
+async fn positive_tool_scope_rejects_direct_calls_and_keeps_empty_scope_empty() {
     let model = Arc::new(ScriptedModel::new([Ok(ModelResponse {
         output: vec![ResponseItem::ToolCall(ToolCall {
             id: ToolCallId::new("outside-scope").unwrap(),
@@ -6294,17 +6520,19 @@ fn positive_tool_scope_rejects_direct_calls_and_keeps_empty_scope_empty() {
         ash_protocol::ToolMode::Direct,
         &[],
         Some(&[]),
-    );
+    )
+    .await;
     assert!(
         executor
             .execute(&thread, &turn, &CancellationSource::new().token())
+            .await
             .is_err()
     );
     assert!(model.requests()[0].tools.is_empty());
 }
 
-#[test]
-fn positive_tool_scope_cannot_be_expanded_by_search_activation_or_delegation() {
+#[tokio::test]
+async fn positive_tool_scope_cannot_be_expanded_by_search_activation_or_delegation() {
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
             output: vec![ResponseItem::ToolCall(ToolCall {
@@ -6324,9 +6552,11 @@ fn positive_tool_scope_cannot_be_expanded_by_search_activation_or_delegation() {
         ash_protocol::ToolMode::Direct,
         &[],
         Some(&["tool_search"]),
-    );
+    )
+    .await;
     executor
         .execute(&thread, &turn, &CancellationSource::new().token())
+        .await
         .unwrap();
     for request in model.requests() {
         assert_eq!(
@@ -6338,7 +6568,7 @@ fn positive_tool_scope_cannot_be_expanded_by_search_activation_or_delegation() {
             ["tool_search"]
         );
     }
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     let facts = ToolExecutionFacts::for_turn(
         &snapshot,
         &turn,
@@ -6357,8 +6587,8 @@ fn positive_tool_scope_cannot_be_expanded_by_search_activation_or_delegation() {
 }
 
 #[cfg(feature = "code-mode")]
-#[test]
-fn positive_tool_scope_hides_nested_tools_even_when_model_calls_their_names() {
+#[tokio::test]
+async fn positive_tool_scope_hides_nested_tools_even_when_model_calls_their_names() {
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
             output: vec![ResponseItem::ToolCall(ToolCall {
@@ -6378,28 +6608,31 @@ fn positive_tool_scope_hides_nested_tools_even_when_model_calls_their_names() {
         ash_protocol::ToolMode::CodeModeOnly,
         &[],
         Some(&["tool_search"]),
-    );
+    )
+    .await;
     executor.policy = Arc::new(CodeModeControlPolicy);
     executor
         .execute(&thread, &turn, &CancellationSource::new().token())
+        .await
         .unwrap();
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     assert!(snapshot.items.iter().all(
         |item| !matches!(item, ThreadItem::ToolCall { name, .. } if name.as_str() == "weather")
     ));
     assert!(snapshot.items.iter().any(|item| matches!(item, ThreadItem::ToolResult { tool_call_id, is_error: true, text, .. } if tool_call_id.as_str() == "scoped-cell" && text.contains("weather"))));
 }
 
-#[test]
-fn positive_tool_scope_preserves_code_mode_controls_under_agent_ceiling() {
+#[tokio::test]
+async fn positive_tool_scope_preserves_code_mode_controls_under_agent_ceiling() {
     let (threads, thread, turn, _) = scoped_tool_turn(
         Arc::new(DeferredWeatherTools),
         Arc::new(ScriptedModel::new([])),
         ash_protocol::ToolMode::CodeModeOnly,
         &[],
         Some(&["weather"]),
-    );
-    let mut snapshot = threads.read_thread(&thread).unwrap();
+    )
+    .await;
+    let mut snapshot = threads.read_thread(&thread).await.unwrap();
     snapshot.agent = Some(ash_protocol::AgentConfiguration {
         role: None,
         capability_scope: ash_protocol::AgentCapabilityScope {
@@ -6478,9 +6711,9 @@ impl ModelService for ToolArgumentStreamModel {
     }
 }
 
-#[test]
-fn tool_argument_stream_keeps_one_identity_and_executes_only_after_final_binding() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn tool_argument_stream_keeps_one_identity_and_executes_only_after_final_binding() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let updates = Arc::new(RecordingUpdates::default());
     let executor = TurnExecutor::new(
         threads.clone(),
@@ -6491,6 +6724,7 @@ fn tool_argument_stream_keeps_one_identity_and_executes_only_after_final_binding
     .with_thread_updates(updates.clone());
     executor
         .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .await
         .unwrap();
     let events = updates.updates();
     let started = events
@@ -6530,7 +6764,7 @@ fn tool_argument_stream_keeps_one_identity_and_executes_only_after_final_binding
             .collect::<String>(),
         "{\"city\":\"Paris\"}"
     );
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.items.iter().filter(|item| matches!(item, ThreadItem::ToolCall { item_id, binding: Some(_), .. } if *item_id == started)).count(),1);
     let execution = events
         .iter()

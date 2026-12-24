@@ -55,12 +55,20 @@ impl AdvisorModelInvoker {
         request: AdvisorModelRequest<'_>,
         cancellation: &CancellationToken,
     ) -> Result<AdvisorModelResponse, CoreError> {
+        ash_async_utils::block_on(self.invoke_async(request, cancellation))
+    }
+
+    pub async fn invoke_async(
+        &self,
+        request: AdvisorModelRequest<'_>,
+        cancellation: &CancellationToken,
+    ) -> Result<AdvisorModelResponse, CoreError> {
         cancellation
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
         let thread_id = request.identity.thread_id();
         let turn_id = request.identity.turn_id();
-        let mut snapshot = self.threads.read_thread(thread_id)?;
+        let mut snapshot = self.threads.read_thread(thread_id).await?;
         if &snapshot.session_id != request.identity.session_id()
             || !snapshot.started_tool_calls.contains(request.call_id)
             || !snapshot.items.iter().any(|item| matches!(item, ThreadItem::ToolCall { turn_id: owner, tool_call_id, .. } if owner == turn_id && tool_call_id == request.call_id))
@@ -170,44 +178,51 @@ impl AdvisorModelInvoker {
             &model_request,
         );
         let mut timing = crate::diagnostic_model::InvocationTimer::start();
-        let response = model.stream(
-            selection,
-            &model_request,
-            cancellation,
-            &mut crate::diagnostic_model::DiagnosticStream {
-                timing: &mut timing,
-                attempt: &mut attempt,
-                downstream: None,
-            },
-        );
+        let response = model
+            .execute_async(
+                selection,
+                &model_request,
+                cancellation,
+                Some(&mut crate::diagnostic_model::DiagnosticStream {
+                    timing: &mut timing,
+                    attempt: &mut attempt,
+                    downstream: None,
+                }),
+            )
+            .await;
         let timing = timing.finish(response.as_ref().ok());
         crate::diagnostic_model::finish_attempt(&mut attempt, &response);
         let completed = timestamp()?;
-        let receipt = self.threads.record_model_invocation_for_tool(
-            thread_id,
-            turn_id,
-            Some(request.model),
-            response
-                .as_ref()
-                .ok()
-                .and_then(|response| response.billing.as_ref()),
-            billing_scope,
-            response
-                .as_ref()
-                .ok()
-                .and_then(|response| response.usage.clone()),
-            None,
-            None,
-            started,
-            completed,
-            Some(timing),
-            Some(request.call_id.clone()),
-            match &response {
-                Ok(_) => ash_protocol::ModelInvocationOutcome::Completed,
-                Err(CoreError::Cancelled(_)) => ash_protocol::ModelInvocationOutcome::Cancelled,
-                Err(_) => ash_protocol::ModelInvocationOutcome::Failed,
-            },
-        )?;
+        let thread = thread_id.clone();
+        let turn = turn_id.clone();
+        let requested = request.model.clone();
+        let call = request.call_id.clone();
+        let billing = response.as_ref().ok().and_then(|r| r.billing.clone());
+        let usage = response.as_ref().ok().and_then(|r| r.usage.clone());
+        let outcome = match &response {
+            Ok(_) => ash_protocol::ModelInvocationOutcome::Completed,
+            Err(CoreError::Cancelled(_)) => ash_protocol::ModelInvocationOutcome::Cancelled,
+            Err(_) => ash_protocol::ModelInvocationOutcome::Failed,
+        };
+        let receipt = {
+            self.threads
+                .record_model_invocation_for_tool(
+                    &thread,
+                    &turn,
+                    Some(&requested),
+                    billing.as_ref(),
+                    billing_scope,
+                    usage,
+                    None,
+                    None,
+                    started,
+                    completed,
+                    Some(timing),
+                    Some(call),
+                    outcome,
+                )
+                .await
+        }?;
         if let Some(attempt) = &mut attempt {
             attempt.accounted(&receipt);
         }

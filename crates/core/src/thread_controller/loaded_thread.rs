@@ -6,7 +6,6 @@ use crate::context_manager::ContextManager;
 use ash_protocol::ThreadId;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::Condvar;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
@@ -24,31 +23,20 @@ pub(super) struct LoadedThreadState {
 pub(super) struct ThreadSlot {
     pub(super) loaded: Mutex<Option<LoadedThreadState>>,
     pub(super) activity: ash_async_utils::Notify,
-    mutation_gate: MutationGate,
+    mutation_gate: tokio::sync::Mutex<()>,
 }
 
 impl ThreadSlot {
-    pub(super) fn enter_mutation(&self) -> Result<MutationPermit<'_>, CoreError> {
-        let ticket = {
-            let mut state = self.mutation_gate.state.lock().map_err(|_| {
-                CoreError::Journal("loaded Thread mutation gate lock poisoned".into())
-            })?;
-            let ticket = state.next_ticket;
-            state.next_ticket = state.next_ticket.saturating_add(1);
-            ticket
-        };
-        let mut state =
-            self.mutation_gate.state.lock().map_err(|_| {
-                CoreError::Journal("loaded Thread mutation gate lock poisoned".into())
-            })?;
-        while state.serving != ticket {
-            state = self.mutation_gate.changed.wait(state).map_err(|_| {
-                CoreError::Journal("loaded Thread mutation gate lock poisoned".into())
-            })?;
-        }
-        Ok(MutationPermit {
-            gate: &self.mutation_gate,
-        })
+    pub(super) async fn enter_mutation(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.mutation_gate.lock().await
+    }
+
+    pub(super) fn state(
+        &self,
+    ) -> Result<std::sync::MutexGuard<'_, Option<LoadedThreadState>>, CoreError> {
+        self.loaded
+            .lock()
+            .map_err(|_| CoreError::Journal("loaded Thread state lock poisoned".into()))
     }
 }
 
@@ -71,6 +59,16 @@ impl LoadedThreads {
         }
     }
 
+    pub(super) async fn load_snapshot(
+        &self,
+        id: &ThreadId,
+        through: Option<u64>,
+    ) -> Result<ThreadSnapshot, CoreError> {
+        crate::history::HistoryReader::new(self.store.as_ref(), &[])
+            .load_thread(id, through)
+            .await
+    }
+
     pub(super) fn slot(&self, thread_id: &ThreadId) -> Result<Arc<ThreadSlot>, CoreError> {
         let mut slots = self
             .slots
@@ -82,7 +80,7 @@ impl LoadedThreads {
                 Arc::new(ThreadSlot {
                     loaded: Mutex::new(None),
                     activity: ash_async_utils::Notify::default(),
-                    mutation_gate: MutationGate::default(),
+                    mutation_gate: tokio::sync::Mutex::new(()),
                 })
             })
             .clone())
@@ -163,24 +161,18 @@ impl LoadedThreads {
         Ok(())
     }
 
-    pub(super) fn ensure_loaded_incarnation(
+    pub(super) async fn ensure_loaded_incarnation(
         &self,
         thread_id: &ThreadId,
     ) -> Result<ThreadIncarnationId, CoreError> {
         let slot = self.slot(thread_id)?;
-        let mut loaded = slot
-            .loaded
-            .lock()
-            .map_err(|_| CoreError::Journal("loaded Thread state lock poisoned".into()))?;
-        if loaded.is_none() {
-            let snapshot = crate::history::HistoryReader::new(self.store.as_ref(), &[])
-                .load_thread(thread_id)?;
-            *loaded = Some(self.install(snapshot));
+        if let Some(state) = slot.state()?.as_ref() {
+            return Ok(state.incarnation);
         }
-        Ok(loaded
-            .as_ref()
-            .expect("loaded Thread state was installed above")
-            .incarnation)
+        let state = self.install(self.load_snapshot(thread_id, None).await?);
+        let incarnation = state.incarnation;
+        *slot.state()? = Some(state);
+        Ok(incarnation)
     }
 
     pub(super) fn is_current(
@@ -202,6 +194,9 @@ impl LoadedThreads {
         let Some(slot) = self.existing_slot(thread_id)? else {
             return Ok(false);
         };
+        let Ok(_permit) = slot.mutation_gate.try_lock() else {
+            return Ok(false);
+        };
         let mut loaded = slot
             .loaded
             .lock()
@@ -218,30 +213,5 @@ impl LoadedThreads {
 
     fn next_incarnation(&self) -> ThreadIncarnationId {
         ThreadIncarnationId(self.next_incarnation.fetch_add(1, Ordering::Relaxed))
-    }
-}
-
-#[derive(Default)]
-struct MutationGate {
-    state: Mutex<MutationGateState>,
-    changed: Condvar,
-}
-
-#[derive(Default)]
-struct MutationGateState {
-    next_ticket: u64,
-    serving: u64,
-}
-
-pub(super) struct MutationPermit<'a> {
-    gate: &'a MutationGate,
-}
-
-impl Drop for MutationPermit<'_> {
-    fn drop(&mut self) {
-        if let Ok(mut state) = self.gate.state.lock() {
-            state.serving = state.serving.saturating_add(1);
-            self.gate.changed.notify_all();
-        }
     }
 }

@@ -93,41 +93,32 @@ impl ModelCatalogSource for XaiApiCatalogSource {
                         "xAI API catalog scope changed",
                     ));
                 }
-                let client = Arc::clone(&diagnostic);
-                let request = self.request.clone();
                 let cancellation = CancellationSource::new();
                 let token = cancellation.token();
                 let cancel_on_drop = cancellation.cancel_on_drop();
-                let response = tokio::task::spawn_blocking(move || {
-                    client.execute_with_cancellation(&request, &token)
-                })
-                .await
-                .map_err(|_| {
-                    CatalogSourceError::new(
-                        CatalogSourceErrorKind::Transient,
-                        "xAI API catalog worker stopped",
-                    )
-                })?
-                .map_err(|error| {
-                    CatalogSourceError::new(
-                        match error {
-                            ash_client::ClientError::Cancelled(_) => {
-                                CatalogSourceErrorKind::Cancelled
-                            }
-                            ash_client::ClientError::InvalidRequest(_) => {
-                                CatalogSourceErrorKind::InvalidRequest
-                            }
-                            ash_client::ClientError::Transport(_) => {
-                                CatalogSourceErrorKind::Unreachable
-                            }
-                            ash_client::ClientError::InvalidResponse(_)
-                            | ash_client::ClientError::Framing(_) => {
-                                CatalogSourceErrorKind::InvalidPayload
-                            }
-                        },
-                        "Could not fetch xAI language models",
-                    )
-                })?;
+                let response = diagnostic
+                    .execute_async(&self.request, &token, None)
+                    .await
+                    .map_err(|error| {
+                        CatalogSourceError::new(
+                            match error {
+                                ash_client::ClientError::Cancelled(_) => {
+                                    CatalogSourceErrorKind::Cancelled
+                                }
+                                ash_client::ClientError::InvalidRequest(_) => {
+                                    CatalogSourceErrorKind::InvalidRequest
+                                }
+                                ash_client::ClientError::Transport(_) => {
+                                    CatalogSourceErrorKind::Unreachable
+                                }
+                                ash_client::ClientError::InvalidResponse(_)
+                                | ash_client::ClientError::Framing(_) => {
+                                    CatalogSourceErrorKind::InvalidPayload
+                                }
+                            },
+                            "Could not fetch xAI language models",
+                        )
+                    })?;
                 cancel_on_drop.disarm();
                 if !response.is_success() {
                     let kind = match response.status() {

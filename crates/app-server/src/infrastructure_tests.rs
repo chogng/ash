@@ -75,8 +75,12 @@ fn session_debug_logs_are_profile_owned_and_resource_handles_are_connection_owne
     );
 }
 
-fn queued_server(path: &std::path::Path) -> (crate::AppServer, Arc<queue::QueueStore>) {
-    let store = Arc::new(queue::QueueStore::open(&path.join("state.sqlite")).unwrap());
+async fn queued_server(path: &std::path::Path) -> (crate::AppServer, Arc<queue::QueueStore>) {
+    let store = Arc::new(
+        queue::QueueStore::open(&path.join("state.sqlite"))
+            .await
+            .unwrap(),
+    );
     (
         server()
             .with_queue_store(store.clone(), Some(path.to_str().unwrap().into()))
@@ -125,10 +129,10 @@ fn enqueue(
     serde_json::from_value(response["result"].clone()).expect(&response.to_string())
 }
 
-#[test]
-fn queue_uses_session_approval_defaults_and_replays_the_accepted_mode() {
+#[tokio::test]
+async fn queue_uses_session_approval_defaults_and_replays_the_accepted_mode() {
     let root = tempfile::tempdir().unwrap();
-    let (server, _) = queued_server(root.path());
+    let (server, _) = queued_server(root.path()).await;
     let config =
         Arc::new(ash_config::ConfigStore::open(root.path().join("config.sqlite")).unwrap());
     let server = server.with_config_store(config);
@@ -172,10 +176,10 @@ fn queue_uses_session_approval_defaults_and_replays_the_accepted_mode() {
     }
 }
 
-#[test]
-fn queue_is_shared_across_connections_and_uses_the_existing_turn_receipt() {
+#[tokio::test]
+async fn queue_is_shared_across_connections_and_uses_the_existing_turn_receipt() {
     let root = tempfile::tempdir().unwrap();
-    let (server, _) = queued_server(root.path());
+    let (server, _) = queued_server(root.path()).await;
     let mut first = server.connection();
     let (session, thread) = create(&server, &mut first);
     let mut sender = server.connection();
@@ -209,18 +213,20 @@ fn queue_is_shared_across_connections_and_uses_the_existing_turn_receipt() {
         json!({"jsonrpc":"2.0","id":3,"method":"extension/items/list","params":{"sessionId":session,"threadId":thread}}),
     );
     assert_eq!(items["result"]["items"][0]["body"], "queued hello");
-    let queue::Delivery::Started(turn) = server.deliver_queued_message(&message).unwrap() else {
+    let queue::Delivery::Started(turn) = server.deliver_queued_message(&message).await.unwrap()
+    else {
         panic!("queue was not delivered")
     };
-    let queue::Delivery::Started(replayed) = server.deliver_queued_message(&message).unwrap()
+    let queue::Delivery::Started(replayed) = server.deliver_queued_message(&message).await.unwrap()
     else {
         panic!("receipt was not replayed")
     };
     assert_eq!(turn, replayed);
-    super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed);
+    super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed).await;
     let snapshot = server
         .threads()
         .read_thread(&message.request.thread_id)
+        .await
         .unwrap();
     assert_eq!(snapshot.turns.len(), 1);
     assert_eq!(
@@ -235,10 +241,10 @@ fn queue_is_shared_across_connections_and_uses_the_existing_turn_receipt() {
     );
 }
 
-#[test]
-fn code_only_clients_cannot_resolve_chat_references_through_code_turns_or_queue_edits() {
+#[tokio::test]
+async fn code_only_clients_cannot_resolve_chat_references_through_code_turns_or_queue_edits() {
     let root = tempfile::tempdir().unwrap();
-    let (server, store) = queued_server(root.path());
+    let (server, store) = queued_server(root.path()).await;
     let mut desktop = server.connection();
     let (code, destination) = create(&server, &mut desktop);
     let chat = call(
@@ -316,23 +322,32 @@ fn code_only_clients_cannot_resolve_chat_references_through_code_turns_or_queue_
     // A pre-upgrade row has no record of its submitting connection's scope.
     let mut legacy = resumed.request.clone();
     legacy.command_id = ash_protocol::CommandId::new("legacy-cross-kind-reference").unwrap();
-    let legacy = store.enqueue(&legacy).unwrap();
-    let reopened = queue::QueueStore::open(&root.path().join("state.sqlite")).unwrap();
-    let persisted = |message: &queue::QueuedMessage| {
-        reopened.get(&message.request.command_id).unwrap().unwrap()
+    let legacy = store.enqueue(&legacy).await.unwrap();
+    let reopened = queue::QueueStore::open(&root.path().join("state.sqlite"))
+        .await
+        .unwrap();
+    let persisted = async |message: &queue::QueuedMessage| {
+        reopened
+            .get(&message.request.command_id)
+            .await
+            .unwrap()
+            .unwrap()
     };
     assert!(matches!(
-        server.deliver_queued_message(&persisted(&legacy)).unwrap(),
+        server.deliver_queued_message(&persisted(&legacy).await).await.unwrap(),
         queue::Delivery::Rejected(reason) if reason == "referenceUnavailable"
     ));
     assert!(matches!(
-        server.deliver_queued_message(&persisted(&resumed)).unwrap(),
+        server
+            .deliver_queued_message(&persisted(&resumed).await)
+            .await
+            .unwrap(),
         queue::Delivery::Started(_)
     ));
 }
 
-#[test]
-fn referenced_session_commands_replay_after_the_source_is_deleted() {
+#[tokio::test]
+async fn referenced_session_commands_replay_after_the_source_is_deleted() {
     let server = server();
     let mut connection = server.connection();
     let (session, destination) = create(&server, &mut connection);
@@ -357,7 +372,7 @@ fn referenced_session_commands_replay_after_the_source_is_deleted() {
     });
     let started = call(&server, &mut connection, start.clone());
     assert_eq!(started["result"]["type"], "turn", "{started}");
-    super::wait_for_latest_turn(&server, &destination, ash_protocol::TurnStatus::Completed);
+    super::wait_for_latest_turn(&server, &destination, ash_protocol::TurnStatus::Completed).await;
     let mut rewrite = json!({
         "jsonrpc":"2.0","id":6,"method":"session/request","params":{
             "commandId":"rewrite-with-reference","sessionId":session,"request":{
@@ -372,10 +387,11 @@ fn referenced_session_commands_replay_after_the_source_is_deleted() {
     let branch = rewritten["result"]["value"]["threadId"]
         .as_str()
         .expect(&rewritten.to_string());
-    super::wait_for_latest_turn(&server, branch, ash_protocol::TurnStatus::Completed);
+    super::wait_for_latest_turn(&server, branch, ash_protocol::TurnStatus::Completed).await;
     let thread = server
         .threads()
         .read_thread(&ash_protocol::ThreadId::new(branch).unwrap())
+        .await
         .unwrap();
     assert_eq!(
         thread.turns[0].execution_approach(),
@@ -427,10 +443,10 @@ fn referenced_session_commands_replay_after_the_source_is_deleted() {
     assert_eq!(denied["error"]["code"], -32011, "{denied}");
 }
 
-#[test]
-fn queued_chat_reference_reads_the_source_at_delivery_and_replays_the_same_turn() {
+#[tokio::test]
+async fn queued_chat_reference_reads_the_source_at_delivery_and_replays_the_same_turn() {
     let root = tempfile::tempdir().unwrap();
-    let (server, queue) = queued_server(root.path());
+    let (server, queue) = queued_server(root.path()).await;
     let mut connection = server.connection();
     let (session, destination) = create(&server, &mut connection);
     let source = create_thread(&server, &mut connection, 4, "reference-source", &session, 0);
@@ -445,17 +461,22 @@ fn queued_chat_reference_reads_the_source_at_delivery_and_replays_the_same_turn(
     );
     let message: queue::QueuedMessage =
         serde_json::from_value(enqueue["result"].clone()).expect(&enqueue.to_string());
-    let saved = queue.get(&message.request.command_id).unwrap().unwrap();
+    let saved = queue
+        .get(&message.request.command_id)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(matches!(
         saved.request.input.as_slice(),
         [ash_protocol::UserInput::ChatReference { .. }]
     ));
 
-    let send_to_source = |connection: &mut crate::ConnectionState, id, text: &str| {
+    let send_to_source = async |connection: &mut crate::ConnectionState, id, text: &str| {
         let source_thread = ash_protocol::ThreadId::new(source_id).unwrap();
         let sequence = server
             .threads()
             .read_thread(&source_thread)
+            .await
             .unwrap()
             .sequence;
         let response = call(
@@ -469,41 +490,43 @@ fn queued_chat_reference_reads_the_source_at_delivery_and_replays_the_same_turn(
             }}),
         );
         assert!(response.get("error").is_none(), "{response}");
-        super::wait_for_latest_turn(&server, source_id, ash_protocol::TurnStatus::Completed);
+        super::wait_for_latest_turn(&server, source_id, ash_protocol::TurnStatus::Completed).await;
     };
-    send_to_source(&mut connection, 6, "Decision made after enqueue");
+    send_to_source(&mut connection, 6, "Decision made after enqueue").await;
     server.close_connection(connection);
 
-    let queue::Delivery::Started(turn) = server.deliver_queued_message(&saved).unwrap() else {
+    let queue::Delivery::Started(turn) = server.deliver_queued_message(&saved).await.unwrap()
+    else {
         panic!("queue was not delivered");
     };
-    let destination_items = || {
+    let destination_items = async || {
         server
             .threads()
             .read_thread(&saved.request.thread_id)
+            .await
             .unwrap()
             .items
     };
-    assert!(destination_items().iter().any(|item| matches!(item,
+    assert!(destination_items().await.iter().any(|item| matches!(item,
         ash_protocol::ThreadItem::UserContext { name, content, .. }
             if name == "Earlier design" && content.contains("Decision made after enqueue")
     )));
     let mut connection = server.connection();
     initialize(&server, &mut connection);
-    send_to_source(&mut connection, 7, "Later decision after delivery");
+    send_to_source(&mut connection, 7, "Later decision after delivery").await;
     assert!(matches!(
-        server.deliver_queued_message(&saved).unwrap(),
+        server.deliver_queued_message(&saved).await.unwrap(),
         queue::Delivery::Started(replayed) if replayed == turn
     ));
-    assert!(!destination_items().iter().any(|item| matches!(item,
+    assert!(!destination_items().await.iter().any(|item| matches!(item,
         ash_protocol::ThreadItem::UserContext { content, .. } if content.contains("Later decision after delivery")
     )));
 }
 
-#[test]
-fn queue_dispatch_survives_connection_close() {
+#[tokio::test]
+async fn queue_dispatch_survives_connection_close() {
     let root = tempfile::tempdir().unwrap();
-    let (server, store) = queued_server(root.path());
+    let (server, store) = queued_server(root.path()).await;
     let mut connection = server.connection();
     let (session, thread) = create(&server, &mut connection);
     let message = enqueue(&server, &mut connection, &session, &thread);
@@ -512,7 +535,11 @@ fn queue_dispatch_survives_connection_close() {
     let runtime = server.start_queue().unwrap().unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        let current = store.get(&message.request.command_id).unwrap().unwrap();
+        let current = store
+            .get(&message.request.command_id)
+            .await
+            .unwrap()
+            .unwrap();
         if current.status == queue::QueueStatus::Started {
             break;
         }
@@ -522,16 +549,19 @@ fn queue_dispatch_survives_connection_close() {
         );
         std::thread::sleep(Duration::from_millis(5));
     }
-    super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed);
+    super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed).await;
     drop(runtime);
 }
 
-#[test]
-fn profile_chat_queue_delivers_without_a_directory() {
+#[tokio::test]
+async fn profile_chat_queue_delivers_without_a_directory() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("queue.sqlite");
     let server = server()
-        .with_queue_store(Arc::new(queue::QueueStore::open(&path).unwrap()), None)
+        .with_queue_store(
+            Arc::new(queue::QueueStore::open(&path).await.unwrap()),
+            None,
+        )
         .unwrap();
     let mut connection = server.connection();
     initialize(&server, &mut connection);
@@ -578,6 +608,7 @@ fn profile_chat_queue_delivers_without_a_directory() {
                 agent: None,
             },
         )
+        .await
         .unwrap();
     let wrong_host = call(
         &server,
@@ -594,19 +625,20 @@ fn profile_chat_queue_delivers_without_a_directory() {
     server.close_connection(connection);
 
     // Read through a separate database handle before starting the profile worker.
-    let persisted = queue::QueueStore::open(&path).unwrap();
+    let persisted = queue::QueueStore::open(&path).await.unwrap();
     assert_eq!(
-        persisted.get(&message.request.command_id).unwrap(),
+        persisted.get(&message.request.command_id).await.unwrap(),
         Some(message.clone())
     );
-    let (directory_server, _) = queued_server(root.path());
+    let (directory_server, _) = queued_server(root.path()).await;
     assert!(!queue::QueueExecutor::accepts(&directory_server, &message));
     let server = Arc::new(server);
     let _worker = server.start_queue().unwrap().unwrap();
-    super::wait_for_latest_turn(&server, session, ash_protocol::TurnStatus::Completed);
+    super::wait_for_latest_turn(&server, session, ash_protocol::TurnStatus::Completed).await;
     let thread = server
         .threads()
         .read_thread(&message.request.thread_id)
+        .await
         .unwrap();
     assert_eq!(thread.turns.len(), 1);
     assert_eq!(
@@ -992,8 +1024,8 @@ fn local_provider_diagnostics_reach_the_reviewed_feedback_bundle() {
     assert_eq!(&bundle["responses"], responses);
 }
 
-#[test]
-fn persistent_queue_recovers_after_backend_restart_without_duplicate_turns() {
+#[tokio::test]
+async fn persistent_queue_recovers_after_backend_restart_without_duplicate_turns() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let open = || {
@@ -1026,6 +1058,7 @@ fn persistent_queue_recovers_after_backend_restart_without_duplicate_turns() {
         let snapshot = second
             .threads()
             .read_thread(&message.request.thread_id)
+            .await
             .unwrap();
         if snapshot
             .turns
@@ -1043,13 +1076,14 @@ fn persistent_queue_recovers_after_backend_restart_without_duplicate_turns() {
     drop(runtime);
     drop(second);
     let third = open();
-    let queue::Delivery::Started(_) = third.deliver_queued_message(&message).unwrap() else {
+    let queue::Delivery::Started(_) = third.deliver_queued_message(&message).await.unwrap() else {
         panic!("expected original receipt")
     };
     assert_eq!(
         third
             .threads()
             .read_thread(&message.request.thread_id)
+            .await
             .unwrap()
             .turns
             .len(),
@@ -1058,6 +1092,7 @@ fn persistent_queue_recovers_after_backend_restart_without_duplicate_turns() {
     let restored = third
         .threads()
         .read_thread(&message.request.thread_id)
+        .await
         .unwrap();
     assert_eq!(
         restored.turns[0].execution_approach(),
@@ -1077,8 +1112,8 @@ fn persistent_queue_recovers_after_backend_restart_without_duplicate_turns() {
     );
 }
 
-#[test]
-fn feature_overrides_gate_turns_and_revoking_analytics_clears_observations() {
+#[tokio::test]
+async fn feature_overrides_gate_turns_and_revoking_analytics_clears_observations() {
     let root = tempfile::tempdir().unwrap();
     let config =
         Arc::new(ash_config::ConfigStore::open(root.path().join("config.sqlite")).unwrap());
@@ -1094,7 +1129,12 @@ fn feature_overrides_gate_turns_and_revoking_analytics_clears_observations() {
     );
     assert!(updated.get("error").is_none(), "{updated}");
     let thread_id = ash_protocol::ThreadId::new(&thread).unwrap();
-    let sequence = server.threads().read_thread(&thread_id).unwrap().sequence;
+    let sequence = server
+        .threads()
+        .read_thread(&thread_id)
+        .await
+        .unwrap()
+        .sequence;
     let request = |id, command, mode| {
         json!({"jsonrpc":"2.0","id":id,"method":"session/request","params":{
             "commandId":command,"sessionId":session,"request":{"type":"startTurn","threadId":thread,"expectedSequence":sequence,
@@ -1108,7 +1148,7 @@ fn feature_overrides_gate_turns_and_revoking_analytics_clears_observations() {
     );
     let started = call(&server, &mut connection, request(6, "ordinary", "direct"));
     assert!(started.get("error").is_none(), "{started}");
-    super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed);
+    super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed).await;
     let diagnostics = call(
         &server,
         &mut connection,
@@ -1240,8 +1280,8 @@ fn memories_are_profile_owned_retry_safe_searchable_and_deletable() {
     assert_eq!(old_add["error"]["message"], "MemoryNotFound");
 }
 
-#[test]
-fn memory_policy_rpc_controls_actual_turn_context_and_citation_access() {
+#[tokio::test]
+async fn memory_policy_rpc_controls_actual_turn_context_and_citation_access() {
     let root = tempfile::tempdir().unwrap();
     let model = Arc::new(super::RecordingModel::default());
     let server = super::server_with_model(model.clone())
@@ -1262,10 +1302,11 @@ fn memory_policy_rpc_controls_actual_turn_context_and_citation_access() {
         }}),
     );
     assert!(add.get("error").is_none(), "{add}");
-    let start = |host: &mut crate::ConnectionState, id: u64| {
+    let start = async |host: &mut crate::ConnectionState, id: u64| {
         let sequence = server
             .threads()
             .read_thread(&ash_protocol::ThreadId::new(&thread).unwrap())
+            .await
             .unwrap()
             .sequence;
         let started = call(
@@ -1277,9 +1318,9 @@ fn memory_policy_rpc_controls_actual_turn_context_and_citation_access() {
             }}),
         );
         assert!(started.get("error").is_none(), "{started}");
-        super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed);
+        super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed).await;
     };
-    start(&mut host, 11);
+    start(&mut host, 11).await;
     let text = |request: &ash_protocol::ModelRequest| serde_json::to_string(request).unwrap();
     assert!(!text(&model.requests()[0]).contains("Rust memory evidence"));
     let policy = call(
@@ -1300,7 +1341,7 @@ fn memory_policy_rpc_controls_actual_turn_context_and_citation_access() {
     };
     let enabled = update(&mut host, "enable", 0, "firstInvocation");
     assert_eq!(enabled["result"]["policy"]["revision"], 1, "{enabled}");
-    start(&mut host, 14);
+    start(&mut host, 14).await;
     let requests = model.requests();
     assert!(text(&requests[1]).contains("Rust memory evidence"));
     assert!(
@@ -1346,19 +1387,19 @@ fn memory_policy_rpc_controls_actual_turn_context_and_citation_access() {
         update(&mut host, "disable", 1, "disabled")["result"]["policy"]["revision"],
         2
     );
-    start(&mut host, 18);
+    start(&mut host, 18).await;
     assert!(!text(&model.requests()[2]).contains("Rust memory evidence"));
     assert_eq!(
         update(&mut host, "enable", 0, "firstInvocation")["result"]["disposition"],
         "replayed"
     );
-    start(&mut host, 19);
+    start(&mut host, 19).await;
     assert!(!text(&model.requests()[3]).contains("Rust memory evidence"));
     assert_eq!(
         update(&mut host, "reenable", 2, "firstInvocation")["result"]["policy"]["revision"],
         3
     );
-    start(&mut host, 20);
+    start(&mut host, 20).await;
     assert!(text(&model.requests()[4]).contains("Rust memory evidence"));
     let deleted = call(
         &server,
@@ -1368,11 +1409,12 @@ fn memory_policy_rpc_controls_actual_turn_context_and_citation_access() {
         }}),
     );
     assert_eq!(deleted["result"]["disposition"], "committed", "{deleted}");
-    start(&mut host, 22);
+    start(&mut host, 22).await;
     assert!(!text(&model.requests()[5]).contains("Rust memory evidence"));
     let snapshot = server
         .threads()
         .read_thread(&ash_protocol::ThreadId::new(&thread).unwrap())
+        .await
         .unwrap();
     assert!(!format!("{:?}", snapshot.items).contains("Rust memory evidence"));
 }
@@ -1418,8 +1460,8 @@ impl core_api::ModelService for MemoryToolModel {
     }
 }
 
-#[test]
-fn memory_extension_tools_execute_in_turns_and_survive_host_composition_order() {
+#[tokio::test]
+async fn memory_extension_tools_execute_in_turns_and_survive_host_composition_order() {
     for (memories_first, enabled) in [(true, true), (false, true), (true, false), (false, false)] {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("state.sqlite");
@@ -1493,6 +1535,7 @@ fn memory_extension_tools_execute_in_turns_and_survive_host_composition_order() 
         let sequence = server
             .threads()
             .read_thread(&ash_protocol::ThreadId::new(&thread).unwrap())
+            .await
             .unwrap()
             .sequence;
         let started = call(
@@ -1504,7 +1547,7 @@ fn memory_extension_tools_execute_in_turns_and_survive_host_composition_order() 
             }}),
         );
         assert!(started.get("error").is_none(), "{started}");
-        super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed);
+        super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed).await;
         let requests = model.requests.lock().unwrap();
         assert_eq!(requests.len(), 3);
         let first = serde_json::to_string(&requests[0]).unwrap();
@@ -1527,6 +1570,7 @@ fn memory_extension_tools_execute_in_turns_and_survive_host_composition_order() 
         let snapshot = server
             .threads()
             .read_thread(&ash_protocol::ThreadId::new(&thread).unwrap())
+            .await
             .unwrap();
         let completed = snapshot
             .items
@@ -1588,8 +1632,8 @@ impl core_api::ModelService for CodeMemoryModel {
     }
 }
 
-#[test]
-fn memories_code_mode_calls_share_identity_policy_and_durable_results() {
+#[tokio::test]
+async fn memories_code_mode_calls_share_identity_policy_and_durable_results() {
     for enabled in [true, false] {
         let root = tempfile::tempdir().unwrap();
         let citation = memories::MemoryCitation {
@@ -1648,6 +1692,7 @@ fn memories_code_mode_calls_share_identity_policy_and_durable_results() {
         let sequence = server
             .threads()
             .read_thread(&ash_protocol::ThreadId::new(&thread).unwrap())
+            .await
             .unwrap()
             .sequence;
         let started = call(
@@ -1661,6 +1706,7 @@ fn memories_code_mode_calls_share_identity_policy_and_durable_results() {
             let snapshot = server
                 .threads()
                 .read_thread(&ash_protocol::ThreadId::new(&thread).unwrap())
+                .await
                 .unwrap();
             if snapshot.turns.last().is_some_and(|turn| {
                 matches!(
@@ -1857,6 +1903,7 @@ impl core_api::ModelService for CapabilityModel {
 struct ImageService {
     requests: std::sync::Mutex<Vec<image_generation::ImageGenerationRequest>>,
 }
+#[async_trait::async_trait]
 impl image_generation::ImageGenerationBackend for ImageService {
     fn service_name(&self) -> &str {
         "test images"
@@ -1867,7 +1914,7 @@ impl image_generation::ImageGenerationBackend for ImageService {
     fn credential_reference(&self) -> Option<String> {
         Some("test-image-credential".into())
     }
-    fn generate(
+    async fn generate(
         &self,
         request: &image_generation::ImageGenerationRequest,
         _: &ash_async_utils::CancellationToken,
@@ -1884,11 +1931,11 @@ impl image_generation::ImageGenerationBackend for ImageService {
         })
     }
 }
-#[test]
-fn agent_capabilities_execute_through_rpc_and_image_approval_before_publishing_results() {
+#[tokio::test]
+async fn agent_capabilities_execute_through_rpc_and_image_approval_before_publishing_results() {
     let root = tempfile::tempdir().unwrap();
     let database = root.path().join("state.sqlite3");
-    let notes = Arc::new(history_notes::NotesStore::open(&database).unwrap());
+    let notes = Arc::new(history_notes::NotesStore::open(&database).await.unwrap());
     let model = Arc::new(CapabilityModel {
         requests: Default::default(),
     });
@@ -1899,6 +1946,7 @@ fn agent_capabilities_execute_through_rpc_and_image_approval_before_publishing_r
         Arc::new(ash_http_client::UreqHttpClient::new().unwrap());
     let message_board = agent_message_board_host::MessageBoardStorage::new(Some(database.clone()))
         .open(&ash_config::MessageBoardConfig::Local, &http)
+        .await
         .unwrap();
     let server = super::server_with_model(model.clone())
         .with_agent_capabilities(
@@ -1941,7 +1989,7 @@ fn agent_capabilities_execute_through_rpc_and_image_approval_before_publishing_r
     );
     assert!(subscribed.get("error").is_none(), "{subscribed}");
     let id = ash_protocol::ThreadId::new(&thread).unwrap();
-    let sequence = server.threads().read_thread(&id).unwrap().sequence;
+    let sequence = server.threads().read_thread(&id).await.unwrap().sequence;
     use base64::Engine;
     let pixel = image::RgbaImage::from_pixel(1, 1, image::Rgba([10, 20, 30, 255]));
     let mut upload = std::io::Cursor::new(Vec::new());
@@ -1963,7 +2011,8 @@ fn agent_capabilities_execute_through_rpc_and_image_approval_before_publishing_r
             &server,
             &thread,
             ash_protocol::TurnStatus::WaitingForApproval,
-        );
+        )
+        .await;
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
             let received = server.drain_notifications(&mut host).iter().any(|message| {
@@ -1980,7 +2029,7 @@ fn agent_capabilities_execute_through_rpc_and_image_approval_before_publishing_r
             std::thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(images.requests.lock().unwrap().len(), attempt);
-        let snapshot = server.threads().read_thread(&id).unwrap();
+        let snapshot = server.threads().read_thread(&id).await.unwrap();
         let turn = snapshot.turns.last().unwrap();
         let interaction = turn.pending_interaction.as_ref().unwrap();
         let serialized = serde_json::to_string(&interaction.request).unwrap();
@@ -1998,8 +2047,8 @@ fn agent_capabilities_execute_through_rpc_and_image_approval_before_publishing_r
             std::thread::sleep(Duration::from_millis(1));
         }
     }
-    super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed);
-    let snapshot = server.threads().read_thread(&id).unwrap();
+    super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed).await;
+    let snapshot = server.threads().read_thread(&id).await.unwrap();
     let results = snapshot
         .items
         .iter()
@@ -2072,6 +2121,7 @@ fn agent_capabilities_execute_through_rpc_and_image_approval_before_publishing_r
         &ash_protocol::SessionId::new(&session).unwrap(),
         &id,
     )
+    .await
     .unwrap()
     .remove(0);
     assert!(
@@ -2081,12 +2131,14 @@ fn agent_capabilities_execute_through_rpc_and_image_approval_before_publishing_r
             &id,
             &reference
         )
+        .await
         .is_err()
     );
-    let reopened = history_notes::NotesStore::open(&database).unwrap();
+    let reopened = history_notes::NotesStore::open(&database).await.unwrap();
     assert_eq!(
         reopened
             .list(&ash_protocol::SessionId::new(session).unwrap(), &id)
+            .await
             .unwrap()[0]
             .body,
         capability_note()
@@ -2113,10 +2165,10 @@ fn enabled_memories(path: &std::path::Path) -> Arc<ash_config::ConfigStore> {
     config
 }
 
-#[test]
-fn queue_steering_rejects_a_different_approach_without_changing_the_active_turn() {
+#[tokio::test]
+async fn queue_steering_rejects_a_different_approach_without_changing_the_active_turn() {
     let root = tempfile::tempdir().unwrap();
-    let (server, _) = queued_server(root.path());
+    let (server, _) = queued_server(root.path()).await;
     let mut connection = server.connection();
     let (session, thread) = create(&server, &mut connection);
     let thread_id = ash_protocol::ThreadId::new(&thread).unwrap();
@@ -2148,6 +2200,7 @@ fn queue_steering_rejects_a_different_approach_without_changing_the_active_turn(
                 }],
             },
         )
+        .await
         .unwrap();
     let queued = enqueue(&server, &mut connection, &session, &thread);
     let edited = call(
@@ -2162,9 +2215,11 @@ fn queue_steering_rejects_a_different_approach_without_changing_the_active_turn(
     );
     let message: queue::QueuedMessage =
         serde_json::from_value(edited["result"].clone()).expect(&edited.to_string());
-    assert!(matches!(server.deliver_queued_message(&message).unwrap(),
-        queue::Delivery::Rejected(reason) if reason == "steerModeMismatch"));
-    let snapshot = server.threads().read_thread(&thread_id).unwrap();
+    assert!(
+        matches!(server.deliver_queued_message(&message).await.unwrap(),
+        queue::Delivery::Rejected(reason) if reason == "steerModeMismatch")
+    );
+    let snapshot = server.threads().read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.turns.len(), 1);
     assert_eq!(
         snapshot.turns[0].execution_approach(),
@@ -2187,18 +2242,19 @@ fn queue_steering_rejects_a_different_approach_without_changing_the_active_turn(
                 input: message.request.input.clone(),
             },
         )
+        .await
         .unwrap();
     assert!(
-        matches!(server.deliver_queued_message(&message).unwrap(),
+        matches!(server.deliver_queued_message(&message).await.unwrap(),
         queue::Delivery::Rejected(reason) if reason == "steerModeMismatch"),
         "an existing Steer receipt must not let a queued task bypass the active approach"
     );
 }
 
-#[test]
-fn queued_task_command_recovers_its_frozen_approach() {
+#[tokio::test]
+async fn queued_task_command_recovers_its_frozen_approach() {
     let root = tempfile::tempdir().unwrap();
-    let (server, _) = queued_server(root.path());
+    let (server, _) = queued_server(root.path()).await;
     let mut connection = server.connection();
     let (session, thread) = create(&server, &mut connection);
     let response = call(
@@ -2255,15 +2311,23 @@ fn queued_task_command_recovers_its_frozen_approach() {
             interpretation == "product"
         );
     }
-    let store = queue::QueueStore::open(&root.path().join("state.sqlite")).unwrap();
-    let message = store.get(&queued.request.command_id).unwrap().unwrap();
-    let queue::Delivery::Started(turn_id) = server.deliver_queued_message(&message).unwrap() else {
+    let store = queue::QueueStore::open(&root.path().join("state.sqlite"))
+        .await
+        .unwrap();
+    let message = store
+        .get(&queued.request.command_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let queue::Delivery::Started(turn_id) = server.deliver_queued_message(&message).await.unwrap()
+    else {
         panic!("queued task command did not start")
     };
-    super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed);
+    super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed).await;
     let snapshot = server
         .threads()
         .read_thread(&message.request.thread_id)
+        .await
         .unwrap();
     let turn = snapshot
         .turns
@@ -2275,7 +2339,7 @@ fn queued_task_command_recovers_its_frozen_approach() {
         ash_protocol::TaskExecution::Swarm
     );
     assert!(matches!(
-        server.deliver_queued_message(&message).unwrap(),
+        server.deliver_queued_message(&message).await.unwrap(),
         queue::Delivery::Started(id) if id == turn_id
     ));
 }
@@ -2342,11 +2406,11 @@ fn production_skill_metrics_reach_diagnostics_rpc_and_reviewed_feedback() {
     assert!(!content.contains(root.path().to_str().unwrap()));
 }
 
-#[test]
-fn literal_queued_messages_never_enter_code_commands_after_reopen() {
+#[tokio::test]
+async fn literal_queued_messages_never_enter_code_commands_after_reopen() {
     for text in ["/init", "/team add offline search", "/team status"] {
         let root = tempfile::tempdir().unwrap();
-        let (server, _) = queued_server(root.path());
+        let (server, _) = queued_server(root.path()).await;
         let mut connection = server.connection();
         let (session, thread) = create(&server, &mut connection);
         let response = call(
@@ -2360,8 +2424,14 @@ fn literal_queued_messages_never_enter_code_commands_after_reopen() {
         );
         let accepted: queue::QueuedMessage =
             serde_json::from_value(response["result"].clone()).expect(&response.to_string());
-        let store = queue::QueueStore::open(&root.path().join("state.sqlite")).unwrap();
-        let message = store.get(&accepted.request.command_id).unwrap().unwrap();
+        let store = queue::QueueStore::open(&root.path().join("state.sqlite"))
+            .await
+            .unwrap();
+        let message = store
+            .get(&accepted.request.command_id)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(
             message.request.command_interpretation,
             ash_protocol::CommandInterpretation::Literal
@@ -2370,14 +2440,16 @@ fn literal_queued_messages_never_enter_code_commands_after_reopen() {
             message.request.input,
             vec![ash_protocol::UserInput::Text { text: text.into() }]
         );
-        let queue::Delivery::Started(turn_id) = server.deliver_queued_message(&message).unwrap()
+        let queue::Delivery::Started(turn_id) =
+            server.deliver_queued_message(&message).await.unwrap()
         else {
             panic!("literal queue did not start")
         };
-        super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed);
+        super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed).await;
         let snapshot = server
             .threads()
             .read_thread(&message.request.thread_id)
+            .await
             .unwrap();
         let turn = snapshot
             .turns

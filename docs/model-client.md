@@ -312,14 +312,17 @@ Deadline 分层：
 Operation client 在每次 attempt 前计算 remaining budget，并把 bounded attempt deadline 交给
 `ash-http-client`。任一上层 deadline 结束后不能启动新 attempt。
 
-unary 与 streaming 路径的 cancellation 都从 runtime 贯穿 operation preflight、活跃 attempt 的
-本地等待和 retry timer。streaming attempt 使用有界 channel 把 raw chunks 交给调用线程，取消或
-consumer failure 会断开接收端并取消 attempt 的子作用域；即使服务器不再发送 chunk，生产
-`ReqwestHttpClient` 也会停止活跃 I/O，不取消调用方或兄弟操作。已经发布任意 chunk 的 attempt
-发生 transport failure 后绝不重放，避免重复 delta。调用方取消返回独立
-`ClientError::Cancelled`，不会包装成 retryable network failure，也不会启动下一次 attempt。
-同步 `UreqHttpClient` 仍不能通过 token 强制关闭正在读取的 socket，由 bounded transport timeout
-收束，迟到的 chunk 或 response 不再被接受。
+`OperationClient::execute_async` 统一处理单次响应和增量响应。每次尝试创建独立的取消域。
+Reqwest 通过容量为 1 的通道交付数据。取消、丢弃 Future 或消费方拒绝数据时，传输停止当前请求，
+同一调用方的其他请求继续执行。发布第一段数据后禁止重放。退避等待响应取消信号，
+取消后返回 `ClientError::Cancelled`。
+
+非生成请求也可直接等待异步传输。工具搜索会在嵌入请求前释放缓存锁。模型目录分页按顺序请求下一页，丢弃正在等待的目录请求时保留该次尝试的诊断。
+
+附件在生成和计数前按相同规则解析。文件存储按声明大小限制异步读取，校验内容摘要后处理媒体，媒体解码和缩放交给 Rayon 线程池，进程内最多同时处理两个任务。
+
+旧同步传输使用独立线程和有界通道。取消后调用方停止等待并丢弃迟到的响应，
+底层同步读取可能持续到传输超时。
 
 当前生产 wire streaming 已覆盖 OpenAI Responses、OpenAI-compatible Chat Completions 与 Anthropic
 Messages SSE。三种 endpoint 都使用原生 wire stream；其他 SSE profile、NDJSON 与 WebSocket 仍需按

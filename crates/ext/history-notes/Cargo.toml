@@ -9,10 +9,10 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
-rusqlite = { workspace = true }
+sqlx = { workspace = true, features = ["sqlite-bundled", "runtime-tokio"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
-state = { package = "ash-state", path = "../../state" }
+ash-sqlite.workspace = true
 ash-core = { workspace = true }
 protocol = { package = "ash-protocol", path = "../../protocol" }
 tools = { package = "ash-tools", path = "../../tools" }
@@ -20,6 +20,7 @@ async-utils = { package = "ash-async-utils", path = "../../async-utils" }
 extension-api = { package = "ash-extension-api", path = "../extension-api" }
 
 [dev-dependencies]
+async-utils = { package = "ash-async-utils", path = "../../async-utils", features = ["wait"] }
 tempfile = { workspace = true }
 
 [build-dependencies]

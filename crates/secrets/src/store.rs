@@ -32,6 +32,34 @@ pub enum SecretPersistence {
 /// namespace from other products, sanitize all errors, and never copy secret values into ordinary
 /// configuration, logs, telemetry, command arguments, or durable product events.
 pub trait SecretStore: Send + Sync {
+    fn load_confirmed_async(
+        self: std::sync::Arc<Self>,
+        key: SecretKey,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Option<SecretValue>, SecretStoreError>> + Send>>
+    where
+        Self: 'static,
+    {
+        Box::pin(async move { blocking::unblock(move || self.load_confirmed(&key)).await })
+    }
+    fn store_async(
+        self: std::sync::Arc<Self>,
+        key: SecretKey,
+        value: SecretValue,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<(), SecretStoreError>> + Send>>
+    where
+        Self: 'static,
+    {
+        Box::pin(async move { blocking::unblock(move || self.store(&key, &value)).await })
+    }
+    fn delete_async(
+        self: std::sync::Arc<Self>,
+        key: SecretKey,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<DeleteSecretOutcome, SecretStoreError>> + Send>>
+    where
+        Self: 'static,
+    {
+        Box::pin(async move { blocking::unblock(move || self.delete(&key)).await })
+    }
     fn persistence(&self) -> Result<SecretPersistence, SecretStoreError> {
         Ok(SecretPersistence::Persisted)
     }

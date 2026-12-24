@@ -959,32 +959,54 @@ struct LocalProfileStores {
     approval_environment: Arc<ash_state::SqliteEnvironmentStore>,
     notes: Arc<history_notes::NotesStore>,
     workflows: Arc<workflows::Store>,
-    issue_cache: Mutex<Option<Arc<ash_state::SqliteIssueCache>>>,
-    turn_changes: Mutex<Option<Arc<ProfileTurnChanges>>>,
+    issue_cache: tokio::sync::OnceCell<Arc<ash_state::SqliteIssueCache>>,
+    turn_changes: tokio::sync::OnceCell<Arc<ProfileTurnChanges>>,
     message_board: agent_message_board_host::MessageBoardStorage,
-    task_delivery: Mutex<Option<Arc<task_delivery::Store>>>,
+    task_delivery: tokio::sync::OnceCell<Arc<task_delivery::Store>>,
 }
 
 impl LocalProfileStores {
-    fn open(
+    async fn open(
         state: &ash_state::StateRuntime,
         mode: SessionStateMode,
     ) -> Result<Self, OpenAppServerError> {
         let path = state.database_path();
         let project_store = ash_projects::SqliteProjectStore::open(path)
+            .await
             .map_err(open_error)?
             .with_delete_hook(ash_symphony::retire_shared_project);
         let legacy = path.with_file_name("symphony-catalog.sqlite3");
         if matches!(mode, SessionStateMode::Durable) && legacy.try_exists().map_err(open_error)? {
             project_store
-                .import_once("symphony", |tx, existing| {
+                .import_once("symphony", async |tx, existing| {
                     ash_symphony::project_catalog::import_legacy(&legacy, tx, existing)
+                        .await
                         .map_err(|error| error.to_string())
                 })
+                .await
                 .map_err(open_error)?;
         }
+        let artifact_catalog = ash_artifact_catalog::SqliteArtifactCatalog::open(path)
+            .await
+            .map_err(open_error)?;
+        let debug_workspaces = ash_debug_manager::DebugWorkspaceStore::open(path)
+            .await
+            .map_err(open_error)?;
+        let notes = match mode {
+            SessionStateMode::Durable => history_notes::NotesStore::open(path).await,
+            SessionStateMode::Ephemeral => history_notes::NotesStore::in_memory().await,
+        }
+        .map_err(open_error)?;
+        let workflows = match mode {
+            SessionStateMode::Durable => workflows::Store::open(path).await,
+            SessionStateMode::Ephemeral => workflows::Store::in_memory().await,
+        }
+        .map_err(open_error)?;
+        let backup = ash_state::SqliteBackupStore::open(path)
+            .await
+            .map_err(open_error)?;
         let memories_path = state.memories_database_path();
-        let memories = match ash_state::SqliteMemoryStore::open(memories_path) {
+        let memories = match ash_state::SqliteMemoryStore::open(memories_path).await {
             Ok(store) => Some(Arc::new(memories::Memories::new(Arc::new(store)))),
             Err(error) => {
                 eprintln!(
@@ -994,56 +1016,51 @@ impl LocalProfileStores {
             }
         };
         Ok(Self {
-            backup: Arc::new(ash_state::SqliteBackupStore::open(path).map_err(open_error)?),
-            artifact_catalog: Arc::new(
-                ash_artifact_catalog::SqliteArtifactCatalog::open(path).map_err(open_error)?,
-            ),
-            debug_workspaces: Arc::new(
-                ash_debug_manager::DebugWorkspaceStore::open(path).map_err(open_error)?,
-            ),
+            backup: Arc::new(backup),
+            artifact_catalog: Arc::new(artifact_catalog),
+            debug_workspaces: Arc::new(debug_workspaces),
             projects: Arc::new(ash_projects::ProjectCoordinator::new(Arc::new(
                 project_store,
             ))),
             teams: Arc::new(ash_teams::TeamCoordinator::new(Arc::new(
-                ash_state::SqliteTeamStore::open(path).map_err(open_error)?,
+                ash_state::SqliteTeamStore::open(path)
+                    .await
+                    .map_err(open_error)?,
             ))),
-            assets: Arc::new(ash_state::SqliteAssetStore::open(path).map_err(open_error)?),
+            assets: Arc::new(
+                ash_state::SqliteAssetStore::open(path)
+                    .await
+                    .map_err(open_error)?,
+            ),
             memories,
             approval_environment: Arc::new(
-                ash_state::SqliteEnvironmentStore::open(path).map_err(open_error)?,
+                ash_state::SqliteEnvironmentStore::open(path)
+                    .await
+                    .map_err(open_error)?,
             ),
-            notes: Arc::new(
-                match mode {
-                    SessionStateMode::Durable => history_notes::NotesStore::open(path),
-                    SessionStateMode::Ephemeral => history_notes::NotesStore::in_memory(),
-                }
-                .map_err(open_error)?,
-            ),
-            workflows: Arc::new(
-                match mode {
-                    SessionStateMode::Durable => workflows::Store::open(path),
-                    SessionStateMode::Ephemeral => workflows::Store::in_memory(),
-                }
-                .map_err(open_error)?,
-            ),
-            issue_cache: Mutex::default(),
-            turn_changes: Mutex::default(),
+            notes: Arc::new(notes),
+            workflows: Arc::new(workflows),
+            issue_cache: tokio::sync::OnceCell::new(),
+            turn_changes: tokio::sync::OnceCell::new(),
             message_board: agent_message_board_host::MessageBoardStorage::new(match mode {
                 SessionStateMode::Durable => Some(path.to_path_buf()),
                 SessionStateMode::Ephemeral => None,
             }),
-            task_delivery: Mutex::default(),
+            task_delivery: tokio::sync::OnceCell::new(),
         })
     }
 
-    fn issue_cache(
+    async fn issue_cache(
         &self,
         state: &ash_state::StateRuntime,
     ) -> Option<Arc<ash_state::SqliteIssueCache>> {
         let path = state.cache_root().join("github-issues.sqlite3");
-        match shared_store(&self.issue_cache, || {
-            ash_state::SqliteIssueCache::open(&path)
-        }) {
+        match self
+            .issue_cache
+            .get_or_try_init(async || ash_state::SqliteIssueCache::open(&path).await.map(Arc::new))
+            .await
+            .cloned()
+        {
             Ok(cache) => Some(cache),
             Err(error) => {
                 eprintln!("App Server could not open the Issue cache at {path:?}: {error}");
@@ -1051,19 +1068,6 @@ impl LocalProfileStores {
             }
         }
     }
-}
-
-fn shared_store<T, E: fmt::Display>(
-    slot: &Mutex<Option<Arc<T>>>,
-    open: impl FnOnce() -> Result<T, E>,
-) -> Result<Arc<T>, OpenAppServerError> {
-    let mut stored = slot.lock().map_err(open_error)?;
-    if let Some(store) = stored.as_ref() {
-        return Ok(store.clone());
-    }
-    let store = Arc::new(open().map_err(open_error)?);
-    *stored = Some(store.clone());
-    Ok(store)
 }
 
 struct ProfileExtensionsAuthority {
@@ -1102,25 +1106,25 @@ impl From<Option<ash_file_access::DirBinding>> for ProfileUpdateScopeKey {
 
 impl LocalProfileRuntime {
     pub(crate) fn imported_history_hosts(&self) -> Result<Vec<String>, String> {
-        self.history
-            .imported_history_hosts()
+        ash_async_utils::block_on(self.history.imported_history_hosts())
             .map_err(|error| error.to_string())
     }
-    pub(crate) fn local_session(
+    pub(crate) async fn local_session(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<Option<ash_protocol::Session>, String> {
         self.threads
             .read_session_catalog(session_id)
+            .await
             .map_err(|error| error.to_string())
     }
 
-    pub(crate) fn local_thread_session(
+    pub(crate) async fn local_thread_session(
         &self,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<Option<ash_protocol::Session>, String> {
-        match self.threads.read_thread(thread_id) {
-            Ok(thread) => self.local_session(&thread.session_id),
+        match self.threads.read_thread(thread_id).await {
+            Ok(thread) => self.local_session(&thread.session_id).await,
             Err(CoreError::NotFound(_)) => Ok(None),
             Err(error) => Err(error.to_string()),
         }
@@ -1133,109 +1137,127 @@ impl LocalProfileRuntime {
 
     /// Opens and recovers one durable profile authority.
     pub fn open(profile_root: impl Into<PathBuf>) -> Result<Self, OpenAppServerError> {
-        let requested_root = profile_root.into();
-        std::fs::create_dir_all(&requested_root).map_err(open_error)?;
-        let profile_root = std::fs::canonicalize(&requested_root).map_err(open_error)?;
-        let state = Arc::new(ash_state::StateRuntime::open(&profile_root).map_err(open_error)?);
-        let database_path = state.database_path().to_path_buf();
-        let repository = LocalStateRepository::open(&state).map_err(open_error)?;
-        let history = repository.thread_store();
-        require_history_owner(&history)?;
-        let config = Arc::new(
-            ConfigStore::open_with_paths(database_path.clone(), profile_root.join("config.toml"))
-                .map_err(|error| OpenAppServerError(error.0))?,
-        );
-        let snapshot = config
-            .read_snapshot()
-            .map_err(|error| OpenAppServerError(error.0))?;
-        let network_policy = OutboundNetworkPolicy::new(network_access(&snapshot.values.network));
-        let attachments = open_attachments(state.profile_root(), network_policy.clone())?;
-        let trace_recorder = configured_trace_recorder(&snapshot);
-        let threads = repository
-            .recover_threads_with_attachments_and_diagnostics(
-                attachments,
-                Some(trace_recorder.clone()),
-            )
-            .map_err(open_error)?;
-        threads
-            .install_time_context_provider(Arc::new(crate::time_context::ConfigTimeContext::new(
-                config.clone(),
-            )))
-            .map_err(open_error)?;
-        let secrets = open_profile_secrets(
-            &profile_root,
-            std::env::var("ASH_USE_INMEMORY_SECRETSTORAGE"),
-            std::env::var("ASH_USE_DEVELOPMENT_SECRETSTORAGE"),
-        )?;
-        let diagnostics = diagnostics::Diagnostics::default();
-        let telemetry = ash_otel::Telemetry::new(diagnostics.clone());
-        let plugin_authority = PluginActivationAuthority::open(profile_root.join("plugins"))
-            .map_err(|error| OpenAppServerError(error.to_string()))?;
-        let editor_extension_policy = Arc::new(
-            ash_core_plugins::EditorExtensionPolicy::open(
-                profile_root.join("editor-extension-policy.json"),
-            )
-            .map_err(|error| {
-                open_error(format!("editor extension policy unavailable: {error:?}"))
-            })?,
-        );
-        let session_runtimes = crate::session_runtime_provider::SessionRuntimeProvider::open(
-            &profile_root,
-            editor_extension_policy.clone(),
-            crate::session_runtime_provider::product_installation(),
-            crate::managed::probe_runtime,
-        )
-        .map_err(open_error)?;
-        let updates = Arc::new(UpdateBroker::default());
-        // Directory runtimes reconcile their own services, while the profile publishes
-        // each committed configuration generation once to the shared update broker.
-        let config_updates = Arc::clone(&updates);
-        let config_notifications =
-            crate::server::config_runtime::ConfigSubscription::start(&config, move |change| {
-                config_updates.publish_config_changed(change)
-            });
-        Ok(Self {
-            config_notifications: Arc::new(config_notifications),
-            terminal_host: None,
-            ide_registry: Arc::new(crate::ide_registry::IdeRegistry::default()),
-            editor_extension_policy,
-            session_runtimes,
-            diagnostics,
-            build_info: build_info::BuildInfo::new(None, None),
-            telemetry,
-            analytics: Arc::new(analytics::Analytics::default()),
-            profile_root,
-            message_history: Arc::new(
-                ash_state::SqliteMessageHistory::open(
-                    &database_path,
-                    message_history::MessageHistoryRetention::default(),
+        ash_async_utils::block_on(async {
+            let requested_root = profile_root.into();
+            std::fs::create_dir_all(&requested_root).map_err(open_error)?;
+            let profile_root = std::fs::canonicalize(&requested_root).map_err(open_error)?;
+            let state = Arc::new(ash_state::StateRuntime::open(&profile_root).map_err(open_error)?);
+            let database_path = state.database_path().to_path_buf();
+            let repository = LocalStateRepository::open(&state)
+                .await
+                .map_err(open_error)?;
+            let history = repository.thread_store();
+            require_history_owner(&history).await?;
+            let config = Arc::new(
+                ConfigStore::open_with_paths(
+                    database_path.clone(),
+                    profile_root.join("config.toml"),
                 )
-                .map_err(open_error)?,
-            ),
-            automation: Arc::new(
-                ash_automation::AutomationStore::open(&database_path).map_err(open_error)?,
-            ),
-            symphony: Arc::new(ash_symphony::Store::open(&database_path).map_err(open_error)?),
-            queue: Arc::new(queue::QueueStore::open(&database_path).map_err(open_error)?),
-            stores: Arc::new(LocalProfileStores::open(&state, SessionStateMode::Durable)?),
-            state,
-            extension_state: Arc::new(
-                ash_state::SqliteExtensionStateStore::open(&database_path).map_err(open_error)?,
-            ),
-            threads,
-            trace_recorder,
-            history,
-            config,
-            network_policy,
-            secrets,
-            mcp_oauth_transports: Arc::default(),
-            plugin_authority,
-            connectors: Mutex::new(None),
-            updates,
-            update_scopes: Mutex::new(BTreeMap::new()),
-            extension_packages: Mutex::new(None),
-            github_authentication: Mutex::new(None),
-            github_extension: Mutex::new(None),
+                .map_err(|error| OpenAppServerError(error.0))?,
+            );
+            let snapshot = config
+                .read_snapshot()
+                .map_err(|error| OpenAppServerError(error.0))?;
+            let network_policy =
+                OutboundNetworkPolicy::new(network_access(&snapshot.values.network));
+            let attachments = open_attachments(state.profile_root(), network_policy.clone())?;
+            let trace_recorder = configured_trace_recorder(&snapshot);
+            let threads = repository
+                .recover_threads_with_attachments_and_diagnostics(
+                    attachments,
+                    Some(trace_recorder.clone()),
+                )
+                .await
+                .map_err(open_error)?;
+            threads
+                .install_time_context_provider(Arc::new(
+                    crate::time_context::ConfigTimeContext::new(config.clone()),
+                ))
+                .map_err(open_error)?;
+            let secrets = open_profile_secrets(
+                &profile_root,
+                std::env::var("ASH_USE_INMEMORY_SECRETSTORAGE"),
+                std::env::var("ASH_USE_DEVELOPMENT_SECRETSTORAGE"),
+            )?;
+            let diagnostics = diagnostics::Diagnostics::default();
+            let telemetry = ash_otel::Telemetry::new(diagnostics.clone());
+            let plugin_authority = PluginActivationAuthority::open(profile_root.join("plugins"))
+                .map_err(|error| OpenAppServerError(error.to_string()))?;
+            let editor_extension_policy = Arc::new(
+                ash_core_plugins::EditorExtensionPolicy::open(
+                    profile_root.join("editor-extension-policy.json"),
+                )
+                .map_err(|error| {
+                    open_error(format!("editor extension policy unavailable: {error:?}"))
+                })?,
+            );
+            let session_runtimes = crate::session_runtime_provider::SessionRuntimeProvider::open(
+                &profile_root,
+                editor_extension_policy.clone(),
+                crate::session_runtime_provider::product_installation(),
+                crate::managed::probe_runtime,
+            )
+            .map_err(open_error)?;
+            let updates = Arc::new(UpdateBroker::default());
+            // Directory runtimes reconcile their own services, while the profile publishes
+            // each committed configuration generation once to the shared update broker.
+            let config_updates = Arc::clone(&updates);
+            let config_notifications =
+                crate::server::config_runtime::ConfigSubscription::start(&config, move |change| {
+                    config_updates.publish_config_changed(change)
+                });
+            Ok(Self {
+                config_notifications: Arc::new(config_notifications),
+                terminal_host: None,
+                ide_registry: Arc::new(crate::ide_registry::IdeRegistry::default()),
+                editor_extension_policy,
+                session_runtimes,
+                diagnostics,
+                build_info: build_info::BuildInfo::new(None, None),
+                telemetry,
+                analytics: Arc::new(analytics::Analytics::default()),
+                profile_root,
+                message_history: Arc::new(
+                    ash_state::SqliteMessageHistory::open(
+                        &database_path,
+                        message_history::MessageHistoryRetention::default(),
+                    )
+                    .await
+                    .map_err(open_error)?,
+                ),
+                automation: Arc::new(
+                    ash_automation::AutomationStore::open(&database_path).map_err(open_error)?,
+                ),
+                symphony: Arc::new(ash_symphony::Store::open(&database_path).map_err(open_error)?),
+                queue: Arc::new(
+                    queue::QueueStore::open(&database_path)
+                        .await
+                        .map_err(open_error)?,
+                ),
+                stores: Arc::new(
+                    LocalProfileStores::open(&state, SessionStateMode::Durable).await?,
+                ),
+                state,
+                extension_state: Arc::new(
+                    ash_state::SqliteExtensionStateStore::open(&database_path)
+                        .await
+                        .map_err(open_error)?,
+                ),
+                threads,
+                trace_recorder,
+                history,
+                config,
+                network_policy,
+                secrets,
+                mcp_oauth_transports: Arc::default(),
+                plugin_authority,
+                connectors: Mutex::new(None),
+                updates,
+                update_scopes: Mutex::new(BTreeMap::new()),
+                extension_packages: Mutex::new(None),
+                github_authentication: Mutex::new(None),
+                github_extension: Mutex::new(None),
+            })
         })
     }
 
@@ -1513,8 +1535,15 @@ pub fn open_app_server_with_cloud_providers(
     )
 }
 
-fn require_history_owner(store: &ash_state::SqliteThreadStore) -> Result<(), OpenAppServerError> {
-    if store.history_receiver().map_err(open_error)?.is_some() {
+async fn require_history_owner(
+    store: &ash_state::SqliteThreadStore,
+) -> Result<(), OpenAppServerError> {
+    if store
+        .history_receiver()
+        .await
+        .map_err(open_error)?
+        .is_some()
+    {
         return Err(open_error("profile history belongs to another host"));
     }
     Ok(())
@@ -1522,6 +1551,16 @@ fn require_history_owner(store: &ash_state::SqliteThreadStore) -> Result<(), Ope
 
 /// Opens an App Server with semantic model and/or remote index provider adapters.
 pub fn open_app_server_with_codebase_providers(
+    options: AppServerOptions,
+    providers: CodebaseProviders,
+    adapters: crate::HostAdapters,
+) -> Result<AppServer, OpenAppServerError> {
+    ash_async_utils::block_on(Box::pin(open_directory_server(
+        options, providers, adapters,
+    )))
+}
+
+async fn open_directory_server(
     mut options: AppServerOptions,
     providers: CodebaseProviders,
     adapters: crate::HostAdapters,
@@ -1596,6 +1635,7 @@ pub fn open_app_server_with_codebase_providers(
         Some(runtime) => Arc::clone(&runtime.extension_state),
         None => Arc::new(
             ash_state::SqliteExtensionStateStore::open(state_runtime.database_path())
+                .await
                 .map_err(open_error)?,
         ),
     };
@@ -1615,9 +1655,11 @@ pub fn open_app_server_with_codebase_providers(
             (Some(_), SessionStateMode::Ephemeral) => unreachable!("validated above"),
             (None, SessionStateMode::Durable) => {
                 let database_path = state_runtime.database_path().to_path_buf();
-                let repository = LocalStateRepository::open(&state_runtime).map_err(open_error)?;
+                let repository = LocalStateRepository::open(&state_runtime)
+                    .await
+                    .map_err(open_error)?;
                 let history = repository.thread_store();
-                require_history_owner(&history)?;
+                require_history_owner(&history).await?;
                 let config = Arc::new(
                     ConfigStore::open_with_paths(
                         database_path.clone(),
@@ -1636,6 +1678,7 @@ pub fn open_app_server_with_codebase_providers(
                         attachments,
                         Some(trace_recorder.clone()),
                     )
+                    .await
                     .map_err(open_error)?;
                 (
                     database_path,
@@ -1672,13 +1715,13 @@ pub fn open_app_server_with_codebase_providers(
         };
     let stores = match &profile_runtime {
         Some(runtime) => runtime.stores.clone(),
-        None => Arc::new(LocalProfileStores::open(
-            &state_runtime,
-            options.session_state_mode,
-        )?),
+        None => {
+            Arc::new(LocalProfileStores::open(&state_runtime, options.session_state_mode).await?)
+        }
     };
     threads
         .migrate_model_providers(&model_provider_info::legacy_model_providers())
+        .await
         .map_err(open_error)?;
 
     if profile_runtime.is_none() {
@@ -2034,13 +2077,8 @@ pub fn open_app_server_with_codebase_providers(
     }
     let models_manager = model_provider.models_manager();
     let model_provider = Arc::new(model_provider);
-    let catalog_runtime = Arc::new(
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .thread_name("ash-model-catalog")
-            .build()
-            .map_err(|error| OpenAppServerError(error.to_string()))?,
-    );
+    let catalog_runtime = crate::server::request_dispatch::runtime()
+        .map_err(|error| OpenAppServerError(error.to_string()))?;
     let configured_model = Arc::new(ConfigBackedModelService {
         config: config.clone(),
         dir_config: dir_config.clone(),
@@ -2368,7 +2406,11 @@ pub fn open_app_server_with_codebase_providers(
             .transpose()?;
         let queue = match &profile_runtime {
             Some(runtime) => runtime.queue_store()?,
-            None => Arc::new(queue::QueueStore::open(&database_path).map_err(open_error)?),
+            None => Arc::new(
+                queue::QueueStore::open(&database_path)
+                    .await
+                    .map_err(open_error)?,
+            ),
         };
         server = server
             .with_queue_store(queue.clone(), directory)
@@ -2378,12 +2420,20 @@ pub fn open_app_server_with_codebase_providers(
                 .as_ref()
                 .expect("durable history store")
                 .history_identity()
+                .await
                 .map_err(open_error)?;
             server.task_delivery = Some(Arc::new(
                 task_delivery::Runtime::new(
-                    shared_store(&stores.task_delivery, || {
-                        task_delivery::Store::open(&database_path)
-                    })?,
+                    stores
+                        .task_delivery
+                        .get_or_try_init(async || {
+                            task_delivery::Store::open(&database_path)
+                                .await
+                                .map(Arc::new)
+                        })
+                        .await
+                        .map_err(open_error)?
+                        .clone(),
                     task_delivery::RuntimeServices {
                         profile_root: options.profile_root.clone(),
                         directory: directory.clone(),
@@ -2409,14 +2459,22 @@ pub fn open_app_server_with_codebase_providers(
             options.web_search_backend.take(),
         )
         .map_err(OpenAppServerError)?;
-    let message_board = stores
-        .message_board
-        .open(&user_config.values.message_board, &application_http)
-        .map_err(open_error)?;
-    if options.session_state_mode == SessionStateMode::Durable {
+    let message_board = {
+        let message_board = stores
+            .message_board
+            .open(&user_config.values.message_board, &application_http)
+            .await
+            .map_err(open_error)?;
+        if options.session_state_mode == SessionStateMode::Durable {
+            message_board
+                .recover_deleted_sessions(
+                    &user_config.values.message_board_cleanup,
+                    server.threads(),
+                )
+                .await;
+        }
         message_board
-            .recover_deleted_sessions(&user_config.values.message_board_cleanup, server.threads());
-    }
+    };
     server = server
         // Both agent tools and package discovery need the profile policy on their first pass.
         .with_editor_extension_policy(editor_extension_policy.clone())
@@ -2439,7 +2497,7 @@ pub fn open_app_server_with_codebase_providers(
         .with_projects(stores.projects.clone())
         .map_err(OpenAppServerError)?;
     if let Some(history) = history {
-        require_history_owner(&history)?;
+        require_history_owner(&history).await?;
         server = server.with_history_store(history);
     }
     server = server
@@ -2460,6 +2518,7 @@ pub fn open_app_server_with_codebase_providers(
                 &database_path,
                 message_history::MessageHistoryRetention::default(),
             )
+            .await
             .map_err(open_error)?,
         ));
     }
@@ -2656,32 +2715,39 @@ pub fn open_app_server_with_codebase_providers(
     drop(workspace_grant);
     let integrations = StartupTrace::span("directory-workspace-integrations");
     if let Some(dir_root) = local_dir_root {
-        let turn_changes = shared_store(&stores.turn_changes, || {
-            ProfileTurnChanges::open(&database_path)
-        })?;
+        let turn_changes = stores
+            .turn_changes
+            .get_or_try_init(async || ProfileTurnChanges::open(&database_path).await.map(Arc::new))
+            .await
+            .map_err(open_error)?
+            .clone();
         server = server
             .with_local_dir_services(
                 &options.profile_root,
                 &dir_root,
                 &turn_changes,
                 Arc::clone(&workflow_store),
-                stores.issue_cache(&state_runtime),
+                stores.issue_cache(&state_runtime).await,
             )
+            .await
             .map_err(OpenAppServerError)?;
     }
     drop(integrations);
     server = server.with_workflow_store(workflow_store);
     drop(directory_services);
     let recovery = StartupTrace::span("directory-recovery");
-    server.bind_session_extensions().map_err(open_error)?;
+    server.bind_session_extensions().await.map_err(open_error)?;
     server
         .resume_recovered_agent_coordinations()
+        .await
         .map_err(open_error)?;
     server
         .resume_recovered_tool_continuations()
+        .await
         .map_err(open_error)?;
     server
         .resume_recovered_extension_turns()
+        .await
         .map_err(open_error)?;
     drop(recovery);
     let environment_tools = server
@@ -3242,7 +3308,7 @@ struct ConfigBackedModelService {
     provider_configs: ProviderConfigRegistry,
     models_manager: ModelsManager,
     catalog_provider: Arc<ModelProviderRuntime>,
-    catalog_runtime: Arc<tokio::runtime::Runtime>,
+    catalog_runtime: &'static tokio::runtime::Runtime,
     resolver: Arc<dyn ModelSnapshotResolver>,
 }
 
@@ -3340,21 +3406,73 @@ impl ModelService for ConfigBackedModelService {
         )
         .measure_input(ModelSelection::ConfiguredDefault, request, cancellation)
     }
+    fn measure_input_async<'a>(
+        &'a self,
+        selection: ModelSelection<'a>,
+        request: &'a ash_protocol::ModelRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::MeasurementFuture<'a> {
+        Box::pin(async move {
+            let (config, catalog) = self.execution_config(selection)?;
+            ProviderModelService::new(
+                self.resolver
+                    .resolve(&config, Some(&catalog.info(&config)?)),
+            )
+            .measure_input_async(ModelSelection::ConfiguredDefault, request, cancellation)
+            .await
+        })
+    }
 
+    fn supports_async(&self) -> bool {
+        true
+    }
+    fn execute_async<'a>(
+        &'a self,
+        selection: ModelSelection<'a>,
+        request: &'a ash_protocol::ModelRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut dyn CoreModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let (config, catalog) =
+                core_api::run_sync_callback(|| self.execution_config(selection))?;
+            let request =
+                model_context::request_with_output_limit(request, catalog.budget(&config)?);
+            let provider = ProviderModelService::new(
+                self.resolver
+                    .resolve(&config, Some(&catalog.info(&config)?)),
+            );
+            match sink {
+                Some(sink) => {
+                    provider
+                        .execute_async(
+                            ModelSelection::ConfiguredDefault,
+                            &request,
+                            cancellation,
+                            Some(sink),
+                        )
+                        .await
+                }
+                None => {
+                    provider
+                        .execute_async(
+                            ModelSelection::ConfiguredDefault,
+                            &request,
+                            cancellation,
+                            None,
+                        )
+                        .await
+                }
+            }
+        })
+    }
     fn invoke(
         &self,
         selection: ModelSelection<'_>,
         request: &ash_protocol::ModelRequest,
         cancellation: &CancellationToken,
     ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        let (config, catalog) = self.execution_config(selection)?;
-        let budget = catalog.budget(&config)?;
-        let request = model_context::request_with_output_limit(request, budget);
-        ProviderModelService::new(
-            self.resolver
-                .resolve(&config, Some(&catalog.info(&config)?)),
-        )
-        .invoke(ModelSelection::ConfiguredDefault, &request, cancellation)
+        ash_async_utils::block_on(self.execute_async(selection, request, cancellation, None))
     }
 
     fn stream(
@@ -3364,19 +3482,7 @@ impl ModelService for ConfigBackedModelService {
         cancellation: &CancellationToken,
         sink: &mut dyn CoreModelStreamSink,
     ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        let (config, catalog) = self.execution_config(selection)?;
-        let budget = catalog.budget(&config)?;
-        let request = model_context::request_with_output_limit(request, budget);
-        ProviderModelService::new(
-            self.resolver
-                .resolve(&config, Some(&catalog.info(&config)?)),
-        )
-        .stream(
-            ModelSelection::ConfiguredDefault,
-            &request,
-            cancellation,
-            sink,
-        )
+        ash_async_utils::block_on(self.execute_async(selection, request, cancellation, Some(sink)))
     }
 }
 
@@ -4240,24 +4346,73 @@ impl ModelService for ProviderModelService {
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
         Ok(outcome)
     }
+    fn measure_input_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ash_protocol::ModelRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::MeasurementFuture<'a> {
+        Box::pin(async move {
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            let outcome = self
+                .invoker
+                .measure_input_async(request, cancellation)
+                .await
+                .map_err(map_model_provider_error)?;
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            Ok(outcome)
+        })
+    }
 
+    fn supports_async(&self) -> bool {
+        self.invoker.supports_async()
+    }
+    fn execute_async<'a>(
+        &'a self,
+        _selection: ModelSelection<'a>,
+        request: &'a ash_protocol::ModelRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut dyn CoreModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            let mut adapter = sink.map(|inner| CoreProviderStreamSink {
+                inner,
+                failure: None,
+            });
+            let stream =
+                if self.invoker.output_transport() == ash_protocol::ModelOutputTransport::Unary {
+                    None
+                } else {
+                    adapter.as_mut().map(|s| s as &mut dyn ModelEventSink)
+                };
+            let response = self
+                .invoker
+                .execute_async(request, cancellation, stream)
+                .await;
+            if let Some(error) = adapter.and_then(|a| a.failure) {
+                return Err(error);
+            }
+            let response = response.map_err(map_model_provider_error)?;
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            Ok(response)
+        })
+    }
     fn invoke(
         &self,
-        _: ModelSelection<'_>,
+        selection: ModelSelection<'_>,
         request: &ash_protocol::ModelRequest,
         cancellation: &CancellationToken,
     ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        let response = self
-            .invoker
-            .invoke_with_cancellation(request, cancellation)
-            .map_err(map_model_provider_error)?;
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        Ok(response)
+        ash_async_utils::block_on(self.execute_async(selection, request, cancellation, None))
     }
 
     fn stream(
@@ -4267,27 +4422,7 @@ impl ModelService for ProviderModelService {
         cancellation: &CancellationToken,
         sink: &mut dyn CoreModelStreamSink,
     ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        if self.invoker.output_transport() == ash_protocol::ModelOutputTransport::Unary {
-            return self.invoke(selection, request, cancellation);
-        }
-        let mut adapter = CoreProviderStreamSink {
-            inner: sink,
-            failure: None,
-        };
-        let response = self
-            .invoker
-            .stream_with_cancellation(request, cancellation, &mut adapter);
-        if let Some(error) = adapter.failure {
-            return Err(error);
-        }
-        let response = response.map_err(map_model_provider_error)?;
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        Ok(response)
+        ash_async_utils::block_on(self.execute_async(selection, request, cancellation, Some(sink)))
     }
 }
 
@@ -4424,6 +4559,29 @@ impl ReviewModelInvoker {
     }
 }
 impl ModelInvoker for ReviewModelInvoker {
+    fn supports_async(&self) -> bool {
+        self.0.supports_async()
+    }
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_protocol::ModelRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut dyn ModelEventSink>,
+    ) -> ash_model_provider::ModelFuture<'a> {
+        Box::pin(async move {
+            let mut adapter = sink.map(ReviewStreamSink);
+            self.0
+                .execute_async(
+                    ModelSelection::ConfiguredDefault,
+                    request,
+                    cancellation,
+                    adapter.as_mut().map(|s| s as &mut dyn CoreModelStreamSink),
+                )
+                .await
+                .map_err(review_model_error)
+        })
+    }
+
     fn output_transport(&self) -> ash_protocol::ModelOutputTransport {
         self.1
     }
@@ -4659,30 +4817,70 @@ impl ModelService for FrozenModelService {
         self.provider
             .measure_input(ModelSelection::ConfiguredDefault, request, cancellation)
     }
+    fn measure_input_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ash_protocol::ModelRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::MeasurementFuture<'a> {
+        Box::pin(async move {
+            self.provider
+                .measure_input_async(ModelSelection::ConfiguredDefault, request, cancellation)
+                .await
+        })
+    }
+    fn supports_async(&self) -> bool {
+        self.provider.supports_async()
+    }
+    fn execute_async<'a>(
+        &'a self,
+        _selection: ModelSelection<'a>,
+        request: &'a ash_protocol::ModelRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut dyn CoreModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let request = model_context::request_with_output_limit(request, self.budget.clone()?);
+            match sink {
+                Some(sink) => {
+                    self.provider
+                        .execute_async(
+                            ModelSelection::ConfiguredDefault,
+                            &request,
+                            cancellation,
+                            Some(sink),
+                        )
+                        .await
+                }
+                None => {
+                    self.provider
+                        .execute_async(
+                            ModelSelection::ConfiguredDefault,
+                            &request,
+                            cancellation,
+                            None,
+                        )
+                        .await
+                }
+            }
+        })
+    }
     fn stream(
         &self,
-        _: ModelSelection<'_>,
+        selection: ModelSelection<'_>,
         request: &ash_protocol::ModelRequest,
         cancellation: &CancellationToken,
         sink: &mut dyn CoreModelStreamSink,
     ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        let request = model_context::request_with_output_limit(request, self.budget.clone()?);
-        self.provider.stream(
-            ModelSelection::ConfiguredDefault,
-            &request,
-            cancellation,
-            sink,
-        )
+        ash_async_utils::block_on(self.execute_async(selection, request, cancellation, Some(sink)))
     }
     fn invoke(
         &self,
-        _: ModelSelection<'_>,
+        selection: ModelSelection<'_>,
         request: &ash_protocol::ModelRequest,
         cancellation: &CancellationToken,
     ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        let request = model_context::request_with_output_limit(request, self.budget.clone()?);
-        self.provider
-            .invoke(ModelSelection::ConfiguredDefault, &request, cancellation)
+        ash_async_utils::block_on(self.execute_async(selection, request, cancellation, None))
     }
 }
 

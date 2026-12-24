@@ -10,8 +10,8 @@ use ash_file_access::Permissions;
 use ash_protocol::ToolCallId;
 use std::fs;
 
-#[test]
-fn explicit_search_code_tool_requires_its_exact_read_only_grant_and_returns_local_hits() {
+#[tokio::test]
+async fn explicit_search_code_tool_requires_its_exact_read_only_grant_and_returns_local_hits() {
     let directory = tempfile::tempdir().unwrap();
     fs::create_dir(directory.path().join(".git")).unwrap();
     fs::write(
@@ -28,7 +28,7 @@ fn explicit_search_code_tool_requires_its_exact_read_only_grant_and_returns_loca
     .authorize(Permission::SearchFiles)
     .unwrap();
     let index = Arc::new(Codebase::open_memory(root, CodebaseLimits::default()).unwrap());
-    index.rebuild().unwrap();
+    index.rebuild().await.unwrap();
     let tool = CodebaseRetrievalTool::new(
         authorization,
         ash_codebase::CodebaseRetrievalService::local(index),
@@ -46,24 +46,26 @@ fn explicit_search_code_tool_requires_its_exact_read_only_grant_and_returns_loca
     };
 
     assert!(matches!(
-        tool.execute(
+        tool.search(
             &call,
             &ToolAuthorization::UnsandboxedGrant {
                 grant_id: GrantId::new("wrong-grant")
             },
             &ash_async_utils::CancellationSource::new().token(),
-        ),
+        )
+        .await,
         Err(CoreError::Policy(_))
     ));
 
     let ToolExecutionOutput::Success(output) = tool
-        .execute(
+        .search(
             &call,
             &ToolAuthorization::UnsandboxedGrant {
                 grant_id: GrantId::new("codebase-read"),
             },
             &ash_async_utils::CancellationSource::new().token(),
         )
+        .await
         .unwrap()
     else {
         panic!("search_code must return a successful result");
@@ -78,8 +80,8 @@ fn explicit_search_code_tool_requires_its_exact_read_only_grant_and_returns_loca
     );
 }
 
-#[test]
-fn search_code_filters_profile_denials_and_rejects_revoked_search_grants() {
+#[tokio::test]
+async fn search_code_filters_profile_denials_and_rejects_revoked_search_grants() {
     let temp = tempfile::tempdir().unwrap();
     fs::write(
         temp.path().join("public.rs"),
@@ -108,7 +110,7 @@ fn search_code_filters_profile_denials_and_rejects_revoked_search_grants() {
         .unwrap(),
     );
     let index = Arc::new(Codebase::open_memory(dir, CodebaseLimits::default()).unwrap());
-    index.rebuild().unwrap();
+    index.rebuild().await.unwrap();
     let tool = CodebaseRetrievalTool::new(
         grant.authorize(Permission::SearchFiles).unwrap(),
         ash_codebase::CodebaseRetrievalService::local(index),
@@ -125,12 +127,13 @@ fn search_code_filters_profile_denials_and_rejects_revoked_search_grants() {
         grant_id: GrantId::new("codebase-read"),
     };
     let token = ash_async_utils::CancellationSource::new().token();
-    let ToolExecutionOutput::Success(output) = tool.execute(&call, &authorization, &token).unwrap()
+    let ToolExecutionOutput::Success(output) =
+        tool.search(&call, &authorization, &token).await.unwrap()
     else {
         panic!("successful retrieval expected");
     };
     assert!(output.contains("matching_public"));
     assert!(!output.contains("matching_private"));
     grant.revoke();
-    assert!(tool.execute(&call, &authorization, &token).is_err());
+    assert!(tool.search(&call, &authorization, &token).await.is_err());
 }

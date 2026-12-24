@@ -3,12 +3,13 @@ use crate::{
     ConfigGeneration, ConfigRevision, ResolvedConfigSnapshot, UserConfigCommand,
     UserConfigDocument,
 };
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
+use sqlx::Connection;
+use sqlx::SqliteConnection;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use tokio::sync::watch;
 
@@ -37,7 +38,7 @@ pub(crate) type ChangeSubscribers = ash_async_utils::ChangeSubscribers<ConfigCha
 pub struct ConfigStore {
     database_path: PathBuf,
     config_path: PathBuf,
-    connection: Mutex<Connection>,
+    connection: ash_sqlite::Database,
     subscribers: Arc<ChangeSubscribers>,
     committed: Arc<watch::Sender<ResolvedConfigSnapshot>>,
     monitor_shutdown: Option<Sender<()>>,
@@ -75,6 +76,31 @@ pub struct ConfigChange {
     pub generation: ConfigGeneration,
 }
 
+// Keep the borrow local to the retry loop. Each pending command must commit independently.
+macro_rules! begin_write {
+    ($connection:expr,$path:expr) => {{
+        let mut discard_stage = false;
+        loop {
+            let mut transaction = $connection
+                .begin_with("BEGIN IMMEDIATE")
+                .await
+                .map_err(sql_error)?;
+            match finish_pending(&mut transaction, $path).await? {
+                PendingCommand::Absent => {
+                    if discard_stage {
+                        // The cancellation is durable. Remove the stale staging file only
+                        // while no other writer owns it.
+                        let _ = fs::remove_file(crate::store_file::staged_document_path($path));
+                    }
+                    break transaction;
+                }
+                PendingCommand::Published => discard_stage = false,
+                PendingCommand::Superseded => discard_stage = true,
+            }
+            transaction.commit().await.map_err(sql_error)?;
+        }
+    }};
+}
 impl ConfigStore {
     /// Opens `database_path` and uses the same filename with a `.toml` extension as config.
     ///
@@ -91,70 +117,71 @@ impl ConfigStore {
         database_path: impl Into<PathBuf>,
         config_path: impl Into<PathBuf>,
     ) -> Result<Self, ConfigError> {
-        let database_path = database_path.into();
-        let config_path = config_path.into();
-        if let Some(parent) = database_path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent).map_err(io_error)?;
-        }
-        let mut connection =
-            ash_state::open_sqlite_database(&database_path, ash_state::SqliteDurability::Durable)
-                .map_err(ConfigError)?;
-        crate::store_schema::initialize(
-            &mut connection,
-            CONFIG_DOCUMENT_SCHEMA_VERSION,
-            |legacy| {
-                if !config_path.exists()
-                    && let Some(json) = legacy
-                {
-                    let document = crate::document_migration::decode_legacy_json(json)?;
-                    crate::store_file::write_document(&config_path, &document)?;
-                }
-                let decoded = crate::store_file::read_authority_document(&config_path)?;
-                if !config_path.exists() {
-                    crate::store_file::write_document(&config_path, &decoded.document)?;
-                }
-                crate::store_file::document_digest(&decoded.document)
-            },
-        )?;
-        let authority = synchronize_authority(&connection, &config_path)?;
-        let subscribers = ChangeSubscribers::new();
-        let (committed, _) = watch::channel(authority.snapshot());
-        let committed = Arc::new(committed);
-        let (monitor_shutdown, monitor_receiver) = mpsc::channel();
-        let monitor_connection =
-            ash_state::open_sqlite_database(&database_path, ash_state::SqliteDurability::Durable)
-                .map_err(ConfigError)?;
-        let monitor_thread = crate::store_monitor::start(
-            monitor_connection,
-            config_path.clone(),
-            monitor_receiver,
-            Arc::clone(&subscribers),
-            Arc::clone(&committed),
-        )?;
-        Ok(Self {
-            database_path,
-            config_path,
-            connection: Mutex::new(connection),
-            subscribers,
-            committed,
-            monitor_shutdown: Some(monitor_shutdown),
-            monitor_thread: Some(monitor_thread),
+        ash_async_utils::block_on(async {
+            let database_path = database_path.into();
+            let config_path = config_path.into();
+            let db =
+                ash_sqlite::Database::open(&database_path, ash_sqlite::SqliteDurability::Durable)
+                    .await
+                    .map_err(ConfigError)?;
+            let mut connection = db.lock().await;
+            crate::store_schema::initialize(
+                &mut connection,
+                CONFIG_DOCUMENT_SCHEMA_VERSION,
+                |legacy| {
+                    if !config_path.exists()
+                        && let Some(json) = legacy
+                    {
+                        let document = crate::document_migration::decode_legacy_json(json)?;
+                        crate::store_file::write_document(&config_path, &document)?;
+                    }
+                    let decoded = crate::store_file::read_authority_document(&config_path)?;
+                    if !config_path.exists() {
+                        crate::store_file::write_document(&config_path, &decoded.document)?;
+                    }
+                    crate::store_file::document_digest(&decoded.document)
+                },
+            )
+            .await?;
+            let authority = synchronize_authority(&mut connection, &config_path).await?;
+            drop(connection);
+            let subscribers = ChangeSubscribers::new();
+            let (committed, _) = watch::channel(authority.snapshot());
+            let committed = Arc::new(committed);
+            let (monitor_shutdown, monitor_receiver) = mpsc::channel();
+            let monitor_connection =
+                ash_sqlite::Database::open(&database_path, ash_sqlite::SqliteDurability::Durable)
+                    .await
+                    .map_err(ConfigError)?;
+            let monitor_thread = crate::store_monitor::start(
+                monitor_connection,
+                config_path.clone(),
+                monitor_receiver,
+                Arc::clone(&subscribers),
+                Arc::clone(&committed),
+            )?;
+            Ok(Self {
+                database_path,
+                config_path,
+                connection: db,
+                subscribers,
+                committed,
+                monitor_shutdown: Some(monitor_shutdown),
+                monitor_thread: Some(monitor_thread),
+            })
         })
     }
 
     /// Reads the current immutable snapshot, reconciling valid external TOML edits first.
     pub fn read_snapshot(&self) -> Result<ResolvedConfigSnapshot, ConfigError> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| ConfigError("config database lock poisoned".into()))?;
-        let authority = synchronize_authority(&connection, &self.config_path)?;
-        drop(connection);
-        let snapshot = authority.snapshot();
-        self.publish_snapshot(snapshot.clone());
-        Ok(snapshot)
+        ash_async_utils::block_on(async {
+            let mut connection = self.connection.lock().await;
+            let authority = synchronize_authority(&mut connection, &self.config_path).await?;
+            drop(connection);
+            let snapshot = authority.snapshot();
+            self.publish_snapshot(snapshot.clone());
+            Ok(snapshot)
+        })
     }
 
     /// Returns the accepted runtime configuration without reading an uncommitted file edit.
@@ -190,99 +217,102 @@ impl ConfigStore {
         &self,
         request: ConfigCommandRequest,
     ) -> Result<ConfigCommandResult, ConfigCommandError> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| ConfigError("config database lock poisoned".into()))?;
-        let transaction = begin_write(&connection, &self.config_path)?;
+        ash_async_utils::block_on(async {
+            let mut connection = self.connection.lock().await;
+            let mut transaction = begin_write!(connection, &self.config_path);
 
-        if let Some(receipt) = read_receipt(&transaction, request.command_id.as_str())? {
-            if receipt.expected_revision != request.expected_revision
-                || receipt.command != request.command
+            if let Some(receipt) =
+                read_receipt(&mut transaction, request.command_id.as_str()).await?
             {
-                return Err(ConfigCommandError::CommandConflict);
-            }
-            return Ok(ConfigCommandResult {
-                revision: receipt.result_revision,
-                generation: receipt.result_generation,
-                disposition: ConfigCommandDisposition::Replayed,
-            });
-        }
-
-        let (mut authority, externally_changed) =
-            reconcile_authority(&transaction, &self.config_path)?;
-        if externally_changed {
-            transaction.commit().map_err(sql_error)?;
-            drop(connection);
-            self.publish_snapshot(authority.snapshot());
-            return Err(ConfigCommandError::RevisionConflict {
-                expected: request.expected_revision,
-                actual: authority.revision,
-            });
-        }
-        if request.expected_revision != authority.revision {
-            return Err(ConfigCommandError::RevisionConflict {
-                expected: request.expected_revision,
-                actual: authority.revision,
-            });
-        }
-
-        let document_before = authority.document.clone();
-        crate::mutation::apply_command(&mut authority.document, &request.command)?;
-        authority.document.validate()?;
-        let changed = authority.document != document_before;
-        let previous_digest = authority.content_digest.clone();
-        if changed {
-            authority.content_digest = crate::store_file::document_digest(&authority.document)?;
-            authority.revision = authority.revision.next();
-            authority.generation = authority.generation.next();
-        }
-        let receipt = ConfigCommandReceipt {
-            expected_revision: request.expected_revision,
-            command: request.command,
-            result_revision: authority.revision,
-            result_generation: authority.generation,
-        };
-        let command_id = request.command_id.as_str();
-        write_receipt(&transaction, command_id, &receipt)?;
-        if changed {
-            transaction
-                .execute(
-                    "INSERT INTO config_pending_command VALUES (1, ?1, ?2, ?3)",
-                    params![command_id, previous_digest, authority.content_digest],
-                )
-                .map_err(sql_error)?;
-            let staged = crate::store_file::staged_document_path(&self.config_path);
-            if authority.document.hooks != document_before.hooks {
-                crate::store_file::write_hooks(&staged, &authority.document.hooks)?;
-            } else {
-                crate::store_file::write_document(&staged, &authority.document)?;
-            }
-        }
-        transaction.commit().map_err(sql_error)?;
-        if changed {
-            // Any writer may complete the durable intent. Recheck its receipt before
-            // reporting success in case a concurrent TOML edit superseded the staging file.
-            let transaction = begin_write(&connection, &self.config_path)?;
-            if read_receipt(&transaction, command_id)?.as_ref() != Some(&receipt) {
-                let (current, _) = reconcile_authority(&transaction, &self.config_path)?;
-                transaction.commit().map_err(sql_error)?;
-                drop(connection);
-                self.publish_snapshot(current.snapshot());
-                return Err(ConfigCommandError::RevisionConflict {
-                    expected: request.expected_revision,
-                    actual: current.revision,
+                if receipt.expected_revision != request.expected_revision
+                    || receipt.command != request.command
+                {
+                    return Err(ConfigCommandError::CommandConflict);
+                }
+                return Ok(ConfigCommandResult {
+                    revision: receipt.result_revision,
+                    generation: receipt.result_generation,
+                    disposition: ConfigCommandDisposition::Replayed,
                 });
             }
-        }
-        let result = ConfigCommandResult {
-            revision: authority.revision,
-            generation: authority.generation,
-            disposition: ConfigCommandDisposition::Updated,
-        };
-        drop(connection);
-        self.publish_snapshot(authority.snapshot());
-        Ok(result)
+
+            let (mut authority, externally_changed) =
+                reconcile_authority(&mut transaction, &self.config_path).await?;
+            if externally_changed {
+                transaction.commit().await.map_err(sql_error)?;
+                drop(connection);
+                self.publish_snapshot(authority.snapshot());
+                return Err(ConfigCommandError::RevisionConflict {
+                    expected: request.expected_revision,
+                    actual: authority.revision,
+                });
+            }
+            if request.expected_revision != authority.revision {
+                return Err(ConfigCommandError::RevisionConflict {
+                    expected: request.expected_revision,
+                    actual: authority.revision,
+                });
+            }
+
+            let document_before = authority.document.clone();
+            crate::mutation::apply_command(&mut authority.document, &request.command)?;
+            authority.document.validate()?;
+            let changed = authority.document != document_before;
+            let previous_digest = authority.content_digest.clone();
+            if changed {
+                authority.content_digest = crate::store_file::document_digest(&authority.document)?;
+                authority.revision = authority.revision.next();
+                authority.generation = authority.generation.next();
+            }
+            let receipt = ConfigCommandReceipt {
+                expected_revision: request.expected_revision,
+                command: request.command,
+                result_revision: authority.revision,
+                result_generation: authority.generation,
+            };
+            let command_id = request.command_id.as_str();
+            write_receipt(&mut transaction, command_id, &receipt).await?;
+            if changed {
+                sqlx::query("INSERT INTO config_pending_command VALUES (1, ?1, ?2, ?3)")
+                    .bind(command_id)
+                    .bind(previous_digest)
+                    .bind(&authority.content_digest)
+                    .execute(&mut *transaction)
+                    .await
+                    .map_err(sql_error)?;
+                let staged = crate::store_file::staged_document_path(&self.config_path);
+                if authority.document.hooks != document_before.hooks {
+                    crate::store_file::write_hooks(&staged, &authority.document.hooks)?;
+                } else {
+                    crate::store_file::write_document(&staged, &authority.document)?;
+                }
+            }
+            transaction.commit().await.map_err(sql_error)?;
+            if changed {
+                // Any writer may complete the durable intent. Recheck its receipt before
+                // reporting success in case a concurrent TOML edit superseded the staging file.
+                let mut transaction = begin_write!(connection, &self.config_path);
+                if read_receipt(&mut transaction, command_id).await?.as_ref() != Some(&receipt) {
+                    let (current, _) =
+                        reconcile_authority(&mut transaction, &self.config_path).await?;
+                    transaction.commit().await.map_err(sql_error)?;
+                    drop(connection);
+                    self.publish_snapshot(current.snapshot());
+                    return Err(ConfigCommandError::RevisionConflict {
+                        expected: request.expected_revision,
+                        actual: current.revision,
+                    });
+                }
+            }
+            let result = ConfigCommandResult {
+                revision: authority.revision,
+                generation: authority.generation,
+                disposition: ConfigCommandDisposition::Updated,
+            };
+            drop(connection);
+            self.publish_snapshot(authority.snapshot());
+            Ok(result)
+        })
     }
 
     /// Returns the SQLite metadata and receipt database path.
@@ -322,27 +352,25 @@ impl ConfigAuthority {
     }
 }
 
-pub(crate) fn reconcile_external_snapshot(
-    connection: &Connection,
+pub(crate) async fn reconcile_external_snapshot(
+    connection: &mut SqliteConnection,
     config_path: &Path,
 ) -> Result<ResolvedConfigSnapshot, ConfigError> {
-    let authority = synchronize_authority(connection, config_path)?;
+    let authority = synchronize_authority(connection, config_path).await?;
     Ok(authority.snapshot())
 }
 
-fn synchronize_authority(
-    connection: &Connection,
+async fn synchronize_authority(
+    connection: &mut SqliteConnection,
     config_path: &Path,
 ) -> Result<ConfigAuthority, ConfigError> {
-    let has_pending: bool = connection
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM config_pending_command)",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(sql_error)?;
+    let has_pending: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM config_pending_command)")
+            .fetch_one(&mut *connection)
+            .await
+            .map_err(sql_error)?;
     if !has_pending {
-        let observed = read_authority(connection, config_path)?;
+        let observed = read_authority(connection, config_path).await?;
         if !observed.content_changed
             && !observed.rewrite_required
             && !observed.digest_upgrade_required
@@ -352,14 +380,14 @@ fn synchronize_authority(
     }
     // Re-read under the same writer lock as commands. The optimistic read may have
     // decoded a legacy file that another writer has since replaced.
-    let transaction = begin_write(connection, config_path)?;
-    let (authority, _) = reconcile_authority(&transaction, config_path)?;
-    transaction.commit().map_err(sql_error)?;
+    let mut transaction = begin_write!(connection, config_path);
+    let (authority, _) = reconcile_authority(&mut transaction, config_path).await?;
+    transaction.commit().await.map_err(sql_error)?;
     Ok(authority)
 }
 
-fn reconcile_authority(
-    transaction: &Transaction<'_>,
+async fn reconcile_authority(
+    transaction: &mut SqliteConnection,
     config_path: &Path,
 ) -> Result<(ConfigAuthority, bool), ConfigError> {
     let ObservedAuthority {
@@ -367,7 +395,7 @@ fn reconcile_authority(
         content_changed,
         digest_upgrade_required,
         rewrite_required,
-    } = read_authority(transaction, config_path)?;
+    } = read_authority(transaction, config_path).await?;
     if rewrite_required {
         crate::store_file::write_document(config_path, &authority.document)?;
     }
@@ -376,7 +404,7 @@ fn reconcile_authority(
         authority.generation = authority.generation.next();
     }
     if content_changed || digest_upgrade_required {
-        write_metadata(transaction, &authority)?;
+        write_metadata(transaction, &authority).await?;
     }
     Ok((authority, content_changed))
 }
@@ -387,52 +415,18 @@ enum PendingCommand {
     Superseded,
 }
 
-fn begin_write<'a>(
-    connection: &'a Connection,
-    config_path: &Path,
-) -> Result<Transaction<'a>, ConfigError> {
-    let mut discard_stage = false;
-    loop {
-        let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
-            .map_err(sql_error)?;
-        match finish_pending(&transaction, config_path)? {
-            PendingCommand::Absent => {
-                if discard_stage {
-                    // The cancellation is durable. Remove the stale staging file only
-                    // while no other writer owns it.
-                    let _ = fs::remove_file(crate::store_file::staged_document_path(config_path));
-                }
-                return Ok(transaction);
-            }
-            PendingCommand::Published => discard_stage = false,
-            PendingCommand::Superseded => discard_stage = true,
-        }
-        transaction.commit().map_err(sql_error)?;
-    }
-}
-
-fn finish_pending(
-    transaction: &Transaction<'_>,
+async fn finish_pending(
+    transaction: &mut SqliteConnection,
     config_path: &Path,
 ) -> Result<PendingCommand, ConfigError> {
-    let pending = transaction
-        .query_row(
-            "SELECT command_id, previous_digest, result_digest, result_revision, result_generation
+    let pending = sqlx::query_as::<_, (String, String, String, i64, i64)>(
+        "SELECT command_id, previous_digest, result_digest, result_revision, result_generation
          FROM config_pending_command JOIN config_command_receipts USING (command_id)
          WHERE singleton = 1",
-            [],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, i64>(3)?,
-                    row.get::<_, i64>(4)?,
-                ))
-            },
-        )
-        .optional()
-        .map_err(sql_error)?;
+    )
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(sql_error)?;
     let Some((command_id, previous_digest, mut result_digest, revision, generation)) = pending
     else {
         return Ok(PendingCommand::Absent);
@@ -441,14 +435,14 @@ fn finish_pending(
     if staged.try_exists().map_err(io_error)? {
         let observed = crate::store_file::read_authority_document(config_path)?.document;
         if !crate::store_file::document_matches_digest(&observed, &previous_digest)? {
-            transaction
-                .execute("DELETE FROM config_pending_command WHERE singleton = 1", [])
+            sqlx::query("DELETE FROM config_pending_command WHERE singleton = 1")
+                .execute(&mut *transaction)
+                .await
                 .map_err(sql_error)?;
-            transaction
-                .execute(
-                    "DELETE FROM config_command_receipts WHERE command_id = ?1",
-                    [&command_id],
-                )
+            sqlx::query("DELETE FROM config_command_receipts WHERE command_id = ?1")
+                .bind(&command_id)
+                .execute(&mut *transaction)
+                .await
                 .map_err(sql_error)?;
             return Ok(PendingCommand::Superseded);
         }
@@ -468,7 +462,8 @@ fn finish_pending(
             // Legacy hashes depended on JSON insertion order and may no longer
             // match after TOML encoding. Recover only the exact recorded command
             // applied to its verified predecessor, never arbitrary staged content.
-            let receipt = read_receipt(transaction, &command_id)?
+            let receipt = read_receipt(transaction, &command_id)
+                .await?
                 .ok_or_else(|| ConfigError("pending config command has no receipt".into()))?;
             let mut expected = observed;
             crate::mutation::apply_command(&mut expected, &receipt.command)?;
@@ -489,38 +484,36 @@ fn finish_pending(
         // the original receipt, even if another editor has since changed the TOML.
         crate::store_file::sync_document_directory(config_path)?;
     }
-    transaction
-        .execute(
-            "UPDATE config_metadata SET revision = ?1, generation = ?2, content_digest = ?3
+    sqlx::query(
+        "UPDATE config_metadata SET revision = ?1, generation = ?2, content_digest = ?3
          WHERE authority_id = ?4",
-            params![revision, generation, result_digest, CONFIG_AUTHORITY_ID],
-        )
-        .map_err(sql_error)?;
-    transaction
-        .execute("DELETE FROM config_pending_command WHERE singleton = 1", [])
+    )
+    .bind(revision)
+    .bind(generation)
+    .bind(result_digest)
+    .bind(CONFIG_AUTHORITY_ID)
+    .execute(&mut *transaction)
+    .await
+    .map_err(sql_error)?;
+    sqlx::query("DELETE FROM config_pending_command WHERE singleton = 1")
+        .execute(&mut *transaction)
+        .await
         .map_err(sql_error)?;
     Ok(PendingCommand::Published)
 }
 
-fn read_authority(
-    connection: &Connection,
+async fn read_authority(
+    connection: &mut SqliteConnection,
     config_path: &Path,
 ) -> Result<ObservedAuthority, ConfigError> {
-    let metadata = connection
-        .query_row(
-            "SELECT document_schema_version, revision, generation, content_digest
+    let metadata = sqlx::query_as::<_, (u32, i64, i64, String)>(
+        "SELECT document_schema_version, revision, generation, content_digest
              FROM config_metadata WHERE authority_id = ?1",
-            [CONFIG_AUTHORITY_ID],
-            |row| {
-                Ok((
-                    row.get::<_, u32>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, String>(3)?,
-                ))
-            },
-        )
-        .map_err(sql_error)?;
+    )
+    .bind(CONFIG_AUTHORITY_ID)
+    .fetch_one(&mut *connection)
+    .await
+    .map_err(sql_error)?;
     if metadata.0 != CONFIG_DOCUMENT_SCHEMA_VERSION {
         return Err(ConfigError(format!(
             "unsupported config document schema version {}",
@@ -546,45 +539,39 @@ fn read_authority(
     })
 }
 
-fn write_metadata(connection: &Connection, authority: &ConfigAuthority) -> Result<(), ConfigError> {
-    connection
-        .execute(
-            "UPDATE config_metadata
+async fn write_metadata(
+    connection: &mut SqliteConnection,
+    authority: &ConfigAuthority,
+) -> Result<(), ConfigError> {
+    sqlx::query(
+        "UPDATE config_metadata
              SET document_schema_version = ?2, revision = ?3, generation = ?4,
                  content_digest = ?5
              WHERE authority_id = ?1",
-            params![
-                CONFIG_AUTHORITY_ID,
-                authority.schema_version,
-                to_sql_integer(authority.revision.get())?,
-                to_sql_integer(authority.generation.get())?,
-                authority.content_digest,
-            ],
-        )
-        .map_err(sql_error)?;
+    )
+    .bind(CONFIG_AUTHORITY_ID)
+    .bind(authority.schema_version)
+    .bind(to_sql_integer(authority.revision.get())?)
+    .bind(to_sql_integer(authority.generation.get())?)
+    .bind(&authority.content_digest)
+    .execute(&mut *connection)
+    .await
+    .map_err(sql_error)?;
     Ok(())
 }
 
-fn read_receipt(
-    connection: &Connection,
+async fn read_receipt(
+    connection: &mut SqliteConnection,
     command_id: &str,
 ) -> Result<Option<ConfigCommandReceipt>, ConfigError> {
-    let receipt = connection
-        .query_row(
-            "SELECT expected_revision, command_json, result_revision, result_generation
+    let receipt = sqlx::query_as::<_, (i64, String, i64, i64)>(
+        "SELECT expected_revision, command_json, result_revision, result_generation
              FROM config_command_receipts WHERE command_id = ?1",
-            [command_id],
-            |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, i64>(3)?,
-                ))
-            },
-        )
-        .optional()
-        .map_err(sql_error)?;
+    )
+    .bind(command_id)
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(sql_error)?;
     receipt
         .map(
             |(expected_revision, command, result_revision, result_generation)| {
@@ -601,26 +588,24 @@ fn read_receipt(
         .transpose()
 }
 
-fn write_receipt(
-    connection: &Connection,
+async fn write_receipt(
+    connection: &mut SqliteConnection,
     command_id: &str,
     receipt: &ConfigCommandReceipt,
 ) -> Result<(), ConfigError> {
-    connection
-        .execute(
-            "INSERT INTO config_command_receipts
+    sqlx::query(
+        "INSERT INTO config_command_receipts
              (command_id, expected_revision, command_json, result_revision, result_generation)
              VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                command_id,
-                to_sql_integer(receipt.expected_revision.get())?,
-                serde_json::to_string(&receipt.command)
-                    .map_err(|error| ConfigError(error.to_string()))?,
-                to_sql_integer(receipt.result_revision.get())?,
-                to_sql_integer(receipt.result_generation.get())?,
-            ],
-        )
-        .map_err(sql_error)?;
+    )
+    .bind(command_id)
+    .bind(to_sql_integer(receipt.expected_revision.get())?)
+    .bind(serde_json::to_string(&receipt.command).map_err(|error| ConfigError(error.to_string()))?)
+    .bind(to_sql_integer(receipt.result_revision.get())?)
+    .bind(to_sql_integer(receipt.result_generation.get())?)
+    .execute(&mut *connection)
+    .await
+    .map_err(sql_error)?;
     Ok(())
 }
 

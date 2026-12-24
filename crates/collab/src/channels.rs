@@ -1,16 +1,14 @@
 //! SQLite is the single authority for space membership and its inherited channel permissions.
 use ash_secrets::SecretValue;
 pub use contract::channels::*;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::TransactionBehavior;
-use rusqlite::params;
 use serde::Deserialize;
 use serde::Serialize;
 use sha2::Digest;
 use sha2::Sha256;
+use sqlx::Connection;
+use sqlx::Row;
+use sqlx::SqliteConnection;
 use std::path::Path;
-use std::sync::Mutex;
 
 #[path = "channel_messages.rs"]
 mod messages;
@@ -32,8 +30,8 @@ impl std::fmt::Display for ChannelError {
     }
 }
 impl std::error::Error for ChannelError {}
-impl From<rusqlite::Error> for ChannelError {
-    fn from(_: rusqlite::Error) -> Self {
+impl From<sqlx::Error> for ChannelError {
+    fn from(_: sqlx::Error) -> Self {
         Self::Storage
     }
 }
@@ -69,13 +67,13 @@ struct Space {
     members: Vec<ChannelMember>,
 }
 impl Space {
-    fn snapshot(
+    async fn snapshot(
         mut self,
-        tx: &Connection,
+        tx: &mut SqliteConnection,
         member_id: String,
     ) -> Result<ChannelSnapshot, ChannelError> {
         self.channels.retain(|c| visible_to(c, &member_id));
-        messages::summarize(tx, &mut self.channels, &self.members, &member_id)?;
+        messages::summarize(tx, &mut self.channels, &self.members, &member_id).await?;
         Ok(self.full_snapshot(member_id))
     }
     fn full_snapshot(self, member_id: String) -> ChannelSnapshot {
@@ -91,30 +89,30 @@ impl Space {
 }
 
 pub struct ChannelStore {
-    connection: Mutex<Connection>,
+    connection: ash_sqlite::Database,
 }
 impl ChannelStore {
-    pub fn open(path: impl AsRef<Path>) -> Result<Self, ChannelError> {
-        let mut connection =
-            ash_sqlite::open_sqlite_database(path.as_ref(), ash_sqlite::SqliteDurability::Durable)
-                .map_err(|_| ChannelError::Storage)?;
-        configure_resources(&mut connection)?;
-        Ok(Self {
-            connection: Mutex::new(connection),
-        })
+    pub async fn open(path: impl AsRef<Path>) -> Result<Self, ChannelError> {
+        let db = ash_sqlite::Database::open(path.as_ref(), ash_sqlite::SqliteDurability::Durable)
+            .await
+            .map_err(|_| ChannelError::Storage)?;
+        let mut connection = db.lock().await;
+        configure_resources(&mut connection).await?;
+        drop(connection);
+        Ok(Self { connection: db })
     }
 
     /// Issues a credential restricted to one channel resource. Membership is checked again
     /// by every resource operation; a saved grant never outlives channel access.
-    pub fn resource(
+    pub async fn resource(
         &self,
         credential: &ChannelCredential,
         params: ChannelResourceParams,
         kind: ChannelResourceKind,
     ) -> Result<ChannelResourceAccess, ChannelError> {
-        let mut connection = self.connection.lock().map_err(|_| ChannelError::Storage)?;
-        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (space, member) = load(&tx, credential)?;
+        let mut connection = self.connection.lock().await;
+        let mut tx = connection.begin_with("BEGIN IMMEDIATE").await?;
+        let (space, member) = load(&mut tx, credential).await?;
         if space.id != params.space_id
             || !space
                 .channels
@@ -132,19 +130,21 @@ impl ChannelStore {
                 format!("ash-channel-resource-v1:{}:{resource}", credential.expose()).as_bytes()
             )
         );
-        tx.execute(
-            "INSERT OR IGNORE INTO collaboration_channel_resources VALUES(?1,?2,?3)",
-            params![resource, space.id, params.channel_id],
-        )?;
-        tx.execute(
-            "INSERT OR IGNORE INTO collaboration_resource_grants VALUES(?1,?2,?3)",
-            params![
-                ChannelCredential::parse(token.clone())?.digest(),
-                resource,
-                member
-            ],
-        )?;
-        tx.commit()?;
+        sqlx::query("INSERT OR IGNORE INTO collaboration_channel_resources VALUES(?1,?2,?3)")
+            .bind(&resource)
+            .bind(&space.id)
+            .bind(&params.channel_id)
+            .execute(&mut *tx)
+            .await
+            .map(|result| result.rows_affected())?;
+        sqlx::query("INSERT OR IGNORE INTO collaboration_resource_grants VALUES(?1,?2,?3)")
+            .bind(ChannelCredential::parse(token.clone())?.digest())
+            .bind(&resource)
+            .bind(&member)
+            .execute(&mut *tx)
+            .await
+            .map(|result| result.rows_affected())?;
+        tx.commit().await?;
         Ok(ChannelResourceAccess {
             server_url: String::new(),
             resource_id: resource,
@@ -153,7 +153,7 @@ impl ChannelStore {
     }
 
     /// Reusing the same owner credential recovers a create whose response was lost.
-    pub fn create(
+    pub async fn create(
         &self,
         credential: &ChannelCredential,
         name: &str,
@@ -161,10 +161,10 @@ impl ChannelStore {
     ) -> Result<ChannelSnapshot, ChannelError> {
         let name = validate_name(name)?;
         let member_name = validate_name(member_name)?;
-        let mut connection = self.connection.lock().map_err(|_| ChannelError::Storage)?;
-        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if identity(&tx, credential)?.is_some() {
-            let (space, member) = load(&tx, credential)?;
+        let mut connection = self.connection.lock().await;
+        let mut tx = connection.begin_with("BEGIN IMMEDIATE").await?;
+        if identity(&mut tx, credential).await?.is_some() {
+            let (space, member) = load(&mut tx, credential).await?;
             if space.name != name
                 || !space.members.iter().any(|m| {
                     m.id == member && m.name == member_name && m.role == ChannelRole::Owner
@@ -172,7 +172,7 @@ impl ChannelStore {
             {
                 return Err(ChannelError::Conflict);
             }
-            return space.snapshot(&tx, member);
+            return space.snapshot(&mut tx, member).await;
         }
         let member = ChannelMember {
             id: identifier()?,
@@ -187,32 +187,38 @@ impl ChannelStore {
             channels: vec![],
             members: vec![member],
         };
-        save(&tx, &space)?;
-        tx.execute(
-            "INSERT INTO collaboration_channel_members VALUES (?1,?2,?3)",
-            params![credential.digest(), space.id, member_id],
-        )?;
-        let result = space.snapshot(&tx, member_id)?;
-        tx.commit()?;
+        save(&mut tx, &space).await?;
+        sqlx::query("INSERT INTO collaboration_channel_members VALUES (?1,?2,?3)")
+            .bind(credential.digest())
+            .bind(&space.id)
+            .bind(&member_id)
+            .execute(&mut *tx)
+            .await
+            .map(|result| result.rows_affected())?;
+        let result = space.snapshot(&mut tx, member_id).await?;
+        tx.commit().await?;
         Ok(result)
     }
 
-    pub fn read(&self, credential: &ChannelCredential) -> Result<ChannelSnapshot, ChannelError> {
-        let mut connection = self.connection.lock().map_err(|_| ChannelError::Storage)?;
-        let tx = connection.transaction()?;
-        let (space, member) = load(&tx, credential)?;
-        space.snapshot(&tx, member)
+    pub async fn read(
+        &self,
+        credential: &ChannelCredential,
+    ) -> Result<ChannelSnapshot, ChannelError> {
+        let mut connection = self.connection.lock().await;
+        let mut tx = connection.begin().await?;
+        let (space, member) = load(&mut tx, credential).await?;
+        space.snapshot(&mut tx, member).await
     }
 
-    pub fn edit(
+    pub async fn edit(
         &self,
         credential: &ChannelCredential,
         edit: ChannelEditParams,
     ) -> Result<ChannelSnapshot, ChannelError> {
-        let mut connection = self.connection.lock().map_err(|_| ChannelError::Storage)?;
+        let mut connection = self.connection.lock().await;
         // Role checks, revision checks and writes share one write transaction, including across hosts.
-        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (mut space, actor) = load(&tx, credential)?;
+        let mut tx = connection.begin_with("BEGIN IMMEDIATE").await?;
+        let (mut space, actor) = load(&mut tx, credential).await?;
         let role = space
             .members
             .iter()
@@ -255,7 +261,7 @@ impl ChannelStore {
                 if space.channels.iter().any(|c| {
                     c.direct == Some(true) && visible_to(c, &actor) && visible_to(c, &member_id)
                 }) {
-                    return space.snapshot(&tx, actor);
+                    return space.snapshot(&mut tx, actor).await;
                 }
                 if space.channels.len() >= 1000 {
                     return Err(ChannelError::Invalid);
@@ -386,10 +392,11 @@ impl ChannelStore {
                     }
                 }
                 for id in &removed {
-                    tx.execute(
-                        "DELETE FROM collaboration_channel_messages WHERE channel_id=?1",
-                        [id],
-                    )?;
+                    sqlx::query("DELETE FROM collaboration_channel_messages WHERE channel_id=?1")
+                        .bind(&id)
+                        .execute(&mut *tx)
+                        .await
+                        .map(|result| result.rows_affected())?;
                 }
                 space.channels.retain(|c| !removed.contains(&c.id));
             }
@@ -412,42 +419,49 @@ impl ChannelStore {
                         }
                         ids.retain(|id| id != &member_id);
                         if ids.is_empty() {
-                            tx.execute(
+                            sqlx::query(
                                 "DELETE FROM collaboration_channel_messages WHERE channel_id=?1",
-                                [&channel.id],
-                            )?;
+                            )
+                            .bind(&channel.id)
+                            .execute(&mut *tx)
+                            .await
+                            .map(|result| result.rows_affected())?;
                         }
                     }
                 }
                 space
                     .channels
                     .retain(|c| !c.member_ids.as_ref().is_some_and(Vec::is_empty));
-                tx.execute(
+                sqlx::query(
                     "DELETE FROM collaboration_channel_members WHERE space_id=?1 AND member_id=?2",
-                    params![space.id, member_id],
-                )?;
+                )
+                .bind(&space.id)
+                .bind(&member_id)
+                .execute(&mut *tx)
+                .await
+                .map(|result| result.rows_affected())?;
             }
         }
         if space.revision >= 9_007_199_254_740_991 {
             return Err(ChannelError::Invalid);
         }
         space.revision += 1;
-        save(&tx, &space)?;
-        let result = space.snapshot(&tx, actor)?;
-        tx.commit()?;
+        save(&mut tx, &space).await?;
+        let result = space.snapshot(&mut tx, actor).await?;
+        tx.commit().await?;
         Ok(result)
     }
 
-    pub fn invite(
+    pub async fn invite(
         &self,
         credential: &ChannelCredential,
         invite: ChannelInvite,
     ) -> Result<ChannelSnapshot, ChannelError> {
         let member_credential = ChannelCredential::parse(invite.credential)?;
         let name = validate_name(&invite.params.name)?;
-        let mut connection = self.connection.lock().map_err(|_| ChannelError::Storage)?;
-        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (mut space, actor) = load(&tx, credential)?;
+        let mut connection = self.connection.lock().await;
+        let mut tx = connection.begin_with("BEGIN IMMEDIATE").await?;
+        let (mut space, actor) = load(&mut tx, credential).await?;
         if !space
             .members
             .iter()
@@ -458,7 +472,7 @@ impl ChannelStore {
         if space.id != invite.params.space_id || space.revision != invite.params.revision {
             return Err(ChannelError::Conflict);
         }
-        if space.members.len() >= 256 || identity(&tx, &member_credential)?.is_some() {
+        if space.members.len() >= 256 || identity(&mut tx, &member_credential).await?.is_some() {
             return Err(ChannelError::Invalid);
         }
         let member = ChannelMember {
@@ -466,18 +480,21 @@ impl ChannelStore {
             name,
             role: invite.params.role,
         };
-        tx.execute(
-            "INSERT INTO collaboration_channel_members VALUES (?1,?2,?3)",
-            params![member_credential.digest(), space.id, member.id],
-        )?;
+        sqlx::query("INSERT INTO collaboration_channel_members VALUES (?1,?2,?3)")
+            .bind(member_credential.digest())
+            .bind(&space.id)
+            .bind(&member.id)
+            .execute(&mut *tx)
+            .await
+            .map(|result| result.rows_affected())?;
         space.members.push(member);
         if space.revision >= 9_007_199_254_740_991 {
             return Err(ChannelError::Invalid);
         }
         space.revision += 1;
-        save(&tx, &space)?;
-        let result = space.snapshot(&tx, actor)?;
-        tx.commit()?;
+        save(&mut tx, &space).await?;
+        let result = space.snapshot(&mut tx, actor).await?;
+        tx.commit().await?;
         Ok(result)
     }
 }
@@ -533,28 +550,30 @@ fn identifier() -> Result<String, ChannelError> {
     getrandom::getrandom(&mut bytes).map_err(|_| ChannelError::Storage)?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
-fn identity(
-    connection: &Connection,
+async fn identity(
+    connection: &mut SqliteConnection,
     credential: &ChannelCredential,
 ) -> Result<Option<(String, String)>, ChannelError> {
-    Ok(connection
-        .query_row(
-            "SELECT space_id, member_id FROM collaboration_channel_members WHERE credential=?1",
-            [credential.digest()],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?)
+    Ok(sqlx::query(
+        "SELECT space_id, member_id FROM collaboration_channel_members WHERE credential=?1",
+    )
+    .bind(credential.digest())
+    .try_map(|row: sqlx::sqlite::SqliteRow| Ok((row.try_get(0)?, row.try_get(1)?)))
+    .fetch_optional(&mut *connection)
+    .await?)
 }
-fn load(
-    connection: &Connection,
+async fn load(
+    connection: &mut SqliteConnection,
     credential: &ChannelCredential,
 ) -> Result<(Space, String), ChannelError> {
-    let (id, member) = identity(connection, credential)?.ok_or(ChannelError::Denied)?;
-    let data: String = connection.query_row(
-        "SELECT data FROM collaboration_spaces WHERE id=?1",
-        [id],
-        |row| row.get(0),
-    )?;
+    let (id, member) = identity(connection, credential)
+        .await?
+        .ok_or(ChannelError::Denied)?;
+    let data: String = sqlx::query("SELECT data FROM collaboration_spaces WHERE id=?1")
+        .bind(&id)
+        .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+        .fetch_one(&mut *connection)
+        .await?;
     if data.len() > 1_048_576 {
         return Err(ChannelError::Storage);
     }
@@ -566,12 +585,14 @@ fn load(
         .map_err(|_| ChannelError::Storage)?;
     Ok((space, member))
 }
-fn save(connection: &Connection, space: &Space) -> Result<(), ChannelError> {
+async fn save(connection: &mut SqliteConnection, space: &Space) -> Result<(), ChannelError> {
     let data = serde_json::to_string(space).map_err(|_| ChannelError::Storage)?;
     if data.len() > 1_048_576 {
         return Err(ChannelError::Invalid);
     }
-    connection.execute("INSERT INTO collaboration_spaces VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data", params![space.id, data])?;
+    sqlx::query(
+        "INSERT INTO collaboration_spaces VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+    ).bind(&space.id).bind(&data).execute(&mut *connection).await.map(|result| result.rows_affected())?;
     Ok(())
 }
 
@@ -651,9 +672,10 @@ impl ChannelResourceKind {
 
 /// Shared-database initialization allows notes and media to authorize inside their own
 /// SQLite transactions, rather than checking a stale membership snapshot over an RPC.
-pub fn configure_resources(connection: &mut Connection) -> Result<(), ChannelError> {
+pub async fn configure_resources(connection: &mut SqliteConnection) -> Result<(), ChannelError> {
     RESOURCE_MIGRATOR
-        .run(connection)
+        .run_async(connection)
+        .await
         .map_err(|_| ChannelError::Storage)
 }
 
@@ -673,25 +695,24 @@ const RESOURCE_MIGRATOR: ash_sqlite::Migrator<'_> = ash_sqlite::Migrator::new(
 
 /// Resolves the current inherited membership for a resource. None means an independent
 /// resource; an empty list means a channel was deleted and all access has been revoked.
-pub fn resource_members(
-    connection: &Connection,
+pub async fn resource_members(
+    connection: &mut SqliteConnection,
     resource: &str,
 ) -> Result<Option<Vec<ChannelMember>>, ChannelError> {
-    let binding: Option<(String, String)> = connection
-        .query_row(
-            "SELECT space_id,channel_id FROM collaboration_channel_resources WHERE id=?1",
-            [resource],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
+    let binding: Option<(String, String)> =
+        sqlx::query("SELECT space_id,channel_id FROM collaboration_channel_resources WHERE id=?1")
+            .bind(&resource)
+            .try_map(|row: sqlx::sqlite::SqliteRow| Ok((row.try_get(0)?, row.try_get(1)?)))
+            .fetch_optional(&mut *connection)
+            .await?;
     let Some((space_id, channel_id)) = binding else {
         return Ok(None);
     };
-    let data: String = connection.query_row(
-        "SELECT data FROM collaboration_spaces WHERE id=?1",
-        [space_id],
-        |row| row.get(0),
-    )?;
+    let data: String = sqlx::query("SELECT data FROM collaboration_spaces WHERE id=?1")
+        .bind(&space_id)
+        .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+        .fetch_one(&mut *connection)
+        .await?;
     if data.len() > 1_048_576 {
         return Err(ChannelError::Storage);
     }
@@ -717,25 +738,26 @@ pub fn resource_members(
 }
 
 /// Authenticate a scoped credential in the caller's resource transaction.
-pub fn resource_identity(
-    connection: &Connection,
+pub async fn resource_identity(
+    connection: &mut SqliteConnection,
     digest: &str,
     kind: ChannelResourceKind,
 ) -> Result<Option<(String, ChannelMember)>, ChannelError> {
-    let binding: Option<(String, String)> = connection
-        .query_row(
-            "SELECT resource_id,member_id FROM collaboration_resource_grants WHERE credential=?1",
-            [digest],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
+    let binding: Option<(String, String)> = sqlx::query(
+        "SELECT resource_id,member_id FROM collaboration_resource_grants WHERE credential=?1",
+    )
+    .bind(&digest)
+    .try_map(|row: sqlx::sqlite::SqliteRow| Ok((row.try_get(0)?, row.try_get(1)?)))
+    .fetch_optional(&mut *connection)
+    .await?;
     let Some((resource, member_id)) = binding else {
         return Ok(None);
     };
     if !resource.starts_with(kind.prefix()) {
         return Err(ChannelError::Denied);
     }
-    let member = resource_members(connection, &resource)?
+    let member = resource_members(connection, &resource)
+        .await?
         .unwrap_or_default()
         .into_iter()
         .find(|m| m.id == member_id)

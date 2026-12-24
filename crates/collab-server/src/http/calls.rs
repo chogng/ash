@@ -20,27 +20,22 @@ use std::sync::Mutex;
 pub(super) struct CallRuntime {
     store: CallStore,
     service: Arc<MediaService>,
-    executor: tokio::runtime::Runtime,
     // A room operation and its durable completion cannot race another room operation.
-    operations: Mutex<std::collections::HashMap<String, std::sync::Weak<Mutex<()>>>>,
+    operations: Mutex<std::collections::HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
 }
 
 impl CallRuntime {
-    pub(super) fn open(
+    pub(super) async fn open(
         path: &Path,
         service: Arc<MediaService>,
     ) -> Result<Self, CollaborationServerError> {
-        let store =
-            CallStore::open(path).map_err(|e| CollaborationServerError::storage(e.to_string()))?;
-        let executor = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .map_err(CollaborationServerError::http)?;
+        let store = CallStore::open(path)
+            .await
+            .map_err(|e| CollaborationServerError::storage(e.to_string()))?;
+
         let runtime = Self {
             store,
             service,
-            executor,
             operations: Mutex::new(std::collections::HashMap::new()),
         };
         // Pending calls reject join until recovery completes their durable
@@ -48,20 +43,20 @@ impl CallRuntime {
         Ok(runtime)
     }
 
-    fn operation_lock(&self, key: &str) -> Result<Arc<Mutex<()>>, Failure> {
+    fn operation_lock(&self, key: &str) -> Result<Arc<tokio::sync::Mutex<()>>, Failure> {
         let mut locks = self.operations.lock().map_err(|_| CallError::Storage)?;
         locks.retain(|_, value| value.strong_count() > 0);
         if let Some(lock) = locks.get(key).and_then(std::sync::Weak::upgrade) {
             return Ok(lock);
         }
-        let lock = Arc::new(Mutex::new(()));
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
         locks.insert(key.to_owned(), Arc::downgrade(&lock));
         Ok(lock)
     }
 
-    fn recover(&self, updates: &super::UpdateSignal) -> Result<(), Failure> {
-        self.store.refresh_channels()?;
-        for pending in self.store.pending_media()? {
+    async fn recover(&self, updates: &super::UpdateSignal) -> Result<(), Failure> {
+        self.store.refresh_channels().await?;
+        for pending in self.store.pending_media().await? {
             let lock = self.operation_lock(&pending.id)?;
             // A foreground operation owns its own completion. Never hold up
             // recovery of other rooms while it is making an administrative request.
@@ -72,37 +67,37 @@ impl CallRuntime {
             // that a foreground request has already completed.
             let Some(current) = self
                 .store
-                .pending_media()?
+                .pending_media()
+                .await?
                 .into_iter()
                 .find(|call| call.id == pending.id)
             else {
                 continue;
             };
-            if self.reconcile(current).is_ok() {
+            if self.reconcile(current).await.is_ok() {
                 updates.notify();
             }
         }
         Ok(())
     }
 
-    fn reconcile(&self, snapshot: CallSnapshot) -> Result<CallSnapshot, Failure> {
-        self.executor.block_on(async {
-            match &snapshot.media_state {
-                MediaState::Preparing => self.service.create_room(&snapshot.media_room).await?,
-                MediaState::Rotating { previous_room } => {
-                    self.service.delete_room(previous_room).await?;
-                    self.service.create_room(&snapshot.media_room).await?;
-                }
-                MediaState::Closing => self.service.delete_room(&snapshot.media_room).await?,
-                MediaState::Ready | MediaState::Closed => return Ok(snapshot),
+    async fn reconcile(&self, snapshot: CallSnapshot) -> Result<CallSnapshot, Failure> {
+        match &snapshot.media_state {
+            MediaState::Preparing => self.service.create_room(&snapshot.media_room).await?,
+            MediaState::Rotating { previous_room } => {
+                self.service.delete_room(previous_room).await?;
+                self.service.create_room(&snapshot.media_room).await?;
             }
-            self.store
-                .media_completed(&snapshot.id, snapshot.revision)
-                .map_err(Failure::from)
-        })
+            MediaState::Closing => self.service.delete_room(&snapshot.media_room).await?,
+            MediaState::Ready | MediaState::Closed => return Ok(snapshot),
+        }
+        self.store
+            .media_completed(&snapshot.id, snapshot.revision)
+            .await
+            .map_err(Failure::from)
     }
 
-    pub(super) fn open_channel(
+    pub(super) async fn open_channel(
         &self,
         credential: &str,
     ) -> Result<(), ash_collab::channels::ChannelError> {
@@ -112,12 +107,13 @@ impl CallRuntime {
             _ => ChannelError::Transport,
         };
         let credential = MemberCredential::parse(credential.into()).map_err(map)?;
-        let snapshot = self.store.open_channel(&credential).map_err(map)?;
+        let snapshot = self.store.open_channel(&credential).await.map_err(map)?;
         let lock = self
             .operation_lock(&snapshot.id)
             .map_err(|_| ChannelError::Storage)?;
-        let _operation = lock.lock().map_err(|_| ChannelError::Storage)?;
-        self.reconcile(self.store.read(&credential).map_err(map)?)
+        let _operation = lock.lock().await;
+        self.reconcile(self.store.read(&credential).await.map_err(map)?)
+            .await
             .map_err(|_| ChannelError::Transport)?;
         Ok(())
     }
@@ -142,7 +138,7 @@ impl Recovery {
                     let Some(host) = host.upgrade() else { break };
                     if let Some(calls) = &host.calls {
                         // Failures remain durable and are retried on the next pass.
-                        let _ = calls.recover(&host.updates);
+                        let _ = host.executor.block_on(calls.recover(&host.updates));
                     }
                 }
             })
@@ -234,7 +230,7 @@ impl From<livekit_api::ServiceError> for Failure {
     }
 }
 
-pub(super) fn handle(
+pub(super) async fn handle(
     stream: &mut TcpStream,
     host: &HttpRuntime,
     request: &HttpRequest,
@@ -250,7 +246,7 @@ pub(super) fn handle(
             &json!({"error":{"code":"mediaUnavailable","message":"No media deployment is configured"}}),
         );
     };
-    match dispatch(runtime, host, request, path) {
+    match dispatch(runtime, host, request, path).await {
         Ok(result) => super::write_json(stream, host, request, 200, "OK", &result),
         Err(error) => {
             let (status, reason, code) = match error {
@@ -278,7 +274,7 @@ pub(super) fn handle(
     }
 }
 
-fn dispatch(
+async fn dispatch(
     runtime: &CallRuntime,
     host: &HttpRuntime,
     request: &HttpRequest,
@@ -298,10 +294,11 @@ fn dispatch(
     let key = if creating {
         runtime
             .store
-            .create(&credential, &decode::<Create>(request)?.operation_id)?
+            .create(&credential, &decode::<Create>(request)?.operation_id)
+            .await?
             .id
     } else {
-        runtime.store.read(&credential)?.id
+        runtime.store.read(&credential).await?.id
     };
     if request.method == "GET" && path == "/v1/calls/watch" {
         let (_, query) = super::split_target(&request.target);
@@ -311,7 +308,7 @@ fn dispatch(
         let started = std::time::Instant::now();
         loop {
             let generation = host.updates.current();
-            let snapshot = runtime.store.read(&credential)?;
+            let snapshot = runtime.store.read(&credential).await?;
             if snapshot.revision != revision || started.elapsed() >= super::POLL_TIMEOUT {
                 return serde_json::to_value(snapshot).map_err(|_| CallError::Storage.into());
             }
@@ -320,60 +317,77 @@ fn dispatch(
         }
     }
     let lock = runtime.operation_lock(&key)?;
-    let _operation = lock.lock().map_err(|_| CallError::Storage)?;
+    let _operation = lock.lock().await;
     let snapshot = match (request.method.as_str(), path) {
-        ("POST", "/v1/calls/create") => runtime
-            .store
-            .create(&credential, &decode::<Create>(request)?.operation_id)?,
-        ("GET", "/v1/calls/read") => runtime.store.read(&credential)?,
+        ("POST", "/v1/calls/create") => {
+            runtime
+                .store
+                .create(&credential, &decode::<Create>(request)?.operation_id)
+                .await?
+        }
+        ("GET", "/v1/calls/read") => runtime.store.read(&credential).await?,
         ("POST", "/v1/calls/invite") => {
             let params: Invite = decode(request)?;
-            runtime.store.invite(
-                &credential,
-                &params.operation_id,
-                params.revision,
-                &MemberCredential::parse(params.member_credential)?,
-                params.role,
-            )?
+            runtime
+                .store
+                .invite(
+                    &credential,
+                    &params.operation_id,
+                    params.revision,
+                    &MemberCredential::parse(params.member_credential)?,
+                    params.role,
+                )
+                .await?
         }
         ("POST", "/v1/calls/documents") => {
             let params: Document = decode(request)?;
-            runtime.store.update_document(
-                &credential,
-                &params.operation_id,
-                params.revision,
-                &params.change,
-            )?
+            runtime
+                .store
+                .update_document(
+                    &credential,
+                    &params.operation_id,
+                    params.revision,
+                    &params.change,
+                )
+                .await?
         }
         ("POST", "/v1/calls/remove") => {
             let params: Remove = decode(request)?;
-            runtime.store.remove_member(
-                &credential,
-                &params.operation_id,
-                params.revision,
-                &params.member_id,
-            )?
+            runtime
+                .store
+                .remove_member(
+                    &credential,
+                    &params.operation_id,
+                    params.revision,
+                    &params.member_id,
+                )
+                .await?
         }
         ("POST", "/v1/calls/end") => {
             let params: End = decode(request)?;
             runtime
                 .store
-                .end(&credential, &params.operation_id, params.revision)?
+                .end(&credential, &params.operation_id, params.revision)
+                .await?
         }
         ("POST", "/v1/calls/role") => {
             let params: Role = decode(request)?;
-            runtime.store.set_role(
-                &credential,
-                &params.operation_id,
-                params.revision,
-                &params.member_id,
-                params.role,
-            )?
+            runtime
+                .store
+                .set_role(
+                    &credential,
+                    &params.operation_id,
+                    params.revision,
+                    &params.member_id,
+                    params.role,
+                )
+                .await?
         }
         ("POST", "/v1/calls/join") => {
             let grant = runtime
                 .store
-                .join(&credential, &decode::<Join>(request)?.device_id)?;
+                .join(&credential, &decode::<Join>(request)?.device_id)
+                .await?;
             let ticket = runtime.service.issue_join(
                 &grant.call.media_room,
                 &grant.participant_id,
@@ -389,16 +403,19 @@ fn dispatch(
         }
         ("POST", "/v1/calls/device") => {
             let params: Device = decode(request)?;
-            runtime.store.select_device(
-                &credential,
-                &params.operation_id,
-                params.revision,
-                &params.device_id,
-            )?
+            runtime
+                .store
+                .select_device(
+                    &credential,
+                    &params.operation_id,
+                    params.revision,
+                    &params.device_id,
+                )
+                .await?
         }
         _ => return Err(CallError::Invalid.into()),
     };
-    let snapshot = runtime.reconcile(snapshot)?;
+    let snapshot = runtime.reconcile(snapshot).await?;
     host.updates.notify();
     serde_json::to_value(snapshot).map_err(|_| CallError::Storage.into())
 }

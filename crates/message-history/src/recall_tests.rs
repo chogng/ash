@@ -20,8 +20,12 @@ struct Store {
     appended: Mutex<Vec<MessageHistorySubmission>>,
 }
 
+#[async_trait::async_trait]
 impl MessageHistoryStore for Store {
-    fn append(&self, submission: MessageHistorySubmission) -> Result<MessageHistoryEntry, String> {
+    async fn append(
+        &self,
+        submission: MessageHistorySubmission,
+    ) -> Result<MessageHistoryEntry, String> {
         self.appended.lock().unwrap().push(submission.clone());
         Ok(MessageHistoryEntry {
             id: 1,
@@ -29,14 +33,14 @@ impl MessageHistoryStore for Store {
             submission,
         })
     }
-    fn read(&self, query: &MessageHistoryQuery) -> Result<MessageHistoryPage, String> {
+    async fn read(&self, query: &MessageHistoryQuery) -> Result<MessageHistoryPage, String> {
         let (reply, receive) = mpsc::channel();
         self.calls.send((query.clone(), reply)).unwrap();
         receive
             .recv_timeout(TIMEOUT)
             .map_err(|error| error.to_string())
     }
-    fn clear(&self) -> Result<(), String> {
+    async fn clear(&self) -> Result<(), String> {
         self.appended.lock().unwrap().clear();
         Ok(())
     }

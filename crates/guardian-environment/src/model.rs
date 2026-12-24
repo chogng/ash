@@ -179,26 +179,27 @@ pub enum EnvironmentError {
 }
 
 /// Durable state belongs to the host's State implementation; the domain owns validation.
+#[async_trait::async_trait]
 pub trait EnvironmentStore: Send + Sync {
-    fn read(&self, project: &str) -> Result<EnvironmentProfile, EnvironmentError>;
+    async fn read(&self, project: &str) -> Result<EnvironmentProfile, EnvironmentError>;
     /// Atomically refresh factual observations of the selected profile revision. A concurrent
     /// user edit invalidates this scan so excluded sources cannot be restored by a late reader.
     /// An unprepared project (revision zero) remains inactive. Unchanged sources do not write.
-    fn refresh(
+    async fn refresh(
         &self,
         project: &str,
         expected_revision: u64,
         observations: &[EnvironmentEntry],
     ) -> Result<EnvironmentProfile, EnvironmentError>;
     /// A committed command remains replayable after its draft expires or its sources change.
-    fn receipt(
+    async fn receipt(
         &self,
         project: &str,
         command_id: &str,
         request_digest: &str,
     ) -> Result<Option<EnvironmentProfile>, EnvironmentError>;
     /// One atomic compare-and-write with an idempotent, payload-bound command receipt.
-    fn save(
+    async fn save(
         &self,
         project: &str,
         command_id: &str,

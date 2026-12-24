@@ -189,8 +189,8 @@ fn whole_snapshot_deadline_cancels_a_stalled_read_without_a_second_release_timeo
     );
 }
 
-#[test]
-fn session_admission_materializes_context_once_and_rejects_corruption() {
+#[tokio::test]
+async fn session_admission_materializes_context_once_and_rejects_corruption() {
     use crate::tests::call;
     use crate::tests::initialize;
     use crate::tests::server;
@@ -226,7 +226,13 @@ fn session_admission_materializes_context_once_and_rejects_corruption() {
                 json!({"jsonrpc":"2.0","id":4,"method":"session/request","params":{"commandId":"original","sessionId":session_id,"request":{"type":"startTurn","threadId":thread_id,"expectedSequence":1,"input":[{"type":"text","text":"original request"}]}}}),
             );
             let deadline = Instant::now() + Duration::from_secs(2);
-            while server.threads().read_thread(&source_id).unwrap().turns[0].status
+            while server
+                .threads()
+                .read_thread(&source_id)
+                .await
+                .unwrap()
+                .turns[0]
+                .status
                 != ash_protocol::TurnStatus::Completed
             {
                 assert!(Instant::now() < deadline, "original request did not finish");
@@ -309,6 +315,7 @@ fn session_admission_materializes_context_once_and_rejects_corruption() {
                 server
                     .threads()
                     .read_thread(&source_id)
+                    .await
                     .unwrap()
                     .turns
                     .len(),
@@ -327,6 +334,7 @@ fn session_admission_materializes_context_once_and_rejects_corruption() {
                     server
                         .threads()
                         .read_thread(&source_id)
+                        .await
                         .unwrap()
                         .turns
                         .len(),
@@ -337,7 +345,7 @@ fn session_admission_materializes_context_once_and_rejects_corruption() {
                 assert_eq!(response["result"]["type"], "turn");
                 source_id
             };
-            let snapshot = server.threads().read_thread(&admitted_id).unwrap();
+            let snapshot = server.threads().read_thread(&admitted_id).await.unwrap();
             assert!(snapshot.items.iter().any(|item| matches!(item,
                 ash_protocol::ThreadItem::UserContext { name, content: captured, .. }
                     if name == "selected.ts" && captured == content)));

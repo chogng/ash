@@ -26,8 +26,8 @@ fn initialize_repository(root: &std::path::Path, branch: &str, remote: &str) {
     }
 }
 
-#[test]
-fn draft_worktree_watch_observes_detached_checkouts_and_retires_on_revocation() {
+#[tokio::test]
+async fn draft_worktree_watch_observes_detached_checkouts_and_retires_on_revocation() {
     let directories = tempfile::tempdir().unwrap();
     let repo = directories.path().join("draft");
     initialize_repository(&repo, "draft-main", "https://example.invalid/draft.git");
@@ -117,8 +117,8 @@ fn draft_worktree_watch_observes_detached_checkouts_and_retires_on_revocation() 
     server.close_connection(connection);
 }
 
-#[test]
-fn historical_session_repository_contexts_use_its_grant_without_environment_fallback() {
+#[tokio::test]
+async fn historical_session_repository_contexts_use_its_grant_without_environment_fallback() {
     let directories = tempfile::tempdir().unwrap();
     let primary = directories.path().join("primary");
     let history = directories.path().join("history");
@@ -147,6 +147,7 @@ fn historical_session_repository_contexts_use_its_grant_without_environment_fall
     );
     server
         .activate_local_dirs(vec![("primary".into(), grant)])
+        .await
         .unwrap();
     let mut connection = server.product_host_connection();
     let initialized = call(
@@ -231,8 +232,8 @@ fn historical_session_repository_contexts_use_its_grant_without_environment_fall
     server.close_connection(connection);
 }
 
-#[test]
-fn draft_worktrees_use_the_explicit_source_grant_without_activating_a_workspace() {
+#[tokio::test]
+async fn draft_worktrees_use_the_explicit_source_grant_without_activating_a_workspace() {
     let directories = tempfile::tempdir().unwrap();
     let repo = directories.path().join("draft");
     initialize_repository(&repo, "draft-main", "https://example.invalid/draft.git");

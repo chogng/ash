@@ -206,154 +206,210 @@ pub trait AgentRuntime {
     fn inspect_context(
         &self,
         request: ContextInspectionRequest<'_>,
-    ) -> Result<ContextInspection, CoreError>;
+    ) -> impl std::future::Future<Output = Result<ContextInspection, CoreError>> + Send;
 
-    fn read_thread(&self, thread_id: &ThreadId) -> Result<ThreadView, CoreError>;
+    fn read_thread(
+        &self,
+        thread_id: &ThreadId,
+    ) -> impl std::future::Future<Output = Result<ThreadView, CoreError>> + Send;
     /// Checks the Thread's recorded local root before or after worktree allocation.
     fn has_local_execution_root(
         &self,
         thread_id: &ThreadId,
         directory: &std::path::Path,
-    ) -> Result<bool, CoreError>;
+    ) -> impl std::future::Future<Output = Result<bool, CoreError>> + Send;
     /// Reads transcript metadata at the same immutable journal boundary as the Thread.
     fn read_voice_history(
         &self,
         query: &ash_protocol::VoiceHistoryQuery,
-    ) -> Result<ash_protocol::VoiceHistoryPage, CoreError>;
+    ) -> impl std::future::Future<Output = Result<ash_protocol::VoiceHistoryPage, CoreError>> + Send;
     fn read_transcript_metadata(
         &self,
         thread: &ash_protocol::Thread,
-    ) -> Result<ThreadTranscriptMetadata, CoreError>;
+    ) -> impl std::future::Future<Output = Result<ThreadTranscriptMetadata, CoreError>> + Send;
     fn read_thread_history(
         &self,
         thread_id: &ThreadId,
         window: &ash_thread_store::ThreadHistoryWindow,
-    ) -> Result<ash_thread_store::ThreadHistoryPage, CoreError>;
+    ) -> impl std::future::Future<Output = Result<ash_thread_store::ThreadHistoryPage, CoreError>> + Send;
     fn read_history_item(
         &self,
         session_id: &SessionId,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         ordinal: u32,
-    ) -> Result<Option<ash_protocol::ThreadItem>, CoreError>;
-    fn read_started_thread(&self, command_id: &CommandId) -> Result<Option<ThreadView>, CoreError>;
-    fn read_session(&self, session_id: &SessionId) -> Result<SessionView, CoreError>;
+    ) -> impl std::future::Future<Output = Result<Option<ash_protocol::ThreadItem>, CoreError>> + Send;
+    fn read_started_thread(
+        &self,
+        command_id: &CommandId,
+    ) -> impl std::future::Future<Output = Result<Option<ThreadView>, CoreError>> + Send;
+    fn read_session(
+        &self,
+        session_id: &SessionId,
+    ) -> impl std::future::Future<Output = Result<SessionView, CoreError>> + Send;
     fn read_session_history(
         &self,
         session_id: &SessionId,
         turn_limit: std::num::NonZeroU32,
-    ) -> Result<crate::SessionHistoryView, CoreError>;
-    fn list_sessions(&self) -> Result<Vec<ash_protocol::Session>, CoreError>;
+    ) -> impl std::future::Future<Output = Result<crate::SessionHistoryView, CoreError>> + Send;
+    fn list_sessions(
+        &self,
+    ) -> impl std::future::Future<Output = Result<Vec<ash_protocol::Session>, CoreError>> + Send;
     /// Groups recorded usage by the requesting client's calendar dates.
     fn daily_model_usage(
         &self,
         boundaries: &[u64],
         access: Option<ash_protocol::SessionAccess>,
-    ) -> Result<Vec<Vec<ash_protocol::ModelUsageGroup>>, CoreError>;
+    ) -> impl std::future::Future<
+        Output = Result<Vec<Vec<ash_protocol::ModelUsageGroup>>, CoreError>,
+    > + Send;
     /// Summarize usage in the requested period by retained session label.
     fn usage_by_session(
         &self,
         boundaries: &[u64],
         access: Option<ash_protocol::SessionAccess>,
-    ) -> Result<Vec<ash_protocol::ModelSessionUsage>, CoreError>;
+    ) -> impl std::future::Future<Output = Result<Vec<ash_protocol::ModelSessionUsage>, CoreError>> + Send;
     /// Clear the independent Profile ledger, keeping conversation facts intact.
-    fn clear_model_usage(&self) -> Result<u64, CoreError>;
+    fn clear_model_usage(&self)
+    -> impl std::future::Future<Output = Result<u64, CoreError>> + Send;
     fn list_sessions_page(
         &self,
         query: &ash_thread_store::SessionCatalogQuery,
-    ) -> Result<ash_thread_store::SessionCatalogPage, CoreError>;
+    ) -> impl std::future::Future<Output = Result<ash_thread_store::SessionCatalogPage, CoreError>> + Send;
     fn list_sessions_by_ids(
         &self,
         ids: &[SessionId],
-    ) -> Result<Vec<ash_protocol::Session>, CoreError>;
+    ) -> impl std::future::Future<Output = Result<Vec<ash_protocol::Session>, CoreError>> + Send;
     fn read_session_catalog(
         &self,
         session_id: &SessionId,
-    ) -> Result<Option<ash_protocol::Session>, CoreError>;
-    fn list_thread_catalog(&self) -> Result<Vec<ash_thread_store::ThreadCatalogRecord>, CoreError>;
+    ) -> impl std::future::Future<Output = Result<Option<ash_protocol::Session>, CoreError>> + Send;
+    fn list_thread_catalog(
+        &self,
+    ) -> impl std::future::Future<
+        Output = Result<Vec<ash_thread_store::ThreadCatalogRecord>, CoreError>,
+    > + Send;
     fn session_thread_catalog(
         &self,
         session_id: &SessionId,
-    ) -> Result<Vec<ash_thread_store::ThreadCatalogRecord>, CoreError>;
-    fn read_agent(&self, agent_id: &AgentId) -> Result<agent_graph_store::AgentRecord, CoreError>;
+    ) -> impl std::future::Future<
+        Output = Result<Vec<ash_thread_store::ThreadCatalogRecord>, CoreError>,
+    > + Send;
+    fn read_agent(
+        &self,
+        agent_id: &AgentId,
+    ) -> impl std::future::Future<Output = Result<agent_graph_store::AgentRecord, CoreError>> + Send;
     fn list_agent_threads(
         &self,
         agent_id: &AgentId,
-    ) -> Result<Vec<agent_graph_store::ThreadBinding>, CoreError>;
-    fn start_thread(&self, request: StartThreadRequest) -> Result<ThreadView, CoreError>;
+    ) -> impl std::future::Future<Output = Result<Vec<agent_graph_store::ThreadBinding>, CoreError>> + Send;
+    fn start_thread(
+        &self,
+        request: StartThreadRequest,
+    ) -> impl std::future::Future<Output = Result<ThreadView, CoreError>> + Send;
     /// Provision a root for its first request without adding it to the Session catalog.
-    fn prepare_session_thread(&self, request: StartThreadRequest) -> Result<ThreadView, CoreError>;
+    fn prepare_session_thread(
+        &self,
+        request: StartThreadRequest,
+    ) -> impl std::future::Future<Output = Result<ThreadView, CoreError>> + Send;
     /// Publish a prepared root for explicit organization independently of sending a request.
-    fn publish_session_thread(&self, thread_id: &ThreadId) -> Result<(), CoreError>;
-    fn create_branch(&self, request: CreateBranchRequest) -> Result<ThreadView, CoreError>;
-    fn fork_thread(&self, request: ForkThreadRequest) -> Result<ThreadView, CoreError>;
+    fn publish_session_thread(
+        &self,
+        thread_id: &ThreadId,
+    ) -> impl std::future::Future<Output = Result<(), CoreError>> + Send;
+    fn create_branch(
+        &self,
+        request: CreateBranchRequest,
+    ) -> impl std::future::Future<Output = Result<ThreadView, CoreError>> + Send;
+    fn fork_thread(
+        &self,
+        request: ForkThreadRequest,
+    ) -> impl std::future::Future<Output = Result<ThreadView, CoreError>> + Send;
     fn fork_team_member(
         &self,
         request: ForkThreadRequest,
         member: crate::TeamMemberFork,
-    ) -> Result<ThreadView, CoreError>;
-    fn create_side_chat(&self, request: CreateSideChatRequest) -> Result<ThreadView, CoreError>;
-    fn fork_session(&self, request: ForkThreadRequest) -> Result<ThreadView, CoreError>;
+    ) -> impl std::future::Future<Output = Result<ThreadView, CoreError>> + Send;
+    fn create_side_chat(
+        &self,
+        request: CreateSideChatRequest,
+    ) -> impl std::future::Future<Output = Result<ThreadView, CoreError>> + Send;
+    fn fork_session(
+        &self,
+        request: ForkThreadRequest,
+    ) -> impl std::future::Future<Output = Result<ThreadView, CoreError>> + Send;
     fn move_thread_to_session(
         &self,
         thread_id: &ThreadId,
         source: &SessionId,
         destination: &SessionId,
         command_id: CommandId,
-    ) -> Result<ThreadView, CoreError>;
-    fn change_session_directory(
+    ) -> impl std::future::Future<Output = Result<ThreadView, CoreError>> + Send;
+    fn change_session_directory<Prepare, Activate>(
         &self,
         session_id: &SessionId,
         root: Option<&std::path::Path>,
         command_id: CommandId,
-        prepare: impl FnMut(&ThreadId, Option<&SessionExecutionTarget>) -> Result<(), CoreError>,
-        activate: impl FnMut(&ThreadId, u64) -> Result<(), CoreError>,
-    ) -> Result<ThreadView, CoreError>;
+        prepare: impl FnMut(&ThreadId, Option<&SessionExecutionTarget>) -> Prepare + Send,
+        activate: impl FnMut(&ThreadId, u64) -> Activate + Send,
+    ) -> impl std::future::Future<Output = Result<ThreadView, CoreError>> + Send
+    where
+        Prepare: Future<Output = Result<(), CoreError>> + Send,
+        Activate: Future<Output = Result<(), CoreError>> + Send;
     fn fork_comparison(
         &self,
         request: ForkThreadRequest,
         comparison: crate::ComparisonFork,
-    ) -> Result<ThreadView, CoreError>;
-    fn replace_thread(&self, request: ReplaceThreadRequest) -> Result<ThreadView, CoreError>;
-    fn rewind_thread(&self, request: RewindThreadRequest) -> Result<ThreadView, CoreError>;
+    ) -> impl std::future::Future<Output = Result<ThreadView, CoreError>> + Send;
+    fn replace_thread(
+        &self,
+        request: ReplaceThreadRequest,
+    ) -> impl std::future::Future<Output = Result<ThreadView, CoreError>> + Send;
+    fn rewind_thread(
+        &self,
+        request: RewindThreadRequest,
+    ) -> impl std::future::Future<Output = Result<ThreadView, CoreError>> + Send;
     /// Finds a previously created rewind branch without provisioning a worktree.
     fn read_rewound_thread(
         &self,
         request: &RewindThreadRequest,
-    ) -> Result<Option<ThreadView>, CoreError>;
-    fn restore_message(&self, request: RestoreMessageRequest) -> Result<ThreadView, CoreError>;
+    ) -> impl std::future::Future<Output = Result<Option<ThreadView>, CoreError>> + Send;
+    fn restore_message(
+        &self,
+        request: RestoreMessageRequest,
+    ) -> impl std::future::Future<Output = Result<ThreadView, CoreError>> + Send;
     fn move_thread_history(
         &self,
         request: crate::MoveThreadHistoryRequest,
-    ) -> Result<ThreadView, CoreError>;
+    ) -> impl std::future::Future<Output = Result<ThreadView, CoreError>> + Send;
     fn thread_history_state(
         &self,
         thread_id: &ThreadId,
-    ) -> Result<ash_protocol::ThreadHistoryState, CoreError>;
+    ) -> impl std::future::Future<Output = Result<ash_protocol::ThreadHistoryState, CoreError>> + Send;
     fn message_checkpoints(
         &self,
         thread_id: &ThreadId,
-    ) -> Result<Vec<MessageCheckpoint>, CoreError>;
+    ) -> impl std::future::Future<Output = Result<Vec<MessageCheckpoint>, CoreError>> + Send;
     fn submit_turn(
         &self,
         thread_id: &ThreadId,
         request: SubmitTurnRequest,
-    ) -> Result<TurnReceipt, CoreError>;
+    ) -> impl std::future::Future<Output = Result<TurnReceipt, CoreError>> + Send;
     fn submit_tool(
         &self,
         thread_id: &ThreadId,
         request: SubmitToolRequest,
-    ) -> Result<TurnReceipt, CoreError>;
+    ) -> impl std::future::Future<Output = Result<TurnReceipt, CoreError>> + Send;
     fn submit_shell(
         &self,
         thread_id: &ThreadId,
         request: SubmitShellRequest,
-    ) -> Result<TurnReceipt, CoreError>;
+    ) -> impl std::future::Future<Output = Result<TurnReceipt, CoreError>> + Send;
     fn compact_thread(
         &self,
         thread_id: &ThreadId,
         request: CompactThreadRequest,
-    ) -> Result<TurnReceipt, CoreError>;
+    ) -> impl std::future::Future<Output = Result<TurnReceipt, CoreError>> + Send;
     /// Reads the existing result for matching input without dispatching execution.
     /// `None` is not permission to dispatch; callers still submit through the complete operation.
     fn replay_turn(
@@ -361,24 +417,24 @@ pub trait AgentRuntime {
         thread_id: &ThreadId,
         command_id: &CommandId,
         command: SubmittedCommand<'_>,
-    ) -> Result<Option<TurnReceipt>, CoreError>;
+    ) -> impl std::future::Future<Output = Result<Option<TurnReceipt>, CoreError>> + Send;
     /// Checks durable acceptance for queue coordination, independently of execution success.
     fn observe_turn_command(
         &self,
         thread_id: &ThreadId,
         command_id: &CommandId,
         command: TurnCommandIntent<'_>,
-    ) -> Result<TurnCommandObservation, CoreError>;
+    ) -> impl std::future::Future<Output = Result<TurnCommandObservation, CoreError>> + Send;
     fn accepted_turn(
         &self,
         thread_id: &ThreadId,
         command_id: &CommandId,
-    ) -> Result<Option<TurnId>, CoreError>;
+    ) -> impl std::future::Future<Output = Result<Option<TurnId>, CoreError>> + Send;
     fn steer_turn(
         &self,
         thread_id: &ThreadId,
         request: SteerTurnRequest,
-    ) -> Result<TurnReceipt, CoreError>;
+    ) -> impl std::future::Future<Output = Result<TurnReceipt, CoreError>> + Send;
     /// Returns only an already delivered steer with the same target and input.
     fn replay_steer(
         &self,
@@ -386,30 +442,30 @@ pub trait AgentRuntime {
         command_id: &CommandId,
         turn_id: &TurnId,
         input: &[UserInput],
-    ) -> Result<Option<TurnReceipt>, CoreError>;
+    ) -> impl std::future::Future<Output = Result<Option<TurnReceipt>, CoreError>> + Send;
     fn interrupt_turn(
         &self,
         thread_id: &ThreadId,
         request: InterruptTurnRequest,
-    ) -> Result<u64, CoreError>;
+    ) -> impl std::future::Future<Output = Result<u64, CoreError>> + Send;
     fn resolve_interaction(
         &self,
         thread_id: &ThreadId,
         request: ResolveTurnInteractionRequest,
-    ) -> Result<u64, CoreError>;
+    ) -> impl std::future::Future<Output = Result<u64, CoreError>> + Send;
     /// Returns the committed sequence for an exact retry, or a command conflict for changed input.
     /// This lookup grants no permission to resolve an outstanding interaction.
     fn replay_interaction_resolution(
         &self,
         thread_id: &ThreadId,
         request: &ResolveTurnInteractionRequest,
-    ) -> Result<Option<u64>, CoreError>;
+    ) -> impl std::future::Future<Output = Result<Option<u64>, CoreError>> + Send;
     fn replay_advisor_configuration(
         &self,
         thread_id: &ThreadId,
         command_id: &CommandId,
         selection: &ash_protocol::AdvisorSelection,
-    ) -> Result<Option<u64>, CoreError>;
+    ) -> impl std::future::Future<Output = Result<Option<u64>, CoreError>> + Send;
     /// Updates the title through the Thread journal; manual names supersede automatic suggestions.
     fn rename_thread(
         &self,
@@ -417,33 +473,42 @@ pub trait AgentRuntime {
         command_id: CommandId,
         title: String,
         source: ash_protocol::ThreadTitleSource,
-    ) -> Result<u64, CoreError>;
+    ) -> impl std::future::Future<Output = Result<u64, CoreError>> + Send;
     fn configure_advisor(
         &self,
         thread_id: &ThreadId,
         command_id: CommandId,
         expected_sequence: SequenceExpectation,
         selection: ash_protocol::AdvisorSelection,
-    ) -> Result<u64, CoreError>;
+    ) -> impl std::future::Future<Output = Result<u64, CoreError>> + Send;
     fn set_goal(
         &self,
         thread_id: &ThreadId,
         request: SetGoalRequest,
-    ) -> Result<SetGoalResult, CoreError>;
-    fn clear_goal(&self, thread_id: &ThreadId) -> Result<bool, CoreError>;
+    ) -> impl std::future::Future<Output = Result<SetGoalResult, CoreError>> + Send;
+    fn clear_goal(
+        &self,
+        thread_id: &ThreadId,
+    ) -> impl std::future::Future<Output = Result<bool, CoreError>> + Send;
     fn archive_session(
         &self,
         session_id: &SessionId,
         command_id: &CommandId,
         reason: ThreadArchiveReason,
-    ) -> Result<(), CoreError>;
-    fn restore_session(&self, session_id: &SessionId) -> Result<ThreadView, CoreError>;
-    fn delete_session_threads(&self, session_id: &SessionId) -> Result<(), CoreError>;
+    ) -> impl std::future::Future<Output = Result<(), CoreError>> + Send;
+    fn restore_session(
+        &self,
+        session_id: &SessionId,
+    ) -> impl std::future::Future<Output = Result<ThreadView, CoreError>> + Send;
+    fn delete_session_threads(
+        &self,
+        session_id: &SessionId,
+    ) -> impl std::future::Future<Output = Result<(), CoreError>> + Send;
     fn thread_updates_after(
         &self,
         thread_id: &ThreadId,
         after_sequence: u64,
-    ) -> Result<Vec<ThreadUpdateEnvelope>, CoreError>;
+    ) -> impl std::future::Future<Output = Result<Vec<ThreadUpdateEnvelope>, CoreError>> + Send;
     fn has_active_turns(&self) -> Result<bool, CoreError>;
     fn cancel_interaction(
         &self,
@@ -451,15 +516,17 @@ pub trait AgentRuntime {
         turn_id: &TurnId,
         request_id: &RequestId,
         reason: InteractionCancelReason,
-    ) -> Result<(), CoreError>;
+    ) -> impl std::future::Future<Output = Result<(), CoreError>> + Send;
     fn tool_profile(&self) -> Result<ToolProfileSnapshot, CoreError>;
     /// Returns the catalog from which a newly resolved Agent role can select tools.
     fn agent_tool_catalog(&self) -> AgentToolCatalog;
     /// Resolves a product selection against this environment's complete tool catalog.
     fn resolve_tool_scope(&self, scope: &ToolScope) -> Result<Vec<ToolName>, CoreError>;
-    fn recover_agents(&self) -> Result<usize, CoreError>;
-    fn recover_tools(&self) -> Result<usize, CoreError>;
-    fn recover_extensions(&self) -> Result<usize, CoreError>;
+    fn recover_agents(&self) -> impl std::future::Future<Output = Result<usize, CoreError>> + Send;
+    fn recover_tools(&self) -> impl std::future::Future<Output = Result<usize, CoreError>> + Send;
+    fn recover_extensions(
+        &self,
+    ) -> impl std::future::Future<Output = Result<usize, CoreError>> + Send;
 }
 
 /// Applies a host-observed deadline against the current durable interaction.
@@ -472,5 +539,5 @@ pub trait InteractionLifecycle: Send + Sync {
         turn_id: &TurnId,
         request_id: &RequestId,
         now_unix_ms: u64,
-    ) -> Result<Option<Vec<ThreadUpdateEnvelope>>, CoreError>;
+    ) -> impl std::future::Future<Output = Result<Option<Vec<ThreadUpdateEnvelope>>, CoreError>> + Send;
 }

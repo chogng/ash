@@ -62,10 +62,10 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::btree_map::Entry;
 use std::sync::Arc;
-use std::sync::Condvar;
+
 use std::sync::Mutex;
 use std::sync::RwLock;
-use std::sync::atomic::AtomicBool;
+
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
@@ -85,7 +85,7 @@ pub(crate) struct UpdateBroker {
     hooks: Arc<RwLock<Option<Arc<dyn HookService>>>>,
     hook_events: Arc<Mutex<Option<mpsc::SyncSender<HookEventRequest>>>>,
     state: Arc<Mutex<BrokerState>>,
-    deadline_changed: Arc<Condvar>,
+    deadline_changed: Arc<tokio::sync::Notify>,
     pub(super) transcripts: Arc<LiveThreadTranscripts>,
     next_connection_id: Arc<AtomicU64>,
     next_scope_id: Arc<AtomicU64>,
@@ -693,7 +693,7 @@ impl UpdateBroker {
                 return;
             }
             if request.interaction.deadline.is_some() {
-                self.deadline_changed.notify_all();
+                self.deadline_changed.notify_waiters();
             }
             state
                 .pending_interactions
@@ -729,45 +729,38 @@ impl UpdateBroker {
 
     // The same broker may serve several directory runtimes. Each worker
     // must wake for a new deadline and be able to stop independently.
-    pub(super) fn wait_for_interaction_deadline(&self, stopped: &AtomicBool) -> bool {
-        let Ok(mut state) = self.state.lock() else {
-            return false;
-        };
-        while !stopped.load(Ordering::Acquire) {
-            let next = state
-                .pending_interactions
-                .values()
-                .filter_map(|request| request.interaction.deadline)
-                .map(|deadline| deadline.expires_at_unix_ms)
-                .min();
-            let wait = match next {
-                None => self.deadline_changed.wait(state).ok(),
-                Some(deadline) => {
-                    let remaining = deadline.saturating_sub(unix_time_millis());
-                    if remaining == 0 {
-                        return true;
-                    }
-                    // Recheck a wall-clock deadline after clock changes or system sleep.
-                    self.deadline_changed
-                        .wait_timeout(state, std::time::Duration::from_millis(remaining.min(1000)))
-                        .ok()
-                        .map(|(guard, _)| guard)
-                }
+    pub(super) async fn wait_for_interaction_deadline(
+        &self,
+        stop: &ash_async_utils::CancellationToken,
+    ) -> bool {
+        loop {
+            // Register before reading state so a new earlier deadline cannot be missed.
+            let changed = self.deadline_changed.notified();
+            let next = {
+                let Ok(state) = self.state.lock() else {
+                    return false;
+                };
+                state
+                    .pending_interactions
+                    .values()
+                    .filter_map(|request| request.interaction.deadline)
+                    .map(|deadline| deadline.expires_at_unix_ms)
+                    .min()
             };
-            let Some(guard) = wait else { return false };
-            state = guard;
+            if stop.is_cancelled() {
+                return false;
+            }
+            let remaining = next.map(|deadline| deadline.saturating_sub(unix_time_millis()));
+            if remaining == Some(0) {
+                return true;
+            }
+            tokio::select! {
+                _ = stop.cancelled() => return false,
+                _ = changed => {},
+                // Recheck wall-clock deadlines after clock changes or system sleep.
+                _ = tokio::time::sleep(std::time::Duration::from_millis(remaining.unwrap_or(1000).min(1000))), if remaining.is_some() => {},
+            }
         }
-        false
-    }
-
-    pub(super) fn stop_deadline_wait(&self, stopped: &AtomicBool) {
-        // Serialize shutdown with the transition from checking to sleeping.
-        let _state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        stopped.store(true, Ordering::Release);
-        self.deadline_changed.notify_all();
     }
 
     pub(super) fn expired_agent_requests(&self, now_unix_ms: u64) -> Vec<AgentRequestEnvelope> {
@@ -1249,7 +1242,7 @@ impl UpdateBroker {
                         continue;
                     }
                     if interaction.deadline.is_some() {
-                        self.deadline_changed.notify_all();
+                        self.deadline_changed.notify_waiters();
                     }
                     state.pending_interactions.insert(
                         interaction.request_id.clone(),

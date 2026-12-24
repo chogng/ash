@@ -6,12 +6,11 @@ use crate::CallSnapshot;
 use crate::JoinGrant;
 use crate::MediaState;
 use crate::MemberCredential;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::Transaction;
 use serde_json::json;
+use sqlx::Connection;
+use sqlx::Row;
+use sqlx::SqliteConnection;
 use std::path::Path;
-use std::sync::Mutex;
 
 const MIGRATOR: ash_sqlite::Migrator<'_> = ash_sqlite::Migrator::new(
     "calls",
@@ -22,44 +21,53 @@ const MIGRATOR: ash_sqlite::Migrator<'_> = ash_sqlite::Migrator::new(
 );
 
 pub struct CallStore {
-    connection: Mutex<Connection>,
+    connection: ash_sqlite::Database,
 }
 
 impl CallStore {
-    pub fn open(path: &Path) -> Result<Self, CallError> {
-        let mut connection =
-            ash_sqlite::open_sqlite_database(path, ash_sqlite::SqliteDurability::Durable)
-                .map_err(storage)?;
-        ash_collab::channels::configure_resources(&mut connection).map_err(storage)?;
-        MIGRATOR.run(&mut connection).map_err(storage)?;
-        Ok(Self {
-            connection: Mutex::new(connection),
-        })
+    pub async fn open(path: &Path) -> Result<Self, CallError> {
+        let db = ash_sqlite::Database::open(path, ash_sqlite::SqliteDurability::Durable)
+            .await
+            .map_err(storage)?;
+        let mut connection = db.lock().await;
+        ash_collab::channels::configure_resources(&mut connection)
+            .await
+            .map_err(storage)?;
+        MIGRATOR.run_async(&mut connection).await.map_err(storage)?;
+        drop(connection);
+        Ok(Self { connection: db })
     }
 
     /// Joins the channel's existing call, or starts it for an editor/owner. Stable
     /// channel identity plus an immediate transaction makes simultaneous starts converge.
-    pub fn open_channel(&self, credential: &MemberCredential) -> Result<CallSnapshot, CallError> {
-        let mut connection = self.connection.lock().map_err(storage)?;
-        let tx = connection
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+    pub async fn open_channel(
+        &self,
+        credential: &MemberCredential,
+    ) -> Result<CallSnapshot, CallError> {
+        let mut connection = self.connection.lock().await;
+        let mut tx = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage)?;
         let (id, member) = ash_collab::channels::resource_identity(
-            &tx,
+            &mut tx,
             &credential.digest(),
             ash_collab::channels::ChannelResourceKind::Call,
         )
+        .await
         .map_err(channel_error)?
         .ok_or(CallError::Denied)?;
-        let existing: bool = tx
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM media_calls WHERE id=?1)",
-                [&id],
-                |row| row.get(0),
-            )
+        let existing: bool = sqlx::query("SELECT EXISTS(SELECT 1 FROM media_calls WHERE id=?1)")
+            .bind(&id)
+            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+            .fetch_one(&mut *tx)
+            .await
             .map_err(storage)?;
         let mut call = if existing {
-            sync_channel(&tx, read(&tx, &id)?)?
+            {
+                let snapshot = read(&mut tx, &id).await?;
+                sync_channel(&mut tx, snapshot).await?
+            }
         } else {
             CallSnapshot {
                 channel_id: id.strip_prefix("channel-call-").map(str::to_owned),
@@ -76,63 +84,67 @@ impl CallStore {
             if member.role == ash_collab::channels::ChannelRole::Viewer {
                 return Err(CallError::Denied);
             }
-            call.members = channel_members(&tx, &call.id)?.ok_or(CallError::Denied)?;
+            call.members = channel_members(&mut tx, &call.id)
+                .await?
+                .ok_or(CallError::Denied)?;
             call.media_room = crate::identifier();
             call.media_epoch = call.media_epoch.checked_add(1).ok_or(CallError::Conflict)?;
             call.revision = call.revision.checked_add(1).ok_or(CallError::Conflict)?;
             call.media_state = MediaState::Preparing;
             call.documents.clear();
-            save(&tx, &call)?;
+            save(&mut tx, &call).await?;
         }
-        tx.commit().map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
         Ok(call)
     }
 
     /// The media ACL is a derived record of issued permissions, never a channel
     /// membership authority. Recovery compares it to current channel membership.
-    pub fn refresh_channels(&self) -> Result<(), CallError> {
-        let mut connection = self.connection.lock().map_err(storage)?;
-        let tx = connection
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+    pub async fn refresh_channels(&self) -> Result<(), CallError> {
+        let mut connection = self.connection.lock().await;
+        let mut tx = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage)?;
         let ids = {
-            let mut statement = tx
-                .prepare("SELECT id FROM media_calls WHERE id LIKE 'channel-call-%'")
-                .map_err(storage)?;
-            statement
-                .query_map([], |row| row.get::<_, String>(0))
-                .map_err(storage)?
-                .collect::<Result<Vec<_>, _>>()
+            sqlx::query("SELECT id FROM media_calls WHERE id LIKE 'channel-call-%'")
+                .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+                .fetch_all(&mut *tx)
+                .await
                 .map_err(storage)?
         };
         for id in ids {
-            sync_channel(&tx, read(&tx, &id)?)?;
+            {
+                let snapshot = read(&mut tx, &id).await?;
+                sync_channel(&mut tx, snapshot).await?
+            };
         }
-        tx.commit().map_err(storage)
+        tx.commit().await.map_err(storage)
     }
 
     /// The product host authenticates permission to create calls before invoking this operation.
-    pub fn create(
+    pub async fn create(
         &self,
         credential: &MemberCredential,
         operation: &str,
     ) -> Result<CallSnapshot, CallError> {
         crate::validate_id(operation)?;
         let actor = credential.digest();
-        let mut connection = self.connection.lock().map_err(storage)?;
-        let tx = connection
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut tx = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage)?;
-        if let Some(call) = replay(&tx, &actor, operation, "create")? {
+        if let Some(call) = replay(&mut tx, &actor, operation, "create").await? {
             return Ok(call);
         }
-        let used: bool = tx
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM media_members WHERE credential=?1)",
-                [&actor],
-                |row| row.get(0),
-            )
-            .map_err(storage)?;
+        let used: bool =
+            sqlx::query("SELECT EXISTS(SELECT 1 FROM media_members WHERE credential=?1)")
+                .bind(&actor)
+                .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
         if used {
             return Err(CallError::Conflict);
         }
@@ -150,29 +162,35 @@ impl CallStore {
             members: vec![member.clone()],
             documents: Vec::new(),
         };
-        save(&tx, &call)?;
-        tx.execute(
-            "INSERT INTO media_members VALUES(?1,?2,?3)",
-            (&actor, &call.id, &member.id),
-        )
-        .map_err(storage)?;
-        record(&tx, &actor, operation, "create", &call.id)?;
-        tx.commit().map_err(storage)?;
-        Ok(call)
-    }
-
-    pub fn read(&self, credential: &MemberCredential) -> Result<CallSnapshot, CallError> {
-        let mut connection = self.connection.lock().map_err(storage)?;
-        let tx = connection
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        save(&mut tx, &call).await?;
+        sqlx::query("INSERT INTO media_members VALUES(?1,?2,?3)")
+            .bind(&actor)
+            .bind(&call.id)
+            .bind(&member.id)
+            .execute(&mut *tx)
+            .await
             .map_err(storage)?;
-        let (id, _) = identity(&tx, &credential.digest())?;
-        let call = sync_channel(&tx, read(&tx, &id)?)?;
-        tx.commit().map_err(storage)?;
+        record(&mut tx, &actor, operation, "create", &call.id).await?;
+        tx.commit().await.map_err(storage)?;
         Ok(call)
     }
 
-    pub fn invite(
+    pub async fn read(&self, credential: &MemberCredential) -> Result<CallSnapshot, CallError> {
+        let mut connection = self.connection.lock().await;
+        let mut tx = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let (id, _) = identity(&mut tx, &credential.digest()).await?;
+        let call = {
+            let snapshot = read(&mut tx, &id).await?;
+            sync_channel(&mut tx, snapshot).await?
+        };
+        tx.commit().await.map_err(storage)?;
+        Ok(call)
+    }
+
+    pub async fn invite(
         &self,
         credential: &MemberCredential,
         operation: &str,
@@ -185,39 +203,48 @@ impl CallStore {
         }
         let invited_hash = invited.digest();
         let request = json!(["invite", revision, invited_hash, role]).to_string();
-        self.modify(credential, operation, revision, &request, |tx, call, _| {
-            if call.media_state != MediaState::Ready {
-                return Err(CallError::NotReady);
-            }
-            if call.members.len() >= 64 {
-                return Err(CallError::Conflict);
-            }
-            let used: bool = tx
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM media_members WHERE credential=?1)",
-                    [&invited_hash],
-                    |row| row.get(0),
-                )
-                .map_err(storage)?;
-            if used {
-                return Err(CallError::Conflict);
-            }
-            let member = CallMember {
-                id: crate::identifier(),
-                role,
-            };
-            tx.execute(
-                "INSERT INTO media_members VALUES(?1,?2,?3)",
-                (&invited_hash, &call.id, &member.id),
-            )
-            .map_err(storage)?;
-            call.members.push(member);
-            Ok(())
-        })
+        self.modify(
+            credential,
+            operation,
+            revision,
+            &request,
+            async |tx, call, _| {
+                if call.media_state != MediaState::Ready {
+                    return Err(CallError::NotReady);
+                }
+                if call.members.len() >= 64 {
+                    return Err(CallError::Conflict);
+                }
+                let used: bool =
+                    sqlx::query("SELECT EXISTS(SELECT 1 FROM media_members WHERE credential=?1)")
+                        .bind(&invited_hash)
+                        .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+                        .fetch_one(&mut *tx)
+                        .await
+                        .map_err(storage)?;
+                if used {
+                    return Err(CallError::Conflict);
+                }
+                let member = CallMember {
+                    id: crate::identifier(),
+                    role,
+                };
+                sqlx::query("INSERT INTO media_members VALUES(?1,?2,?3)")
+                    .bind(&invited_hash)
+                    .bind(&call.id)
+                    .bind(&member.id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+                call.members.push(member);
+                Ok(())
+            },
+        )
+        .await
     }
 
     /// Changes only the room's shared-resource list; document access remains independent.
-    pub fn update_document(
+    pub async fn update_document(
         &self,
         credential: &MemberCredential,
         operation: &str,
@@ -248,35 +275,42 @@ impl CallStore {
         crate::validate_id(room_id)?;
         validate_document_server(server_url)?;
         let request = json!(["document", revision, change]).to_string();
-        self.modify(credential, operation, revision, &request, |_, call, _| {
-            if call.media_state != MediaState::Ready {
-                return Err(CallError::NotReady);
-            }
-            let index = call.documents.iter().position(|document| {
-                document.server_url == *server_url && document.room_id == *room_id
-            });
-            match change {
-                CallDocumentChange::Share { document } => {
-                    if let Some(index) = index {
-                        call.documents[index] = document.clone();
-                    } else {
-                        if call.documents.len() >= 32 {
-                            return Err(CallError::Conflict);
+        self.modify(
+            credential,
+            operation,
+            revision,
+            &request,
+            async |_, call, _| {
+                if call.media_state != MediaState::Ready {
+                    return Err(CallError::NotReady);
+                }
+                let index = call.documents.iter().position(|document| {
+                    document.server_url == *server_url && document.room_id == *room_id
+                });
+                match change {
+                    CallDocumentChange::Share { document } => {
+                        if let Some(index) = index {
+                            call.documents[index] = document.clone();
+                        } else {
+                            if call.documents.len() >= 32 {
+                                return Err(CallError::Conflict);
+                            }
+                            call.documents.push(document.clone());
                         }
-                        call.documents.push(document.clone());
+                    }
+                    CallDocumentChange::Unshare { .. } => {
+                        if let Some(index) = index {
+                            call.documents.remove(index);
+                        }
                     }
                 }
-                CallDocumentChange::Unshare { .. } => {
-                    if let Some(index) = index {
-                        call.documents.remove(index);
-                    }
-                }
-            }
-            Ok(())
-        })
+                Ok(())
+            },
+        )
+        .await
     }
 
-    pub fn remove_member(
+    pub async fn remove_member(
         &self,
         credential: &MemberCredential,
         operation: &str,
@@ -289,7 +323,7 @@ impl CallStore {
             operation,
             revision,
             &request,
-            |tx, call, owner| {
+            async |tx, call, owner| {
                 if call.media_state != MediaState::Ready {
                     return Err(CallError::NotReady);
                 }
@@ -297,11 +331,12 @@ impl CallStore {
                     return Err(CallError::Invalid);
                 }
                 call.members.retain(|entry| entry.id != member);
-                tx.execute(
-                    "DELETE FROM media_members WHERE call_id=?1 AND member_id=?2",
-                    (&call.id, member),
-                )
-                .map_err(storage)?;
+                sqlx::query("DELETE FROM media_members WHERE call_id=?1 AND member_id=?2")
+                    .bind(&call.id)
+                    .bind(&member)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(storage)?;
                 call.media_state = MediaState::Rotating {
                     previous_room: call.media_room.clone(),
                 };
@@ -310,9 +345,10 @@ impl CallStore {
                 Ok(())
             },
         )
+        .await
     }
 
-    pub fn end(
+    pub async fn end(
         &self,
         credential: &MemberCredential,
         operation: &str,
@@ -323,7 +359,7 @@ impl CallStore {
             operation,
             revision,
             &json!(["end", revision]).to_string(),
-            |_, call, _| {
+            async |_, call, _| {
                 if call.media_state != MediaState::Ready {
                     return Err(CallError::NotReady);
                 }
@@ -331,10 +367,11 @@ impl CallStore {
                 Ok(())
             },
         )
+        .await
     }
 
     /// Every permission change replaces the media room; previously issued JWTs cannot join it.
-    pub fn set_role(
+    pub async fn set_role(
         &self,
         credential: &MemberCredential,
         operation: &str,
@@ -350,7 +387,7 @@ impl CallStore {
             operation,
             revision,
             &json!(["role", revision, member, role]).to_string(),
-            |_, call, owner| {
+            async |_, call, owner| {
                 if call.media_state != MediaState::Ready {
                     return Err(CallError::NotReady);
                 }
@@ -374,15 +411,21 @@ impl CallStore {
                 Ok(())
             },
         )
+        .await
     }
 
     /// Called by the media service only after the durable room operation has completed.
-    pub fn media_completed(&self, id: &str, revision: u64) -> Result<CallSnapshot, CallError> {
-        let mut connection = self.connection.lock().map_err(storage)?;
-        let tx = connection
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+    pub async fn media_completed(
+        &self,
+        id: &str,
+        revision: u64,
+    ) -> Result<CallSnapshot, CallError> {
+        let mut connection = self.connection.lock().await;
+        let mut tx = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage)?;
-        let mut call = read(&tx, id)?;
+        let mut call = read(&mut tx, id).await?;
         if call.revision != revision {
             return Err(CallError::Conflict);
         }
@@ -392,24 +435,22 @@ impl CallStore {
             _ => return Err(CallError::Conflict),
         };
         call.revision = call.revision.checked_add(1).ok_or(CallError::Conflict)?;
-        save(&tx, &call)?;
-        tx.commit().map_err(storage)?;
+        save(&mut tx, &call).await?;
+        tx.commit().await.map_err(storage)?;
         Ok(call)
     }
 
     /// Pending room operations survive process failure and are reconciled before issuing tickets.
-    pub fn pending_media(&self) -> Result<Vec<CallSnapshot>, CallError> {
-        let connection = self.connection.lock().map_err(storage)?;
-        let mut statement = connection
-            .prepare("SELECT snapshot FROM media_calls")
-            .map_err(storage)?;
-        let rows = statement
-            .query_map([], |row| row.get::<_, String>(0))
+    pub async fn pending_media(&self) -> Result<Vec<CallSnapshot>, CallError> {
+        let mut connection = self.connection.lock().await;
+        let rows = sqlx::query("SELECT snapshot FROM media_calls")
+            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+            .fetch_all(&mut *connection)
+            .await
             .map_err(storage)?;
         let mut pending = Vec::new();
         for row in rows {
-            let call: CallSnapshot =
-                serde_json::from_str(&row.map_err(storage)?).map_err(storage)?;
+            let call: CallSnapshot = serde_json::from_str(&row).map_err(storage)?;
             if !matches!(call.media_state, MediaState::Ready | MediaState::Closed) {
                 pending.push(call);
             }
@@ -417,18 +458,22 @@ impl CallStore {
         Ok(pending)
     }
 
-    pub fn join(
+    pub async fn join(
         &self,
         credential: &MemberCredential,
         device_id: &str,
     ) -> Result<JoinGrant, CallError> {
         crate::validate_id(device_id)?;
-        let mut connection = self.connection.lock().map_err(storage)?;
-        let tx = connection
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut tx = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage)?;
-        let (id, member_id) = identity(&tx, &credential.digest())?;
-        let call = sync_channel(&tx, read(&tx, &id)?)?;
+        let (id, member_id) = identity(&mut tx, &credential.digest()).await?;
+        let call = {
+            let snapshot = read(&mut tx, &id).await?;
+            sync_channel(&mut tx, snapshot).await?
+        };
         if call.media_state != MediaState::Ready {
             return Err(CallError::NotReady);
         }
@@ -441,22 +486,24 @@ impl CallStore {
         let participant_id =
             crate::digest(format!("{}:{}:{}", call.media_epoch, member_id, device_id).as_bytes());
         if member.role.can_publish_audio() {
-            tx.execute(
-                "INSERT OR IGNORE INTO media_devices VALUES(?1,?2,?3)",
-                (&id, &member_id, device_id),
-            )
-            .map_err(storage)?;
+            sqlx::query("INSERT OR IGNORE INTO media_devices VALUES(?1,?2,?3)")
+                .bind(&id)
+                .bind(&member_id)
+                .bind(&device_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
         }
-        let selected: Option<String> = tx
-            .query_row(
-                "SELECT device_id FROM media_devices WHERE call_id=?1 AND member_id=?2",
-                (&id, &member_id),
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(storage)?;
+        let selected: Option<String> =
+            sqlx::query("SELECT device_id FROM media_devices WHERE call_id=?1 AND member_id=?2")
+                .bind(&id)
+                .bind(&member_id)
+                .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?;
         let microphone = member.role.can_publish_audio() && selected.as_deref() == Some(device_id);
-        tx.commit().map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
         Ok(JoinGrant {
             call,
             member,
@@ -466,7 +513,7 @@ impl CallStore {
     }
 
     /// Selects this member's sending device and retires every previously issued publishing ticket.
-    pub fn select_device(
+    pub async fn select_device(
         &self,
         credential: &MemberCredential,
         operation: &str,
@@ -477,22 +524,28 @@ impl CallStore {
         crate::validate_id(device_id)?;
         let actor = credential.digest();
         let request = json!(["device", revision, device_id]).to_string();
-        let mut connection = self.connection.lock().map_err(storage)?;
-        let tx = connection
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut tx = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage)?;
-        let (id, member) = identity(&tx, &actor)?;
-        let mut call = sync_channel(&tx, read(&tx, &id)?)?;
+        let (id, member) = identity(&mut tx, &actor).await?;
+        let mut call = {
+            let snapshot = read(&mut tx, &id).await?;
+            sync_channel(&mut tx, snapshot).await?
+        };
         // A pending media rotation retains its previous ACL until cleanup completes.
         // Control operations must still use the member's current channel role.
-        let members = channel_members(&tx, &id)?.unwrap_or_else(|| call.members.clone());
+        let members = channel_members(&mut tx, &id)
+            .await?
+            .unwrap_or_else(|| call.members.clone());
         if !members
             .iter()
             .any(|entry| entry.id == member && entry.role.can_publish_audio())
         {
             return Err(CallError::Denied);
         }
-        if let Some(call) = replay(&tx, &actor, operation, &request)? {
+        if let Some(call) = replay(&mut tx, &actor, operation, &request).await? {
             return Ok(call);
         }
         if call.revision != revision {
@@ -501,36 +554,44 @@ impl CallStore {
         if call.media_state != MediaState::Ready {
             return Err(CallError::NotReady);
         }
-        tx.execute("INSERT INTO media_devices VALUES(?1,?2,?3) ON CONFLICT(call_id,member_id) DO UPDATE SET device_id=excluded.device_id", (&id, &member, device_id)).map_err(storage)?;
+        sqlx::query(
+            "INSERT INTO media_devices VALUES(?1,?2,?3) ON CONFLICT(call_id,member_id) DO UPDATE SET device_id=excluded.device_id",
+        ).bind(&id).bind(&member).bind(&device_id).execute(&mut *tx).await.map_err(storage)?;
         call.media_state = MediaState::Rotating {
             previous_room: call.media_room.clone(),
         };
         call.media_room = crate::identifier();
         call.media_epoch = call.media_epoch.checked_add(1).ok_or(CallError::Conflict)?;
         call.revision = call.revision.checked_add(1).ok_or(CallError::Conflict)?;
-        save(&tx, &call)?;
-        record(&tx, &actor, operation, &request, &id)?;
-        tx.commit().map_err(storage)?;
+        save(&mut tx, &call).await?;
+        record(&mut tx, &actor, operation, &request, &id).await?;
+        tx.commit().await.map_err(storage)?;
         Ok(call)
     }
 
-    fn modify(
+    async fn modify(
         &self,
         credential: &MemberCredential,
         operation: &str,
         revision: u64,
         request: &str,
-        apply: impl FnOnce(&Transaction<'_>, &mut CallSnapshot, &str) -> Result<(), CallError>,
+        apply: impl AsyncFnOnce(&mut SqliteConnection, &mut CallSnapshot, &str) -> Result<(), CallError>,
     ) -> Result<CallSnapshot, CallError> {
         crate::validate_id(operation)?;
         let actor = credential.digest();
-        let mut connection = self.connection.lock().map_err(storage)?;
-        let tx = connection
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut tx = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage)?;
-        let (id, member) = identity(&tx, &actor)?;
-        let mut call = sync_channel(&tx, read(&tx, &id)?)?;
-        let members = channel_members(&tx, &id)?.unwrap_or_else(|| call.members.clone());
+        let (id, member) = identity(&mut tx, &actor).await?;
+        let mut call = {
+            let snapshot = read(&mut tx, &id).await?;
+            sync_channel(&mut tx, snapshot).await?
+        };
+        let members = channel_members(&mut tx, &id)
+            .await?
+            .unwrap_or_else(|| call.members.clone());
         if !members
             .iter()
             .any(|entry| entry.id == member && entry.role == CallRole::Owner)
@@ -544,17 +605,17 @@ impl CallStore {
         {
             return Err(CallError::Denied);
         }
-        if let Some(call) = replay(&tx, &actor, operation, request)? {
+        if let Some(call) = replay(&mut tx, &actor, operation, request).await? {
             return Ok(call);
         }
         if call.revision != revision {
             return Err(CallError::Conflict);
         }
-        apply(&tx, &mut call, &member)?;
+        apply(&mut tx, &mut call, &member).await?;
         call.revision = call.revision.checked_add(1).ok_or(CallError::Conflict)?;
-        save(&tx, &call)?;
-        record(&tx, &actor, operation, request, &id)?;
-        tx.commit().map_err(storage)?;
+        save(&mut tx, &call).await?;
+        record(&mut tx, &actor, operation, request, &id).await?;
+        tx.commit().await.map_err(storage)?;
         Ok(call)
     }
 }
@@ -585,72 +646,77 @@ fn validate_document_server(value: &str) -> Result<(), CallError> {
     Ok(())
 }
 
-fn identity(connection: &Connection, actor: &str) -> Result<(String, String), CallError> {
+async fn identity(
+    connection: &mut SqliteConnection,
+    actor: &str,
+) -> Result<(String, String), CallError> {
     if let Some((id, member)) = ash_collab::channels::resource_identity(
         connection,
         actor,
         ash_collab::channels::ChannelResourceKind::Call,
     )
+    .await
     .map_err(channel_error)?
     {
         return Ok((id, member.id));
     }
-    connection
-        .query_row(
-            "SELECT call_id,member_id FROM media_members WHERE credential=?1",
-            [actor],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
+    sqlx::query("SELECT call_id,member_id FROM media_members WHERE credential=?1")
+        .bind(&actor)
+        .try_map(|row: sqlx::sqlite::SqliteRow| Ok((row.try_get(0)?, row.try_get(1)?)))
+        .fetch_optional(&mut *connection)
+        .await
         .map_err(storage)?
         .ok_or(CallError::Denied)
 }
-fn read(connection: &Connection, id: &str) -> Result<CallSnapshot, CallError> {
-    let json: String = connection
-        .query_row(
-            "SELECT snapshot FROM media_calls WHERE id=?1",
-            [id],
-            |row| row.get(0),
-        )
-        .optional()
+async fn read(connection: &mut SqliteConnection, id: &str) -> Result<CallSnapshot, CallError> {
+    let json: String = sqlx::query("SELECT snapshot FROM media_calls WHERE id=?1")
+        .bind(&id)
+        .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+        .fetch_optional(&mut *connection)
+        .await
         .map_err(storage)?
         .ok_or(CallError::Denied)?;
     serde_json::from_str(&json).map_err(storage)
 }
-fn save(connection: &Connection, call: &CallSnapshot) -> Result<(), CallError> {
-    connection.execute("INSERT INTO media_calls VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot", (&call.id, serde_json::to_string(call).map_err(storage)?)).map_err(storage)?;
+async fn save(connection: &mut SqliteConnection, call: &CallSnapshot) -> Result<(), CallError> {
+    sqlx::query(
+        "INSERT INTO media_calls VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot",
+    ).bind(&call.id).bind(serde_json::to_string(call).map_err(storage)?).execute(&mut *connection).await.map_err(storage)?;
     Ok(())
 }
-fn record(
-    tx: &Transaction<'_>,
+async fn record(
+    tx: &mut SqliteConnection,
     actor: &str,
     operation: &str,
     request: &str,
     id: &str,
 ) -> Result<(), CallError> {
-    tx.execute(
-        "INSERT INTO media_operations VALUES(?1,?2,?3,?4)",
-        (actor, operation, request, id),
-    )
-    .map_err(storage)?;
+    sqlx::query("INSERT INTO media_operations VALUES(?1,?2,?3,?4)")
+        .bind(&actor)
+        .bind(&operation)
+        .bind(&request)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
     Ok(())
 }
-fn replay(
-    tx: &Transaction<'_>,
+async fn replay(
+    tx: &mut SqliteConnection,
     actor: &str,
     operation: &str,
     request: &str,
 ) -> Result<Option<CallSnapshot>, CallError> {
-    let previous: Option<(String, String)> = tx
-        .query_row(
-            "SELECT request,call_id FROM media_operations WHERE actor=?1 AND operation=?2",
-            (actor, operation),
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(storage)?;
+    let previous: Option<(String, String)> =
+        sqlx::query("SELECT request,call_id FROM media_operations WHERE actor=?1 AND operation=?2")
+            .bind(&actor)
+            .bind(&operation)
+            .try_map(|row: sqlx::sqlite::SqliteRow| Ok((row.try_get(0)?, row.try_get(1)?)))
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(storage)?;
     match previous {
-        Some((stored, id)) if stored == request => Ok(Some(read(tx, &id)?)),
+        Some((stored, id)) if stored == request => Ok(Some(read(tx, &id).await?)),
         Some(_) => Err(CallError::Conflict),
         None => Ok(None),
     }
@@ -672,11 +738,12 @@ fn channel_error(error: ash_collab::channels::ChannelError) -> CallError {
         ash_collab::channels::ChannelError::Transport => CallError::Transport,
     }
 }
-fn channel_members(
-    connection: &Connection,
+async fn channel_members(
+    connection: &mut SqliteConnection,
     id: &str,
 ) -> Result<Option<Vec<CallMember>>, CallError> {
     Ok(ash_collab::channels::resource_members(connection, id)
+        .await
         .map_err(channel_error)?
         .map(|members| {
             members
@@ -692,14 +759,16 @@ fn channel_members(
                 .collect()
         }))
 }
-fn sync_channel(
-    connection: &Connection,
+async fn sync_channel(
+    connection: &mut SqliteConnection,
     mut call: CallSnapshot,
 ) -> Result<CallSnapshot, CallError> {
     if !call.id.starts_with("channel-call-") {
         return Ok(call);
     }
-    let members = channel_members(connection, &call.id)?.unwrap_or_default();
+    let members = channel_members(connection, &call.id)
+        .await?
+        .unwrap_or_default();
     if call.members == members
         || matches!(call.media_state, MediaState::Closing | MediaState::Closed)
     {
@@ -722,6 +791,6 @@ fn sync_channel(
         call.media_epoch = call.media_epoch.checked_add(1).ok_or(CallError::Conflict)?;
     }
     call.revision = call.revision.checked_add(1).ok_or(CallError::Conflict)?;
-    save(connection, &call)?;
+    save(connection, &call).await?;
     Ok(call)
 }

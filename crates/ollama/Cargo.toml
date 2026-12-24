@@ -15,7 +15,7 @@ semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 url = { workspace = true }
-ash-async-utils = { workspace = true }
+ash-async-utils = { workspace = true, features = ["wait"] }
 ash-client = { workspace = true }
 ash-http-client = { workspace = true }
 

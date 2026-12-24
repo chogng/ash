@@ -5,19 +5,18 @@ use crate::TaskReceipt;
 use ash_remote::RemoteDirPath;
 use ash_remote::SshHost;
 use ash_remote::SshTarget;
+use ash_sqlite::Database;
+use ash_sqlite::SqliteDurability;
 use protocol::ContentDigest;
 use protocol::ThreadId;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::params;
 use serde::Deserialize;
 use serde::Serialize;
+use sqlx::Connection;
 use std::path::Path;
-use std::sync::Mutex;
 
-const MIGRATOR: state::SqliteMigrator<'_> = state::SqliteMigrator::new(
+const MIGRATOR: ash_sqlite::Migrator<'_> = ash_sqlite::Migrator::new(
     "task-delivery",
-    &[state::SqliteMigration::sql(
+    &[ash_sqlite::Migration::sql(
         1,
         include_str!("../migrations/0001_task_packages.sql"),
     )],
@@ -32,87 +31,82 @@ pub struct OutgoingTask {
     pub package: TaskPackage,
 }
 
-pub struct Store(Mutex<Connection>);
+pub struct Store(Database);
 impl Store {
     /// Bounded source links remain discoverable after a lost response or interrupted Turn. Read
     /// only metadata here: loading every saved object pack would make task listing unbounded.
-    pub fn outgoing_links(&self, owner: &ThreadId) -> Result<serde_json::Value> {
-        let db = self.0.lock().map_err(storage)?;
-        let mut query = db
-            .prepare(
-                "SELECT id, json_extract(package,'$.host'),
-            json_extract(package,'$.root'), json_extract(package,'$.package.title')
-            FROM task_delivery_packages WHERE direction='out' AND owner=?1
-            ORDER BY rowid DESC LIMIT 50",
-            )
-            .map_err(storage)?;
-        let tasks = query
-            .query_map([owner.as_str()], |row| {
-                Ok(serde_json::json!({
-                    "delivery_id": row.get::<_, String>(0)?, "host": row.get::<_, String>(1)?,
-                    "root": row.get::<_, String>(2)?, "title": row.get::<_, String>(3)?
-                }))
+    pub async fn outgoing_links(&self, owner: &ThreadId) -> Result<serde_json::Value> {
+        let rows = sqlx::query_as::<_, (String, String, String, String)>(
+            "SELECT id, json_extract(package,'$.host'),  json_extract(package,'$.root'),
+             json_extract(package,'$.package.title')  FROM task_delivery_packages WHERE
+             direction='out' AND owner=?1 ORDER BY rowid DESC LIMIT 50",
+        )
+        .bind(owner.as_str())
+        .fetch_all(&mut *self.0.lock().await)
+        .await
+        .map_err(storage)?;
+        let tasks = rows
+            .into_iter()
+            .map(|(id, host, root, title)| {
+                serde_json::json!({
+ "delivery_id":id,"host":host,"root":root,"title":title})
             })
-            .map_err(storage)?
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(storage)?;
+            .collect::<Vec<_>>();
         Ok(serde_json::json!({"tasks": tasks, "limit":50}))
     }
-    pub fn open(path: &Path) -> Result<Self> {
-        let mut db = state::open_sqlite_database(path, state::SqliteDurability::Durable)
+    pub async fn open(path: &Path) -> Result<Self> {
+        let db = Database::open(path, SqliteDurability::Durable)
+            .await
             .map_err(Error::Storage)?;
-        MIGRATOR.run(&mut db).map_err(Error::Storage)?;
-        Ok(Self(Mutex::new(db)))
+        db.migrate(&MIGRATOR).await.map_err(Error::Storage)?;
+        Ok(Self(db))
     }
-
-    pub fn outgoing(&self, owner: &ThreadId, id: &ContentDigest) -> Result<OutgoingTask> {
-        let json = self.0.lock().map_err(storage)?.query_row(
-            "SELECT package FROM task_delivery_packages WHERE direction='out' AND id=?1 AND owner=?2",
-            params![id.as_str(), owner.as_str()], |row| row.get::<_, String>(0))
-            .optional().map_err(storage)?.ok_or(Error::NotFound)?;
+    pub async fn outgoing(&self, owner: &ThreadId, id: &ContentDigest) -> Result<OutgoingTask> {
+        let json=sqlx::query_scalar::<_,String>(
+ "SELECT package FROM task_delivery_packages WHERE direction='out' AND id=?1 AND owner=?2")
+ .bind(id.as_str()).bind(owner.as_str()).fetch_optional(&mut *self.0.lock().await).await.map_err(storage)?.ok_or(Error::NotFound)?;
         Ok(serde_json::from_str(&json)?)
     }
 
     /// Progress queries need only the saved route. Do not retain a potentially large code pack
     /// for the duration of each SSH query or let concurrent reads multiply its memory cost.
-    pub(crate) fn outgoing_target(
+    pub(crate) async fn outgoing_target(
         &self,
         owner: &ThreadId,
         id: &ContentDigest,
     ) -> Result<SshTarget> {
-        let (host, root): (String, String) = self
-            .0
-            .lock()
-            .map_err(storage)?
-            .query_row(
-                "SELECT json_extract(package,'$.host'), json_extract(package,'$.root')
-            FROM task_delivery_packages WHERE direction='out' AND id=?1 AND owner=?2",
-                params![id.as_str(), owner.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .map_err(storage)?
-            .ok_or(Error::NotFound)?;
+        let (host, root) = sqlx::query_as::<_, (String, String)>(
+            "SELECT json_extract(package,'$.host'), json_extract(package,'$.root')  FROM
+             task_delivery_packages WHERE direction='out' AND id=?1 AND owner=?2",
+        )
+        .bind(id.as_str())
+        .bind(owner.as_str())
+        .fetch_optional(&mut *self.0.lock().await)
+        .await
+        .map_err(storage)?
+        .ok_or(Error::NotFound)?;
         Ok(SshTarget::new(
             SshHost::parse(&host).map_err(storage)?,
             RemoteDirPath::parse(&root).map_err(storage)?,
         ))
     }
 
-    pub fn save_outgoing(&self, task: &OutgoingTask) -> Result<OutgoingTask> {
+    pub async fn save_outgoing(&self, task: &OutgoingTask) -> Result<OutgoingTask> {
         task.package.validate()?;
         self.reserve(
             "out",
             &task.package.delivery_id,
             task.package.source.thread_id.as_str(),
             &serde_json::to_string(task)?,
-        )?;
+        )
+        .await?;
         self.outgoing(&task.package.source.thread_id, &task.package.delivery_id)
+            .await
     }
 
     /// Reserve before any filesystem or history mutation. Replaying an identical package can
     /// finish a receive interrupted between worktree provisioning, Thread creation and enqueue.
-    pub fn reserve_incoming(&self, package: &TaskPackage) -> Result<()> {
+    pub async fn reserve_incoming(&self, package: &TaskPackage) -> Result<()> {
         package.validate()?;
         self.reserve(
             "in",
@@ -120,59 +114,70 @@ impl Store {
             package.source.profile_id.as_str(),
             &serde_json::to_string(package)?,
         )
+        .await
     }
 
-    fn reserve(&self, direction: &str, id: &ContentDigest, owner: &str, json: &str) -> Result<()> {
-        let db = self.0.lock().map_err(storage)?;
-        db.execute(
+    async fn reserve(
+        &self,
+        direction: &str,
+        id: &ContentDigest,
+        owner: &str,
+        json: &str,
+    ) -> Result<()> {
+        let mut db = self.0.lock().await;
+        let mut tx = db.begin_with("BEGIN IMMEDIATE").await.map_err(storage)?;
+        sqlx::query(
             "INSERT OR IGNORE INTO task_delivery_packages(direction,id,owner,package)
-            VALUES(?1,?2,?3,?4)",
-            params![direction, id.as_str(), owner, json],
+             VALUES(?1,?2,?3,?4)",
         )
+        .bind(direction)
+        .bind(id.as_str())
+        .bind(owner)
+        .bind(json)
+        .execute(&mut *tx)
+        .await
         .map_err(storage)?;
-        let saved: String = db
-            .query_row(
-                "SELECT package FROM task_delivery_packages
-            WHERE direction=?1 AND id=?2",
-                params![direction, id.as_str()],
-                |r| r.get(0),
-            )
-            .map_err(storage)?;
+        let saved = sqlx::query_scalar::<_, String>(
+            "SELECT package FROM task_delivery_packages  WHERE direction=?1 AND id=?2",
+        )
+        .bind(direction)
+        .bind(id.as_str())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
         if saved != json {
             return Err(Error::Conflict);
         }
-        Ok(())
+        tx.commit().await.map_err(storage)
     }
 
-    pub fn accept(&self, receipt: &TaskReceipt) -> Result<()> {
-        let db = self.0.lock().map_err(storage)?;
+    pub async fn accept(&self, receipt: &TaskReceipt) -> Result<()> {
+        let mut db = self.0.lock().await;
         let json = serde_json::to_string(receipt)?;
-        let updated = db
-            .execute(
-                "UPDATE task_delivery_packages SET receipt=?1
-            WHERE direction='in' AND id=?2 AND (receipt IS NULL OR receipt=?1)",
-                params![json, receipt.delivery_id.as_str()],
-            )
-            .map_err(storage)?;
-        if updated != 1 {
+        let updated = sqlx::query(
+            "UPDATE task_delivery_packages SET receipt=?1             WHERE direction='in'
+             AND id=?2 AND (receipt IS NULL OR receipt=?1)",
+        )
+        .bind(json)
+        .bind(receipt.delivery_id.as_str())
+        .execute(&mut *db)
+        .await
+        .map_err(storage)?;
+        if updated.rows_affected() != 1 {
             return Err(Error::Conflict);
         }
         Ok(())
     }
 
-    pub fn receipt(&self, id: &ContentDigest) -> Result<Option<TaskReceipt>> {
-        let json: Option<String> = self
-            .0
-            .lock()
-            .map_err(storage)?
-            .query_row(
-                "SELECT receipt FROM task_delivery_packages WHERE direction='in' AND id=?1",
-                [id.as_str()],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(storage)?
-            .flatten();
+    pub async fn receipt(&self, id: &ContentDigest) -> Result<Option<TaskReceipt>> {
+        let json = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT receipt FROM task_delivery_packages WHERE direction='in' AND id=?1",
+        )
+        .bind(id.as_str())
+        .fetch_optional(&mut *self.0.lock().await)
+        .await
+        .map_err(storage)?
+        .flatten();
         json.map(|json| serde_json::from_str(&json))
             .transpose()
             .map_err(Into::into)

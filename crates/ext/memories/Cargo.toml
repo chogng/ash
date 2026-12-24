@@ -11,6 +11,8 @@ name = "memories_extension"
 path = "src/lib.rs"
 
 [dependencies]
+async-trait.workspace = true
+blocking = { workspace = true }
 async-utils = { package = "ash-async-utils", path = "../../async-utils" }
 extension-api = { package = "ash-extension-api", path = "../extension-api" }
 memories = { workspace = true }
@@ -21,7 +23,9 @@ sha2 = { workspace = true }
 tools = { package = "ash-tools", path = "../../tools" }
 
 [dev-dependencies]
-pollster = { workspace = true }
+ash-sqlite.workspace = true
+sqlx = { workspace = true, features = ["sqlite-bundled", "runtime-tokio"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
 state = { package = "ash-state", path = "../../state" }
 tempfile = { workspace = true }
 

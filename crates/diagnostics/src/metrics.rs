@@ -284,6 +284,13 @@ impl Metrics {
     }
 
     fn record_path(&self, path: PathDurations, tags: &[KeyValue]) {
+        if let Some(overhead) = path.auto_review_overhead {
+            self.record_duration(
+                "ash.turn.critical_path.auto_review_overhead_ms",
+                overhead,
+                tags,
+            );
+        }
         self.record_duration("ash.turn.critical_path.duration_ms", path.elapsed(), tags);
         self.record_duration(
             "ash.turn.critical_path.inference_ms",

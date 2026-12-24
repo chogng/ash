@@ -40,6 +40,7 @@ use sha2::Digest;
 use sha2::Sha256;
 use std::path::Path;
 use std::sync::Arc;
+use tokio_util::context::RuntimeExt as _;
 
 const MAX_FILE_SIDE_BYTES: usize = 512 * 1024;
 
@@ -66,11 +67,12 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
 }
 
 impl<'a> GitTurnChangesRequestProcessor<'a> {
-    pub(super) fn turn_changes_summary(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn turn_changes_summary(&self, params: &Value) -> Result<Value, RpcError> {
         let params: TurnChangesListParams = decode(params)?;
         let runtime = self.git_turn_changes_runtime()?;
         let (summary, warnings) = runtime
             .checkpoint_summary(&params.session_id, &params.thread_id, None)
+            .await
             .map_err(checkpoint_summary_error)?;
         let mut statistics = TurnChangeFileStatisticsDto {
             files: 0,
@@ -102,7 +104,10 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
         })
     }
 
-    pub(super) fn turn_changes_summary_file(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn turn_changes_summary_file(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: TurnChangesSummaryFileParams = decode(params)?;
         let runtime = self.git_turn_changes_runtime()?;
         let (summary, _) = runtime
@@ -111,6 +116,7 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
                 &params.thread_id,
                 Some(&params.revision),
             )
+            .await
             .map_err(checkpoint_summary_error)?;
         let repository = summary
             .repositories
@@ -122,36 +128,41 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
             .iter()
             .find(|file| file.path == Path::new(&params.path))
             .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-        runtime.dirs.runtime.block_on(async {
-            let git = ash_git::GitClient::system();
-            let (before, before_truncated, before_binary) = read_repository_blob(
-                &git,
-                &repository.comparison.git_directory,
-                file.before_object_id.as_deref(),
-            )
-            .await?;
-            let (after, after_truncated, after_binary) = read_repository_blob(
-                &git,
-                &repository.comparison.git_directory,
-                file.after_object_id.as_deref(),
-            )
-            .await?;
-            let binary = file.binary || before_binary || after_binary;
-            result(&TurnChangesReadFileResult {
-                path: params.path,
-                binary,
-                truncated: before_truncated || after_truncated,
-                before: (!binary).then_some(before).flatten(),
-                after: (!binary).then_some(after).flatten(),
+        runtime
+            .dirs
+            .runtime
+            .wrap(async {
+                let git = ash_git::GitClient::system();
+                let (before, before_truncated, before_binary) = read_repository_blob(
+                    &git,
+                    &repository.comparison.git_directory,
+                    file.before_object_id.as_deref(),
+                )
+                .await?;
+                let (after, after_truncated, after_binary) = read_repository_blob(
+                    &git,
+                    &repository.comparison.git_directory,
+                    file.after_object_id.as_deref(),
+                )
+                .await?;
+                let binary = file.binary || before_binary || after_binary;
+                result(&TurnChangesReadFileResult {
+                    path: params.path,
+                    binary,
+                    truncated: before_truncated || after_truncated,
+                    before: (!binary).then_some(before).flatten(),
+                    after: (!binary).then_some(after).flatten(),
+                })
             })
-        })
+            .await
     }
 
-    pub(super) fn turn_changes_list(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn turn_changes_list(&self, params: &Value) -> Result<Value, RpcError> {
         let params: TurnChangesListParams = decode(params)?;
         let runtime = self.git_turn_changes_runtime()?;
         let records = runtime
             .list(&params.session_id, &params.thread_id)
+            .await
             .map_err(operation_error)?;
         result(&TurnChangesListResult {
             dir: runtime.public_binding(&params.thread_id),
@@ -159,7 +170,7 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
         })
     }
 
-    pub(super) fn turn_changes_read(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn turn_changes_read(&self, params: &Value) -> Result<Value, RpcError> {
         let params: TurnChangesReadParams = decode(params)?;
         let runtime = self.git_turn_changes_runtime()?;
         let record = owned_record(
@@ -167,7 +178,8 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
             &params.session_id,
             &params.thread_id,
             &params.change_set_id,
-        )?;
+        )
+        .await?;
         result(&TurnChangesReadResult {
             summary: summary(&record),
             files: record.files.iter().map(file_dto).collect(),
@@ -176,7 +188,7 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
         })
     }
 
-    pub(super) fn turn_changes_read_file(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn turn_changes_read_file(&self, params: &Value) -> Result<Value, RpcError> {
         let params: TurnChangesReadFileParams = decode(params)?;
         let runtime = self.git_turn_changes_runtime()?;
         let record = owned_record(
@@ -184,16 +196,17 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
             &params.session_id,
             &params.thread_id,
             &params.change_set_id,
-        )?;
+        )
+        .await?;
         let file = record
             .files
             .iter()
             .find(|file| file.path == Path::new(&params.path))
             .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
         let (before, before_truncated, before_binary) =
-            read_blob_side(&record, file.before_object_id.as_deref())?;
+            read_blob_side(&record, file.before_object_id.as_deref()).await?;
         let (after, after_truncated, after_binary) =
-            read_blob_side(&record, file.after_object_id.as_deref())?;
+            read_blob_side(&record, file.after_object_id.as_deref()).await?;
         let binary = file.binary || before_binary || after_binary;
         result(&TurnChangesReadFileResult {
             path: params.path,
@@ -204,11 +217,16 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
         })
     }
 
-    pub(super) fn turn_changes_generate_message(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn turn_changes_generate_message(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: TurnChangesMutationParams = decode(params)?;
         let runtime = self.git_turn_changes_runtime()?;
         let fingerprint = mutation_fingerprint("turnChanges/generateMessage", &params)?;
-        if let Some(response) = replayed_response(&runtime, &params.command_id, &fingerprint)? {
+        if let Some(response) =
+            replayed_response(&runtime, &params.command_id, &fingerprint).await?
+        {
             return Ok(response);
         }
         let record = owned_record(
@@ -216,7 +234,8 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
             &params.session_id,
             &params.thread_id,
             &params.change_set_id,
-        )?;
+        )
+        .await?;
         let record = runtime
             .retry_message(
                 record,
@@ -224,15 +243,21 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
                 &params.command_id,
                 &fingerprint,
             )
+            .await
             .map_err(mutation_error)?;
         result(&record)
     }
 
-    pub(super) fn turn_changes_update_draft(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn turn_changes_update_draft(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: TurnChangesUpdateDraftParams = decode(params)?;
         let runtime = self.git_turn_changes_runtime()?;
         let fingerprint = mutation_fingerprint("turnChanges/updateDraft", &params)?;
-        if let Some(response) = replayed_response(&runtime, &params.command_id, &fingerprint)? {
+        if let Some(response) =
+            replayed_response(&runtime, &params.command_id, &fingerprint).await?
+        {
             return Ok(response);
         }
         let record = owned_record(
@@ -240,7 +265,8 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
             &params.session_id,
             &params.thread_id,
             &params.change_set_id,
-        )?;
+        )
+        .await?;
         let record = runtime
             .update_draft(
                 record,
@@ -249,19 +275,26 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
                 &params.command_id,
                 &fingerprint,
             )
+            .await
             .map_err(mutation_error)?;
         result(&record)
     }
 
-    pub(super) fn turn_changes_prepare_commit(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn turn_changes_prepare_commit(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: TurnChangesPrepareCommitParams = decode(params)?;
         let runtime = self.git_turn_changes_runtime()?;
         let fingerprint = mutation_fingerprint("turnChanges/prepareCommit", &params)?;
-        if let Some(response) = replayed_response(&runtime, &params.command_id, &fingerprint)? {
+        if let Some(response) =
+            replayed_response(&runtime, &params.command_id, &fingerprint).await?
+        {
             return Ok(response);
         }
         let records = runtime
             .list(&params.session_id, &params.thread_id)
+            .await
             .map_err(operation_error)?;
         let selections = params
             .selections
@@ -303,70 +336,78 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
                 "Switch back to the ChangeSet's working directory before committing it".into(),
             ));
         }
-        let response = runtime.dirs.runtime.block_on(async {
-            let git = ash_git::GitClient::system();
-            let repository = git
-                .open_repository(target.source_repository_root())
-                .await
-                .map_err(|error| operation_error(error.to_string()))?;
-            let operation = ash_git::repository_operation_lock(&repository);
-            let _operation = operation
-                .lock()
-                .map_err(|_| operation_error("repository operation lock poisoned".into()))?;
-            if let Some(response) = replayed_response(&runtime, &params.command_id, &fingerprint)? {
-                return Ok(response);
-            }
-            let commit = git_turn_changes::prepare_selection(
-                &git,
-                &repository,
-                git_turn_changes::commit_transaction_id(params.command_id.as_str()),
-                &params.session_id,
-                &params.thread_id,
-                &records,
-                &selections,
-                params.message.clone(),
-            )
-            .await
-            .map_err(mutation_error)?;
-            let TurnPublication::Prepared { commit: prepared } = &commit.publication else {
-                unreachable!("new selection is prepared");
-            };
-            let files = git
-                .diff_trees(&repository, prepared.target_tree(), prepared.final_tree())
-                .await
-                .map_err(|error| operation_error(error.to_string()))?;
-            let preview = TurnChangesPrepareCommitResult {
-                commit_id: commit.commit_id.clone(),
-                target_branch: commit.target_branch.clone(),
-                message: commit.message.clone(),
-                files: files
-                    .into_iter()
-                    .map(git_turn_changes::change_file)
-                    .map(|file| file_dto(&file))
-                    .collect(),
-                warnings: commit.warnings.clone(),
-            };
-            let response = result(&preview)?;
-            runtime
-                .store
-                .save_preview(
-                    &commit,
-                    params.command_id.as_str(),
-                    &fingerprint,
-                    &response.to_string(),
+        let response = runtime
+            .dirs
+            .runtime
+            .wrap(async {
+                let git = ash_git::GitClient::system();
+                let repository = git
+                    .open_repository(target.source_repository_root())
+                    .await
+                    .map_err(|error| operation_error(error.to_string()))?;
+                let operation = ash_git::repository_operation_lock(&repository);
+                let _operation = operation
+                    .lock()
+                    .map_err(|_| operation_error("repository operation lock poisoned".into()))?;
+                if let Some(response) =
+                    replayed_response(&runtime, &params.command_id, &fingerprint).await?
+                {
+                    return Ok(response);
+                }
+                let commit = git_turn_changes::prepare_selection(
+                    &git,
+                    &repository,
+                    git_turn_changes::commit_transaction_id(params.command_id.as_str()),
+                    &params.session_id,
+                    &params.thread_id,
+                    &records,
+                    &selections,
+                    params.message.clone(),
                 )
-                .map_err(|error| mutation_error(error.to_string()))?;
-            Ok::<_, RpcError>(response)
-        })?;
+                .await
+                .map_err(mutation_error)?;
+                let TurnPublication::Prepared { commit: prepared } = &commit.publication else {
+                    unreachable!("new selection is prepared");
+                };
+                let files = git
+                    .diff_trees(&repository, prepared.target_tree(), prepared.final_tree())
+                    .await
+                    .map_err(|error| operation_error(error.to_string()))?;
+                let preview = TurnChangesPrepareCommitResult {
+                    commit_id: commit.commit_id.clone(),
+                    target_branch: commit.target_branch.clone(),
+                    message: commit.message.clone(),
+                    files: files
+                        .into_iter()
+                        .map(git_turn_changes::change_file)
+                        .map(|file| file_dto(&file))
+                        .collect(),
+                    warnings: commit.warnings.clone(),
+                };
+                let response = result(&preview)?;
+                runtime
+                    .store
+                    .save_preview(
+                        &commit,
+                        params.command_id.as_str(),
+                        &fingerprint,
+                        &response.to_string(),
+                    )
+                    .await
+                    .map_err(|error| mutation_error(error.to_string()))?;
+                Ok::<_, RpcError>(response)
+            })
+            .await?;
         Ok(response)
     }
 
-    pub(super) fn turn_changes_read_commit(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn turn_changes_read_commit(&self, params: &Value) -> Result<Value, RpcError> {
         let params: TurnChangesReadCommitParams = decode(params)?;
         let runtime = self.git_turn_changes_runtime()?;
         let commit = runtime
             .store
             .load_commit(&params.commit_id)
+            .await
             .map_err(|error| operation_error(error.to_string()))?;
         if commit.session_id != params.session_id || commit.thread_id != params.thread_id {
             return Err(operation_error("commit ownership mismatch".into()));
@@ -374,40 +415,49 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
         let capture = runtime
             .store
             .load(&commit.sources[0].change_set_id)
+            .await
             .map_err(|error| operation_error(error.to_string()))?;
         let TurnPublication::Prepared { commit: prepared } = &commit.publication else {
             return Err(operation_error("commit has no preview".into()));
         };
-        runtime.dirs.runtime.block_on(async {
-            let git = ash_git::GitClient::system();
-            let files = git
-                .diff_trees_at_git_dir(
-                    &capture.git_common_dir,
-                    prepared.target_tree(),
-                    prepared.final_tree(),
-                )
-                .await
-                .map_err(|error| operation_error(error.to_string()))?;
-            result(&TurnChangesPrepareCommitResult {
-                commit_id: commit.commit_id.clone(),
-                target_branch: commit.target_branch.clone(),
-                message: commit.message.clone(),
-                files: files
-                    .into_iter()
-                    .map(git_turn_changes::change_file)
-                    .map(|file| file_dto(&file))
-                    .collect(),
-                warnings: commit.warnings.clone(),
+        runtime
+            .dirs
+            .runtime
+            .wrap(async {
+                let git = ash_git::GitClient::system();
+                let files = git
+                    .diff_trees_at_git_dir(
+                        &capture.git_common_dir,
+                        prepared.target_tree(),
+                        prepared.final_tree(),
+                    )
+                    .await
+                    .map_err(|error| operation_error(error.to_string()))?;
+                result(&TurnChangesPrepareCommitResult {
+                    commit_id: commit.commit_id.clone(),
+                    target_branch: commit.target_branch.clone(),
+                    message: commit.message.clone(),
+                    files: files
+                        .into_iter()
+                        .map(git_turn_changes::change_file)
+                        .map(|file| file_dto(&file))
+                        .collect(),
+                    warnings: commit.warnings.clone(),
+                })
             })
-        })
+            .await
     }
 
-    pub(super) fn turn_changes_read_commit_file(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn turn_changes_read_commit_file(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: TurnChangesReadCommitFileParams = decode(params)?;
         let runtime = self.git_turn_changes_runtime()?;
         let commit = runtime
             .store
             .load_commit(&params.commit_id)
+            .await
             .map_err(|error| operation_error(error.to_string()))?;
         if commit.session_id != params.session_id || commit.thread_id != params.thread_id {
             return Err(operation_error("commit ownership mismatch".into()));
@@ -415,50 +465,59 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
         let capture = runtime
             .store
             .load(&commit.sources[0].change_set_id)
+            .await
             .map_err(|error| operation_error(error.to_string()))?;
         let TurnPublication::Prepared { commit: prepared } = &commit.publication else {
             return Err(operation_error("commit has no preview".into()));
         };
-        runtime.dirs.runtime.block_on(async {
-            let git = ash_git::GitClient::system();
-            let files = git
-                .diff_trees_at_git_dir(
-                    &capture.git_common_dir,
-                    prepared.target_tree(),
-                    prepared.final_tree(),
-                )
-                .await
-                .map_err(|error| operation_error(error.to_string()))?;
-            let file = files
-                .iter()
-                .find(|file| file.path() == Path::new(&params.path))
-                .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-            let (before, before_truncated, before_binary) =
-                read_repository_blob(&git, &capture.git_common_dir, file.before_object_id())
-                    .await?;
-            let (after, after_truncated, after_binary) =
-                read_repository_blob(&git, &capture.git_common_dir, file.after_object_id()).await?;
-            let binary = file.binary() || before_binary || after_binary;
-            result(&TurnChangesReadFileResult {
-                path: params.path,
-                binary,
-                truncated: before_truncated || after_truncated,
-                before: (!binary).then_some(before).flatten(),
-                after: (!binary).then_some(after).flatten(),
+        runtime
+            .dirs
+            .runtime
+            .wrap(async {
+                let git = ash_git::GitClient::system();
+                let files = git
+                    .diff_trees_at_git_dir(
+                        &capture.git_common_dir,
+                        prepared.target_tree(),
+                        prepared.final_tree(),
+                    )
+                    .await
+                    .map_err(|error| operation_error(error.to_string()))?;
+                let file = files
+                    .iter()
+                    .find(|file| file.path() == Path::new(&params.path))
+                    .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
+                let (before, before_truncated, before_binary) =
+                    read_repository_blob(&git, &capture.git_common_dir, file.before_object_id())
+                        .await?;
+                let (after, after_truncated, after_binary) =
+                    read_repository_blob(&git, &capture.git_common_dir, file.after_object_id())
+                        .await?;
+                let binary = file.binary() || before_binary || after_binary;
+                result(&TurnChangesReadFileResult {
+                    path: params.path,
+                    binary,
+                    truncated: before_truncated || after_truncated,
+                    before: (!binary).then_some(before).flatten(),
+                    after: (!binary).then_some(after).flatten(),
+                })
             })
-        })
+            .await
     }
 
-    pub(super) fn turn_changes_commit(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn turn_changes_commit(&self, params: &Value) -> Result<Value, RpcError> {
         let params: TurnChangesCommitParams = decode(params)?;
         let runtime = self.git_turn_changes_runtime()?;
         let fingerprint = mutation_fingerprint("turnChanges/commit", &params)?;
-        if let Some(response) = replayed_response(&runtime, &params.command_id, &fingerprint)? {
+        if let Some(response) =
+            replayed_response(&runtime, &params.command_id, &fingerprint).await?
+        {
             return Ok(response);
         }
         let commit = runtime
             .store
             .load_commit(&params.commit_id)
+            .await
             .map_err(|error| operation_error(error.to_string()))?;
         if commit.session_id != params.session_id || commit.thread_id != params.thread_id {
             return Err(operation_error("commit ownership mismatch".into()));
@@ -466,16 +525,16 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
         let binding = runtime
             .binding(&params.thread_id)
             .ok_or_else(|| operation_error("Thread has no directory binding".into()))?;
-        let mut records = commit
-            .sources
-            .iter()
-            .map(|source| {
+        let mut records = Vec::with_capacity(commit.sources.len());
+        for source in &commit.sources {
+            records.push(
                 runtime
                     .store
                     .load(&source.change_set_id)
-                    .map_err(|error| operation_error(error.to_string()))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+                    .await
+                    .map_err(|error| operation_error(error.to_string()))?,
+            );
+        }
         if records.iter().any(|record| {
             !binding.repositories().iter().any(|repository| {
                 repository.repository_id() == record.repository_id
@@ -488,6 +547,7 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
         }
         let visible = runtime
             .list(&params.session_id, &params.thread_id)
+            .await
             .map_err(operation_error)?;
         if records.iter().any(|record| {
             !visible
@@ -531,6 +591,7 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
                 &fingerprint,
                 &response.to_string(),
             )
+            .await
             .map_err(|error| mutation_error(error.to_string()))?;
         runtime.publish(&updated);
         super::git_turn_changes_commit::spawn_commit_job(
@@ -539,23 +600,30 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
             binding,
             params.commit_id,
         );
-        replayed_response(&runtime, &params.command_id, &fingerprint)?
+        replayed_response(&runtime, &params.command_id, &fingerprint)
+            .await?
             .ok_or_else(|| operation_error("queued command omitted receipt".into()))
     }
 
-    pub(super) fn turn_changes_discard_thread(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn turn_changes_discard_thread(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: TurnChangesDiscardThreadParams = decode(params)?;
         if !params.confirmed {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
         let runtime = self.git_turn_changes_runtime()?;
         let fingerprint = mutation_fingerprint("turnChanges/discardThread", &params)?;
-        if let Some(response) = replayed_response(&runtime, &params.command_id, &fingerprint)? {
+        if let Some(response) =
+            replayed_response(&runtime, &params.command_id, &fingerprint).await?
+        {
             return Ok(response);
         }
         let thread = self
             .threads
             .read_thread(&params.thread_id)
+            .await
             .map_err(|_| operation_error("Thread is unavailable".into()))?;
         if thread.session_id != params.session_id
             || thread.turns.iter().any(|turn| {
@@ -576,6 +644,7 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
         }
         let records = runtime
             .list(&params.session_id, &params.thread_id)
+            .await
             .map_err(operation_error)?;
         let actual_revision = records
             .iter()
@@ -610,6 +679,7 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
         }
         runtime
             .reset_thread_to_committed_changes(&params.thread_id, &discarded)
+            .await
             .map_err(operation_error)?;
         let response = TurnChangesMutationResult {
             change_sets: discarded.iter().map(summary).collect(),
@@ -625,6 +695,7 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
                 &updates,
                 &response_json,
             )
+            .await
             .map_err(|error| mutation_error(error.to_string()))?
         {
             TurnChangeCommandOutcome::Applied => runtime.publish(&discarded),
@@ -658,7 +729,7 @@ fn mutation_fingerprint(method: &str, params: &impl serde::Serialize) -> Result<
     Ok(format!("{:x}", Sha256::digest(bytes)))
 }
 
-fn replayed_response(
+async fn replayed_response(
     runtime: &GitTurnChangesRuntime,
     command_id: &ash_protocol::CommandId,
     fingerprint: &str,
@@ -666,6 +737,7 @@ fn replayed_response(
     runtime
         .store()
         .replay_command(command_id.as_str(), fingerprint)
+        .await
         .map_err(|error| mutation_error(error.to_string()))?
         .map(|response| {
             serde_json::from_str(&response).map_err(|error| operation_error(error.to_string()))
@@ -673,7 +745,7 @@ fn replayed_response(
         .transpose()
 }
 
-fn owned_record(
+async fn owned_record(
     runtime: &GitTurnChangesRuntime,
     session_id: &ash_protocol::SessionId,
     thread_id: &ash_protocol::ThreadId,
@@ -684,6 +756,7 @@ fn owned_record(
     let record = runtime
         .store()
         .load(&id)
+        .await
         .map_err(|error| operation_error(error.to_string()))?;
     if &record.session_id != session_id || &record.thread_id != thread_id {
         return Err(operation_error("ChangeSet ownership mismatch".into()));
@@ -713,23 +786,21 @@ fn file_dto(file: &git_turn_changes::ChangeFile) -> TurnChangeFileDto {
     }
 }
 
-fn read_blob_side(
+async fn read_blob_side(
     record: &TurnChangeSet,
     object_id: Option<&str>,
 ) -> Result<(Option<String>, bool, bool), RpcError> {
     let Some(object_id) = object_id else {
         return Ok((None, false, false));
     };
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| operation_error(error.to_string()))?;
-    let (bytes, truncated) = runtime
-        .block_on(async {
-            let git = ash_git::GitClient::system();
-            git.read_blob_at_git_dir(&record.git_common_dir, object_id, MAX_FILE_SIDE_BYTES)
-                .await
-        })
+    let (bytes, truncated) = super::request_dispatch::runtime()
+        .map_err(|error| operation_error(error.to_string()))?
+        .wrap(ash_git::GitClient::system().read_blob_at_git_dir(
+            &record.git_common_dir,
+            object_id,
+            MAX_FILE_SIDE_BYTES,
+        ))
+        .await
         .map_err(|error| operation_error(error.to_string()))?;
     let binary = bytes.contains(&0) || std::str::from_utf8(&bytes).is_err();
     let text = (!binary).then(|| String::from_utf8(bytes).expect("UTF-8 was checked"));

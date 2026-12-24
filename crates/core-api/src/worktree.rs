@@ -24,5 +24,8 @@ pub struct ThreadWorktreeBindingRequest {
 
 /// Host boundary that must persist an isolated Worktree binding before Thread execution exists.
 pub trait ThreadWorktreeBinder: Send + Sync {
-    fn provision(&self, request: &ThreadWorktreeBindingRequest) -> Result<(), CoreError>;
+    fn provision<'a>(
+        &'a self,
+        request: &'a ThreadWorktreeBindingRequest,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<(), CoreError>> + Send + 'a>>;
 }

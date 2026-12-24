@@ -59,9 +59,12 @@ pub(super) trait SessionRequestProcessorContext: Send + Sync {
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<(), core_api::CoreError>;
-    fn cancel_lost_dynamic_tool_owners(&self, requests: Vec<ash_protocol::AgentRequestEnvelope>);
+    async fn cancel_lost_dynamic_tool_owners(
+        &self,
+        requests: Vec<ash_protocol::AgentRequestEnvelope>,
+    );
     fn clear_session_dirs(&self, session_id: &ash_protocol::SessionId);
-    fn collect_message_checkpoints(
+    async fn collect_message_checkpoints(
         &self,
         source: &dyn core_api::MessageCheckpointSource,
     ) -> Result<(), core_api::CoreError>;
@@ -75,12 +78,12 @@ pub(super) trait SessionRequestProcessorContext: Send + Sync {
         std::sync::Arc<super::git_turn_changes_runtime::GitTurnChangesRuntime>,
         super::RpcError,
     >;
-    fn notify_thread_updates(
+    async fn notify_thread_updates(
         &self,
         thread_id: &ash_protocol::ThreadId,
         after_sequence: u64,
     ) -> Result<(), super::RpcError>;
-    fn read_session_thread_snapshot(
+    async fn read_session_thread_snapshot(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
@@ -89,20 +92,20 @@ pub(super) trait SessionRequestProcessorContext: Send + Sync {
         &self,
         selection: &ash_protocol::AgentRoleSelection,
     ) -> Result<Option<ash_protocol::AgentConfiguration>, core_api::CoreError>;
-    fn session_catalog_view(
+    async fn session_catalog_view(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<Option<ash_protocol::Session>, super::RpcError>;
-    fn session_result(
+    async fn session_result(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError>;
-    fn session_view(
+    async fn session_view(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<ash_protocol::Session, super::RpcError>;
-    fn session_views(&self) -> Result<Vec<ash_protocol::Session>, super::RpcError>;
-    fn stop_session_automations(
+    async fn session_views(&self) -> Result<Vec<ash_protocol::Session>, super::RpcError>;
+    async fn stop_session_automations(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<(), super::RpcError>;
@@ -130,7 +133,7 @@ pub(super) struct SessionRequestProcessor<'ctx, C: SessionRequestProcessorContex
 }
 
 impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'ctx, C> {
-    pub(super) fn change_directory(
+    pub(super) async fn change_directory(
         &self,
         mutation: SessionMutation,
         change: SessionDirectoryChange,
@@ -185,7 +188,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             .as_ref()
             .map(|(runtime, _, _)| runtime)
             .or(self.git_turn_changes.as_ref());
-        let mut queue_failure = None;
+        let queue_failure = std::sync::OnceLock::new();
         let mut activated = Vec::new();
         self.context
             .agent_runtime()
@@ -194,15 +197,24 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                 destination.as_ref().map(|(_, dir, _)| dir.canonical_path()),
                 mutation.command_id,
                 |thread, current_target| {
+                    let thread = thread.clone();
+                    let current_target = current_target.cloned();
+                    let queue_failure = &queue_failure;
+                    let session_id = &mutation.session_id;
+                    let expected_root = &expected_root;
+                    let destination = &destination;
+                    async move {
+                    let thread = &thread;
+                    let current_target = current_target.as_ref();
                     // Queue ownership is checked for every member while the Session's writer leases are held.
                     if let Some(queue) = self.queue.as_ref() {
-                        let messages = queue.list(&mutation.session_id, thread).map_err(|error| {
-                            queue_failure = Some(AppServerErrorName::QueueOperationFailed);
+                        let messages = queue.list(session_id, thread).await.map_err(|error| {
+                            let _ = queue_failure.set(AppServerErrorName::QueueOperationFailed);
                             core_api::CoreError::Journal(error.to_string())
                         })?;
                         if messages.iter().any(|message| matches!(message.status,
                             queue::QueueStatus::Pending | queue::QueueStatus::Paused | queue::QueueStatus::Delivering)) {
-                            queue_failure = Some(AppServerErrorName::QueueConflict);
+                            let _ = queue_failure.set(AppServerErrorName::QueueConflict);
                             return Err(core_api::CoreError::InvalidInput("Wait for queued messages before changing directories".into()));
                         }
                     }
@@ -239,7 +251,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                     let commits = git_turn_changes::TurnCommitStore::list_commits(
                         runtime.store.as_ref(),
                         thread,
-                    )
+                    ).await
                     .map_err(|error| core_api::CoreError::Journal(error.to_string()))?;
                     git_turn_changes::require_settled_publications(&commits).map_err(|_| {
                         core_api::CoreError::InvalidInput(
@@ -258,20 +270,23 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                         ));
                     }
                     if destination.is_some() {
-                        runtime.prepare_switched_directory(thread)?;
+                        runtime.prepare_switched_directory(thread).await?;
                     }
                     authorize()
-                },
+                }},
                 |thread, sequence| {
+                    activated.push((thread.clone(), sequence));
+                    let thread = thread.clone();
+                    let destination = &destination;
+                    async move {
                     if let Some((runtime, _, _)) = &destination {
                         authorize()?;
-                        runtime.activate_switched_directory(thread)?;
+                        runtime.activate_switched_directory(&thread).await?;
                     }
-                    activated.push((thread.clone(), sequence));
-                    Ok(())
+                    Ok(())}
                 },
-            )
-            .map_err(|error| match queue_failure {
+            ).await
+            .map_err(|error| match queue_failure.into_inner() {
                 Some(name) => RpcError::new(-32010, name),
                 None => core_error(error),
             })?;
@@ -282,11 +297,12 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         }
         for (thread, sequence) in activated {
             self.context
-                .notify_thread_updates(&thread, sequence.saturating_sub(1))?;
+                .notify_thread_updates(&thread, sequence.saturating_sub(1))
+                .await?;
         }
         self.updates
             .publish_session_details_changed(&mutation.session_id);
-        self.context.session_result(&mutation.session_id)
+        self.context.session_result(&mutation.session_id).await
     }
 
     pub(super) fn new(
@@ -323,7 +339,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
 }
 
 impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'ctx, C> {
-    pub(super) fn delete_worktree_session(
+    pub(super) async fn delete_worktree_session(
         &self,
         owner_thread_id: &str,
         command_id: &CommandId,
@@ -342,11 +358,11 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             ));
         }
         let agent_runtime = self.context.agent_runtime();
-        match agent_runtime.read_thread(&thread_id) {
+        match agent_runtime.read_thread(&thread_id).await {
             Ok(thread) => {
                 let session_id = thread.session_id;
                 let thread_ids = agent_runtime
-                    .read_session(&session_id)
+                    .read_session(&session_id).await
                     .map_err(core_error)?
                     .threads
                     .into_iter()
@@ -358,15 +374,15 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                 self.delete_session_request(SessionMutation {
                     command_id: command_id.clone(),
                     session_id,
-                })?;
+                }).await?;
                 for thread_id in thread_ids {
                     runtime
-                        .cleanup_deleted_thread(&thread_id)
+                        .cleanup_deleted_thread(&thread_id).await
                         .map_err(|_| RpcError::new(-32061, ash_app_server_protocol::protocol::error::AppServerErrorName::GitOperationFailed))?;
                 }
             }
             Err(core_api::CoreError::NotFound(_)) => runtime
-                .cleanup_deleted_thread(&thread_id)
+                .cleanup_deleted_thread(&thread_id).await
                 .map_err(|_| RpcError::new(-32061, ash_app_server_protocol::protocol::error::AppServerErrorName::GitOperationFailed))?,
             Err(error) => return Err(core_error(error)),
         }
@@ -548,7 +564,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         result(&())
     }
 
-    pub(super) fn agent_read(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn agent_read(&self, params: &Value) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::agent::AgentReadParams;
         use ash_app_server_protocol::protocol::agent::AgentReadResult;
         use ash_app_server_protocol::protocol::agent::AgentThread;
@@ -557,11 +573,13 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             .context
             .agent_runtime()
             .read_agent(&params.agent_id)
+            .await
             .map_err(core_error)?;
         let threads = self
             .context
             .agent_runtime()
             .list_agent_threads(&params.agent_id)
+            .await
             .map_err(core_error)?
             .into_iter()
             .map(|binding| AgentThread {
@@ -577,7 +595,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         })
     }
 
-    pub(super) fn session_create(
+    pub(super) async fn session_create(
         &self,
         connection: &mut ConnectionState,
         params: &Value,
@@ -591,13 +609,13 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                 AppServerErrorName::PermissionRequired,
             ));
         }
-        let created = self.create_session(params)?;
+        let created = self.create_session(params).await?;
         self.updates
             .subscribe_session(connection.connection_id, created.session.session_id.clone());
         result(&created)
     }
 
-    pub(super) fn create_session(
+    pub(super) async fn create_session(
         &self,
         params: SessionCreateParams,
     ) -> Result<SessionResult, RpcError> {
@@ -632,6 +650,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             .context
             .agent_runtime()
             .read_started_thread(&params.command_id)
+            .await
             .map_err(core_error)?
         {
             let selected = existing
@@ -655,6 +674,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                 .context
                 .agent_runtime()
                 .read_session_catalog(&existing.session_id)
+                .await
                 .map_err(core_error)?;
             let existing_access = existing_session.as_ref().map(|session| session.access);
             let existing_execution_target =
@@ -710,9 +730,9 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             };
             let runtime = self.context.agent_runtime();
             let created = if params.defer_catalog {
-                runtime.prepare_session_thread(request)
+                runtime.prepare_session_thread(request).await
             } else {
-                runtime.start_thread(request)
+                runtime.start_thread(request).await
             }
             .map_err(core_error)?;
             (created, true)
@@ -744,16 +764,17 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             self.context
                 .agent_runtime()
                 .publish_session_thread(&created.thread_id)
+                .await
                 .map_err(core_error)?;
         }
         self.updates.publish_session_changed(&created.session_id);
-        let mut result = self.context.session_result(&created.session_id)?;
+        let mut result = self.context.session_result(&created.session_id).await?;
         result.environment_applied = has_environment.then_some(true);
         result.worktree_start_applied = has_worktree_start.then_some(true);
         Ok(result)
     }
 
-    pub(super) fn fork_session_request(
+    pub(super) async fn fork_session_request(
         &self,
         mutation: SessionMutation,
         parent_thread_id: ash_protocol::ThreadId,
@@ -761,7 +782,8 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         comparison: Option<ash_app_server_protocol::protocol::session::ComparisonForkParams>,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionThreadResult, RpcError> {
         self.context
-            .read_session_thread_snapshot(&mutation.session_id, &parent_thread_id)?;
+            .read_session_thread_snapshot(&mutation.session_id, &parent_thread_id)
+            .await?;
         let request = core_api::ForkThreadRequest {
             command_id: mutation.command_id,
             source_thread_id: parent_thread_id,
@@ -769,7 +791,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         };
         let runtime = self.context.agent_runtime();
         let forked = match comparison {
-            None => runtime.fork_session(request),
+            None => runtime.fork_session(request).await,
             Some(comparison) => {
                 if self.git_turn_changes.is_none() {
                     return Err(core_error(core_api::CoreError::InvalidInput(
@@ -785,14 +807,16 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                             "comparison requires an exact Agent".into(),
                         ))
                     })?;
-                runtime.fork_comparison(
-                    request,
-                    core_api::ComparisonFork {
-                        source_sequence: comparison.source_sequence,
-                        branch_name: comparison.branch_name,
-                        agent,
-                    },
-                )
+                runtime
+                    .fork_comparison(
+                        request,
+                        core_api::ComparisonFork {
+                            source_sequence: comparison.source_sequence,
+                            branch_name: comparison.branch_name,
+                            agent,
+                        },
+                    )
+                    .await
             }
         }
         .map_err(core_error)?;
@@ -810,18 +834,18 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         self.updates.publish_session_changed(&forked.session_id);
         Ok(
             ash_app_server_protocol::protocol::session::SessionThreadResult {
-                session: self.context.session_view(&forked.session_id)?,
+                session: self.context.session_view(&forked.session_id).await?,
                 thread_id: forked.thread_id,
             },
         )
     }
 
-    pub(super) fn session_read(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn session_read(&self, params: &Value) -> Result<Value, RpcError> {
         let params: SessionReadParams = decode(params)?;
-        result(&self.context.session_result(&params.session_id)?)
+        result(&self.context.session_result(&params.session_id).await?)
     }
 
-    pub(super) fn session_trace_read(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn session_trace_read(&self, params: &Value) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::session::SessionTraceReadParams;
         use ash_app_server_protocol::protocol::session::SessionTraceReadResult;
 
@@ -830,6 +854,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             .context
             .trace_reader()
             .read_session_trace_page(&params.session_id, &params.after, params.limit as usize)
+            .await
             .map_err(trace_error)?;
         result(&SessionTraceReadResult {
             trace: result(&page.trace)?,
@@ -838,7 +863,10 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         })
     }
 
-    pub(super) fn session_trace_diagnostics_read(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn session_trace_diagnostics_read(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::session::SessionTraceDiagnosticsReadParams;
         use ash_app_server_protocol::protocol::session::SessionTraceDiagnosticsReadResult;
         let params: SessionTraceDiagnosticsReadParams = decode(params)?;
@@ -846,6 +874,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             .context
             .trace_reader()
             .read_trace_diagnostics(&params.session_id, params.after, params.limit as usize)
+            .await
             .map_err(trace_error)?;
         result(&SessionTraceDiagnosticsReadResult {
             diagnostics: result(&page.diagnostics)?,
@@ -854,7 +883,10 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         })
     }
 
-    pub(super) fn session_trace_payload_read(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn session_trace_payload_read(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::session::SessionTracePayloadReadParams;
         use ash_app_server_protocol::protocol::session::SessionTracePayloadReadResult;
         let params: SessionTracePayloadReadParams = decode(params)?;
@@ -863,11 +895,12 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                 .context
                 .trace_reader()
                 .read_trace_payload(&params.session_id, &params.capture_id, &params.payload_id)
+                .await
                 .map_err(trace_error)?,
         })
     }
 
-    pub(super) fn session_trace_graph_read(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn session_trace_graph_read(&self, params: &Value) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::session::SessionTraceGraphReadResult;
         let params: SessionReadParams = decode(params)?;
         result(&SessionTraceGraphReadResult {
@@ -876,28 +909,31 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                     .context
                     .trace_reader()
                     .read_trace_graph(&params.session_id)
+                    .await
                     .map_err(trace_error)?,
             )?,
         })
     }
 
-    pub(super) fn voice_history_read(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn voice_history_read(&self, params: &Value) -> Result<Value, RpcError> {
         let query: ash_protocol::VoiceHistoryQuery = decode(params)?;
         result(
             &self
                 .context
                 .agent_runtime()
                 .read_voice_history(&query)
+                .await
                 .map_err(core_error)?,
         )
     }
 
-    pub(super) fn session_catalog_read(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn session_catalog_read(&self, params: &Value) -> Result<Value, RpcError> {
         let params: SessionReadParams = decode(params)?;
         let session = self
             .context
             .agent_runtime()
             .list_sessions_by_ids(&[params.session_id])
+            .await
             .map_err(core_error)?
             .pop();
         result(&SessionCatalogReadResult {
@@ -910,7 +946,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         })
     }
 
-    pub(super) fn session_usage(
+    pub(super) async fn session_usage(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -926,6 +962,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                     .workspace_sessions_only()
                     .then_some(ash_protocol::SessionAccess::Workspace),
             )
+            .await
             .map_err(|error| match error {
                 core_api::CoreError::InvalidInput(_) => {
                     RpcError::new(-32602, AppServerErrorName::InvalidParams)
@@ -935,7 +972,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         result(&ash_app_server_protocol::protocol::session::SessionUsageResult { days })
     }
 
-    pub(super) fn usage_by_session(
+    pub(super) async fn usage_by_session(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -951,6 +988,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                     .workspace_sessions_only()
                     .then_some(ash_protocol::SessionAccess::Workspace),
             )
+            .await
             .map_err(|error| match error {
                 core_api::CoreError::InvalidInput(_) => {
                     RpcError::new(-32602, AppServerErrorName::InvalidParams)
@@ -966,7 +1004,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         )
     }
 
-    pub(super) fn clear_usage(
+    pub(super) async fn clear_usage(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -982,13 +1020,14 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             .context
             .agent_runtime()
             .clear_model_usage()
+            .await
             .map_err(core_error)?;
         result(
             &ash_app_server_protocol::protocol::session::SessionUsageClearResult { removed_calls },
         )
     }
 
-    pub(super) fn session_list(
+    pub(super) async fn session_list(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -1038,6 +1077,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                         .then_some(ash_protocol::SessionAccess::Workspace),
                     archived: params.archived,
                 })
+                .await
                 .map_err(core_error)?;
             return result(&SessionListResult {
                 sessions: page.sessions,
@@ -1049,8 +1089,9 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                 .context
                 .agent_runtime()
                 .list_sessions_by_ids(ids)
+                .await
                 .map_err(core_error)?,
-            None => self.context.session_views()?,
+            None => self.context.session_views().await?,
         };
         let excluded = params
             .excluded_session_ids
@@ -1072,16 +1113,16 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         })
     }
 
-    pub(super) fn session_catalog_subscribe(
+    pub(super) async fn session_catalog_subscribe(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         self.updates.subscribe_catalog(connection.connection_id);
         if params.is_null() {
-            self.session_list(connection, &serde_json::json!({}))
+            self.session_list(connection, &serde_json::json!({})).await
         } else {
-            self.session_list(connection, params)
+            self.session_list(connection, params).await
         }
     }
 
@@ -1093,7 +1134,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         Ok(Value::Null)
     }
 
-    pub(super) fn session_subscribe(
+    pub(super) async fn session_subscribe(
         &self,
         connection: &mut ConnectionState,
         params: &Value,
@@ -1115,6 +1156,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             Some(limit) => {
                 let view = runtime
                     .read_session_history(&params.session_id, limit)
+                    .await
                     .map_err(core_error)?;
                 (
                     view.agent_tree,
@@ -1133,6 +1175,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             None => {
                 let view = runtime
                     .read_session(&params.session_id)
+                    .await
                     .map_err(core_error)?;
                 (
                     view.agent_tree,
@@ -1145,7 +1188,8 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         };
         let session = self
             .context
-            .session_catalog_view(&params.session_id)?
+            .session_catalog_view(&params.session_id)
+            .await?
             .ok_or_else(|| {
                 core_error(core_api::CoreError::NotFound(params.session_id.to_string()))
             })?;
@@ -1162,40 +1206,40 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             })
             .collect::<Result<Vec<_>, RpcError>>()?;
         let mut pending_interactions = Vec::new();
-        let thread_projections = thread_snapshots
-            .into_iter()
-            .map(|(thread, pending, metadata)| {
-                pending_interactions.extend(
-                    pending
-                        .into_iter()
-                        .map(|request| (request, thread.sequence)),
-                );
-                let replay_after = if turn_limit.is_some() {
-                    thread.sequence
-                } else {
-                    0
-                };
-                let updates = runtime
-                    .thread_updates_after(&thread.thread_id, replay_after)
-                    .map_err(core_error)?;
-                let metadata = match metadata {
-                    Some(metadata) => metadata,
-                    None => runtime
-                        .read_transcript_metadata(&thread)
-                        .map_err(core_error)?,
-                };
-                Ok(SessionThreadProjection {
-                    directory: self.context.thread_directory(&thread.thread_id)?,
-                    transcript: self
-                        .updates
-                        .transcripts
-                        .snapshot(&thread, true, &metadata.voice_transcripts)
-                        .with_message_times(&metadata.message_times),
-                    thread,
-                    updates,
-                })
-            })
-            .collect::<Result<Vec<_>, RpcError>>()?;
+        let mut thread_projections = Vec::with_capacity(thread_snapshots.len());
+        for (thread, pending, metadata) in thread_snapshots {
+            pending_interactions.extend(
+                pending
+                    .into_iter()
+                    .map(|request| (request, thread.sequence)),
+            );
+            let replay_after = if turn_limit.is_some() {
+                thread.sequence
+            } else {
+                0
+            };
+            let updates = runtime
+                .thread_updates_after(&thread.thread_id, replay_after)
+                .await
+                .map_err(core_error)?;
+            let metadata = match metadata {
+                Some(metadata) => metadata,
+                None => runtime
+                    .read_transcript_metadata(&thread)
+                    .await
+                    .map_err(core_error)?,
+            };
+            thread_projections.push(SessionThreadProjection {
+                directory: self.context.thread_directory(&thread.thread_id)?,
+                transcript: self
+                    .updates
+                    .transcripts
+                    .snapshot(&thread, true, &metadata.voice_transcripts)
+                    .with_message_times(&metadata.message_times),
+                thread,
+                updates,
+            });
+        }
         let watermarks = thread_projections
             .iter()
             .map(|item| {
@@ -1226,7 +1270,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         Ok(response)
     }
 
-    pub(super) fn session_unsubscribe(
+    pub(super) async fn session_unsubscribe(
         &self,
         connection: &mut ConnectionState,
         params: &Value,
@@ -1236,11 +1280,12 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             .updates
             .unsubscribe_session(connection.connection_id, &params.session_id);
         self.context
-            .cancel_lost_dynamic_tool_owners(lost_dynamic_tools);
+            .cancel_lost_dynamic_tool_owners(lost_dynamic_tools)
+            .await;
         Ok(Value::Null)
     }
 
-    pub(super) fn archive_session_request(
+    pub(super) async fn archive_session_request(
         &self,
         mutation: SessionMutation,
         reason: ThreadArchiveReason,
@@ -1249,18 +1294,19 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         self.context
             .agent_runtime()
             .archive_session(session_id, &mutation.command_id, reason)
+            .await
             .map_err(core_error)?;
         self.notify_session_end(session_id);
         self.updates.publish_session_changed(session_id);
         if reason != ThreadArchiveReason::ProjectRemoval {
-            self.enforce_turn_changes_cleanup();
+            self.enforce_turn_changes_cleanup().await;
         }
-        let result = self.context.session_result(session_id)?;
+        let result = self.context.session_result(session_id).await?;
         self.context.clear_session_dirs(session_id);
         Ok(result)
     }
 
-    pub(super) fn restore_session_request(
+    pub(super) async fn restore_session_request(
         &self,
         mutation: SessionMutation,
     ) -> Result<SessionResult, RpcError> {
@@ -1268,14 +1314,16 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             .context
             .agent_runtime()
             .restore_session(&mutation.session_id)
+            .await
             .map_err(core_error)?;
         self.context
-            .notify_thread_updates(&restored.thread_id, restored.sequence.saturating_sub(1))?;
+            .notify_thread_updates(&restored.thread_id, restored.sequence.saturating_sub(1))
+            .await?;
         self.updates.publish_session_changed(&mutation.session_id);
-        self.context.session_result(&mutation.session_id)
+        self.context.session_result(&mutation.session_id).await
     }
 
-    pub(super) fn stop_session_request(
+    pub(super) async fn stop_session_request(
         &self,
         mutation: SessionMutation,
     ) -> Result<SessionResult, RpcError> {
@@ -1286,17 +1334,19 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                 &mutation.command_id,
                 ash_protocol::ThreadArchiveReason::Stopped,
             )
+            .await
             .map_err(core_error)?;
         self.notify_session_end(&mutation.session_id);
         self.context
-            .stop_session_automations(&mutation.session_id)?;
+            .stop_session_automations(&mutation.session_id)
+            .await?;
         self.context.clear_session_dirs(&mutation.session_id);
         self.updates.publish_session_changed(&mutation.session_id);
-        self.enforce_turn_changes_cleanup();
-        self.context.session_result(&mutation.session_id)
+        self.enforce_turn_changes_cleanup().await;
+        self.context.session_result(&mutation.session_id).await
     }
 
-    pub(super) fn delete_session_request(
+    pub(super) async fn delete_session_request(
         &self,
         mutation: SessionMutation,
     ) -> Result<SessionId, RpcError> {
@@ -1313,31 +1363,38 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                 &mutation.command_id,
                 ash_protocol::ThreadArchiveReason::Stopped,
             )
+            .await
             .map_err(core_error)?;
         self.notify_session_end(&session_id);
-        self.context.stop_session_automations(&session_id)?;
-        if let Some(queue) = &self.queue {
-            queue.delete_session(&session_id).map_err(|_| {
-                RpcError::new(
-                    -32603,
-                    ash_app_server_protocol::protocol::error::AppServerErrorName::InternalError,
-                )
-            })?;
-            self.updates.publish_queue_changed(&session_id, None);
-        }
-        if let Some(notes) = &self.notes {
-            notes
+        self.context.stop_session_automations(&session_id).await?;
+        async {
+            if let Some(queue) = &self.queue {
+                queue.delete_session(&session_id).await.map_err(|_| {
+                    RpcError::new(
+                        -32603,
+                        ash_app_server_protocol::protocol::error::AppServerErrorName::InternalError,
+                    )
+                })?;
+                self.updates.publish_queue_changed(&session_id, None);
+            }
+
+            if let Some(notes) = &self.notes {
+                notes
+                    .delete_session(&session_id)
+                    .await
+                    .map_err(|error| core_error(core_api::CoreError::Execution(error)))?;
+            }
+            if let Some(board) = &self.message_board {
+                board.delete_session(&session_id).await.map_err(|error| {
+                    core_error(core_api::CoreError::Execution(error.to_string()))
+                })?;
+            }
+            self.workflows
                 .delete_session(&session_id)
-                .map_err(|error| core_error(core_api::CoreError::Execution(error)))?;
+                .await
+                .map_err(core_error)
         }
-        if let Some(board) = &self.message_board {
-            board
-                .delete_session(&session_id)
-                .map_err(|error| core_error(core_api::CoreError::Execution(error.to_string())))?;
-        }
-        self.workflows
-            .delete_session(&session_id)
-            .map_err(core_error)?;
+        .await?;
         self.agent_extensions
             .state()
             .remove(&ash_extension_api::ExtensionScope::Session(
@@ -1346,26 +1403,31 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         self.context
             .agent_runtime()
             .delete_session_threads(&session_id)
+            .await
             .map_err(core_error)?;
         if let Err(error) = self.context.session_environments().delete(&session_id) {
             log::warn!("Session environment secret cleanup remains pending: {error}");
         }
         self.trace_recorder.remove_session(&session_id);
         if let Some(runtime) = &self.git_turn_changes {
-            if let Err(error) = self.context.collect_message_checkpoints(runtime.as_ref()) {
+            if let Err(error) = self
+                .context
+                .collect_message_checkpoints(runtime.as_ref())
+                .await
+            {
                 log::warn!("message checkpoint cleanup remains pending: {error}");
             }
         }
         self.context.clear_session_dirs(&session_id);
         self.updates.publish_session_deleted(&session_id);
         self.updates.forget_session(&session_id);
-        self.enforce_turn_changes_cleanup();
+        self.enforce_turn_changes_cleanup().await;
         Ok(session_id)
     }
 
-    fn enforce_turn_changes_cleanup(&self) {
+    async fn enforce_turn_changes_cleanup(&self) {
         if let Some(runtime) = &self.git_turn_changes
-            && let Err(error) = runtime.enforce_cleanup_policy()
+            && let Err(error) = runtime.enforce_cleanup_policy().await
         {
             log::warn!("Thread worktree cleanup policy failed: {error}");
         }

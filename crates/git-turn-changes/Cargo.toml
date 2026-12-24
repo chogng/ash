@@ -11,6 +11,7 @@ name = "git_turn_changes"
 path = "src/lib.rs"
 
 [dependencies]
+async-trait.workspace = true
 log = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 sha2 = { workspace = true }
@@ -22,6 +23,7 @@ ash-git = { workspace = true }
 ash-protocol = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }
 

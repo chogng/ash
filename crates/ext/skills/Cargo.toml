@@ -11,6 +11,7 @@ name = "ash_skills_extension"
 path = "src/lib.rs"
 
 [dependencies]
+blocking = { workspace = true }
 diagnostics = { workspace = true }
 ash-utils-string = { workspace = true }
 serde = { workspace = true }
@@ -24,7 +25,7 @@ ash-skills = { workspace = true }
 ash-tools = { workspace = true }
 
 [dev-dependencies]
-pollster = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
 ash-async-utils = { workspace = true }
 
 [build-dependencies]

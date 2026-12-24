@@ -256,6 +256,13 @@ impl ExtensionInvocationHandle {
         self.request_id
     }
 
+    /// Stop client operations while allowing the extension to report a completed write.
+    /// The caller must cancel the invocation if no result arrives within this grace period.
+    pub fn cancel_client_operations(&self) -> Duration {
+        self.client_cancellation.cancel();
+        self.supervisor.inner.limits.cancellation_grace
+    }
+
     pub fn cancel(&self, reason: CancelReason) -> Result<(), ExtensionHostError> {
         if self.completed.load(Ordering::Acquire) {
             return Ok(());
@@ -275,12 +282,7 @@ impl ExtensionInvocationHandle {
     }
 
     pub fn wait(&self) -> Result<InvokeResult, ExtensionHostError> {
-        self.wait_with_client(|_, _, _| {
-            Err(crate::HostFailure {
-                code: crate::HostErrorCode::OperationNotSupported,
-                message: "this caller does not provide editor services".into(),
-            })
-        })
+        ash_async_utils::block_on(self.wait_while(|| true))
     }
 
     /// Services child calls on the initiating owner's thread, within the parent deadline.
@@ -296,6 +298,38 @@ impl ExtensionInvocationHandle {
             crate::HostFailure,
         >,
     ) -> Result<InvokeResult, ExtensionHostError> {
+        ash_async_utils::block_on(self.wait_with_client_async(
+            || true,
+            |op, token, time| std::future::ready(handler(op, &token, time)),
+        ))
+    }
+
+    /// Observe caller authority at the same checkpoints as registration and host authority.
+    pub async fn wait_while(
+        &self,
+        active: impl Fn() -> bool,
+    ) -> Result<InvokeResult, ExtensionHostError> {
+        self.wait_with_client_async(active, |_, _, _| async {
+            Err(crate::HostFailure {
+                code: crate::HostErrorCode::OperationNotSupported,
+                message: "this caller does not provide editor services".into(),
+            })
+        })
+        .await
+    }
+
+    /// Waits for a brokered response and awaits child services within the invocation deadline.
+    pub async fn wait_with_client_async<
+        F: Future<Output = Result<external_ext_protocol::ExtensionClientResult, crate::HostFailure>>,
+    >(
+        &self,
+        active: impl Fn() -> bool,
+        mut handler: impl FnMut(
+            external_ext_protocol::ExtensionClientOperation,
+            ash_async_utils::CancellationToken,
+            Duration,
+        ) -> F,
+    ) -> Result<InvokeResult, ExtensionHostError> {
         let pending = self
             .pending
             .lock()
@@ -306,7 +340,7 @@ impl ExtensionInvocationHandle {
             if self.pause.0.is_some() && !self.supervisor.inner.activation.authority().authorizes()
             {
                 let _ = self.cancel(CancelReason::AuthorityRevoked);
-            } else if !self.registration_is_current() {
+            } else if !active() || !self.registration_is_current() {
                 let _ = self.cancel(CancelReason::Caller);
             }
             let remaining = self.remaining();
@@ -327,7 +361,7 @@ impl ExtensionInvocationHandle {
                         .limits
                         .cancellation_grace
                         .saturating_sub(grace.elapsed());
-                    match pending.recv_next_timeout(remaining) {
+                    match pending.recv_next_async(remaining).await {
                         Ok(Some(crate::process::PendingMessage::Response(response))) => {
                             break Ok(Some(response));
                         }
@@ -354,22 +388,27 @@ impl ExtensionInvocationHandle {
                 };
             }
             let poll = WAIT_POLL_INTERVAL.min(remaining);
-            match pending.recv_next_timeout(poll) {
+            match pending.recv_next_async(poll).await {
                 Ok(Some(crate::process::PendingMessage::Response(response))) => {
                     break Ok(Some(response));
                 }
                 Ok(Some(crate::process::PendingMessage::ClientRequest(request))) => {
-                    let outcome = match self.supervisor.inner.service_client_operation(
-                        self.incarnation,
-                        request.operation,
-                        |operation| {
-                            handler(
-                                operation,
-                                &self.client_cancellation.token(),
-                                self.remaining(),
-                            )
-                        },
-                    ) {
+                    let outcome = match self
+                        .supervisor
+                        .inner
+                        .service_client_operation(
+                            self.incarnation,
+                            request.operation,
+                            |operation| {
+                                handler(
+                                    operation,
+                                    self.client_cancellation.token(),
+                                    self.remaining(),
+                                )
+                            },
+                        )
+                        .await
+                    {
                         Ok(outcome) => outcome,
                         Err(error) => break Err(error),
                     };

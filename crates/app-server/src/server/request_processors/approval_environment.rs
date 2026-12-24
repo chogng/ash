@@ -34,28 +34,31 @@ pub(super) struct ThreadReviewEnvironment {
 }
 
 impl ReviewEnvironmentService for ThreadReviewEnvironment {
-    fn evidence(
-        &self,
-        thread: &ash_protocol::ThreadId,
-        request: &ash_action_policy::ActionReviewRequest,
-    ) -> Result<Vec<ash_protocol::ReviewEvidence>, core_api::CoreError> {
-        let snapshot = self.threads.read_thread(thread)?;
-        let mut evidence = self
-            .policy
-            .permission_context(&snapshot.session_id, thread)?;
-        let Some(scope) = self
-            .dirs
-            .thread_scope(thread, Permission::ReadFiles)
-            .map_err(|error| core_api::CoreError::Policy(error.to_string()))?
-        else {
-            return Ok(evidence);
-        };
-        evidence.extend(
-            self.environment
-                .evidence(scope.primary(), request)
-                .map_err(|error| core_api::CoreError::Policy(error.to_string()))?,
-        );
-        Ok(evidence)
+    fn evidence<'a>(
+        &'a self,
+        thread: &'a ash_protocol::ThreadId,
+        request: &'a ash_action_policy::ActionReviewRequest,
+    ) -> core_api::PolicyFuture<'a, Vec<ash_protocol::ReviewEvidence>> {
+        Box::pin(async move {
+            let snapshot = self.threads.read_thread(thread).await?;
+            let mut evidence = self
+                .policy
+                .permission_context(&snapshot.session_id, thread)?;
+            let Some(scope) = self
+                .dirs
+                .thread_scope(thread, Permission::ReadFiles)
+                .map_err(|error| core_api::CoreError::Policy(error.to_string()))?
+            else {
+                return Ok(evidence);
+            };
+            evidence.extend(
+                self.environment
+                    .evidence(scope.primary(), request)
+                    .await
+                    .map_err(|error| core_api::CoreError::Policy(error.to_string()))?,
+            );
+            Ok(evidence)
+        })
     }
 }
 
@@ -109,7 +112,7 @@ impl<'ctx> ApprovalEnvironmentRequestProcessor<'ctx> {
     }
 
     /// A composer supplies its own directory, never the window's current active selection.
-    fn approval_environment_directory(
+    async fn approval_environment_directory(
         &self,
         scope: &ApprovalEnvironmentScope,
     ) -> Result<Authorization, RpcError> {
@@ -119,7 +122,10 @@ impl<'ctx> ApprovalEnvironmentRequestProcessor<'ctx> {
             .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?;
         match scope {
             ApprovalEnvironmentScope::Thread { thread_id } => {
-                self.threads.read_thread(thread_id).map_err(core_error)?;
+                self.threads
+                    .read_thread(thread_id)
+                    .await
+                    .map_err(core_error)?;
                 runtime
                     .dir_grants
                     .thread_scope(thread_id, Permission::ReadFiles)
@@ -147,25 +153,26 @@ impl<'ctx> ApprovalEnvironmentRequestProcessor<'ctx> {
         }
     }
 
-    pub(super) fn approval_environment_read(
+    pub(super) async fn approval_environment_read(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: ApprovalEnvironmentReadParams = decode(params)?;
         self.review_environment(connection)?;
-        let auth = self.approval_environment_directory(&params.scope)?;
+        let auth = self.approval_environment_directory(&params.scope).await?;
         result(&ApprovalEnvironmentReadResult {
             scan_options: guardian_environment::ScanOptions::default(),
             root: auth.dir().canonical_path().display().to_string(),
             profile: self
                 .review_environment(connection)?
                 .read(&auth)
+                .await
                 .map_err(environment_error)?,
         })
     }
 
-    pub(super) fn approval_environment_scan(
+    pub(super) async fn approval_environment_scan(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -173,7 +180,7 @@ impl<'ctx> ApprovalEnvironmentRequestProcessor<'ctx> {
     ) -> Result<Value, RpcError> {
         let params: ApprovalEnvironmentScanParams = decode(params)?;
         self.review_environment(connection)?;
-        let auth = self.approval_environment_directory(&params.scope)?;
+        let auth = self.approval_environment_directory(&params.scope).await?;
         params
             .options
             .history
@@ -205,6 +212,7 @@ impl<'ctx> ApprovalEnvironmentRequestProcessor<'ctx> {
                         environment_error(EnvironmentError::Source(error.to_string()))
                     })?,
                 })
+                .await
                 .map_err(core_error)?;
             let sessions_scanned = scanned
                 .calls
@@ -271,6 +279,7 @@ impl<'ctx> ApprovalEnvironmentRequestProcessor<'ctx> {
         }
         let mut draft = service
             .scan(&auth, params.operation_id, observations, cancellation)
+            .await
             .map_err(environment_error)?;
         if params.options.summarize_with_model {
             let selection = params
@@ -316,14 +325,14 @@ impl<'ctx> ApprovalEnvironmentRequestProcessor<'ctx> {
         })
     }
 
-    pub(super) fn approval_environment_save(
+    pub(super) async fn approval_environment_save(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: ApprovalEnvironmentSaveParams = decode(params)?;
         self.review_environment(connection)?;
-        let auth = self.approval_environment_directory(&params.scope)?;
+        let auth = self.approval_environment_directory(&params.scope).await?;
         result(&ApprovalEnvironmentReadResult {
             scan_options: guardian_environment::ScanOptions::default(),
             root: auth.dir().canonical_path().display().to_string(),
@@ -336,6 +345,7 @@ impl<'ctx> ApprovalEnvironmentRequestProcessor<'ctx> {
                     params.draft_id.as_deref(),
                     &params.entries,
                 )
+                .await
                 .map_err(environment_error)?,
         })
     }

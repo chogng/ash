@@ -61,6 +61,7 @@ use ash_app_server_protocol::protocol::github::GitHubShareLinkResult;
 use ash_app_server_protocol::protocol::github::GitHubSharePathKind;
 use ash_app_server_protocol::protocol::github::GitHubShareReferenceKind;
 use ash_app_server_protocol::protocol::github::GitHubShareTarget;
+use tokio_util::context::RuntimeExt as _;
 
 use super::ConnectionState;
 use super::RpcError;
@@ -139,7 +140,7 @@ impl<'a> GitHubSessionRequestProcessor<'a> {
             updates,
         }
     }
-    pub(super) fn session_github_references(
+    pub(super) async fn session_github_references(
         &self,
         method: ClientMethod,
         params: &Value,
@@ -186,6 +187,7 @@ impl<'a> GitHubSessionRequestProcessor<'a> {
         if self
             .threads
             .read_session_catalog(&session_id)
+            .await
             .map_err(super::core_error)?
             .is_none()
         {
@@ -217,9 +219,11 @@ impl<'a> GitHubSessionRequestProcessor<'a> {
             ClientMethod::GitHubSessionPullRequests => {
                 let mut actions = store
                     .latest_artifact_actions(&thread_id)
+                    .await
                     .map_err(storage_error)?;
                 let references = store
                     .list_pull_requests(&thread_id)
+                    .await
                     .map_err(storage_error)?;
                 result(&GitHubSessionPullRequestsResult {
                     references: references
@@ -245,7 +249,7 @@ impl<'a> GitHubSessionRequestProcessor<'a> {
                 })
             }
             ClientMethod::GitHubSessionIssues => {
-                let references = store.list_issues(&thread_id).map_err(storage_error)?;
+                let references = store.list_issues(&thread_id).await.map_err(storage_error)?;
                 result(&GitHubSessionIssuesResult {
                     references: references
                         .into_iter()
@@ -270,19 +274,25 @@ impl<'a> GitHubSessionRequestProcessor<'a> {
                 }
                 let changed = match method {
                     ClientMethod::GitHubSessionPullRequestAttach if is_artifact => {
-                        store.record_pull_request(&thread_id, &repository, number)
+                        store
+                            .record_pull_request(&thread_id, &repository, number)
+                            .await
                     }
                     ClientMethod::GitHubSessionPullRequestAttach => {
-                        store.attach_pull_request(&thread_id, &repository, number)
+                        store
+                            .attach_pull_request(&thread_id, &repository, number)
+                            .await
                     }
                     ClientMethod::GitHubSessionPullRequestDetach => {
-                        store.detach_pull_request(&thread_id, &repository, number)
+                        store
+                            .detach_pull_request(&thread_id, &repository, number)
+                            .await
                     }
                     ClientMethod::GitHubSessionIssueAttach => {
-                        store.attach_issue(&thread_id, &repository, number)
+                        store.attach_issue(&thread_id, &repository, number).await
                     }
                     ClientMethod::GitHubSessionIssueDetach => {
-                        store.detach_issue(&thread_id, &repository, number)
+                        store.detach_issue(&thread_id, &repository, number).await
                     }
                     _ => unreachable!("only mutations are dispatched here"),
                 }
@@ -324,7 +334,7 @@ impl GitHubRequestProcessor {
         );
     }
 
-    pub(super) fn request_blocking(
+    pub(super) async fn dispatch(
         processor: Option<&Self>,
         store: Option<&ash_state::SqliteThreadStore>,
         method: ClientMethod,
@@ -339,11 +349,12 @@ impl GitHubRequestProcessor {
                     error.to_string(),
                 )
             })?
-            .block_on(
+            .wrap(
                 processor
                     .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::AccountUnavailable))?
                     .request_with_artifact(store, method, params, cancellation),
             )
+            .await
     }
 
     pub(super) fn new(
@@ -532,6 +543,7 @@ impl GitHubRequestProcessor {
                 method: strategy,
                 head: &commit,
             })
+            .await
             .map_err(storage_error)?;
         // A transport error or process exit leaves the request unconfirmed. Never resend it on reconnect.
         let response = match self.request(method, params, cancellation).await {
@@ -548,6 +560,7 @@ impl GitHubRequestProcessor {
                 ) {
                     store
                         .finish_artifact_action(&operation_id, false)
+                        .await
                         .map_err(storage_error)?;
                 }
                 return Err(error);
@@ -557,6 +570,7 @@ impl GitHubRequestProcessor {
             || response["merged"].as_bool() == Some(true);
         store
             .finish_artifact_action(&operation_id, accepted)
+            .await
             .map_err(storage_error)?;
         Ok(response)
     }

@@ -3,6 +3,7 @@ use crate::review_model::{ReviewModel, ReviewModelError, ReviewModelRequest};
 use action_policy::ActionClassifier;
 use action_policy::ActionReviewRequest;
 use async_utils::CancellationToken;
+use async_utils::FutureCancellationExt;
 use protocol::AssessmentId;
 use protocol::ClassifierAssessment;
 use protocol::ClassifierRecommendation;
@@ -64,13 +65,21 @@ impl std::error::Error for AutoReviewError {}
 
 /// Strict JSON classifier backed by a separately configured review model.
 pub struct LlmActionClassifier<M> {
-    model: M,
+    model: std::sync::Arc<M>,
+    execution: Option<ash_utils_critical_path::ReviewExecution>,
 }
 
 impl<M: ReviewModel> LlmActionClassifier<M> {
     /// Creates a classifier using the crate's current versioned review protocol.
     pub fn new(model: M) -> Self {
-        Self { model }
+        Self::shared(std::sync::Arc::new(model), None)
+    }
+
+    pub(crate) fn shared(
+        model: std::sync::Arc<M>,
+        execution: Option<ash_utils_critical_path::ReviewExecution>,
+    ) -> Self {
+        Self { model, execution }
     }
 
     fn model_request(
@@ -123,7 +132,7 @@ impl<M: ReviewModel> LlmActionClassifier<M> {
     }
 }
 
-impl<M: ReviewModel> ActionClassifier for LlmActionClassifier<M> {
+impl<M: ReviewModel + 'static> ActionClassifier for LlmActionClassifier<M> {
     type Error = AutoReviewError;
 
     fn classify(
@@ -131,11 +140,55 @@ impl<M: ReviewModel> ActionClassifier for LlmActionClassifier<M> {
         request: &ActionReviewRequest,
         cancellation: &CancellationToken,
     ) -> Result<ClassifierAssessment, AutoReviewError> {
+        async_utils::block_on(self.classify_async(request, cancellation))
+    }
+
+    async fn classify_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> Result<ClassifierAssessment, AutoReviewError> {
         if cancellation.is_cancelled() {
             return Err(AutoReviewError::Cancelled);
         }
         let model_request = self.model_request(request)?;
-        let response = match self.model.complete(&model_request, cancellation) {
+        let maximum = model_request.maximum_response_bytes();
+        let native = self.model.complete_async(&model_request, cancellation);
+        let result = match native {
+            Some(future) => {
+                let _attempt = self
+                    .execution
+                    .as_ref()
+                    .map(ash_utils_critical_path::ReviewExecution::start_attempt);
+                future
+                    .with_cancellation(cancellation.clone())
+                    .await
+                    .map_err(|_| AutoReviewError::Cancelled)?
+            }
+            None => {
+                let model = self.model.clone();
+                let execution = self.execution.clone();
+                let token = cancellation.clone();
+                let request = model_request.clone();
+                let invoke = move || {
+                    token.check().map_err(|signal| {
+                        ReviewModelError::Invocation(signal.reason().to_string())
+                    })?;
+                    let _attempt = execution
+                        .as_ref()
+                        .map(ash_utils_critical_path::ReviewExecution::start_attempt);
+                    model.complete(&request, &token)
+                };
+                if tokio::runtime::Handle::try_current().is_ok() {
+                    tokio::task::spawn_blocking(invoke)
+                        .await
+                        .map_err(|error| AutoReviewError::Model(error.to_string()))?
+                } else {
+                    invoke()
+                }
+            }
+        };
+        let response = match result {
             Ok(response) => response,
             Err(_) if cancellation.is_cancelled() => return Err(AutoReviewError::Cancelled),
             Err(ReviewModelError::Transient(message)) => {
@@ -154,7 +207,7 @@ impl<M: ReviewModel> ActionClassifier for LlmActionClassifier<M> {
         if cancellation.is_cancelled() {
             return Err(AutoReviewError::Cancelled);
         }
-        if response.len() > model_request.maximum_response_bytes() {
+        if response.len() > maximum {
             return Err(AutoReviewError::ResponseTooLarge {
                 bytes: response.len(),
             });

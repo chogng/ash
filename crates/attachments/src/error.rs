@@ -3,6 +3,8 @@ use thiserror::Error;
 /// Stable failures produced while admitting, storing, or resolving an attachment.
 #[derive(Debug, Error)]
 pub enum AttachmentError {
+    #[error("attachment processing task stopped")]
+    Processing,
     #[error("invalid image attachment: {0}")]
     InvalidImage(String),
     #[error("invalid audio attachment: {0}")]

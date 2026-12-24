@@ -89,11 +89,13 @@ fn simultaneous_direct_calls_share_one_claim_and_leave_text_pending() {
     );
     let barrier = Barrier::new(2);
     let attempt = |id| {
+        let invocation = turn.start_direct_call();
+        let _review = invocation.path().measure(Work::AutoReview);
         let found = turn
             .match_direct_tool_start(&ToolCallId::new(id).unwrap(), &name, &direct)
             .unwrap();
         barrier.wait();
-        found.record();
+        found.record_direct(&invocation);
     };
     std::thread::scope(|scope| {
         scope.spawn(|| attempt("a"));
@@ -111,10 +113,12 @@ fn simultaneous_direct_calls_share_one_claim_and_leave_text_pending() {
     };
     assert!(turn.match_assistant_text(text("")).is_none());
     turn.match_assistant_text(text("visible")).unwrap().record();
+    let dispatch = receiver.try_recv().unwrap();
     assert!(matches!(
-        receiver.try_recv().unwrap().source,
+        dispatch.source,
         MilestoneSource::DirectToolStart { .. }
     ));
+    assert!(dispatch.snapshot.durations.auto_review > Duration::ZERO);
     assert!(matches!(
         receiver.try_recv().unwrap().source,
         MilestoneSource::AssistantText { .. }

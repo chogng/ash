@@ -243,6 +243,16 @@ impl ExtensionRegistry {
         &self,
         request: &ash_action_policy::ActionReviewRequest,
         cancellation: &CancellationToken,
+        execution: Option<ash_utils_critical_path::ReviewExecution>,
+    ) -> Result<ash_protocol::ClassifierAssessment, ExtensionError> {
+        async_utils::block_on(self.review_async(request, cancellation, execution))
+    }
+
+    pub async fn review_async(
+        &self,
+        request: &ash_action_policy::ActionReviewRequest,
+        cancellation: &CancellationToken,
+        execution: Option<ash_utils_critical_path::ReviewExecution>,
     ) -> Result<ash_protocol::ClassifierAssessment, ExtensionError> {
         cancellation
             .check()
@@ -251,7 +261,8 @@ impl ExtensionRegistry {
             .reviewer
             .as_ref()
             .ok_or_else(|| ExtensionError::new("no approval reviewer installed"))?
-            .review(request, cancellation)?;
+            .review_async(request, cancellation, execution)
+            .await?;
         cancellation
             .check()
             .map_err(|error| ExtensionError::new(error.reason().to_string()))?;
@@ -277,27 +288,27 @@ impl ExtensionRegistry {
         &self.state
     }
 
-    pub fn next_turn(
+    pub async fn next_turn(
         &self,
         thread: &ash_protocol::ThreadId,
         completed: &ash_protocol::TurnId,
     ) -> Result<Option<crate::ExtensionTurn>, ExtensionError> {
         for (_, contributor) in &self.continuations {
-            if let Some(turn) = contributor.next_turn(thread, completed)? {
+            if let Some(turn) = contributor.next_turn(thread, completed).await? {
                 return Ok(Some(turn));
             }
         }
         Ok(None)
     }
 
-    pub fn recover_turns(
+    pub async fn recover_turns(
         &self,
         sessions: &BTreeSet<ash_protocol::SessionId>,
     ) -> Result<Vec<crate::ExtensionTurn>, ExtensionError> {
         let mut turns = Vec::new();
         let mut seen = BTreeSet::new();
         for (_, contributor) in &self.continuations {
-            for turn in contributor.recover(sessions)? {
+            for turn in contributor.recover(sessions).await? {
                 if seen.insert((turn.thread_id.clone(), turn.turn_id.clone())) {
                     turns.push(turn);
                 }
@@ -306,7 +317,7 @@ impl ExtensionRegistry {
         Ok(turns)
     }
 
-    pub fn collect_context(
+    pub async fn collect_context(
         &self,
         request: &ContextSourceRequest<'_>,
         cancellation: &CancellationToken,
@@ -316,7 +327,7 @@ impl ExtensionRegistry {
             cancellation
                 .check()
                 .map_err(|signal| ExtensionError::new(signal.reason().to_string()))?;
-            evidence.extend(contributor.collect(request, cancellation)?);
+            evidence.extend(contributor.collect(request, cancellation).await?);
         }
         cancellation
             .check()
@@ -361,14 +372,14 @@ impl ExtensionRegistry {
             observer.config_changed(generation);
         }
     }
-    pub fn contribute_items(
+    pub async fn contribute_items(
         &self,
         context: ThreadContext<'_>,
     ) -> Result<Vec<extension_items::ExtensionItem>, ExtensionError> {
         let mut items = Vec::new();
         let mut identities = BTreeSet::new();
         for (_, contributor) in &self.items {
-            let contributed = contributor.contribute(context)?;
+            let contributed = contributor.contribute(context).await?;
             if items.len() + contributed.len() > 128 {
                 return Err(ExtensionError::new("too many extension items"));
             }
@@ -446,7 +457,7 @@ impl ExtensionRegistry {
         Ok(activations)
     }
 
-    pub fn contribute_turn_input(
+    pub async fn contribute_turn_input(
         &self,
         input: TurnInputContext<'_>,
     ) -> Result<Vec<PromptFragment>, ExtensionError> {
@@ -454,7 +465,8 @@ impl ExtensionRegistry {
         for (name, contributor) in &self.turn_input {
             fragments.extend(
                 contributor
-                    .contribute(input.clone())?
+                    .contribute(input.clone())
+                    .await?
                     .into_iter()
                     .map(|fragment| fragment.with_registered_contributor(name)),
             );

@@ -16,9 +16,11 @@ use ash_protocol::SymphonyDisplayOptions;
 use ash_protocol::SymphonyGrouping;
 use ash_protocol::SymphonyProjectId;
 use ash_protocol::TeamId;
-use rusqlite::Connection;
 use serde::Deserialize;
 use serde::Serialize;
+use sqlx::Connection;
+use sqlx::SqliteConnection;
+use sqlx::sqlite::SqliteConnectOptions;
 use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
@@ -33,7 +35,7 @@ pub enum Error {
     #[error("Symphony project or command changed")]
     Conflict,
     #[error("Symphony project storage: {0}")]
-    Storage(#[from] rusqlite::Error),
+    Storage(#[from] sqlx::Error),
     #[error("Symphony project record: {0}")]
     Record(#[from] serde_json::Error),
     #[error("Shared project storage: {0}")]
@@ -314,18 +316,21 @@ impl ProjectDetails {
 
 /// Read the retired database without changing it. The caller commits imported records,
 /// receipts and any scheduler ID remapping together in the profile transaction.
-pub fn import_legacy(
+pub async fn import_legacy(
     path: &Path,
-    tx: &Connection,
+    tx: &mut SqliteConnection,
     existing: &[SharedProject],
 ) -> Result<(Vec<SharedProject>, Vec<ProjectCommit>), Error> {
-    let mut db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let legacy = db.transaction()?;
-    let mut rows = legacy.prepare("SELECT body FROM symphony_projects ORDER BY project_id")?;
-    let records = rows
-        .query_map([], |row| row.get::<_, String>(0))?
-        .map(|body| decode_project(&body?))
-        .collect::<Result<Vec<_>, _>>()?;
+    let options = SqliteConnectOptions::new().filename(path).read_only(true);
+    let mut db = SqliteConnection::connect_with(&options).await?;
+    let mut legacy = db.begin().await?;
+    let records =
+        sqlx::query_scalar::<_, String>("SELECT body FROM symphony_projects ORDER BY project_id")
+            .fetch_all(&mut *legacy)
+            .await?
+            .into_iter()
+            .map(|body| decode_project(&body))
+            .collect::<Result<Vec<_>, _>>()?;
     let mut used: HashSet<_> = existing.iter().map(|p| p.project_id.to_string()).collect();
     let mut remap = std::collections::BTreeMap::new();
     let mut occupied = used.clone();
@@ -343,24 +348,20 @@ pub fn import_legacy(
             );
         }
     }
-    crate::store::remap_projects(tx, &remap)?;
+    crate::store::remap_projects(tx, &remap).await?;
     let resolve = |id: &SymphonyProjectId| shared_id(remap.get(id.as_str()).unwrap_or(id));
     let mut projects = Vec::new();
     for record in records {
         let id = resolve(&record.id)?;
         projects.push(record.into_shared(id));
     }
-    let mut rows =
-        legacy.prepare("SELECT command_id,request,response FROM symphony_project_commands")?;
+    let rows = sqlx::query_as::<_, (String, String, String)>(
+        "SELECT command_id,request,response FROM symphony_project_commands",
+    )
+    .fetch_all(&mut *legacy)
+    .await?;
     let mut receipts = Vec::new();
-    for row in rows.query_map([], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, String>(2)?,
-        ))
-    })? {
-        let (key, request, response) = row?;
+    for (key, request, response) in rows {
         let (id, expected_revision, command): (SymphonyProjectId, u64, Command) =
             serde_json::from_str(&request)?;
         let result = decode_project(&response)?;

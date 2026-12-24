@@ -108,8 +108,8 @@ fn input_completions_cancellation_is_owned_by_the_original_connection() {
     );
 }
 
-#[test]
-fn input_completions_find_authorized_files_and_empty_folders_with_utf16_ranges() {
+#[tokio::test]
+async fn input_completions_find_authorized_files_and_empty_folders_with_utf16_ranges() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("file.ts"), "captured elsewhere").unwrap();
     std::fs::create_dir(root.path().join("folder-empty")).unwrap();
@@ -133,6 +133,7 @@ fn input_completions_find_authorized_files_and_empty_folders_with_utf16_ranges()
                 ]),
             ),
         )])
+        .await
         .unwrap();
     let mut connection = server.connection();
     call(

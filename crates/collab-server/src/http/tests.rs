@@ -18,9 +18,9 @@ use tempfile::TempDir;
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 const ORIGIN: &str = "https://desktop.ash.example";
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires ASH_TEST_LIVEKIT_SERVER pointing to the pinned server"]
-fn media_calls_enforce_membership_and_rotate_self_hosted_rooms() {
+async fn media_calls_enforce_membership_and_rotate_self_hosted_rooms() {
     struct MediaProcess(std::process::Child);
     impl Drop for MediaProcess {
         fn drop(&mut self) {
@@ -73,11 +73,16 @@ fn media_calls_enforce_membership_and_rotate_self_hosted_rooms() {
     let options =
         CollaborationServerOptions::new(address, directory.path().join("rooms.sqlite3"), TOKEN)
             .with_allowed_origin(ORIGIN);
-    let calls = super::calls::CallRuntime::open(options.database_path(), service).unwrap();
+    let calls = super::calls::CallRuntime::open(options.database_path(), service)
+        .await
+        .unwrap();
     let mut runtime = HttpRuntime::new(
-        SqliteRoomStore::open_at(options.database_path()).unwrap(),
+        SqliteRoomStore::open_at(options.database_path())
+            .await
+            .unwrap(),
         options,
     )
+    .await
     .unwrap();
     runtime.calls = Some(calls);
     let runtime = Arc::new(runtime);
@@ -210,8 +215,8 @@ fn media_calls_enforce_membership_and_rotate_self_hosted_rooms() {
     worker.join().unwrap();
 }
 
-#[test]
-fn remote_host_authenticates_origins_and_orders_cross_client_updates() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_host_authenticates_origins_and_orders_cross_client_updates() {
     let directory = TempDir::new().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -220,9 +225,12 @@ fn remote_host_authenticates_origins_and_orders_cross_client_updates() {
             .with_allowed_origin(ORIGIN);
     let runtime = Arc::new(
         HttpRuntime::new(
-            SqliteRoomStore::open_at(options.database_path()).unwrap(),
+            SqliteRoomStore::open_at(options.database_path())
+                .await
+                .unwrap(),
             options,
         )
+        .await
         .unwrap(),
     );
     let shutdown = Arc::new(AtomicBool::new(false));
@@ -345,8 +353,8 @@ fn remote_host_authenticates_origins_and_orders_cross_client_updates() {
     worker.join().unwrap();
 }
 
-#[test]
-fn remote_host_enforces_room_roles_rotates_credentials_and_exposes_owner_audit() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_host_enforces_room_roles_rotates_credentials_and_exposes_owner_audit() {
     let directory = TempDir::new().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -355,9 +363,12 @@ fn remote_host_enforces_room_roles_rotates_credentials_and_exposes_owner_audit()
             .with_allowed_origin(ORIGIN);
     let runtime = Arc::new(
         HttpRuntime::new(
-            SqliteRoomStore::open_at(options.database_path()).unwrap(),
+            SqliteRoomStore::open_at(options.database_path())
+                .await
+                .unwrap(),
             options,
         )
+        .await
         .unwrap(),
     );
     let shutdown = Arc::new(AtomicBool::new(false));
@@ -568,8 +579,8 @@ fn remote_host_enforces_room_roles_rotates_credentials_and_exposes_owner_audit()
     worker.join().unwrap();
 }
 
-#[test]
-fn remote_hosts_recheck_shared_sqlite_for_cross_instance_updates() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_hosts_recheck_shared_sqlite_for_cross_instance_updates() {
     let directory = TempDir::new().unwrap();
     let database_path = directory.path().join("rooms.sqlite3");
     let listener_a = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -582,16 +593,22 @@ fn remote_hosts_recheck_shared_sqlite_for_cross_instance_updates() {
         .with_allowed_origin(ORIGIN);
     let runtime_a = Arc::new(
         HttpRuntime::new(
-            SqliteRoomStore::open_at(options_a.database_path()).unwrap(),
+            SqliteRoomStore::open_at(options_a.database_path())
+                .await
+                .unwrap(),
             options_a,
         )
+        .await
         .unwrap(),
     );
     let runtime_b = Arc::new(
         HttpRuntime::new(
-            SqliteRoomStore::open_at(options_b.database_path()).unwrap(),
+            SqliteRoomStore::open_at(options_b.database_path())
+                .await
+                .unwrap(),
             options_b,
         )
+        .await
         .unwrap(),
     );
     let shutdown_a = Arc::new(AtomicBool::new(false));
@@ -743,8 +760,8 @@ fn selection() -> &'static str {
     r#"{"kind":"text","anchor":{"nodeId":"text-1","offset":0},"head":{"nodeId":"text-1","offset":1}}"#
 }
 
-#[test]
-fn channel_accounts_share_durable_trees_and_enforce_remote_permissions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn channel_accounts_share_durable_trees_and_enforce_remote_permissions() {
     use ash_collab::channel_client::ChannelAccount;
     use ash_collab::channels::ChannelChange;
     use ash_collab::channels::ChannelConnectParams;
@@ -760,9 +777,12 @@ fn channel_accounts_share_durable_trees_and_enforce_remote_permissions() {
             .with_allowed_origin(ORIGIN);
     let host = Arc::new(
         HttpRuntime::new(
-            SqliteRoomStore::open_at(options.database_path()).unwrap(),
+            SqliteRoomStore::open_at(options.database_path())
+                .await
+                .unwrap(),
             options,
         )
+        .await
         .unwrap(),
     );
     let shutdown = Arc::new(AtomicBool::new(false));
@@ -928,25 +948,31 @@ fn channel_accounts_share_durable_trees_and_enforce_remote_permissions() {
     assert!(restored.read().unwrap().is_none());
     shutdown.store(true, Ordering::Release);
     worker.join().unwrap();
-    let store =
-        ash_collab::channels::ChannelStore::open(directory.path().join("channels.sqlite")).unwrap();
+    let store = ash_collab::channels::ChannelStore::open(directory.path().join("channels.sqlite"))
+        .await
+        .unwrap();
     assert_eq!(
-        store.read(&ash_collab::channels::ChannelCredential::parse(invite.credential).unwrap()),
+        store
+            .read(&ash_collab::channels::ChannelCredential::parse(invite.credential).unwrap())
+            .await,
         Err(ChannelError::Denied)
     );
 }
 
-#[test]
-fn fragmented_channel_request_waits_on_an_accepted_nonblocking_socket() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fragmented_channel_request_waits_on_an_accepted_nonblocking_socket() {
     let directory = TempDir::new().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let options =
         CollaborationServerOptions::new(address, directory.path().join("channels.sqlite"), TOKEN);
     let runtime = HttpRuntime::new(
-        SqliteRoomStore::open_at(options.database_path()).unwrap(),
+        SqliteRoomStore::open_at(options.database_path())
+            .await
+            .unwrap(),
         options,
     )
+    .await
     .unwrap();
     let (accepted, ready) = std::sync::mpsc::channel();
     let worker = thread::spawn(move || {
@@ -954,7 +980,10 @@ fn fragmented_channel_request_waits_on_an_accepted_nonblocking_socket() {
         // Force the inherited mode on every OS, not only on macOS/BSD.
         stream.set_nonblocking(true).unwrap();
         accepted.send(()).unwrap();
-        super::handle_connection(stream, &runtime).unwrap();
+        runtime
+            .executor
+            .block_on(super::handle_connection(stream, &runtime))
+            .unwrap();
     });
     let mut client = TcpStream::connect(address).unwrap();
     client
@@ -973,8 +1002,8 @@ fn fragmented_channel_request_waits_on_an_accepted_nonblocking_socket() {
     assert_eq!(decode_response(&response).status, 401);
 }
 
-#[test]
-fn channel_notes_share_one_durable_room_and_follow_live_channel_permissions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn channel_notes_share_one_durable_room_and_follow_live_channel_permissions() {
     use ash_collab::channel_client::ChannelAccount;
     use ash_collab::channels::*;
     let directory = TempDir::new().unwrap();
@@ -983,8 +1012,11 @@ fn channel_notes_share_one_durable_room_and_follow_live_channel_permissions() {
     let address = listener.local_addr().unwrap();
     let options =
         CollaborationServerOptions::new(address, path.clone(), TOKEN).with_allowed_origin(ORIGIN);
-    let host =
-        Arc::new(HttpRuntime::new(SqliteRoomStore::open_at(&path).unwrap(), options).unwrap());
+    let host = Arc::new(
+        HttpRuntime::new(SqliteRoomStore::open_at(&path).await.unwrap(), options)
+            .await
+            .unwrap(),
+    );
     let shutdown = Arc::new(AtomicBool::new(false));
     let stop = shutdown.clone();
     let worker = thread::spawn(move || serve_listener(listener, host, stop).unwrap());
@@ -1174,13 +1206,15 @@ fn channel_notes_share_one_durable_room_and_follow_live_channel_permissions() {
     );
     shutdown.store(true, Ordering::Release);
     worker.join().unwrap();
-    let rooms = SqliteRoomStore::open_at(path).unwrap();
+    let rooms = SqliteRoomStore::open_at(path).await.unwrap();
     let principal = rooms
         .principal_for_access_token(&owner_access.resource_id, &owner_access.credential)
+        .await
         .unwrap()
         .unwrap();
     let persisted = rooms
         .open_as(&principal, serde_json::from_value(open).unwrap())
+        .await
         .unwrap();
     assert_eq!(persisted.snapshot.version, 1);
     assert_eq!(persisted.snapshot.document, transaction());

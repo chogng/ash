@@ -111,27 +111,28 @@ pub struct TurnCommitRecord {
 /// Persistence owns atomic selection reservations, command receipts, and publication receipts.
 /// Updating a commit touches its source Turn revisions in the same transaction. Read operations
 /// derive Turn progress from commit records; capture JSON never persists that derived progress.
+#[async_trait::async_trait]
 pub trait TurnCommitStore: TurnChangeStore {
-    fn list_commits(
+    async fn list_commits(
         &self,
         thread_id: &ThreadId,
     ) -> Result<Vec<TurnCommitRecord>, TurnChangeStoreError>;
-    fn load_commit(&self, commit_id: &str) -> Result<TurnCommitRecord, TurnChangeStoreError>;
-    fn save_preview(
+    async fn load_commit(&self, commit_id: &str) -> Result<TurnCommitRecord, TurnChangeStoreError>;
+    async fn save_preview(
         &self,
         record: &TurnCommitRecord,
         command_id: &str,
         fingerprint: &str,
         response: &str,
     ) -> Result<(), TurnChangeStoreError>;
-    fn queue_publication(
+    async fn queue_publication(
         &self,
         commit_id: &str,
         command_id: &str,
         fingerprint: &str,
         response: &str,
     ) -> Result<Vec<TurnChangeSet>, TurnChangeStoreError>;
-    fn update_publication(
+    async fn update_publication(
         &self,
         expected_revision: u64,
         record: &TurnCommitRecord,
@@ -344,6 +345,7 @@ pub async fn publish_selection(
 ) -> Result<Vec<TurnChangeSet>, String> {
     let mut record = store
         .load_commit(commit_id)
+        .await
         .map_err(|error| error.to_string())?;
     if let TurnCommitState::Committed { object_id } = &record.state {
         GitTransactions::new(git)
@@ -364,6 +366,7 @@ pub async fn publish_selection(
         record.state = TurnCommitState::Publishing;
         store
             .update_publication(expected, &record)
+            .await
             .map_err(|error| error.to_string())?;
     } else if record.state != TurnCommitState::Publishing && !recovery_only {
         return Ok(Vec::new());
@@ -399,6 +402,7 @@ pub async fn publish_selection(
             record.state = TurnCommitState::RecoveryUnavailable;
             return store
                 .update_publication(expected, &record)
+                .await
                 .map_err(|error| error.to_string());
         }
         Ok(GitTreeCommitRecovery::None | GitTreeCommitRecovery::RolledBack) => {
@@ -491,6 +495,7 @@ pub async fn publish_selection(
     record.state = next_state;
     let updated = store
         .update_publication(expected, &record)
+        .await
         .map_err(|error| error.to_string())?;
     if let TurnCommitState::Committed { object_id } = &record.state {
         transaction

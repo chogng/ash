@@ -26,12 +26,12 @@ pub(super) trait IdeRequestProcessorContext: Send + Sync {
         session: &ash_protocol::SessionId,
         thread: &ash_protocol::ThreadId,
     ) -> Result<Vec<ash_file_access::Authorization>, core_api::CoreError>;
-    fn read_session_thread_snapshot(
+    async fn read_session_thread_snapshot(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<core_api::ThreadView, super::RpcError>;
-    fn session_view(
+    async fn session_view(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<ash_protocol::Session, super::RpcError>;
@@ -42,7 +42,7 @@ pub(super) struct IdeRequestProcessor<'ctx, C: IdeRequestProcessorContext + ?Siz
     client_host: &'ctx super::Arc<crate::client_host::ClientHost>,
     ide_registry: &'ctx super::Arc<crate::ide_registry::IdeRegistry>,
     updates: &'ctx super::update_broker::UpdateBroker,
-    admission_gate: &'ctx super::Mutex<()>,
+    admission_gate: &'ctx async_lock::Mutex<()>,
     queue: &'ctx Option<super::Arc<queue::QueueStore>>,
 }
 
@@ -52,7 +52,7 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
         client_host: &'ctx super::Arc<crate::client_host::ClientHost>,
         ide_registry: &'ctx super::Arc<crate::ide_registry::IdeRegistry>,
         updates: &'ctx super::update_broker::UpdateBroker,
-        admission_gate: &'ctx super::Mutex<()>,
+        admission_gate: &'ctx async_lock::Mutex<()>,
         queue: &'ctx Option<super::Arc<queue::QueueStore>>,
     ) -> Self {
         Self {
@@ -72,7 +72,7 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
             .unregister(self.client_host, connection_id);
     }
 
-    pub(super) fn ide_request(
+    pub(super) async fn ide_request(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -203,8 +203,9 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
             } => {
                 let snapshot = self
                     .context
-                    .read_session_thread_snapshot(&session_id, &thread_id)?;
-                let session = self.context.session_view(&session_id)?;
+                    .read_session_thread_snapshot(&session_id, &thread_id)
+                    .await?;
+                let session = self.context.session_view(&session_id).await?;
                 if snapshot.status != ash_protocol::ThreadStatus::Active
                     || session.status != ash_protocol::SessionStatus::Active
                     || !matches!(
@@ -215,7 +216,7 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
                     return result(&IdeResult::ConversationUnavailable {});
                 }
                 let transfer_running = transfer_running == Some(true);
-                if !transfer_running && self.conversation_needs_source(owner, &session)? {
+                if !transfer_running && self.conversation_needs_source(owner, &session).await? {
                     return result(&IdeResult::ConversationBusy {});
                 }
                 // Provenance remains available when /ide has disabled context sharing.
@@ -255,15 +256,14 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
                     IdeHostResult::Opened {} => {
                         // The renderer reports readiness before returning its open acknowledgement.
                         // Commit under the same gate that admits Turns and resolves interactions.
-                        let _admission = self.admission_gate.lock().map_err(|_| {
-                            RpcError::new(-32000, AppServerErrorName::ServerOverloaded)
-                        })?;
+                        let _admission = self.admission_gate.lock().await;
                         let transferred = if let Some(handoff) = &handoff
                             && !cancellation.is_cancelled()
                         {
                             let active_turns = self
                                 .context
-                                .read_session_thread_snapshot(&session_id, &thread_id)?
+                                .read_session_thread_snapshot(&session_id, &thread_id)
+                                .await?
                                 .turns
                                 .into_iter()
                                 .filter(|turn| {
@@ -291,13 +291,13 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
                         } else {
                             false
                         };
-                        let session = self.context.session_view(&session_id)?;
+                        let session = self.context.session_view(&session_id).await?;
                         let keep = if transferred {
                             self.client_host
                                 .has_pending_turns(owner)
                                 .map_err(ide_error)?
                         } else {
-                            self.conversation_needs_source(owner, &session)?
+                            self.conversation_needs_source(owner, &session).await?
                         };
                         if keep && !transfer_running {
                             IdeResult::ConversationBusy {}
@@ -315,8 +315,9 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
                 thread_id,
             } => {
                 self.context
-                    .read_session_thread_snapshot(&session_id, &thread_id)?;
-                let session = self.context.session_view(&session_id)?;
+                    .read_session_thread_snapshot(&session_id, &thread_id)
+                    .await?;
+                let session = self.context.session_view(&session_id).await?;
                 match self.client_host.selected_ide(owner).map_err(ide_error)? {
                     None => IdeResult::Context {
                         window: None,
@@ -429,7 +430,7 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
         result(&response)
     }
 
-    fn conversation_needs_source(
+    async fn conversation_needs_source(
         &self,
         owner: u64,
         session: &ash_protocol::Session,
@@ -452,6 +453,7 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
         for thread in &session.threads {
             let messages = queue
                 .list(&session.session_id, &thread.thread_id)
+                .await
                 .map_err(|error| core_error(CoreError::Execution(error.to_string())))?;
             if messages.iter().any(|message| {
                 matches!(

@@ -12,7 +12,7 @@ use ash_client::AshClient;
 use ash_client::OperationClient;
 use ash_client::ResolvedApiTarget;
 use ash_http_client::HttpHeader;
-use ash_http_client::UreqHttpClient;
+use ash_http_client::ReqwestHttpClient;
 use ash_login::AccountRef;
 use ash_login::AccountSnapshot;
 use ash_login::AccountStatus;
@@ -151,7 +151,8 @@ impl ChatGptOAuth {
         codex_home: PathBuf,
         secrets: Arc<dyn SecretStore>,
     ) -> Result<Arc<Self>, ChatGptError> {
-        let transport = UreqHttpClient::new()
+        let transport = ash_http_client::OutboundNetworkSnapshot::new(Default::default())
+            .and_then(ReqwestHttpClient::with_network)
             .map_err(|_| ChatGptError::new("ChatGPT HTTPS transport is unavailable"))?;
         Ok(Self::with_client(
             codex_home,
@@ -235,12 +236,20 @@ impl ChatGptOAuth {
         base_url: &str,
         purpose: ash_client::RequestPurpose,
     ) -> Result<ChatGptApiTarget, ChatGptError> {
-        if self.disconnected()? {
+        ash_async_utils::block_on(self.resolve_target_async(base_url, purpose))
+    }
+    async fn resolve_target_async(
+        &self,
+        base_url: &str,
+        purpose: ash_client::RequestPurpose,
+    ) -> Result<ChatGptApiTarget, ChatGptError> {
+        if self.disconnected_async().await? {
             return Err(ChatGptError::new("ChatGPT is disconnected in Ash"));
         }
         let credential = self
             .maintenance
-            .resolve(&self.auth, self.client.as_ref(), RefreshReason::Proactive)?
+            .resolve_async(&self.auth, self.client.as_ref(), RefreshReason::Proactive)
+            .await?
             .ok_or_else(|| ChatGptError::new("ChatGPT is not connected in Ash"))?;
         if !credential.is_usable() {
             return Err(ChatGptError::new(
@@ -250,6 +259,50 @@ impl ChatGptOAuth {
         ChatGptApiTarget::new(base_url, &credential, purpose, self.provider_id())
     }
 
+    async fn disconnected_async(&self) -> Result<bool, ChatGptError> {
+        let read = |key| self.secrets.clone().load_confirmed_async(key);
+        let unavailable = |_| ChatGptError::new("Ash connection state could not be read");
+        if read(self.disconnected_key())
+            .await
+            .map_err(unavailable)?
+            .is_some()
+        {
+            return Ok(true);
+        }
+        let Some(legacy) = read(Self::legacy_disconnected_key())
+            .await
+            .map_err(unavailable)?
+        else {
+            return Ok(false);
+        };
+        // Save the new marker before deleting the old one to prevent silent reconnection.
+        let failed = |_| ChatGptError::new("Ash connection state could not be saved");
+        self.secrets
+            .clone()
+            .store_async(self.disconnected_key(), legacy)
+            .await
+            .map_err(failed)?;
+        self.secrets
+            .clone()
+            .delete_async(Self::legacy_disconnected_key())
+            .await
+            .map_err(failed)?;
+        Ok(true)
+    }
+    pub async fn api_target_async(&self) -> Result<ChatGptApiTarget, ChatGptError> {
+        self.resolve_target_async(
+            CHATGPT_RESPONSES_BASE_URL,
+            ash_client::RequestPurpose::Model,
+        )
+        .await
+    }
+    pub async fn recover_unauthorized_async(
+        &self,
+        rejected: &ChatGptApiTarget,
+    ) -> Result<Option<ChatGptApiTarget>, ChatGptError> {
+        self.recover_unauthorized_for_async(rejected, CHATGPT_RESPONSES_BASE_URL)
+            .await
+    }
     fn disconnected_key(&self) -> SecretKey {
         SecretKey::new(DISCONNECTED_KEY).expect("static connection key is valid")
     }
@@ -258,41 +311,15 @@ impl ChatGptOAuth {
         SecretKey::new(LEGACY_DISCONNECTED_KEY).expect("static legacy connection key is valid")
     }
 
-    fn disconnected(&self) -> Result<bool, ChatGptError> {
-        // Reuse Codex credentials only once both disconnect markers are known to be absent.
-        if self
-            .secrets
-            .load_confirmed(&self.disconnected_key())
-            .map_err(|_| ChatGptError::new("Ash connection state could not be read"))?
-            .is_some()
-        {
-            return Ok(true);
-        }
-        let legacy = self
-            .secrets
-            .load_confirmed(&Self::legacy_disconnected_key())
-            .map_err(|_| ChatGptError::new("Ash connection state could not be read"))?;
-        let Some(legacy) = legacy else {
-            return Ok(false);
-        };
-        // Persist the new marker before deleting the old one so a restart cannot
-        // silently reconnect a user who had explicitly disconnected Ash.
-        self.secrets
-            .store(&self.disconnected_key(), &legacy)
-            .and_then(|_| {
-                self.secrets
-                    .delete(&Self::legacy_disconnected_key())
-                    .map(|_| ())
-            })
-            .map_err(|_| ChatGptError::new("Ash connection state could not be saved"))?;
-        Ok(true)
+    pub(crate) fn load_credential(&self) -> Result<Option<TokenCredential>, ChatGptError> {
+        ash_async_utils::block_on(self.load_credential_async())
     }
 
-    pub(crate) fn load_credential(&self) -> Result<Option<TokenCredential>, ChatGptError> {
-        if self.disconnected()? {
+    async fn load_credential_async(&self) -> Result<Option<TokenCredential>, ChatGptError> {
+        if self.disconnected_async().await? {
             return Ok(None);
         }
-        self.auth.load()
+        self.auth.load_async().await
     }
 
     /// Handles a definite authentication rejection without reusing another account.
@@ -309,7 +336,14 @@ impl ChatGptOAuth {
         rejected: &ChatGptApiTarget,
         base_url: &str,
     ) -> Result<Option<ChatGptApiTarget>, ChatGptError> {
-        let Some(current) = self.load_credential()? else {
+        ash_async_utils::block_on(self.recover_unauthorized_for_async(rejected, base_url))
+    }
+    async fn recover_unauthorized_for_async(
+        &self,
+        rejected: &ChatGptApiTarget,
+        base_url: &str,
+    ) -> Result<Option<ChatGptApiTarget>, ChatGptError> {
+        let Some(current) = self.load_credential_async().await? else {
             return Ok(None);
         };
         if current.identity()? != rejected.identity {
@@ -330,14 +364,15 @@ impl ChatGptOAuth {
                 return Ok(None);
             }
             self.maintenance
-                .resolve(
+                .resolve_async(
                     &self.auth,
                     self.client.as_ref(),
                     RefreshReason::Unauthorized {
                         identity: rejected.identity.clone(),
                         revision: current.storage_revision,
                     },
-                )?
+                )
+                .await?
                 .ok_or_else(|| {
                     ChatGptError::new("ChatGPT credentials disappeared during recovery")
                 })?
@@ -347,7 +382,7 @@ impl ChatGptOAuth {
                 "ChatGPT recovery did not produce valid credentials for the same account",
             ));
         }
-        if self.disconnected()? {
+        if self.disconnected_async().await? {
             return Ok(None);
         }
         ChatGptApiTarget::new(

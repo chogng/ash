@@ -37,7 +37,7 @@ enum TaskDirectoryAccess {
 /// Coordinates the existing owners needed by the app tools adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait AppToolsRequestProcessorContext: Send + Sync {
-    fn record_pull_request_artifact(
+    async fn record_pull_request_artifact(
         &self,
         context: &AppToolContext,
         repository: &github::Repository,
@@ -46,35 +46,35 @@ pub(super) trait AppToolsRequestProcessorContext: Send + Sync {
     fn list_sessions_page(
         &self,
         query: &thread_store::SessionCatalogQuery,
-    ) -> Result<thread_store::SessionCatalogPage, CoreError>;
-    fn archive_session_request(
+    ) -> impl std::future::Future<Output = Result<thread_store::SessionCatalogPage, CoreError>> + Send;
+    async fn archive_session_request(
         &self,
         mutation: super::operations::SessionMutation,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError>;
-    fn create_session(
+    async fn create_session(
         &self,
         params: ash_app_server_protocol::protocol::session::SessionCreateParams,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError>;
-    fn fork_session_request(
+    async fn fork_session_request(
         &self,
         mutation: super::operations::SessionMutation,
         parent_thread_id: ash_protocol::ThreadId,
         title: String,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionThreadResult, super::RpcError>;
-    fn read_session_thread_snapshot(
+    async fn read_session_thread_snapshot(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<core_api::ThreadView, super::RpcError>;
-    fn restore_session_request(
+    async fn restore_session_request(
         &self,
         mutation: super::operations::SessionMutation,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError>;
     fn session_thread_read(
         &self,
         params: &serde_json::Value,
-    ) -> Result<serde_json::Value, super::RpcError>;
-    fn session_view(
+    ) -> impl std::future::Future<Output = Result<serde_json::Value, super::RpcError>> + Send;
+    async fn session_view(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<ash_protocol::Session, super::RpcError>;
@@ -107,7 +107,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
 }
 
 impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor<'ctx, C> {
-    pub(super) fn execute_app_tool(
+    pub(super) async fn execute_app_tool(
         &self,
         operation: AppToolOperation,
         context: &AppToolContext,
@@ -116,6 +116,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
         let caller = self
             .context
             .read_session_thread_snapshot(&context.session_id, &context.thread_id)
+            .await
             .map_err(rpc_error)?;
         let command_id = CommandId::new(format!(
             "app-tool:{}:{}:{}",
@@ -136,30 +137,36 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 name,
                 template,
             } => AppHostOperation::AshExtensionCreate {
-                directory: self.validate_extension_directory(
-                    &directory,
-                    context,
-                    ash_file_access::Permission::WriteFiles,
-                )?,
+                directory: self
+                    .validate_extension_directory(
+                        &directory,
+                        context,
+                        ash_file_access::Permission::WriteFiles,
+                    )
+                    .await?,
                 name,
                 template,
             },
             AppToolOperation::AshExtensionCheck { directory } => {
                 AppHostOperation::AshExtensionCheck {
-                    directory: self.validate_extension_directory(
-                        &directory,
-                        context,
-                        ash_file_access::Permission::ReadFiles,
-                    )?,
+                    directory: self
+                        .validate_extension_directory(
+                            &directory,
+                            context,
+                            ash_file_access::Permission::ReadFiles,
+                        )
+                        .await?,
                 }
             }
             AppToolOperation::AshExtensionRun { directory, target } => {
                 AppHostOperation::AshExtensionRun {
-                    directory: self.validate_extension_directory(
-                        &directory,
-                        context,
-                        ash_file_access::Permission::ExecuteCommands,
-                    )?,
+                    directory: self
+                        .validate_extension_directory(
+                            &directory,
+                            context,
+                            ash_file_access::Permission::ExecuteCommands,
+                        )
+                        .await?,
                     target,
                 }
             }
@@ -196,7 +203,8 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                         limit,
                         access: None,
                         archived: Some(archived),
-                    })?;
+                    })
+                    .await?;
                 return Ok(json!({"sessions": page.sessions, "next_cursor": page.next_cursor}));
             }
             AppToolOperation::ReadThread {
@@ -208,12 +216,17 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                     "threadId": thread_id,
                     "history": {"type": "latest", "turnLimit": 20},
                 });
-                return self.context.session_thread_read(&params).map_err(rpc_error);
+                return self
+                    .context
+                    .session_thread_read(&params)
+                    .await
+                    .map_err(rpc_error);
             }
             AppToolOperation::CreateThread { title } => {
                 let caller = self
                     .context
                     .session_view(&context.session_id)
+                    .await
                     .map_err(rpc_error)?;
                 return serde_json::to_value(
                     self.context
@@ -229,6 +242,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                             worktree_start: None,
                             environment_variables: None,
                         })
+                        .await
                         .map_err(rpc_error)?,
                 )
                 .map_err(json_error);
@@ -248,6 +262,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                             thread_id,
                             title,
                         )
+                        .await
                         .map_err(rpc_error)?,
                 )
                 .map_err(json_error);
@@ -266,9 +281,9 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                     session_id,
                 };
                 let result = if archived {
-                    self.context.archive_session_request(mutation)
+                    self.context.archive_session_request(mutation).await
                 } else {
-                    self.context.restore_session_request(mutation)
+                    self.context.restore_session_request(mutation).await
                 };
                 return serde_json::to_value(result.map_err(rpc_error)?).map_err(json_error);
             }
@@ -294,7 +309,8 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 let repository = github::Repository::new(host, owner, repository)
                     .map_err(|error| CoreError::Policy(error.to_string()))?;
                 self.context
-                    .record_pull_request_artifact(context, &repository, number)?;
+                    .record_pull_request_artifact(context, &repository, number)
+                    .await?;
                 return Ok(json!({"recorded":true}));
             }
             AppToolOperation::AutomationList {} => {
@@ -340,6 +356,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 {
                     self.context
                         .read_session_thread_snapshot(session_id, thread_id)
+                        .await
                         .map_err(rpc_error)?;
                 }
                 return self
@@ -456,8 +473,9 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 AppHostOperation::ReadModelComparison { comparison_id }
             }
             AppToolOperation::TasksList { directory } => {
-                let directory =
-                    self.validate_task_directory(&directory, context, TaskDirectoryAccess::Read)?;
+                let directory = self
+                    .validate_task_directory(&directory, context, TaskDirectoryAccess::Read)
+                    .await?;
                 AppHostOperation::TasksList { directory }
             }
             AppToolOperation::TasksDescribe {
@@ -465,11 +483,9 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 task_id,
                 revision,
             } => {
-                let directory = self.validate_task_directory(
-                    &directory,
-                    context,
-                    TaskDirectoryAccess::Execute,
-                )?;
+                let directory = self
+                    .validate_task_directory(&directory, context, TaskDirectoryAccess::Execute)
+                    .await?;
                 AppHostOperation::TasksDescribe {
                     directory,
                     task_id,
@@ -481,11 +497,9 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 task_id,
                 revision,
             } => {
-                let directory = self.validate_task_directory(
-                    &directory,
-                    context,
-                    TaskDirectoryAccess::Execute,
-                )?;
+                let directory = self
+                    .validate_task_directory(&directory, context, TaskDirectoryAccess::Execute)
+                    .await?;
                 AppHostOperation::TasksRun {
                     directory,
                     task_id,
@@ -493,8 +507,9 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 }
             }
             AppToolOperation::TasksStatus { directory, run_id } => {
-                let directory =
-                    self.validate_task_directory(&directory, context, TaskDirectoryAccess::Read)?;
+                let directory = self
+                    .validate_task_directory(&directory, context, TaskDirectoryAccess::Read)
+                    .await?;
                 AppHostOperation::TasksStatus { directory, run_id }
             }
             AppToolOperation::TasksOutput {
@@ -503,8 +518,9 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 cursor,
                 max_characters,
             } => {
-                let directory =
-                    self.validate_task_directory(&directory, context, TaskDirectoryAccess::Read)?;
+                let directory = self
+                    .validate_task_directory(&directory, context, TaskDirectoryAccess::Read)
+                    .await?;
                 AppHostOperation::TasksOutput {
                     directory,
                     run_id,
@@ -513,11 +529,9 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 }
             }
             AppToolOperation::TasksCancel { directory, run_id } => {
-                let directory = self.validate_task_directory(
-                    &directory,
-                    context,
-                    TaskDirectoryAccess::Execute,
-                )?;
+                let directory = self
+                    .validate_task_directory(&directory, context, TaskDirectoryAccess::Execute)
+                    .await?;
                 AppHostOperation::TasksCancel { directory, run_id }
             }
             AppToolOperation::OpenInAsh { target } => match target {
@@ -548,6 +562,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             } => {
                 self.context
                     .read_session_thread_snapshot(&session_id, &thread_id)
+                    .await
                     .map_err(rpc_error)?;
                 AppHostOperation::Navigate {
                     session_id,
@@ -568,7 +583,10 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 session_id,
                 section_id,
             } => {
-                self.context.session_view(&session_id).map_err(rpc_error)?;
+                self.context
+                    .session_view(&session_id)
+                    .await
+                    .map_err(rpc_error)?;
                 AppHostOperation::MoveSession {
                     session_id,
                     section_id,
@@ -597,9 +615,10 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             ));
         }
         self.execute_app_host(host_operation, context, artifact, cancellation)
+            .await
     }
 
-    fn open_local_directory(
+    async fn open_local_directory(
         &self,
         directory: &str,
         context: &AppToolContext,
@@ -607,6 +626,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
         if matches!(
             self.context
                 .session_view(&context.session_id)
+                .await
                 .map_err(rpc_error)?
                 .execution_target,
             Some(
@@ -627,13 +647,13 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             .map_err(|error| CoreError::Execution(error.to_string()))
     }
 
-    fn validate_extension_directory(
+    async fn validate_extension_directory(
         &self,
         directory: &str,
         context: &AppToolContext,
         permission: ash_file_access::Permission,
     ) -> Result<String, CoreError> {
-        let dir = self.open_local_directory(directory, context)?;
+        let dir = self.open_local_directory(directory, context).await?;
         let path = dir.canonical_path();
         let access = if permission == ash_file_access::Permission::WriteFiles {
             ash_file_access::PathOperation::Write
@@ -668,13 +688,13 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
         ))
     }
 
-    fn validate_task_directory(
+    async fn validate_task_directory(
         &self,
         directory: &str,
         context: &AppToolContext,
         access: TaskDirectoryAccess,
     ) -> Result<String, CoreError> {
-        let dir = self.open_local_directory(directory, context)?;
+        let dir = self.open_local_directory(directory, context).await?;
         let path = dir.canonical_path();
         let runtime = self
             .environment_runtime
@@ -799,7 +819,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
         Ok(())
     }
 
-    fn execute_app_host(
+    async fn execute_app_host(
         &self,
         operation: AppHostOperation,
         context: &AppToolContext,
@@ -861,7 +881,11 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                         "IDE display target is outside the selected workspace".into(),
                     ));
                 }
-                return match target.request(&request, cancellation).map_err(host_error)? {
+                return match target
+                    .request_async(&request, cancellation)
+                    .await
+                    .map_err(host_error)?
+                {
                     ash_app_server_protocol::protocol::ide::IdeHostResult::Opened {} => {
                         Ok(json!({ "opened": true }))
                     }
@@ -893,7 +917,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
         }
         let response: AppHostResult = self
             .client_host
-            .request(
+            .request_async(
                 binding.connection_id,
                 host_requests::AppHostRequest,
                 &AppHostRequestParams {
@@ -905,6 +929,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 },
                 cancellation,
             )
+            .await
             .map_err(host_error)?;
         if response.json.len() > 1_048_576 {
             return Err(CoreError::Execution(
@@ -920,11 +945,10 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
         {
             let recipe: app_tools::TaskRecipe =
                 serde_json::from_value(value.clone()).map_err(json_error)?;
-            if self.validate_task_directory(
-                &recipe.directory,
-                context,
-                TaskDirectoryAccess::Read,
-            )? != directory
+            if self
+                .validate_task_directory(&recipe.directory, context, TaskDirectoryAccess::Read)
+                .await?
+                != directory
                 || recipe.task_id != task_id
                 || recipe.revision != revision
             {
@@ -944,7 +968,8 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 {
                     return Err(CoreError::Policy("invalid task command".into()));
                 }
-                self.validate_task_directory(&command.cwd, context, TaskDirectoryAccess::Execute)?;
+                self.validate_task_directory(&command.cwd, context, TaskDirectoryAccess::Execute)
+                    .await?;
             }
         }
         Ok(value)

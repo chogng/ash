@@ -36,7 +36,7 @@ use worktree::WorktreeManager;
 mod tests;
 
 impl AppServer {
-    pub(super) fn storage_overview(
+    pub(super) async fn storage_overview(
         &self,
         connection: &ConnectionState,
         params: StorageOverviewParams,
@@ -77,7 +77,8 @@ impl AppServer {
                 )
             });
         let candidates = self
-            .managed_storage_worktrees(&manager, cancellation)?
+            .managed_storage_worktrees(&manager, cancellation)
+            .await?
             .into_iter()
             .filter_map(|item| {
                 Some(StorageWorktree {
@@ -126,7 +127,7 @@ impl AppServer {
         ))
     }
 
-    pub(super) fn storage_worktrees(
+    pub(super) async fn storage_worktrees(
         &self,
         connection: &ConnectionState,
         cancellation: &CancellationToken,
@@ -153,7 +154,9 @@ impl AppServer {
                 keep_count: preferences.keep_count,
                 confirm_delete: preferences.confirm_delete,
             },
-            items: self.managed_storage_worktrees(&manager, cancellation)?,
+            items: self
+                .managed_storage_worktrees(&manager, cancellation)
+                .await?,
         })
     }
 
@@ -211,14 +214,14 @@ impl AppServer {
         result(&())
     }
 
-    fn managed_storage_worktrees(
+    async fn managed_storage_worktrees(
         &self,
         manager: &WorktreeManager,
         cancellation: &CancellationToken,
     ) -> Result<Vec<ManagedWorktreeDto>, RpcError> {
         let mut items = Vec::new();
         let mut seen = HashSet::new();
-        for session in self.threads.list_sessions().map_err(core_error)? {
+        for session in self.threads.list_sessions().await.map_err(core_error)? {
             check_cancelled(cancellation)?;
             let Some(SessionExecutionTarget::Local { root }) = session.execution_target else {
                 continue;
@@ -250,6 +253,7 @@ impl AppServer {
                         let record = self
                             .threads
                             .thread_catalog_record(&thread.thread_id)
+                            .await
                             .map_err(core_error)?;
                         Some(StorageWorktreeCleanupParams {
                             session_id: session.session_id.clone(),
@@ -291,7 +295,7 @@ impl AppServer {
         Ok(items)
     }
 
-    pub(super) fn storage_worktree_cleanup(
+    pub(super) async fn storage_worktree_cleanup(
         &self,
         connection: &ConnectionState,
         params: StorageWorktreeCleanupParams,
@@ -305,6 +309,7 @@ impl AppServer {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
         self.validate_archived_worktree(&params)
+            .await
             .map_err(core_error)?;
         let runtime = self
             .git_turn_changes
@@ -323,35 +328,43 @@ impl AppServer {
         {
             return Err(core_error(core_api::CoreError::Policy(reason)));
         }
-        self.remove_authorized_worktree(runtime, &params)?;
+        self.remove_authorized_worktree(runtime, &params).await?;
         result(&())
     }
 
-    fn remove_authorized_worktree(
+    async fn remove_authorized_worktree(
         &self,
         runtime: &GitTurnChangesRuntime,
         params: &StorageWorktreeCleanupParams,
     ) -> Result<(), RpcError> {
         // Hooks may take time. Recheck the catalog while holding the same permit as restore.
         self.threads
-            .with_session_lifecycle(&params.session_id, || {
-                self.validate_archived_worktree(params)?;
+            .with_session_lifecycle(&params.session_id, async || {
+                self.validate_archived_worktree(params).await?;
                 runtime
                     .require_session_publications_settled(&params.session_id)
                     .map_err(core_api::CoreError::Execution)?;
                 runtime
                     .cleanup_archived_worktree(&params.thread_id, Path::new(&params.checkout_root))
+                    .await
                     .map_err(core_api::CoreError::Execution)
             })
+            .await
             .map_err(core_error)
     }
 
-    fn validate_archived_worktree(
+    async fn validate_archived_worktree(
         &self,
         params: &StorageWorktreeCleanupParams,
     ) -> Result<(), core_api::CoreError> {
-        let session = self.threads.read_session_catalog(&params.session_id)?;
-        let record = self.threads.thread_catalog_record(&params.thread_id)?;
+        let session = self
+            .threads
+            .read_session_catalog(&params.session_id)
+            .await?;
+        let record = self
+            .threads
+            .thread_catalog_record(&params.thread_id)
+            .await?;
         if !session.is_some_and(|session| session.status == SessionStatus::Archived)
             || record.session_id != params.session_id
             || record.thread.status != ThreadStatus::Archived

@@ -32,7 +32,7 @@ use ash_protocol::ToolCallBinding;
 
 impl ThreadController {
     /// Commits each Skill once per Turn, returning the sequence to publish before streaming.
-    pub(crate) fn record_turn_skill_loads(
+    pub(crate) async fn record_turn_skill_loads(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -41,7 +41,7 @@ impl ThreadController {
         if skills.is_empty() {
             return Ok(None);
         }
-        self.mutate_thread(thread_id, |snapshot| {
+        self.mutate_thread(thread_id, async |snapshot| {
             let turn = snapshot
                 .turns
                 .iter()
@@ -84,13 +84,15 @@ impl ThreadController {
                     turn_id: turn_id.clone(),
                     loads,
                 }],
-            )?;
+            )
+            .await?;
             Ok(Some(snapshot.sequence))
         })
+        .await
     }
 
     /// Durably accounts for one completed provider invocation before its output is consumed.
-    pub(crate) fn record_model_invocation(
+    pub(crate) async fn record_model_invocation(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -119,9 +121,10 @@ impl ThreadController {
             None,
             ModelInvocationOutcome::Completed,
         )
+        .await
     }
 
-    pub(crate) fn record_model_invocation_for_tool(
+    pub(crate) async fn record_model_invocation_for_tool(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -165,17 +168,20 @@ impl ThreadController {
             input_estimate,
             reference_cost: priced.reference_cost,
         };
-        let sequence = self.mutate_thread(thread_id, |snapshot| {
-            self.record_batch(
-                snapshot,
-                vec![ThreadEvent::ModelInvocationRecorded {
-                    thread_id: thread_id.clone(),
-                    turn_id: turn_id.clone(),
-                    record,
-                }],
-            )?;
-            Ok(snapshot.sequence)
-        })?;
+        let sequence = self
+            .mutate_thread(thread_id, async |snapshot| {
+                self.record_batch(
+                    snapshot,
+                    vec![ThreadEvent::ModelInvocationRecorded {
+                        thread_id: thread_id.clone(),
+                        turn_id: turn_id.clone(),
+                        record,
+                    }],
+                )
+                .await?;
+                Ok(snapshot.sequence)
+            })
+            .await?;
         Ok(core_api::ModelInvocationReceipt {
             invocation_id,
             sequence,
@@ -183,7 +189,7 @@ impl ThreadController {
     }
 
     #[cfg(test)]
-    pub(crate) fn record_model_usage(
+    pub(crate) async fn record_model_usage(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -202,10 +208,11 @@ impl ThreadController {
             0,
             None,
         )
+        .await
         .map(|receipt| receipt.sequence)
     }
 
-    pub(crate) fn save_thread_recap(
+    pub(crate) async fn save_thread_recap(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -214,7 +221,7 @@ impl ThreadController {
         previous_recap_sequence: Option<u64>,
         text: String,
     ) -> Result<Option<u64>, CoreError> {
-        self.mutate_thread(thread_id, |snapshot| {
+        self.mutate_thread(thread_id, async |snapshot| {
             if !crate::thread_recap::can_recap(snapshot, turn_id)
                 || snapshot.item_sequences.get(source_item) != Some(&source_sequence)
                 || snapshot.recap.as_ref().map(|recap| recap.sequence) != previous_recap_sequence
@@ -228,31 +235,35 @@ impl ThreadController {
                     turn_id: turn_id.clone(),
                     text,
                 }],
-            )?;
+            )
+            .await?;
             Ok(Some(snapshot.sequence))
         })
+        .await
     }
 
     /// Completes a Turn that intentionally produced no agent message.
-    pub fn complete_turn_without_agent_message(
+    pub async fn complete_turn_without_agent_message(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
     ) -> Result<u64, CoreError> {
-        self.mutate_thread(thread_id, |snapshot| {
+        self.mutate_thread(thread_id, async |snapshot| {
             self.record_batch(
                 snapshot,
                 vec![ThreadEvent::TurnCompleted {
                     thread_id: thread_id.clone(),
                     turn_id: turn_id.clone(),
                 }],
-            )?;
+            )
+            .await?;
             Ok(snapshot.sequence)
         })
+        .await
     }
 
     #[cfg(test)]
-    pub(crate) fn record_model_tool_call(
+    pub(crate) async fn record_model_tool_call(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -269,7 +280,7 @@ impl ThreadController {
                 .map_err(|error| CoreError::Context(error.to_string()))?,
             binding: Some(binding),
         };
-        let sequence = self.record_item(thread_id, turn_id, item.clone())?;
+        let sequence = self.record_item(thread_id, turn_id, item.clone()).await?;
         Ok(RecordedToolCall {
             item,
             tool_call_id: call.id.clone(),
@@ -278,7 +289,7 @@ impl ThreadController {
     }
 
     /// Commits one complete agent message produced by a Turn execution backend.
-    pub fn record_agent_message(
+    pub async fn record_agent_message(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -290,10 +301,11 @@ impl ThreadController {
             ItemId::new(self.next_identifier("item")).expect("generated Item ID is non-empty"),
             text,
         )
+        .await
     }
 
     /// Commits one complete agent message using the Item ID projected during streaming.
-    pub fn record_agent_message_with_id(
+    pub async fn record_agent_message_with_id(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -311,10 +323,11 @@ impl ThreadController {
                 text,
             },
         )
+        .await
     }
 
     /// Commits one complete reasoning item produced by a Turn execution backend.
-    pub fn record_reasoning(
+    pub async fn record_reasoning(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -326,10 +339,11 @@ impl ThreadController {
             ItemId::new(self.next_identifier("item")).expect("generated Item ID is non-empty"),
             text,
         )
+        .await
     }
 
     /// Commits one complete reasoning item using the Item ID projected during streaming.
-    pub fn record_reasoning_with_id(
+    pub async fn record_reasoning_with_id(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -346,17 +360,18 @@ impl ThreadController {
                 text,
             },
         )
+        .await
     }
 
     /// Atomically commits the final agent message and terminal Turn completion.
-    pub fn complete_turn_with_agent_message(
+    pub async fn complete_turn_with_agent_message(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         item_id: ItemId,
         output: String,
     ) -> Result<CompletedTurn, CoreError> {
-        self.mutate_thread(thread_id, |snapshot| {
+        self.mutate_thread(thread_id, async |snapshot| {
             let item = ThreadItem::AgentMessage {
                 phase: None,
                 citations: None,
@@ -379,16 +394,18 @@ impl ThreadController {
                         turn_id: turn_id.clone(),
                     },
                 ],
-            )?;
+            )
+            .await?;
             Ok(CompletedTurn {
                 item,
                 sequence: snapshot.sequence,
             })
         })
+        .await
     }
 
     /// Commits response items and the loop decision together, checking steering under the writer lock.
-    pub(crate) fn commit_model_response(
+    pub(crate) async fn commit_model_response(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -397,7 +414,7 @@ impl ThreadController {
         mut decision: ash_protocol::TurnLoopDecision,
         baseline: Option<crate::context::UsageBaseline>,
     ) -> Result<CommitModelResponseResult, CoreError> {
-        self.mutate_thread(thread_id, |snapshot| {
+        self.mutate_thread(thread_id, async |snapshot| {
             let turn = snapshot.turns.iter().find(|turn| &turn.turn_id == turn_id)
                 .ok_or_else(|| CoreError::NotFound(turn_id.to_string()))?;
             if matches!(turn.status, ash_protocol::TurnStatus::Cancelling | ash_protocol::TurnStatus::Interrupted) {
@@ -445,7 +462,7 @@ impl ThreadController {
                     error: ash_protocol::StableTurnError::model_invocation_failed(),
                 });
             }
-            self.record_batch(snapshot, events)?;
+            self.record_batch(snapshot, events).await?;
             Ok(if superseded {
                 CommitModelResponseResult::SupersededBySteer
             } else if let Some(item) = completed_item {
@@ -453,7 +470,7 @@ impl ThreadController {
             } else {
                 CommitModelResponseResult::Committed
             })
-        })
+        }).await
     }
 
     /// Allocates a process-unique Item ID for a backend's transient stream projection.
@@ -473,10 +490,12 @@ impl ThreadController {
             .expect("generated interaction request ID is non-empty")
     }
 
-    fn review_context_unchanged(
+    pub(crate) async fn review_context_unchanged(
         &self,
         snapshot: &crate::ThreadSnapshot,
         expected: u64,
+        turn_id: &TurnId,
+        batch: Option<&std::collections::BTreeSet<ash_protocol::ToolCallId>>,
     ) -> Result<bool, CoreError> {
         if snapshot.sequence == expected {
             return Ok(true);
@@ -485,30 +504,47 @@ impl ThreadController {
             return Ok(false);
         }
         // Hook observations advance delivery ordering without changing the reviewed action.
-        // Every other fact still invalidates the review, including concurrent user input.
-        let events = self.store.load(&snapshot.thread_id)?;
+        // Sibling starts are also bookkeeping. Results and user input still invalidate review.
+        let events = self.store.load(&snapshot.thread_id).await?;
         let intervening = events
             .iter()
             .filter(|event| event.sequence > expected && event.sequence <= snapshot.sequence)
             .collect::<Vec<_>>();
         Ok(intervening.len() as u64 == snapshot.sequence - expected
-            && intervening
-                .iter()
-                .all(|event| matches!(event.event, ThreadEvent::HookRunUpdated { .. })))
+            && intervening.iter().all(|event| match &event.event {
+                ThreadEvent::HookRunUpdated { .. } => true,
+                ThreadEvent::ToolExecutionStarted {
+                    turn_id: owner,
+                    tool_call_id,
+                    ..
+                } => owner == turn_id && batch.is_some_and(|ids| ids.contains(tool_call_id)),
+                _ => false,
+            }))
     }
 
-    pub(crate) fn record_tool_execution_started(
+    #[cfg(test)]
+    pub(crate) async fn record_tool_execution_started(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         start: RecordToolExecutionStart,
     ) -> Result<u64, CoreError> {
-        self.mutate_thread(thread_id, |snapshot| {
-            if start
-                .expected_review_sequence
-                .map(|expected| self.review_context_unchanged(snapshot, expected))
-                .transpose()?
-                == Some(false)
+        self.record_tool_execution_started_in_batch(thread_id, turn_id, start, None)
+            .await
+    }
+
+    pub(crate) async fn record_tool_execution_started_in_batch(
+        &self,
+        thread_id: &ThreadId,
+        turn_id: &TurnId,
+        start: RecordToolExecutionStart,
+        batch: Option<&std::collections::BTreeSet<ash_protocol::ToolCallId>>,
+    ) -> Result<u64, CoreError> {
+        self.mutate_thread(thread_id, async |snapshot| {
+            if let Some(expected) = start.expected_review_sequence
+                && !self
+                    .review_context_unchanged(snapshot, expected, turn_id, batch)
+                    .await?
             {
                 return Err(CoreError::ReviewContextChanged);
             }
@@ -522,23 +558,24 @@ impl ThreadController {
                     policy_revision: start.policy_revision,
                     authority: start.authority,
                 }],
-            )?;
+            )
+            .await?;
             Ok(snapshot.sequence)
         })
+        .await
     }
 
-    pub(crate) fn record_tool_execution_escalated(
+    pub(crate) async fn record_tool_execution_escalated(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         escalation: RecordToolExecutionEscalation,
     ) -> Result<(), CoreError> {
-        self.mutate_thread(thread_id, |snapshot| {
-            if escalation
-                .expected_review_sequence
-                .map(|expected| self.review_context_unchanged(snapshot, expected))
-                .transpose()?
-                == Some(false)
+        self.mutate_thread(thread_id, async |snapshot| {
+            if let Some(expected) = escalation.expected_review_sequence
+                && !self
+                    .review_context_unchanged(snapshot, expected, turn_id, None)
+                    .await?
             {
                 return Err(CoreError::ReviewContextChanged);
             }
@@ -554,24 +591,28 @@ impl ThreadController {
                     authority: escalation.authority,
                 }],
             )
+            .await
         })
+        .await
     }
 
     /// Enqueues backend work on the Thread-owned bounded execution mailbox.
     ///
     /// The task must keep all model and tool work inside the supplied cancellation scope. Returning
     /// releases the active operation; a later interaction continuation may enqueue another task.
-    pub fn enqueue_turn_execution(
+    pub async fn enqueue_turn_execution(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         task: impl FnOnce(super::mailbox::ThreadExecutionContext) + Send + 'static,
     ) -> Result<(), CoreError> {
-        self.store.execution_binding(thread_id)?.require_bound()?;
-        self.execution_mailboxes.enqueue(thread_id, turn_id, task)
+        self.require_execution_target(thread_id).await?;
+        self.execution_mailboxes
+            .enqueue(thread_id, turn_id, task)
+            .await
     }
 
-    pub(crate) fn interrupt_execution(
+    pub(crate) async fn interrupt_execution(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -583,7 +624,7 @@ impl ThreadController {
                 Some(StableTurnError::policy_circuit_breaker(reason))
             }
         };
-        self.mutate_thread(thread_id, |snapshot| {
+        self.mutate_thread(thread_id, async |snapshot| {
             let status = snapshot
                 .turns
                 .iter()
@@ -615,8 +656,9 @@ impl ThreadController {
                 | crate::TurnStatus::Failed
                 | crate::TurnStatus::Interrupted => return Ok(()),
             };
-            self.record_batch(snapshot, events)
+            self.record_batch(snapshot, events).await
         })
+        .await
     }
 }
 

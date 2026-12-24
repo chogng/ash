@@ -39,6 +39,22 @@ impl LazyOperationClient {
 }
 
 impl OperationClient for LazyOperationClient {
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ClientRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut dyn OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            cancellation
+                .check()
+                .map_err(|signal| ClientError::Cancelled(signal.reason().to_string()))?;
+            self.client()?
+                .execute_async(request, cancellation, sink)
+                .await
+        })
+    }
+
     fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
         self.client()?.execute(request)
     }

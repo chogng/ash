@@ -116,13 +116,15 @@ fn concurrent_open_adopts_legacy_automation_plans_and_receipts() {
             let store = AutomationStore::open(&path).unwrap();
             let plan = store.write(&request, time(0)).unwrap();
             drop(store);
-            rusqlite::Connection::open(&path)
-                .unwrap()
-                .execute(
-                    "DELETE FROM ash_schema_migrations WHERE component = 'automation'",
-                    [],
-                )
-                .unwrap();
+            ash_async_utils::block_on(async {
+                let db = ash_sqlite::Database::open(&path, ash_sqlite::SqliteDurability::Durable)
+                    .await
+                    .unwrap();
+                sqlx::query("DELETE FROM ash_schema_migrations WHERE component = 'automation'")
+                    .execute(&mut *db.lock().await)
+                    .await
+                    .unwrap();
+            });
             plan
         });
         let barrier = std::sync::Barrier::new(4);
@@ -308,15 +310,13 @@ fn persisted_rules_are_validated_before_they_can_be_dispatched() {
     let plan = store.write(&request(dir.path()), time(0)).unwrap();
     let mut record = serde_json::to_value(plan).unwrap();
     record["definition"]["schedule"]["minutes"] = serde_json::json!(0);
-    store
-        .connection
-        .lock()
-        .unwrap()
-        .execute(
-            "UPDATE automation_plans SET record = ?1",
-            [record.to_string()],
-        )
-        .unwrap();
+    ash_async_utils::block_on(async {
+        sqlx::query("UPDATE automation_plans SET record = ?1")
+            .bind(record.to_string())
+            .execute(&mut *store.connection.lock().await)
+            .await
+            .unwrap();
+    });
     assert!(matches!(store.list(), Err(AutomationError::Invalid(_))));
     assert!(matches!(
         store.poll(time(0), time(60_000)),
@@ -421,9 +421,10 @@ fn stopping_or_pausing_fences_dispatch_even_after_an_event_was_reserved() {
             AutomationRunStatus::Stopping
         );
         assert_eq!(
-            store
-                .dispatch_if_current(&run.id, || panic!("revoked dispatch"))
-                .unwrap(),
+            ash_async_utils::block_on(
+                store.dispatch_if_current(&run.id, async || panic!("revoked dispatch"))
+            )
+            .unwrap(),
             None::<()>
         );
         assert!(

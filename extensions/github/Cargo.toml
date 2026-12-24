@@ -13,6 +13,10 @@ name = "ash-github-extension"
 path = "src/main.rs"
 
 [dependencies]
+futures.workspace = true
+async-trait.workspace = true
+blocking.workspace = true
+async-lock.workspace = true
 github.workspace = true
 external-ext-sdk = { package = "ash-external-ext-sdk", path = "../../sdk/rust" }
 base64.workspace = true
@@ -22,7 +26,7 @@ serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "macros"] }
 ash-http-client.workspace = true
-ash-async-utils.workspace = true
+ash-async-utils = { workspace = true, features = ["wait"] }
 ash-login.workspace = true
 ash-secrets.workspace = true
 

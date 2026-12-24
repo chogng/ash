@@ -19,11 +19,10 @@ use ash_protocol::ToolCall;
 use ash_protocol::ToolCallCaller;
 use ash_utils_critical_path::CriticalPath;
 use std::sync::Arc;
-use std::thread;
 use std::time::Duration;
 
 impl CodeModeBrokerInner {
-    pub(super) fn invoke_nested(
+    pub(super) async fn invoke_nested(
         &self,
         key: &TurnKey,
         call: NestedToolCall,
@@ -51,7 +50,7 @@ impl CodeModeBrokerInner {
                 "Code Mode nested call references an unknown cell".into(),
             ));
         }
-        let snapshot = self.threads.read_thread(&thread_id)?;
+        let snapshot = self.threads.read_thread(&thread_id).await?;
         let mut published_sequence = snapshot.sequence;
         let parent_tool_call_id = call.parent_tool_call_id;
         let cell_call = self
@@ -139,17 +138,20 @@ impl CodeModeBrokerInner {
                 .bind_call(&nested_call, caller)?
                 .ok_or_else(|| CoreError::Execution("nested Tool binding is unavailable".into()))?,
         };
-        let recorded = self.threads.record_tool_call(
-            &thread_id,
-            &turn_id,
-            RecordToolCallRequest {
-                tool_call_id: Some(nested_id.clone()),
-                name: nested_call.name.clone(),
-                arguments_json: serde_json::to_string(&nested_call.arguments)
-                    .map_err(|error| CoreError::Context(error.to_string()))?,
-                binding: Some(binding),
-            },
-        )?;
+        let recorded = self
+            .threads
+            .record_tool_call(
+                &thread_id,
+                &turn_id,
+                RecordToolCallRequest {
+                    tool_call_id: Some(nested_id.clone()),
+                    name: nested_call.name.clone(),
+                    arguments_json: serde_json::to_string(&nested_call.arguments)
+                        .map_err(|error| CoreError::Context(error.to_string()))?,
+                    binding: Some(binding),
+                },
+            )
+            .await?;
         let item_id = recorded.item.item_id().clone();
         let path = cell_call.path.as_ref().map(CriticalPath::fork_tool);
         let scheduler = ToolScheduler::new(Arc::clone(&self.threads), tools, policy)
@@ -158,36 +160,41 @@ impl CodeModeBrokerInner {
             .with_hooks(hooks)
             .with_execution_observer(observer);
 
-        let result = (|| loop {
-            cancellation
-                .check()
-                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-            let progress =
-                scheduler.run_pending_for_call(&thread_id, &turn_id, &nested_id, cancellation);
-            // A nested call waits inside the parent exec/wait. Publish its approval before
-            // waiting, so the host can assign an interaction owner and answer it.
-            for update in self
-                .threads
-                .thread_updates_after(&thread_id, published_sequence)?
-            {
-                published_sequence = update.durable_sequence;
-                updates.publish(update);
+        let result = async {
+            loop {
+                cancellation
+                    .check()
+                    .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+                let progress = scheduler
+                    .run_pending_for_call(&thread_id, &turn_id, &nested_id, cancellation)
+                    .await;
+                // A nested call waits inside the parent exec/wait. Publish its approval before
+                // waiting, so the host can assign an interaction owner and answer it.
+                for update in self
+                    .threads
+                    .thread_updates_after(&thread_id, published_sequence)
+                    .await?
+                {
+                    published_sequence = update.durable_sequence;
+                    updates.publish(update);
+                }
+                let progress = progress?;
+                let snapshot = self.threads.read_thread(&thread_id).await?;
+                if let Some(result) = find_tool_result(&snapshot.items, &nested_id) {
+                    return result_to_value(result);
+                }
+                if progress == ToolSchedulingProgress::Complete {
+                    return Err(CoreError::Execution(format!(
+                        "nested Tool Call {} completed without a Tool Result",
+                        nested_id
+                    )));
+                }
+                if interaction_pending_for_item(&snapshot, &turn_id, &item_id) {
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
             }
-            let progress = progress?;
-            let snapshot = self.threads.read_thread(&thread_id)?;
-            if let Some(result) = find_tool_result(&snapshot.items, &nested_id) {
-                return result_to_value(result);
-            }
-            if progress == ToolSchedulingProgress::Complete {
-                return Err(CoreError::Execution(format!(
-                    "nested Tool Call {} completed without a Tool Result",
-                    nested_id
-                )));
-            }
-            if interaction_pending_for_item(&snapshot, &turn_id, &item_id) {
-                thread::sleep(Duration::from_millis(25));
-            }
-        })();
+        }
+        .await;
         if let (Some(cell), Some(path)) = (cell_call.path, path) {
             cell.complete_child(&path);
         }

@@ -28,7 +28,6 @@ use ash_tools::{
 use serde::Deserialize;
 use serde_json::json;
 use std::fmt;
-use std::future;
 use std::sync::Arc;
 
 const DEFAULT_MAX_PATCH_BYTES: usize = 512 * 1024;
@@ -117,6 +116,7 @@ pub fn changed_paths(
 /// `*** Add File:`, and `*** Delete File:` operations. Every hunk is matched against the current
 /// document before any change begins. Editor commits recheck model versions and preserve undo;
 /// disk commits recheck byte revisions. A lost editor reply or partial disk commit is uncertain.
+#[derive(Clone)]
 pub struct ApplyPatchTool {
     environment_id: ash_tools::EnvironmentId,
     dir: Dir,
@@ -148,7 +148,10 @@ impl ApplyPatchTool {
         self
     }
 
-    fn run(&self, invocation: ToolInvocation) -> ToolExecutionOutcome {
+    async fn run(&self, invocation: ToolInvocation) -> ToolExecutionOutcome {
+        if let Err(signal) = invocation.context().cancellation().check() {
+            return not_started(signal.reason().to_string());
+        }
         if invocation.context().environment_id() != &self.environment_id {
             return not_started("tool invocation selected a different local environment");
         }
@@ -168,8 +171,12 @@ impl ApplyPatchTool {
                 self.limits.max_patch_bytes()
             ));
         }
-        let dir = match invocation.context().execution_dir() {
-            Some(path) => match Dir::open_local(path) {
+        let dir = match invocation
+            .context()
+            .execution_dir()
+            .map(std::path::Path::to_owned)
+        {
+            Some(path) => match blocking::unblock(move || Dir::open_local(&path)).await {
                 Ok(dir) => dir,
                 Err(error) => {
                     return not_started(format!(
@@ -202,7 +209,7 @@ impl ApplyPatchTool {
                         Ok(editor) => editor,
                         Err(error) => return returned_error(error),
                     };
-                    return Self::run_document_patch(&dir, document, editor.as_ref(), &invocation);
+                    return Self::run_document_patch(&dir, document, editor, &invocation).await;
                 }
                 Ok(None) => {}
                 Err(error) => return returned_error(error.to_string()),
@@ -213,18 +220,18 @@ impl ApplyPatchTool {
             Ok(files) => files,
             Err(error) => return returned_error(error),
         };
-        Self::run_document_patch(&dir, document, files.as_ref(), &invocation)
+        Self::run_document_patch(&dir, document, files, &invocation).await
     }
 
     fn authorized_editor(
         dir: &Dir,
         editor: Arc<dyn TextDocumentEditor>,
         invocation: &ToolInvocation,
-    ) -> Result<Arc<dyn TextDocumentEditor>, String> {
+    ) -> Result<PatchEditor, String> {
         let authorizations = invocation.context().directory_authorizations();
         // Standalone product hosts retain their own directory boundary; Agent hosts supply proofs.
         if authorizations.is_empty() {
-            return Ok(editor);
+            return Ok(PatchEditor::Standalone(editor));
         }
         let authorization = authorizations
             .iter()
@@ -232,17 +239,15 @@ impl ApplyPatchTool {
                 proof.dir() == dir && proof.permission() == ash_file_access::Permission::WriteFiles
             })
             .ok_or_else(|| "patch directory has no exact WriteFiles authorization".to_owned())?;
-        Ok(Arc::new(ash_file_system::AuthorizedTextDocuments::new(
-            authorization.clone(),
-            editor,
-            [],
+        Ok(PatchEditor::Authorized(Arc::new(
+            ash_file_system::AuthorizedTextDocuments::new(authorization.clone(), editor, []),
         )))
     }
 
-    fn run_document_patch(
+    async fn run_document_patch(
         dir: &Dir,
         document: PatchDocument,
-        editor: &dyn TextDocumentEditor,
+        editor: PatchEditor,
         invocation: &ToolInvocation,
     ) -> ToolExecutionOutcome {
         let cancellation = invocation.context().cancellation();
@@ -255,8 +260,11 @@ impl ApplyPatchTool {
             })
             .map(|proof| proof.path_policy().clone())
             .unwrap_or_default();
-        let mut snapshots = Vec::new();
-        let prepared = (|| -> Result<_, String> {
+        let mut snapshots = PatchSnapshots {
+            editor: &editor,
+            ids: Vec::new(),
+        };
+        let prepared: Result<_, String> = async {
             let mut changes = Vec::new();
             let mut summary = crate::patch_commit::PatchSummary {
                 updated: Vec::new(),
@@ -265,12 +273,24 @@ impl ApplyPatchTool {
                 moved: Vec::new(),
             };
             for operation in document.operations {
+                cancellation
+                    .check()
+                    .map_err(|signal| signal.reason().to_string())?;
                 match operation {
                     PatchOperation::Add { path, lines } => {
-                        let absolute = dir.resolve_for_write(&path).map_err(|e| e.to_string())?;
-                        let text = TextFileFormat::for_new_file(dir, &path, &policy)
-                            .map_err(|e| e.to_string())?
-                            .normalize(&new_file_content(&lines));
+                        let root = dir.clone();
+                        let selected = path.clone();
+                        let policy = policy.clone();
+                        let (absolute, format) = blocking::unblock(move || {
+                            let absolute = root
+                                .resolve_for_write(&selected)
+                                .map_err(|e| e.to_string())?;
+                            let format = TextFileFormat::for_new_file(&root, &selected, &policy)
+                                .map_err(|e| e.to_string())?;
+                            Ok::<_, String>((absolute, format))
+                        })
+                        .await?;
+                        let text = format.normalize(&new_file_content(&lines));
                         changes.push(TextDocumentChange::Create {
                             path: absolute,
                             text,
@@ -282,18 +302,18 @@ impl ApplyPatchTool {
                         move_path,
                         hunks,
                     } => {
-                        let absolute = dir.resolve_existing(&path).map_err(|e| e.to_string())?;
-                        let snapshot = editor
-                            .read(&absolute, cancellation)
-                            .map_err(|e| e.to_string())?
-                            .ok_or_else(|| format!("file not found: {}", path.display()))?;
-                        snapshots.push(snapshot.id.clone());
+                        let snapshot = editor.read(dir, &path, invocation).await?;
+                        snapshots.ids.push(snapshot.id.clone());
                         let text =
                             apply_hunks(&snapshot.text, &hunks).map_err(|e| e.to_string())?;
                         match move_path {
                             Some(target) => {
-                                let absolute_target =
-                                    dir.resolve_for_write(&target).map_err(|e| e.to_string())?;
+                                let absolute_target = {
+                                    let dir = dir.clone();
+                                    let target = target.clone();
+                                    blocking::unblock(move || dir.resolve_for_write(&target)).await
+                                }
+                                .map_err(|e| e.to_string())?;
                                 changes.push(TextDocumentChange::Move {
                                     snapshot: snapshot.id,
                                     target: absolute_target,
@@ -314,12 +334,8 @@ impl ApplyPatchTool {
                         }
                     }
                     PatchOperation::Delete { path } => {
-                        let absolute = dir.resolve_existing(&path).map_err(|e| e.to_string())?;
-                        let snapshot = editor
-                            .read(&absolute, cancellation)
-                            .map_err(|e| e.to_string())?
-                            .ok_or_else(|| format!("file not found: {}", path.display()))?;
-                        snapshots.push(snapshot.id.clone());
+                        let snapshot = editor.read(dir, &path, invocation).await?;
+                        snapshots.ids.push(snapshot.id.clone());
                         changes.push(TextDocumentChange::Delete {
                             snapshot: snapshot.id,
                         });
@@ -328,9 +344,10 @@ impl ApplyPatchTool {
                 }
             }
             Ok((changes, summary))
-        })();
-        let outcome = match prepared {
-            Ok((changes, summary)) => match editor.apply(changes, cancellation) {
+        }
+        .await;
+        match prepared {
+            Ok((changes, summary)) => match editor.apply(changes, invocation).await {
                 Ok(()) => returned_summary(summary),
                 Err(TextDocumentError::OutcomeUnknown(message)) => {
                     ToolExecutionOutcome::OutcomeUncertain(ToolUncertainOutcome::new(message))
@@ -338,9 +355,68 @@ impl ApplyPatchTool {
                 Err(error) => returned_error(error.to_string()),
             },
             Err(message) => returned_error(message),
-        };
-        editor.release(snapshots);
-        outcome
+        }
+    }
+}
+
+enum PatchEditor {
+    Authorized(Arc<ash_file_system::AuthorizedTextDocuments>),
+    Standalone(Arc<dyn TextDocumentEditor>),
+}
+impl PatchEditor {
+    async fn read(
+        &self,
+        dir: &Dir,
+        path: &std::path::Path,
+        invocation: &ToolInvocation,
+    ) -> Result<ash_tools::TextDocumentSnapshot, String> {
+        let cancellation = invocation.context().cancellation();
+        let absolute = {
+            let dir = dir.clone();
+            let path = path.to_owned();
+            blocking::unblock(move || dir.resolve_existing(&path)).await
+        }
+        .map_err(|e| e.to_string())?;
+        match self {
+            PatchEditor::Authorized(owner) => owner.read_async(&absolute, cancellation).await,
+            PatchEditor::Standalone(owner) => {
+                let owner = owner.clone();
+                let token = cancellation.clone();
+                blocking::unblock(move || owner.read(&absolute, &token)).await
+            }
+        }
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("file not found: {}", path.display()))
+    }
+    async fn apply(
+        &self,
+        changes: Vec<TextDocumentChange>,
+        invocation: &ToolInvocation,
+    ) -> Result<(), TextDocumentError> {
+        let cancellation = invocation.context().cancellation();
+        match self {
+            PatchEditor::Authorized(owner) => {
+                owner.clone().apply_async(changes, cancellation).await
+            }
+            PatchEditor::Standalone(owner) => {
+                let owner = owner.clone();
+                let token = cancellation.clone();
+                blocking::unblock(move || owner.apply(changes, &token)).await
+            }
+        }
+    }
+}
+struct PatchSnapshots<'a> {
+    editor: &'a PatchEditor,
+    ids: Vec<String>,
+}
+impl Drop for PatchSnapshots<'_> {
+    fn drop(&mut self) {
+        let ids = std::mem::take(&mut self.ids);
+        match self.editor {
+            PatchEditor::Authorized(owner) => owner.release(ids),
+            PatchEditor::Standalone(owner) => owner.release(ids),
+        }
     }
 }
 
@@ -364,7 +440,7 @@ impl ToolExecutor for ApplyPatchTool {
     }
 
     fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {
-        Box::pin(future::ready(self.run(invocation)))
+        Box::pin(self.run(invocation))
     }
 }
 

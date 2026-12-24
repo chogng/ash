@@ -26,6 +26,7 @@ use crate::install;
 
 struct FakeBackend;
 
+#[async_trait::async_trait]
 impl WebSearchBackend for FakeBackend {
     fn service_name(&self) -> &str {
         "test search"
@@ -39,7 +40,7 @@ impl WebSearchBackend for FakeBackend {
         Some("secret:test-search".into())
     }
 
-    fn search(
+    async fn search(
         &self,
         request: &WebSearchRequest,
         _: &ash_async_utils::CancellationToken,
@@ -61,8 +62,8 @@ impl WebSearchBackend for FakeBackend {
     }
 }
 
-#[test]
-fn install_contributes_capability_tool_and_executes_backend() {
+#[tokio::test]
+async fn install_contributes_capability_tool_and_executes_backend() {
     let mut builder = ExtensionRegistryBuilder::new();
     install(&mut builder, Arc::new(FakeBackend));
     let registry = builder.build();
@@ -97,7 +98,7 @@ fn install_contributes_capability_tool_and_executes_backend() {
         .with_thread_id(ash_protocol::ThreadId::new("thread").unwrap()),
     );
 
-    let outcome = pollster::block_on(executor.execute(invocation));
+    let outcome = executor.execute(invocation).await;
     let items = ash_extension_api::ExtensionItemStore::new(registry.state().clone());
     let items = ash_extension_api::ItemContributor::contribute(
         &items,
@@ -107,6 +108,7 @@ fn install_contributes_capability_tool_and_executes_backend() {
             sequence: 1,
         },
     )
+    .await
     .unwrap();
     assert!(
         matches!(&items[0].content,extension_items::ExtensionItemContent::WebSearch{sources,..} if sources[0].url=="https://example.com/result")

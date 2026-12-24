@@ -864,8 +864,8 @@ impl Drop for TestDir {
 }
 
 #[cfg(unix)]
-#[test]
-fn command_wait_ignores_output_and_preserves_process_on_expiry_and_cancellation() {
+#[tokio::test]
+async fn command_wait_ignores_output_and_preserves_process_on_expiry_and_cancellation() {
     let dir = TestDir::new();
     let executor = CommandExecutor::new(dir.root(), PassThroughBackend, AllowAll, test_limits());
     let owner = CommandSessionOwner::new("connection", "thread", "local");
@@ -914,54 +914,72 @@ fn command_wait_ignores_output_and_preserves_process_on_expiry_and_cancellation(
     );
     observation.cancel();
     assert!(matches!(
-        pollster::block_on(pending),
+        pending.await,
         Err(ExecutionError::CancelledBeforeStart(_))
     ));
-    let expired = pollster::block_on(executor.wait_session(
+    let progress = executor
+        .read_session_async(&owner, id, cursor, Duration::from_secs(2), &process.token())
+        .await
+        .unwrap();
+    assert!(progress.stdout.text.contains("progress"));
+    let read_source = CancellationSource::new();
+    let read_token = read_source.token();
+    let mut reading = Box::pin(executor.read_session_async(
         &owner,
         id,
-        cursor,
-        Duration::from_millis(10),
-        &CancellationSource::new().token(),
-    ))
-    .unwrap();
+        CommandSessionCursor {
+            stdout: progress.stdout.next_cursor,
+            stderr: progress.stderr.next_cursor,
+        },
+        Duration::from_secs(5),
+        &read_token,
+    ));
+    assert!(
+        reading
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+            .is_pending()
+    );
+    read_source.cancel();
+    assert!(matches!(
+        reading.await,
+        Err(ExecutionError::CancelledBeforeStart(_))
+    ));
+    let expired = executor
+        .wait_session(
+            &owner,
+            id,
+            cursor,
+            Duration::from_millis(10),
+            &CancellationSource::new().token(),
+        )
+        .await
+        .unwrap();
     assert_eq!(expired.status, CommandSessionStatus::Running);
     let stranger = CommandSessionOwner::new("connection", "another-thread", "local");
     assert!(
-        pollster::block_on(executor.wait_session(
-            &stranger,
-            id,
-            cursor,
-            Duration::ZERO,
-            &process.token()
-        ))
-        .is_err()
+        executor
+            .wait_session(&stranger, id, cursor, Duration::ZERO, &process.token())
+            .await
+            .is_err()
     );
     executor
         .write_session(&owner, id, b"accepted\n".to_vec())
         .unwrap();
-    let completed = pollster::block_on(executor.wait_session(
-        &owner,
-        id,
-        cursor,
-        Duration::from_secs(5),
-        &process.token(),
-    ))
-    .unwrap();
+    let completed = executor
+        .wait_session(&owner, id, cursor, Duration::from_secs(5), &process.token())
+        .await
+        .unwrap();
     assert_eq!(
         completed.status,
         CommandSessionStatus::Exited(ProcessExitStatus::Code(0))
     );
     assert!(completed.stdout.text.contains("progress"));
     assert!(completed.stdout.text.contains("done:accepted"));
-    let repeated = pollster::block_on(executor.wait_session(
-        &owner,
-        id,
-        cursor,
-        Duration::ZERO,
-        &process.token(),
-    ))
-    .unwrap();
+    let repeated = executor
+        .wait_session(&owner, id, cursor, Duration::ZERO, &process.token())
+        .await
+        .unwrap();
     assert_eq!(repeated, completed);
 }
 

@@ -14,7 +14,7 @@ use ash_protocol::UserInput;
 
 impl ThreadController {
     /// Atomically appends ordered user input to an active Turn through a retry-safe command.
-    pub fn steer_turn(
+    pub async fn steer_turn(
         &self,
         thread_id: &ThreadId,
         request: SteerTurnRequest,
@@ -31,7 +31,7 @@ impl ThreadController {
         }
         let input = user_input::normalize_attachments(&request.input, &self.attachments)?;
         if let Some(selection) = user_input::tool_selection(&input)? {
-            let thread = self.read_thread(thread_id)?;
+            let thread = self.read_thread(thread_id).await?;
             let profile = thread
                 .turns
                 .iter()
@@ -50,13 +50,13 @@ impl ThreadController {
                 ));
             }
         }
-        let resolved_input = user_input::resolve_chat_references(self, &input);
+        let resolved_input = user_input::resolve_chat_references(self, &input).await;
         let validated = user_input::validate(&resolved_input, &[])?;
         let command = ThreadCommand::SteerTurn {
             turn_id: request.turn_id.clone(),
             input: input.clone(),
         };
-        self.mutate_thread(thread_id, |snapshot| {
+        self.mutate_thread(thread_id, async |snapshot| {
             if let Some(existing) = snapshot
                 .commands
                 .iter()
@@ -109,35 +109,38 @@ impl ThreadController {
                 item_ids,
             });
             let command_event_index = events.len() - 1;
-            let (next_snapshot, batch) = self.project_batch(
-                Some(snapshot.clone()),
-                thread_id,
-                events,
-                BatchCommand::AtEvent {
-                    index: command_event_index,
-                    receipt: ThreadCommandReceipt {
-                        command_id: request.command_id,
-                        command,
+            let (next_snapshot, batch) = self
+                .project_batch(
+                    Some(snapshot.clone()),
+                    thread_id,
+                    events,
+                    BatchCommand::AtEvent {
+                        index: command_event_index,
+                        receipt: ThreadCommandReceipt {
+                            command_id: request.command_id,
+                            command,
+                        },
                     },
-                },
-            )?;
-            self.commit_batch(&batch)?;
+                )
+                .await?;
+            self.commit_batch(&batch).await?;
             *snapshot = next_snapshot;
             Ok(SteerTurnResult {
                 sequence: snapshot.sequence,
                 disposition: SteerTurnDisposition::Steered,
             })
         })
+        .await
     }
 
     /// Records that the selected execution backend accepted one already-durable steer command.
-    pub fn mark_turn_steer_delivered(
+    pub async fn mark_turn_steer_delivered(
         &self,
         thread_id: &ThreadId,
         turn_id: &ash_protocol::TurnId,
         command_id: &ash_protocol::CommandId,
     ) -> Result<u64, CoreError> {
-        self.mutate_thread(thread_id, |snapshot| {
+        self.mutate_thread(thread_id, async |snapshot| {
             if let Some(sequence) = snapshot.steer_deliveries.get(command_id) {
                 return Ok(*sequence);
             }
@@ -161,8 +164,10 @@ impl ThreadController {
                     turn_id: turn_id.clone(),
                     command_id: command_id.clone(),
                 }],
-            )?;
+            )
+            .await?;
             Ok(snapshot.sequence)
         })
+        .await
     }
 }

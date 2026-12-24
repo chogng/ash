@@ -9,11 +9,8 @@ use ash_tools::{
 };
 use serde_json::json;
 use std::fs;
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::task::{Context, Poll, Waker};
 
 #[test]
 fn exposes_the_canonical_apply_patch_schema() {
@@ -52,7 +49,8 @@ fn applies_an_update_and_an_add_after_preparing_the_whole_patch() {
     let definition = tool.definition();
     let patch = "*** Begin Patch\n*** Update File: src/lib.rs\n@@\n-pub fn old() {}\n+pub fn new() {}\n*** Add File: src/new.rs\n+pub fn added() {}\n*** End Patch\n";
 
-    let outcome = resolve(tool.execute(invocation(&definition, json!({"patch": patch}))));
+    let outcome =
+        ash_async_utils::block_on(tool.execute(invocation(&definition, json!({"patch": patch}))));
 
     let ToolExecutionOutcome::Returned(output) = outcome else {
         panic!("patch should return a tool output");
@@ -80,7 +78,8 @@ fn applies_only_to_its_bound_dir() {
     let definition = tool.definition();
     let patch = "*** Begin Patch\n*** Add File: selected.txt\n+selected\n*** End Patch\n";
 
-    let outcome = resolve(tool.execute(invocation(&definition, json!({"patch": patch}))));
+    let outcome =
+        ash_async_utils::block_on(tool.execute(invocation(&definition, json!({"patch": patch}))));
 
     let ToolExecutionOutcome::Returned(output) = outcome else {
         panic!("patch should return a tool output");
@@ -105,7 +104,7 @@ fn applies_to_the_host_selected_authorized_dir() {
     let definition = tool.definition();
     let patch = "*** Begin Patch\n*** Add File: selected.txt\n+selected\n*** End Patch\n";
 
-    let outcome = resolve(tool.execute(invocation_with_dir(
+    let outcome = ash_async_utils::block_on(tool.execute(invocation_with_dir(
         &definition,
         json!({"patch": patch}),
         selected.path(),
@@ -131,7 +130,8 @@ fn failed_later_operation_does_not_commit_an_earlier_add() {
     let definition = tool.definition();
     let patch = "*** Begin Patch\n*** Add File: src/new.rs\n+new\n*** Update File: src/lib.rs\n@@\n-expected\n+replacement\n*** End Patch\n";
 
-    let outcome = resolve(tool.execute(invocation(&definition, json!({"patch": patch}))));
+    let outcome =
+        ash_async_utils::block_on(tool.execute(invocation(&definition, json!({"patch": patch}))));
 
     let ToolExecutionOutcome::Returned(output) = outcome else {
         panic!("invalid hunk should return a tool error");
@@ -153,7 +153,8 @@ fn deletes_an_existing_dir_file() {
     let definition = tool.definition();
     let patch = "*** Begin Patch\n*** Delete File: src/obsolete.rs\n*** End Patch\n";
 
-    let outcome = resolve(tool.execute(invocation(&definition, json!({"patch": patch}))));
+    let outcome =
+        ash_async_utils::block_on(tool.execute(invocation(&definition, json!({"patch": patch}))));
 
     let ToolExecutionOutcome::Returned(output) = outcome else {
         panic!("delete should return a tool output");
@@ -171,7 +172,8 @@ fn rejects_parent_directory_paths() {
     let definition = tool.definition();
     let patch = "*** Begin Patch\n*** Add File: ../outside.txt\n+no\n*** End Patch\n";
 
-    let outcome = resolve(tool.execute(invocation(&definition, json!({"patch": patch}))));
+    let outcome =
+        ash_async_utils::block_on(tool.execute(invocation(&definition, json!({"patch": patch}))));
 
     let ToolExecutionOutcome::Returned(output) = outcome else {
         panic!("invalid patch path should return a tool error");
@@ -205,8 +207,9 @@ fn updates_preserve_line_endings_and_eof_independently_of_model_output() {
                 ApplyPatchTool::new(environment_id(), dir.root(), ApplyPatchLimits::default())
                     .unwrap();
             let patch = "*** Begin Patch\n*** Update File: file.txt\n@@\n-before\n+changed\n+inserted\n*** End Patch\n".replace('\n', patch_eol);
-            let outcome =
-                resolve(tool.execute(invocation(&tool.definition(), json!({"patch": patch}))));
+            let outcome = ash_async_utils::block_on(
+                tool.execute(invocation(&tool.definition(), json!({"patch": patch}))),
+            );
             assert!(
                 matches!(outcome, ToolExecutionOutcome::Returned(output) if output.status() == ToolOutputStatus::Success)
             );
@@ -236,8 +239,9 @@ fn patch_context_preserves_mixed_endings_and_appending_preserves_eof() {
             ApplyPatchTool::new(environment_id(), dir.root(), ApplyPatchLimits::default()).unwrap();
         let patch =
             format!("*** Begin Patch\n*** Update File: file.txt\n@@\n{patch}*** End Patch\n");
-        let outcome =
-            resolve(tool.execute(invocation(&tool.definition(), json!({"patch": patch}))));
+        let outcome = ash_async_utils::block_on(
+            tool.execute(invocation(&tool.definition(), json!({"patch": patch}))),
+        );
         assert!(
             matches!(outcome, ToolExecutionOutcome::Returned(output) if output.status() == ToolOutputStatus::Success)
         );
@@ -269,8 +273,9 @@ fn added_files_follow_editorconfig_patterns_and_directory_inheritance() {
         let tool =
             ApplyPatchTool::new(environment_id(), dir.root(), ApplyPatchLimits::default()).unwrap();
         let patch = format!("*** Begin Patch\n*** Add File: {path}\n+one\n+two\n*** End Patch\n");
-        let outcome =
-            resolve(tool.execute(invocation(&tool.definition(), json!({"patch": patch}))));
+        let outcome = ash_async_utils::block_on(
+            tool.execute(invocation(&tool.definition(), json!({"patch": patch}))),
+        );
         assert!(
             matches!(outcome, ToolExecutionOutcome::Returned(output) if output.status() == ToolOutputStatus::Success)
         );
@@ -290,7 +295,9 @@ fn editorconfig_changes_do_not_convert_existing_files() {
         ApplyPatchTool::new(environment_id(), dir.root(), ApplyPatchLimits::default()).unwrap();
     let patch =
         "*** Begin Patch\n*** Update File: file.txt\n@@\n-before\n+changed\n*** End Patch\n";
-    let outcome = resolve(tool.execute(invocation(&tool.definition(), json!({"patch": patch}))));
+    let outcome = ash_async_utils::block_on(
+        tool.execute(invocation(&tool.definition(), json!({"patch": patch}))),
+    );
     assert!(
         matches!(outcome, ToolExecutionOutcome::Returned(output) if output.status() == ToolOutputStatus::Success)
     );
@@ -318,8 +325,9 @@ fn new_file_rules_respect_root_unset_and_the_selected_directory_boundary() {
         let tool =
             ApplyPatchTool::new(environment_id(), dir.root(), ApplyPatchLimits::default()).unwrap();
         let patch = format!("*** Begin Patch\n*** Add File: {path}\n+one\n*** End Patch\n");
-        let outcome =
-            resolve(tool.execute(invocation(&tool.definition(), json!({"patch": patch}))));
+        let outcome = ash_async_utils::block_on(
+            tool.execute(invocation(&tool.definition(), json!({"patch": patch}))),
+        );
         assert!(
             matches!(outcome, ToolExecutionOutcome::Returned(output) if output.status() == ToolOutputStatus::Success)
         );
@@ -331,7 +339,9 @@ fn new_file_rules_respect_root_unset_and_the_selected_directory_boundary() {
     let tool =
         ApplyPatchTool::new(environment_id(), selected, ApplyPatchLimits::default()).unwrap();
     let patch = "*** Begin Patch\n*** Add File: selected.txt\n+one\n*** End Patch\n";
-    let outcome = resolve(tool.execute(invocation(&tool.definition(), json!({"patch": patch}))));
+    let outcome = ash_async_utils::block_on(
+        tool.execute(invocation(&tool.definition(), json!({"patch": patch}))),
+    );
     assert!(
         matches!(outcome, ToolExecutionOutcome::Returned(output) if output.status() == ToolOutputStatus::Success)
     );
@@ -431,17 +441,6 @@ fn invocation_with_context(
     )
 }
 
-fn resolve(
-    mut future: Pin<Box<dyn Future<Output = ToolExecutionOutcome> + Send + '_>>,
-) -> ToolExecutionOutcome {
-    let waker: &Waker = Waker::noop();
-    let mut context = Context::from_waker(waker);
-    match future.as_mut().poll(&mut context) {
-        Poll::Ready(outcome) => outcome,
-        Poll::Pending => panic!("local tool future should complete synchronously"),
-    }
-}
-
 #[test]
 fn changed_paths_uses_execution_grammar_and_limits() {
     let patch =
@@ -468,8 +467,9 @@ fn context_anchors_select_the_requested_function_and_missing_anchors_reject_all_
         let patch = format!(
             "*** Begin Patch\n*** Add File: new.txt\n+new\n*** Update File: file.rs\n@@ {anchor}\n-old\n+changed\n*** End Patch\n"
         );
-        let outcome =
-            resolve(tool.execute(invocation(&tool.definition(), json!({"patch": patch}))));
+        let outcome = ash_async_utils::block_on(
+            tool.execute(invocation(&tool.definition(), json!({"patch": patch}))),
+        );
         let ToolExecutionOutcome::Returned(output) = outcome else {
             panic!("expected a tool result");
         };
@@ -508,8 +508,9 @@ fn eof_marker_targets_the_final_duplicate_and_rejects_nonfinal_context() {
         let tool =
             ApplyPatchTool::new(environment_id(), dir.root(), ApplyPatchLimits::default()).unwrap();
         let patch = "*** Begin Patch\n*** Update File: file.txt\n@@\n-old\n+changed\n*** End of File\n*** End Patch\n";
-        let outcome =
-            resolve(tool.execute(invocation(&tool.definition(), json!({"patch": patch}))));
+        let outcome = ash_async_utils::block_on(
+            tool.execute(invocation(&tool.definition(), json!({"patch": patch}))),
+        );
         assert!(
             matches!(outcome, ToolExecutionOutcome::Returned(output) if output.status() == status)
         );
@@ -532,8 +533,9 @@ fn addition_only_hunks_append_with_the_existing_format() {
         let tool =
             ApplyPatchTool::new(environment_id(), dir.root(), ApplyPatchLimits::default()).unwrap();
         let patch = "*** Begin Patch\n*** Update File: file.txt\n@@\n+added\n*** End Patch\n";
-        let outcome =
-            resolve(tool.execute(invocation(&tool.definition(), json!({"patch": patch}))));
+        let outcome = ash_async_utils::block_on(
+            tool.execute(invocation(&tool.definition(), json!({"patch": patch}))),
+        );
         assert!(
             matches!(outcome, ToolExecutionOutcome::Returned(output) if output.status() == ToolOutputStatus::Success)
         );
@@ -562,8 +564,9 @@ fn moves_can_update_or_retain_content_and_review_both_paths() {
             vec![PathBuf::from("old.txt"), PathBuf::from("new.txt")]
         );
         assert!(changed_paths(&patch, ApplyPatchLimits::new(1024, 1).unwrap()).is_err());
-        let outcome =
-            resolve(tool.execute(invocation(&tool.definition(), json!({"patch": patch}))));
+        let outcome = ash_async_utils::block_on(
+            tool.execute(invocation(&tool.definition(), json!({"patch": patch}))),
+        );
         assert!(
             matches!(outcome, ToolExecutionOutcome::Returned(output) if output.status() == ToolOutputStatus::Success && format!("{:?}", output.content()).contains("moved_files"))
         );
@@ -590,8 +593,9 @@ fn moves_reject_existing_destinations_escape_and_overlapping_operations() {
         let patch = format!(
             "*** Begin Patch\n*** Add File: earlier.txt\n+earlier\n*** Update File: old.txt\n*** Move to: {target}\n{extra}*** End Patch\n"
         );
-        let outcome =
-            resolve(tool.execute(invocation(&tool.definition(), json!({"patch": patch}))));
+        let outcome = ash_async_utils::block_on(
+            tool.execute(invocation(&tool.definition(), json!({"patch": patch}))),
+        );
         assert!(
             matches!(outcome, ToolExecutionOutcome::Returned(output) if output.status() == ToolOutputStatus::Error)
         );
@@ -614,7 +618,9 @@ fn staging_failure_leaves_no_earlier_changes_or_temporary_files() {
     let tool =
         ApplyPatchTool::new(environment_id(), dir.root(), ApplyPatchLimits::default()).unwrap();
     let patch = "*** Begin Patch\n*** Add File: earlier.txt\n+earlier\n*** Add File: missing/later.txt\n+later\n*** End Patch\n";
-    let outcome = resolve(tool.execute(invocation(&tool.definition(), json!({"patch": patch}))));
+    let outcome = ash_async_utils::block_on(
+        tool.execute(invocation(&tool.definition(), json!({"patch": patch}))),
+    );
     assert!(
         matches!(outcome, ToolExecutionOutcome::Returned(output) if output.status() == ToolOutputStatus::Error)
     );
@@ -637,7 +643,9 @@ fn failed_move_publication_reports_the_completed_destination() {
     let tool =
         ApplyPatchTool::new(environment_id(), dir.root(), ApplyPatchLimits::default()).unwrap();
     let patch = "*** Begin Patch\n*** Add File: earlier.txt\n+earlier\n*** Update File: old.txt\n*** Move to: moved.txt\n*** End Patch\n";
-    let outcome = resolve(tool.execute(invocation(&tool.definition(), json!({"patch": patch}))));
+    let outcome = ash_async_utils::block_on(
+        tool.execute(invocation(&tool.definition(), json!({"patch": patch}))),
+    );
     let ToolExecutionOutcome::OutcomeUncertain(error) = outcome else {
         panic!("partial publication must be reported");
     };
@@ -720,7 +728,7 @@ fn editor_patch_matches_unsaved_model_preserves_crlf_and_never_writes_disk() {
         let tool = ApplyPatchTool::new(environment_id(), dir.root(), ApplyPatchLimits::default())
             .unwrap()
             .with_text_document_editor(Arc::new(EditorProvider(Arc::clone(&editor))));
-        let outcome = resolve(tool.execute(invocation_with_context(&tool.definition(), json!({"patch":"*** Begin Patch\n*** Update File: file.txt\n@@\n-unsaved\n+agent\n*** End Patch\n"}), ToolExecutionContext::new(environment_id(), CancellationSource::new().token(), ToolRuntimeAuthority::Unrestricted).with_thread_id(ash_protocol::ThreadId::new("editor-thread").unwrap()))));
+        let outcome = ash_async_utils::block_on(tool.execute(invocation_with_context(&tool.definition(), json!({"patch":"*** Begin Patch\n*** Update File: file.txt\n@@\n-unsaved\n+agent\n*** End Patch\n"}), ToolExecutionContext::new(environment_id(), CancellationSource::new().token(), ToolRuntimeAuthority::Unrestricted).with_thread_id(ash_protocol::ThreadId::new("editor-thread").unwrap()))));
         if fail {
             assert!(matches!(outcome, ToolExecutionOutcome::OutcomeUncertain(_)));
             assert_eq!(*editor.text.lock().unwrap(), "unsaved\r\n");

@@ -19,6 +19,7 @@ pub use elevated::ELEVATED_FILE_WRITE_ARGUMENT;
 pub use elevated::run_elevated_file_helper;
 pub use error::FileSystemError;
 pub use exact_file::ExactFileSystem;
+pub use find_up::find_nearest_ancestor_with_markers_async;
 pub use find_up::{FindUpErrorPolicy, find_nearest_ancestor_with_markers};
 pub use imports::FileImportError;
 pub use imports::FileImports;
@@ -31,6 +32,8 @@ pub use local::SystemFileTransferOperation;
 pub use local::commit_file_mutations;
 pub use service::FileDeleteOutcome;
 pub use service::FileSystem;
+pub use service::FileSystemFuture;
+pub use text_document::DocumentFuture;
 pub use text_document::{
     AuthorizedTextDocuments, FileTextDocuments, TextDocumentChange, TextDocumentContent,
     TextDocumentEditor, TextDocumentError, TextDocumentSnapshot,

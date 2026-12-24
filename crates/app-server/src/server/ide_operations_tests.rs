@@ -91,8 +91,8 @@ fn ide_context_rejects_symlinks_that_escape_directory_grants() {
     );
 }
 
-#[test]
-fn ide_context_omits_denied_buffers_and_does_not_block_messages_outside_the_workspace() {
+#[tokio::test]
+async fn ide_context_omits_denied_buffers_and_does_not_block_messages_outside_the_workspace() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
@@ -157,6 +157,7 @@ fn ide_context_omits_denied_buffers_and_does_not_block_messages_outside_the_work
     let thread_id = server
         .threads()
         .list_threads()
+        .await
         .unwrap()
         .into_iter()
         .find(|thread| thread.session_id.as_str() == session_id)
@@ -217,8 +218,8 @@ fn ide_context_omits_denied_buffers_and_does_not_block_messages_outside_the_work
     assert_eq!(response["result"]["context"], serde_json::Value::Null);
 }
 
-#[test]
-fn ide_desktop_handoff_opens_the_original_thread_and_keeps_an_active_source() {
+#[tokio::test]
+async fn ide_desktop_handoff_opens_the_original_thread_and_keeps_an_active_source() {
     use std::sync::Arc;
     let root = tempfile::tempdir().unwrap();
     let mut server = crate::tests::server();
@@ -237,9 +238,11 @@ fn ide_desktop_handoff_opens_the_original_thread_and_keeps_an_active_source() {
             thread_id: thread_id.clone(),
             title: "Handoff".into(),
         })
+        .await
         .unwrap();
     server.queue = Some(Arc::new(
-        queue::QueueStore::open(&root.path().join("queue.sqlite")).unwrap(),
+        ash_async_utils::block_on(queue::QueueStore::open(&root.path().join("queue.sqlite")))
+            .unwrap(),
     ));
     let mut tui = server.product_host_connection();
     crate::tests::initialize(&server, &mut tui);
@@ -314,47 +317,43 @@ fn ide_desktop_handoff_opens_the_original_thread_and_keeps_an_active_source() {
     assert_eq!(handoff(&mut tui, 8)["result"]["type"], "conversationOpened");
     let store = server.queue.as_ref().unwrap();
     let command_id = ash_protocol::CommandId::new("handoff-queued").unwrap();
-    let message = store
-        .enqueue(&queue::QueueInput {
-            artifact_host: None,
-            window: None,
-            task_command: None,
-            command_interpretation: ash_protocol::CommandInterpretation::Product,
-            command_id: command_id.clone(),
-            session_id: session_id.clone(),
-            thread_id: thread_id.clone(),
-            directory: Some(root.path().to_string_lossy().into_owned()),
-            input: vec![ash_protocol::UserInput::Text {
-                text: "queued task".into(),
-            }],
-            model: None,
-            model_routing: None,
-            reasoning_effort: None,
-            tool_mode: ash_protocol::ToolMode::Direct,
-            approval_mode: ash_protocol::ApprovalMode::Manual,
-            steer_turn: None,
-        })
-        .unwrap();
+    let message = ash_async_utils::block_on(store.enqueue(&queue::QueueInput {
+        artifact_host: None,
+        window: None,
+        task_command: None,
+        command_interpretation: ash_protocol::CommandInterpretation::Product,
+        command_id: command_id.clone(),
+        session_id: session_id.clone(),
+        thread_id: thread_id.clone(),
+        directory: Some(root.path().to_string_lossy().into_owned()),
+        input: vec![ash_protocol::UserInput::Text {
+            text: "queued task".into(),
+        }],
+        model: None,
+        model_routing: None,
+        reasoning_effort: None,
+        tool_mode: ash_protocol::ToolMode::Direct,
+        approval_mode: ash_protocol::ApprovalMode::Manual,
+        steer_turn: None,
+    }))
+    .unwrap();
     assert_eq!(
         handoff(&mut tui, 4)["result"]["type"],
         "conversationOpenedKeepSource"
     );
-    store
-        .edit(
-            &session_id,
-            &thread_id,
-            &command_id,
-            message.revision,
-            &queue::QueueEdit::Pause,
-        )
-        .unwrap();
+    ash_async_utils::block_on(store.edit(
+        &session_id,
+        &thread_id,
+        &command_id,
+        message.revision,
+        &queue::QueueEdit::Pause,
+    ))
+    .unwrap();
     assert_eq!(
         handoff(&mut tui, 5)["result"]["type"],
         "conversationOpenedKeepSource"
     );
-    store
-        .cancel(&session_id, &thread_id, &command_id, None)
-        .unwrap();
+    ash_async_utils::block_on(store.cancel(&session_id, &thread_id, &command_id, None)).unwrap();
     assert_eq!(handoff(&mut tui, 6)["result"]["type"], "conversationOpened");
     let sibling = ash_protocol::ThreadId::new("handoff-background-thread").unwrap();
     server
@@ -370,6 +369,7 @@ fn ide_desktop_handoff_opens_the_original_thread_and_keeps_an_active_source() {
             thread_id: sibling.clone(),
             title: "Background".into(),
         })
+        .await
         .unwrap();
     server
         .threads()
@@ -394,6 +394,7 @@ fn ide_desktop_handoff_opens_the_original_thread_and_keeps_an_active_source() {
                 }],
             },
         )
+        .await
         .unwrap();
     assert_eq!(
         handoff(&mut tui, 7)["result"]["type"],

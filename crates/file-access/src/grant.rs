@@ -1,11 +1,11 @@
 use crate::Dir;
 use ash_protocol::{SessionId, ThreadId};
+use async_lock::RwLock;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
-use std::sync::RwLock;
 
 /// Subject that receives one directory grant.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -95,28 +95,22 @@ impl std::error::Error for PermissionDenied {}
 
 #[derive(Debug)]
 struct Lease {
-    active: RwLock<bool>,
+    active: Arc<RwLock<bool>>,
 }
 
 impl Lease {
     fn new() -> Self {
         Self {
-            active: RwLock::new(true),
+            active: Arc::new(RwLock::new(true)),
         }
     }
 
     fn is_active(&self) -> bool {
-        *self
-            .active
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        *self.active.read_blocking()
     }
 
     fn revoke(&self) {
-        *self
-            .active
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = false;
+        *self.active.write_blocking() = false;
     }
 }
 
@@ -334,12 +328,39 @@ impl Authorization {
         permission: Permission,
         operation: impl FnOnce() -> T,
     ) -> Result<T, PermissionDenied> {
-        let active = self
-            .lease
-            .active
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !*active
+        let active = self.lease.active.read_blocking();
+        self.check_binding(*active, subject, dir, permission)?;
+        Ok(operation())
+    }
+
+    /// Own the admission until a non-interruptible filesystem operation finishes,
+    /// including when the requesting task is dropped during publication.
+    pub async fn admit_async(&self) -> Result<impl Send + 'static + use<>, PermissionDenied> {
+        let active = self.lease.active.read_arc().await;
+        self.check_binding(*active, self.subject(), self.dir(), self.permission())?;
+        Ok(active)
+    }
+
+    /// Holds the same admission lease across a deferred editor operation.
+    pub async fn execute_async<T>(
+        &self,
+        operation: impl FnOnce() -> T,
+    ) -> Result<T::Output, PermissionDenied>
+    where
+        T: Future,
+    {
+        let _lease = self.admit_async().await?;
+        Ok(operation().await)
+    }
+
+    fn check_binding(
+        &self,
+        active: bool,
+        subject: &GrantSubject,
+        dir: &Dir,
+        permission: Permission,
+    ) -> Result<(), PermissionDenied> {
+        if !active
             || self.subject() != subject
             || self.dir() != dir
             || self.permission() != permission
@@ -352,7 +373,7 @@ impl Authorization {
                 permission,
             });
         }
-        Ok(operation())
+        Ok(())
     }
 
     pub fn ensure_active(&self) -> Result<(), PermissionDenied> {

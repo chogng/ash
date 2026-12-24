@@ -22,8 +22,8 @@ use ash_codebase::CodebaseVectorStore;
 use ash_codebase::EmbeddedCodeChunk;
 use ash_codebase::EmbeddingIndexKey;
 
-#[test]
-fn large_projection_uses_ann_candidates_and_falls_back_when_projection_is_unavailable() {
+#[tokio::test]
+async fn large_projection_uses_ann_candidates_and_falls_back_when_projection_is_unavailable() {
     let dir = tempfile::tempdir().expect("dir");
     std::fs::create_dir(dir.path().join(".git")).expect("git marker");
     std::fs::write(dir.path().join("seed.rs"), "fn seed() {}\n").expect("source");
@@ -39,36 +39,45 @@ fn large_projection_uses_ann_candidates_and_falls_back_when_projection_is_unavai
         .map(|index| embedded_chunk(&root_id, index))
         .collect::<Vec<_>>();
     let query = chunks[target].embedding.clone();
-    let store = SqliteCodebaseVectorStore::open(&CodebaseStoreStorage::Memory).expect("store");
+    let store = SqliteCodebaseVectorStore::open(&CodebaseStoreStorage::Memory)
+        .await
+        .expect("store");
     store
         .replace_generation(&root_id, 1, &model, chunks)
+        .await
         .expect("publish");
 
     {
-        let connection = store.connection.lock().expect("connection");
+        let mut connection = store.connection.lock().await;
         assert_eq!(
-            metadata(&connection, "ann_revision")
+            metadata(&mut connection, "ann_revision")
+                .await
                 .expect("metadata")
                 .as_deref(),
             Some(ANN_REVISION)
         );
         assert!(
-            super::ann_candidate_rowids(&connection, &query, NonZeroUsize::new(5).unwrap())
+            super::ann_candidate_rowids(&mut connection, &query, NonZeroUsize::new(5).unwrap())
+                .await
                 .expect("ANN candidates")
                 .is_some()
         );
     }
     let approximate = store
         .search(&root_id, 1, &model, &query, NonZeroUsize::new(5).unwrap())
+        .await
         .expect("ANN search");
     assert_eq!(approximate[0].chunk.reference.relative_path, path(target));
 
     {
-        let connection = store.connection.lock().expect("connection");
-        set_metadata(&connection, "ann_revision", "unavailable").expect("invalidate ANN");
+        let mut connection = store.connection.lock().await;
+        set_metadata(&mut connection, "ann_revision", "unavailable")
+            .await
+            .expect("invalidate ANN");
     }
     let fallback = store
         .search(&root_id, 1, &model, &query, NonZeroUsize::new(5).unwrap())
+        .await
         .expect("brute-force fallback");
     assert_eq!(fallback[0].chunk.reference.relative_path, path(target));
 }

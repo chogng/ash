@@ -9,6 +9,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+async-trait.workspace = true
 ash-utils-image = { workspace = true }
 image = { workspace = true, features = ["png", "jpeg", "webp"] }
 sha2 = { workspace = true }

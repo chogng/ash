@@ -46,7 +46,20 @@ pub trait ReviewModel: Send + Sync {
         request: &ReviewModelRequest,
         cancellation: &CancellationToken,
     ) -> Result<String, ReviewModelError>;
+
+    /// Native transports return a future that can be dropped on cancellation.
+    /// The classifier isolates synchronous transports on a blocking worker.
+    fn complete_async<'a>(
+        &'a self,
+        _request: &'a ReviewModelRequest,
+        _cancellation: &'a CancellationToken,
+    ) -> Option<ReviewFuture<'a>> {
+        None
+    }
 }
+
+pub type ReviewFuture<'a> =
+    std::pin::Pin<Box<dyn Future<Output = Result<String, ReviewModelError>> + Send + 'a>>;
 
 /// Exact prompt payload and response budget passed to the configured review model.
 #[derive(Clone, Debug, Eq, PartialEq)]

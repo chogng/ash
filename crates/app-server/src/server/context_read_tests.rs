@@ -3,8 +3,8 @@ use crate::tests::initialize;
 use crate::tests::server;
 use ash_core::ToolService;
 
-#[test]
-fn context_read_routes_initial_and_thread_inspections_and_checks_session_membership() {
+#[tokio::test]
+async fn context_read_routes_initial_and_thread_inspections_and_checks_session_membership() {
     let profile = tempfile::tempdir().unwrap();
     let server = server()
         .with_tool_service(
@@ -76,7 +76,7 @@ fn context_read_routes_initial_and_thread_inspections_and_checks_session_members
         );
         assert!(definition.parameters.is_object());
     }
-    assert!(server.threads.list_threads().unwrap().is_empty());
+    assert!(server.threads.list_threads().await.unwrap().is_empty());
     let thread_id = ash_protocol::ThreadId::new("context-thread").unwrap();
     let session_id = ash_protocol::SessionId::new("context-session").unwrap();
     server
@@ -90,8 +90,9 @@ fn context_read_routes_initial_and_thread_inspections_and_checks_session_members
             thread_id: thread_id.clone(),
             title: "context".into(),
         })
+        .await
         .unwrap();
-    let before = server.threads.read_thread(&thread_id).unwrap();
+    let before = server.threads.read_thread(&thread_id).await.unwrap();
     for (id, session, succeeds) in [
         (3, session_id.to_string(), true),
         (4, "other-session".into(), false),
@@ -103,7 +104,7 @@ fn context_read_routes_initial_and_thread_inspections_and_checks_session_members
         );
         assert_eq!(read.get("error").is_none(), succeeds, "{read}");
     }
-    let after = server.threads.read_thread(&thread_id).unwrap();
+    let after = server.threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(before.sequence, after.sequence);
     assert!(after.turns.is_empty());
     server
@@ -135,6 +136,7 @@ fn context_read_routes_initial_and_thread_inspections_and_checks_session_members
                 }],
             },
         )
+        .await
         .unwrap();
     let reset = call(
         &server,
@@ -151,7 +153,7 @@ fn context_read_routes_initial_and_thread_inspections_and_checks_session_members
         read["result"]["context"]["compactionPolicy"]["mode"],
         "summary"
     );
-    let before = server.threads.read_thread(&thread_id).unwrap();
+    let before = server.threads.read_thread(&thread_id).await.unwrap();
     let read = call(
         &server,
         &mut connection,
@@ -170,7 +172,12 @@ fn context_read_routes_initial_and_thread_inspections_and_checks_session_members
     assert!(inspected.categories[4].tokens > 0);
     assert_eq!(
         before.sequence,
-        server.threads.read_thread(&thread_id).unwrap().sequence
+        server
+            .threads
+            .read_thread(&thread_id)
+            .await
+            .unwrap()
+            .sequence
     );
 }
 

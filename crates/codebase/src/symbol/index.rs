@@ -33,7 +33,8 @@ pub struct SymbolIndex {
     codebase: Arc<Codebase>,
     limits: SymbolIndexLimits,
     store: Arc<dyn SymbolIndexStore>,
-    operation: Mutex<()>,
+    operation: async_lock::Mutex<()>,
+    overlay_operation: Mutex<()>,
     projection: RwLock<Arc<DiskProjection>>,
     overlay: RwLock<OverlayProjection>,
 }
@@ -46,22 +47,22 @@ struct OverlayProjection {
 
 impl SymbolIndex {
     /// Opens a process-local symbol projection.
-    pub fn open_memory(
+    pub async fn open_memory(
         codebase: Arc<Codebase>,
         limits: SymbolIndexLimits,
     ) -> Result<Self, SymbolIndexError> {
         let store = Arc::new(InMemorySymbolIndexStore::new(codebase.root_id().clone()));
-        Self::open(codebase, store, limits)
+        Self::open(codebase, store, limits).await
     }
 
     /// Opens a rebuildable symbol projection for the exact root owned by `codebase`.
-    pub fn open(
+    pub async fn open(
         codebase: Arc<Codebase>,
         store: Arc<dyn SymbolIndexStore>,
         limits: SymbolIndexLimits,
     ) -> Result<Self, SymbolIndexError> {
         validate_limits(&limits)?;
-        let projection = store.load_projection(codebase.root_id())?;
+        let projection = store.load_projection(codebase.root_id()).await?;
         let projection = DiskProjection::new(
             projection.snapshot,
             projection.sources.into_values(),
@@ -71,7 +72,8 @@ impl SymbolIndex {
             codebase,
             limits,
             store,
-            operation: Mutex::new(()),
+            operation: async_lock::Mutex::new(()),
+            overlay_operation: Mutex::new(()),
             projection: RwLock::new(Arc::new(projection)),
             overlay: RwLock::new(OverlayProjection {
                 generation: 0,
@@ -100,13 +102,10 @@ impl SymbolIndex {
     ///
     /// Unchanged source revisions reuse persisted symbols; changed sources are materialized through
     /// Codebase so this crate never creates a second filesystem scanner or source authority.
-    pub fn reconcile(&self) -> Result<SymbolIndexRefreshOutcome, SymbolIndexError> {
-        let _operation = self
-            .operation
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let source_snapshot = self.codebase.snapshot()?;
-        let symbol_snapshot = self.store.snapshot(self.codebase.root_id())?;
+    pub async fn reconcile(&self) -> Result<SymbolIndexRefreshOutcome, SymbolIndexError> {
+        let _operation = self.operation.lock().await;
+        let source_snapshot = self.codebase.snapshot().await?;
+        let symbol_snapshot = self.store.snapshot(self.codebase.root_id()).await?;
         let published = Arc::clone(
             &self
                 .projection
@@ -118,7 +117,7 @@ impl SymbolIndex {
                 return Ok(SymbolIndexRefreshOutcome::NoChange);
             }
             // Another publisher can advance shared storage. Rebase before applying any deltas.
-            let stored = self.store.load_projection(self.codebase.root_id())?;
+            let stored = self.store.load_projection(self.codebase.root_id()).await?;
             let snapshot = stored.snapshot.clone();
             let projection = DiskProjection::new(
                 stored.snapshot,
@@ -131,7 +130,7 @@ impl SymbolIndex {
                 .unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(projection);
             return Ok(SymbolIndexRefreshOutcome::Published(snapshot));
         }
-        let manifest = self.codebase.source_manifest()?;
+        let manifest = self.codebase.source_manifest().await?;
         if manifest.snapshot.root_id != *self.codebase.root_id() {
             return Err(SymbolIndexError::SourceRootMismatch);
         }
@@ -142,7 +141,7 @@ impl SymbolIndex {
             {
                 break 'incremental;
             }
-            let stored = self.store.load_manifest(self.codebase.root_id())?;
+            let stored = self.store.load_manifest(self.codebase.root_id()).await?;
             if stored.snapshot.generation != symbol_snapshot.generation {
                 return Err(SymbolIndexError::storage(
                     "symbol projection changed while preparing an update",
@@ -201,16 +200,19 @@ impl SymbolIndex {
             let Some(mut projection) = published.updated(&removed, &changed) else {
                 break 'incremental;
             };
-            let snapshot = self.store.update_projection(
-                self.codebase.root_id(),
-                SymbolProjectionUpdate {
-                    expected_generation: stored.snapshot.generation,
-                    source_generation: manifest.snapshot.generation,
-                    removed: &removed,
-                    changed: &changed,
-                    symbol_limit_hit: changed.iter().any(|source| source.symbol_limit_hit),
-                },
-            )?;
+            let snapshot = self
+                .store
+                .update_projection(
+                    self.codebase.root_id(),
+                    SymbolProjectionUpdate {
+                        expected_generation: stored.snapshot.generation,
+                        source_generation: manifest.snapshot.generation,
+                        removed: &removed,
+                        changed: &changed,
+                        symbol_limit_hit: changed.iter().any(|source| source.symbol_limit_hit),
+                    },
+                )
+                .await?;
             projection.snapshot = snapshot.clone();
             *self
                 .projection
@@ -218,16 +220,16 @@ impl SymbolIndex {
                 .unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(projection);
             return Ok(SymbolIndexRefreshOutcome::Published(snapshot));
         }
-        self.reconcile_full(manifest)
+        self.reconcile_full(manifest).await
     }
 
     // Limit changes can move the truncation boundary into unchanged files. Rebuild that
     // exceptional case in manifest order so coverage and limit flags retain their meaning.
-    fn reconcile_full(
+    async fn reconcile_full(
         &self,
         manifest: CodebaseSourceManifest,
     ) -> Result<SymbolIndexRefreshOutcome, SymbolIndexError> {
-        let mut stored = self.store.load_projection(self.codebase.root_id())?;
+        let mut stored = self.store.load_projection(self.codebase.root_id()).await?;
         if stored.snapshot.source_generation == manifest.snapshot.generation {
             let snapshot = stored.snapshot.clone();
             let projection = DiskProjection::new(
@@ -281,12 +283,15 @@ impl SymbolIndex {
             total_limit_hit |= source_symbols.symbol_limit_hit;
             sources.push(source_symbols);
         }
-        let snapshot = self.store.replace_projection(
-            self.codebase.root_id(),
-            manifest.snapshot.generation,
-            &sources,
-            total_limit_hit,
-        )?;
+        let snapshot = self
+            .store
+            .replace_projection(
+                self.codebase.root_id(),
+                manifest.snapshot.generation,
+                &sources,
+                total_limit_hit,
+            )
+            .await?;
         // File metadata is shared inside the matcher. Build it before publication
         // so the first query does not pay for loading the entire stored projection.
         drop(stored);
@@ -364,7 +369,7 @@ impl SymbolIndex {
             return Ok(());
         }
         let _operation = self
-            .operation
+            .overlay_operation
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let snapshot = self.codebase.overlay_snapshot();

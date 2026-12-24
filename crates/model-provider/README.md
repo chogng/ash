@@ -199,11 +199,14 @@ caller-owned cancellation。所有 estimated endpoint 使用额外 1%/至少 32 
 图片返回 unavailable；Kimi 当前带 tools/reasoning 的请求返回 unavailable；Z.AI 当前带 Tool
 Call/Result 历史的请求返回 unavailable。预检失败时 Core 继续使用当前估算，取消请求仍会中止。
 
-完整结果与增量调用共用 `Provider::execute_with_cancellation`，caller token 经 `ash-api` 传给
-`OperationClient`。取消是独立的
-`ModelProviderError::Cancelled`，App Server 不会把它误报为 model failure。同步 HTTP attempt
-可能已进入底层 socket；operation 立即停止等待且不 retry，attempt 本身由 transport timeout
-有界结束，迟到 response 不会被接受。
+内置模型通过 `ModelInvoker::execute_async` 执行单次响应和增量响应。配置解析、冻结模型、
+Guardian 和 Advisor 共用这条路径。取消信号经 `ash-api` 和 `OperationClient::execute_async`
+传到 Reqwest，取消后返回 `ModelProviderError::Cancelled`。认证恢复仍要求服务端返回 401，
+且本次调用尚未发布增量。同步入口保留给兼容调用方。
+
+远程输入计数通过 `measure_input_async` 沿用冻结的模型和请求。嵌入和重排分别使用 `embed_async` 和 `rerank_async`。连接探测、模型目录分页和 Ollama 模型详情异步等待 HTTP 响应。
+
+ChatGPT 的凭据刷新通过异步 HTTP 发起。并发刷新在等待跨进程文件锁时让出执行线程，持锁后重新读取并核对账号和凭据版本。系统钥匙串和凭据落盘仍在阻塞线程执行。
 
 流式回归测试覆盖所有 Chat Completions 供应商的响应结束前交付、两种消费方式的结果一致性、
 分块工具参数、DeepSeek 缓存用量、取消、截断、接收方错误与禁止重放；Responses 和 Messages

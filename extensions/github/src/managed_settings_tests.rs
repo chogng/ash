@@ -96,11 +96,11 @@ fn read(
     mode: ManagedSettingsReadMode,
     cancellation: &CancellationToken,
 ) -> crate::Result<ManagedSettingsSnapshot> {
-    match provider.call(
+    match ash_async_utils::block_on(provider.call(
         Some(grant),
         GitHubRequest::ManagedSettings { mode },
         cancellation,
-    )? {
+    ))? {
         GitHubResponse::ManagedSettings(snapshot) => Ok(snapshot),
         _ => panic!("unexpected managed settings result"),
     }

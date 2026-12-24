@@ -459,6 +459,20 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
             .map(|(update, _)| update)
     }
 
+    pub async fn read_session_async(
+        &self,
+        owner: &ProcessSessionOwner,
+        id: &CommandSessionId,
+        cursor: CommandSessionCursor,
+        wait_budget: Duration,
+        cancellation: &CancellationToken,
+    ) -> Result<CommandSessionUpdate, ExecutionError> {
+        self.record(owner, id)?
+            .read_async(id, cursor, wait_budget, cancellation)
+            .await
+            .map(|(update, _)| update)
+    }
+
     pub fn command_terminal_reader(
         &self,
         owner: &ProcessSessionOwner,
@@ -499,7 +513,7 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
         let record = self.record(owner, id)?;
         let deadline = Instant::now() + wait_budget;
         // Validate cursors even when the command remains running for the whole wait.
-        record.read(id, cursor, Duration::ZERO)?;
+        record.snapshot(id, cursor)?;
         let completed = async {
             loop {
                 let changed = record.data.1.listen();
@@ -511,18 +525,14 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
                     .final_state
                     .is_some();
                 if complete {
-                    return record
-                        .read(id, cursor, Duration::ZERO)
-                        .map(|(update, _)| update);
+                    return record.snapshot(id, cursor).map(|(update, _)| update);
                 }
                 changed.await;
             }
         };
         match wait_until(completed, deadline, cancellation).await {
             Ok(WaitOutcome::Ready(result)) => result,
-            Ok(WaitOutcome::TimedOut) => record
-                .read(id, cursor, Duration::ZERO)
-                .map(|(update, _)| update),
+            Ok(WaitOutcome::TimedOut) => record.snapshot(id, cursor).map(|(update, _)| update),
             Err(signal) => Err(ExecutionError::CancelledBeforeStart(
                 signal.reason().to_string(),
             )),
@@ -845,24 +855,53 @@ impl SessionRecord {
         cursor: CommandSessionCursor,
         wait_budget: Duration,
     ) -> Result<(CommandSessionUpdate, Option<SessionFinal>), ExecutionError> {
+        if wait_budget.is_zero() {
+            return self.snapshot(id, cursor);
+        }
         let cancellation = ash_async_utils::CancellationSource::new();
+        ash_async_utils::block_on(self.read_async(id, cursor, wait_budget, &cancellation.token()))
+    }
+
+    async fn read_async(
+        &self,
+        id: &CommandSessionId,
+        cursor: CommandSessionCursor,
+        wait_budget: Duration,
+        cancellation: &CancellationToken,
+    ) -> Result<(CommandSessionUpdate, Option<SessionFinal>), ExecutionError> {
+        cancellation
+            .check()
+            .map_err(|signal| ExecutionError::CancelledBeforeStart(signal.reason().to_string()))?;
         let deadline = Instant::now() + wait_budget;
         loop {
             let changed = self.data.1.listen();
-            let state = self
-                .data
-                .0
-                .lock()
-                .map_err(|_| session_error("command session output is unavailable"))?;
-            let ready = state.final_state.is_some()
-                || state.stdout.has_text_update(cursor.stdout)
-                || state.stderr.has_text_update(cursor.stderr);
-            drop(state);
+            let ready = {
+                let state = self
+                    .data
+                    .0
+                    .lock()
+                    .map_err(|_| session_error("command session output is unavailable"))?;
+                state.final_state.is_some()
+                    || state.stdout.has_text_update(cursor.stdout)
+                    || state.stderr.has_text_update(cursor.stderr)
+            };
             if ready || Instant::now() >= deadline {
                 break;
             }
-            let _ = ash_async_utils::block_on(wait_until(changed, deadline, &cancellation.token()));
+            wait_until(changed, deadline, cancellation)
+                .await
+                .map_err(|signal| {
+                    ExecutionError::CancelledBeforeStart(signal.reason().to_string())
+                })?;
         }
+        self.snapshot(id, cursor)
+    }
+
+    fn snapshot(
+        &self,
+        id: &CommandSessionId,
+        cursor: CommandSessionCursor,
+    ) -> Result<(CommandSessionUpdate, Option<SessionFinal>), ExecutionError> {
         let (lock, _) = &*self.data;
         let state = lock
             .lock()

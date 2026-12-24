@@ -1,31 +1,26 @@
+use ash_sqlite::Database;
 use ash_sqlite::Migration;
 use ash_sqlite::Migrator;
 use ash_sqlite::SqliteDurability;
-use ash_sqlite::open_sqlite_database;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::TransactionBehavior;
-use rusqlite::params;
+use sqlx::Connection;
+use sqlx::Row;
 use std::fmt;
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
 const MIGRATOR: Migrator<'_> = Migrator::new(
     "artifact-catalog",
-    &[Migration::legacy_baseline(2, adopt_catalog)],
+    &[
+        Migration::sql(1, include_str!("../migrations/0001_artifact_catalog.sql")),
+        Migration::sql(
+            2,
+            "CREATE UNIQUE INDEX IF NOT EXISTS artifact_catalog_source ON artifact_catalog (
+ client_id,provider_id,COALESCE(account_id,''),session_id,thread_id,item_id,part_id);",
+        ),
+    ],
 );
-
-fn adopt_catalog(transaction: &rusqlite::Transaction<'_>, _: Option<u32>) -> Result<(), String> {
-    transaction
-        .execute_batch(include_str!("../migrations/0001_artifact_catalog.sql"))
-        .map_err(|error| error.to_string())?;
-    transaction.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS artifact_catalog_source ON artifact_catalog (client_id, provider_id, COALESCE(account_id, ''), session_id, thread_id, item_id, part_id);")
-        .map_err(|error| error.to_string())
-}
-
 pub const NATIVE_ARTIFACT_CLIENT: &str = "ash-native";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -84,19 +79,21 @@ impl std::error::Error for ArtifactCatalogError {}
 /// Profile-wide durable references, isolated by the UI storage namespace.
 /// After publication, only the file provider owns the document body.
 pub struct SqliteArtifactCatalog {
-    connection: Mutex<Connection>,
+    connection: Database,
     path: PathBuf,
 }
 
 impl SqliteArtifactCatalog {
-    pub fn open(path: &Path) -> Result<Self, ArtifactCatalogError> {
-        let mut connection = open_sqlite_database(path, SqliteDurability::Durable)
+    pub async fn open(path: &Path) -> Result<Self, ArtifactCatalogError> {
+        let connection = Database::open(path, SqliteDurability::Durable)
+            .await
             .map_err(ArtifactCatalogError::Storage)?;
-        MIGRATOR
-            .run(&mut connection)
+        connection
+            .migrate(&MIGRATOR)
+            .await
             .map_err(ArtifactCatalogError::Storage)?;
         Ok(Self {
-            connection: Mutex::new(connection),
+            connection,
             path: path.to_owned(),
         })
     }
@@ -130,63 +127,66 @@ impl SqliteArtifactCatalog {
         client_id: &str,
         file: &ArtifactRegistration,
     ) -> Result<ArtifactRegistrationOutcome, ArtifactCatalogError> {
-        validate_registration(file)?;
-        let mut connection = self.connection.lock().map_err(storage_error)?;
-        // Separate store instances/processes share the same uniqueness and retry
-        // decision; a Rust mutex alone cannot protect profile-wide registration.
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(storage_error)?;
-        let source = &file.source;
-        let created_at = unix_millis()?;
-        let inserted = transaction
-            .execute(
+        ash_async_utils::block_on(async {
+            validate_registration(file)?;
+            let mut connection = self.connection.lock().await;
+            // Separate store instances/processes share the same uniqueness and retry
+            // decision; a Rust mutex alone cannot protect profile-wide registration.
+            let mut transaction = connection
+                .begin_with("BEGIN IMMEDIATE")
+                .await
+                .map_err(storage_error)?;
+            let source = &file.source;
+            let created_at = unix_millis()?;
+            let inserted = sqlx::query(
                 "INSERT INTO artifact_catalog (client_id, id, resource, title, content_type,
-             provider_id, account_id, session_id, thread_id, item_id, part_id, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
-             ON CONFLICT DO NOTHING",
-                params![
-                    client_id,
-                    file.id,
-                    file.resource,
-                    file.title,
-                    file.content_type,
-                    source.provider_id,
-                    source.account_id,
-                    source.session_id,
-                    source.thread_id,
-                    source.item_id,
-                    source.part_id,
-                    created_at
-                ],
+                 provider_id, account_id, session_id, thread_id, item_id, part_id,
+                 created_at)              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+                 ?11, ?12)              ON CONFLICT DO NOTHING",
             )
+            .bind(client_id)
+            .bind(&file.id)
+            .bind(&file.resource)
+            .bind(&file.title)
+            .bind(&file.content_type)
+            .bind(&source.provider_id)
+            .bind(&source.account_id)
+            .bind(&source.session_id)
+            .bind(&source.thread_id)
+            .bind(&source.item_id)
+            .bind(&source.part_id)
+            .bind(created_at)
+            .execute(&mut *transaction)
+            .await
             .map_err(storage_error)?;
-        if inserted == 0 {
-            let current = transaction
-                .query_row(
+            if inserted.rows_affected() == 0 {
+                let current = sqlx::query(
                     "SELECT id, resource, title, content_type, provider_id, account_id,
                      session_id, thread_id, item_id, part_id, created_at
                      FROM artifact_catalog WHERE client_id = ?1 AND id = ?2",
-                    params![client_id, file.id],
-                    read_record,
                 )
-                .optional()
+                .bind(client_id)
+                .bind(&file.id)
+                .try_map(read_record)
+                .fetch_optional(&mut *transaction)
+                .await
                 .map_err(storage_error)?;
-            return match current {
-                Some(current)
-                    if current.file.resource == file.resource
-                        && current.file.source == file.source =>
-                {
-                    Ok(ArtifactRegistrationOutcome::Existing(current))
-                }
-                _ => Err(ArtifactCatalogError::Conflict),
-            };
-        }
-        transaction.commit().map_err(storage_error)?;
-        Ok(ArtifactRegistrationOutcome::Created(ArtifactRecord {
-            file: file.clone(),
-            created_at,
-        }))
+                return match current {
+                    Some(current)
+                        if current.file.resource == file.resource
+                            && current.file.source == file.source =>
+                    {
+                        Ok(ArtifactRegistrationOutcome::Existing(current))
+                    }
+                    _ => Err(ArtifactCatalogError::Conflict),
+                };
+            }
+            transaction.commit().await.map_err(storage_error)?;
+            Ok(ArtifactRegistrationOutcome::Created(ArtifactRecord {
+                file: file.clone(),
+                created_at,
+            }))
+        })
     }
 
     /// The profile database is also used by domain-specific, one-way upgrade readers.
@@ -198,12 +198,21 @@ impl SqliteArtifactCatalog {
         &self,
         id: &str,
     ) -> Result<Option<ArtifactRecord>, ArtifactCatalogError> {
-        validate_file_id(id)?;
-        let connection = self.connection.lock().map_err(storage_error)?;
-        connection.query_row(
-            "SELECT id, resource, title, content_type, provider_id, account_id, session_id, thread_id, item_id, part_id, created_at FROM artifact_catalog WHERE client_id = ?1 AND id = ?2",
-            params![NATIVE_ARTIFACT_CLIENT, id], read_record,
-        ).optional().map_err(storage_error)
+        ash_async_utils::block_on(async {
+            validate_file_id(id)?;
+            let mut connection = self.connection.lock().await;
+            sqlx::query(
+                "SELECT id, resource, title, content_type, provider_id, account_id,
+                 session_id, thread_id, item_id, part_id, created_at FROM artifact_catalog
+                 WHERE client_id = ?1 AND id = ?2",
+            )
+            .bind(NATIVE_ARTIFACT_CLIENT)
+            .bind(id)
+            .try_map(read_record)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(storage_error)
+        })
     }
 
     /// Hold the write transaction until the owner removes the file. A failed unlink
@@ -214,30 +223,41 @@ impl SqliteArtifactCatalog {
         id: &str,
         remove: impl FnOnce(&ArtifactRegistration) -> Result<(), ArtifactCatalogError>,
     ) -> Result<bool, ArtifactCatalogError> {
-        validate_file_id(id)?;
-        let mut connection = self.connection.lock().map_err(storage_error)?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(storage_error)?;
-        let record = transaction.query_row(
-            "SELECT id, resource, title, content_type, provider_id, account_id, session_id, thread_id, item_id, part_id, created_at
-             FROM artifact_catalog WHERE client_id = ?1 AND id = ?2 AND session_id = ?3
-             AND NOT EXISTS (SELECT 1 FROM artifact_catalog other WHERE other.resource = artifact_catalog.resource
-                             AND (other.client_id != ?1 OR other.id != ?2))",
-            params![NATIVE_ARTIFACT_CLIENT, id, session_id], read_record,
-        ).optional().map_err(storage_error)?;
-        let Some(record) = record else {
-            return Ok(false);
-        };
-        transaction
-            .execute(
-                "DELETE FROM artifact_catalog WHERE client_id = ?1 AND id = ?2",
-                params![NATIVE_ARTIFACT_CLIENT, id],
+        ash_async_utils::block_on(async {
+            validate_file_id(id)?;
+            let mut connection = self.connection.lock().await;
+            let mut transaction = connection
+                .begin_with("BEGIN IMMEDIATE")
+                .await
+                .map_err(storage_error)?;
+            let record = sqlx::query(
+                "SELECT id, resource, title, content_type, provider_id, account_id,
+                 session_id, thread_id, item_id, part_id, created_at              FROM
+                 artifact_catalog WHERE client_id = ?1 AND id = ?2 AND session_id = ?3
+                 AND NOT EXISTS (SELECT 1 FROM artifact_catalog other WHERE other.resource =
+                 artifact_catalog.resource                              AND (other.client_id
+                 != ?1 OR other.id != ?2))",
             )
+            .bind(NATIVE_ARTIFACT_CLIENT)
+            .bind(id)
+            .bind(session_id)
+            .try_map(read_record)
+            .fetch_optional(&mut *transaction)
+            .await
             .map_err(storage_error)?;
-        remove(&record.file)?;
-        transaction.commit().map_err(storage_error)?;
-        Ok(true)
+            let Some(record) = record else {
+                return Ok(false);
+            };
+            sqlx::query("DELETE FROM artifact_catalog WHERE client_id = ?1 AND id = ?2")
+                .bind(NATIVE_ARTIFACT_CLIENT)
+                .bind(id)
+                .execute(&mut *transaction)
+                .await
+                .map_err(storage_error)?;
+            remove(&record.file)?;
+            transaction.commit().await.map_err(storage_error)?;
+            Ok(true)
+        })
     }
 
     /// Returns native references and the current client's visible imports in one snapshot.
@@ -247,36 +267,34 @@ impl SqliteArtifactCatalog {
         client_id: &str,
         account_ids: &[String],
     ) -> Result<Vec<ArtifactRecord>, ArtifactCatalogError> {
-        validate_client_id(client_id)?;
-        if account_ids.len() > 64 {
-            return Err(ArtifactCatalogError::Invalid);
-        }
-        for account in account_ids {
-            validate_text(account, 1024)?;
-        }
-        let accounts = serde_json::to_string(account_ids).map_err(storage_error)?;
-        let connection = self.connection.lock().map_err(storage_error)?;
-        let mut statement = connection
-            .prepare(
+        ash_async_utils::block_on(async {
+            validate_client_id(client_id)?;
+            if account_ids.len() > 64 {
+                return Err(ArtifactCatalogError::Invalid);
+            }
+            for account in account_ids {
+                validate_text(account, 1024)?;
+            }
+            let accounts = serde_json::to_string(account_ids).map_err(storage_error)?;
+            let mut connection = self.connection.lock().await;
+            sqlx::query(
                 "SELECT id, resource, title, content_type, provider_id, account_id,
-             session_id, thread_id, item_id, part_id, created_at FROM artifact_catalog
-             WHERE client_id = ?1 OR (
-                 client_id = ?2 AND (account_id IS NULL OR account_id IN (SELECT value FROM json_each(?3)))
-                 AND NOT EXISTS (
-                     SELECT 1 FROM artifact_catalog native WHERE native.client_id = ?1 AND native.id = artifact_catalog.id
-                 )
-             )
-             ORDER BY client_id = ?1 DESC, created_at DESC, id",
+                 session_id, thread_id, item_id, part_id, created_at FROM artifact_catalog
+                 WHERE client_id = ?1 OR (                  client_id = ?2 AND (account_id
+                 IS NULL OR account_id IN (SELECT value FROM json_each(?3)))
+                 AND NOT EXISTS (                      SELECT 1 FROM artifact_catalog native
+                 WHERE native.client_id = ?1 AND native.id = artifact_catalog.id
+                 )              )              ORDER BY client_id = ?1 DESC, created_at
+                 DESC, id",
             )
-            .map_err(storage_error)?;
-        statement
-            .query_map(
-                params![NATIVE_ARTIFACT_CLIENT, client_id, accounts],
-                read_record,
-            )
-            .map_err(storage_error)?
-            .map(|row| row.map_err(storage_error))
-            .collect()
+            .bind(NATIVE_ARTIFACT_CLIENT)
+            .bind(client_id)
+            .bind(accounts)
+            .try_map(read_record)
+            .fetch_all(&mut *connection)
+            .await
+            .map_err(storage_error)
+        })
     }
 }
 
@@ -334,23 +352,23 @@ fn validate_text(value: &str, maximum_bytes: usize) -> Result<(), ArtifactCatalo
     Ok(())
 }
 
-fn read_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<ArtifactRecord> {
+fn read_record(row: sqlx::sqlite::SqliteRow) -> Result<ArtifactRecord, sqlx::Error> {
     Ok(ArtifactRecord {
         file: ArtifactRegistration {
-            id: row.get(0)?,
-            resource: row.get(1)?,
-            title: row.get(2)?,
-            content_type: row.get(3)?,
+            id: row.try_get(0)?,
+            resource: row.try_get(1)?,
+            title: row.try_get(2)?,
+            content_type: row.try_get(3)?,
             source: ArtifactSource {
-                provider_id: row.get(4)?,
-                account_id: row.get(5)?,
-                session_id: row.get(6)?,
-                thread_id: row.get(7)?,
-                item_id: row.get(8)?,
-                part_id: row.get(9)?,
+                provider_id: row.try_get(4)?,
+                account_id: row.try_get(5)?,
+                session_id: row.try_get(6)?,
+                thread_id: row.try_get(7)?,
+                item_id: row.try_get(8)?,
+                part_id: row.try_get(9)?,
             },
         },
-        created_at: row.get(10)?,
+        created_at: row.try_get(10)?,
     })
 }
 

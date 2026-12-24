@@ -68,11 +68,13 @@ fn backup_rpc_preserves_content_across_connections_and_profile_restart() {
     restarted.close_connection(connection);
 }
 
-#[test]
-fn backup_rpc_rejects_untrusted_readers_invalid_uris_and_stale_deletes() {
+#[tokio::test]
+async fn backup_rpc_rejects_untrusted_readers_invalid_uris_and_stale_deletes() {
     let directory = tempfile::tempdir().unwrap();
     let server = server().with_backup_store(Arc::new(
-        ash_state::SqliteBackupStore::open(&directory.path().join("state.db")).unwrap(),
+        ash_state::SqliteBackupStore::open(&directory.path().join("state.db"))
+            .await
+            .unwrap(),
     ));
     let mut untrusted = server.connection();
     initialize(&server, &mut untrusted);
@@ -136,11 +138,14 @@ fn initialize_product(server: &crate::AppServer, connection: &mut crate::Connect
     assert!(response.get("result").is_some(), "{response}");
 }
 
-#[test]
-fn backup_rpc_pages_recovery_and_keeps_the_product_host_boundary() {
+#[tokio::test]
+async fn backup_rpc_pages_recovery_and_keeps_the_product_host_boundary() {
     let directory = tempfile::tempdir().unwrap();
-    let store =
-        Arc::new(ash_state::SqliteBackupStore::open(&directory.path().join("state.db")).unwrap());
+    let store = Arc::new(
+        ash_state::SqliteBackupStore::open(&directory.path().join("state.db"))
+            .await
+            .unwrap(),
+    );
     let workspace = ash_state::BackupWorkspace {
         id: "workspace".into(),
         folders: vec![],
@@ -160,6 +165,7 @@ fn backup_rpc_pages_recovery_and_keeps_the_product_host_boundary() {
                 },
                 None,
             )
+            .await
             .unwrap();
     }
     let server = server().with_backup_store(store);
@@ -199,11 +205,13 @@ fn backup_rpc_pages_recovery_and_keeps_the_product_host_boundary() {
     server.close_connection(untrusted);
 }
 
-#[test]
-fn backup_rpc_move_routes_only_product_hosts_and_retires_the_old_catalog() {
+#[tokio::test]
+async fn backup_rpc_move_routes_only_product_hosts_and_retires_the_old_catalog() {
     let directory = tempfile::tempdir().unwrap();
     let server = server().with_backup_store(Arc::new(
-        ash_state::SqliteBackupStore::open(&directory.path().join("state.db")).unwrap(),
+        ash_state::SqliteBackupStore::open(&directory.path().join("state.db"))
+            .await
+            .unwrap(),
     ));
     let mut trusted = server.product_host_connection();
     initialize(&server, &mut trusted);

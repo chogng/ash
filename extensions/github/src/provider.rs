@@ -34,8 +34,9 @@ impl ApiProvider {
         }
     }
 }
+#[async_trait::async_trait]
 impl GitHubProvider for ApiProvider {
-    fn call(
+    async fn call(
         &self,
         authorization: Option<GitHubAuthorization>,
         request: GitHubRequest,
@@ -46,10 +47,17 @@ impl GitHubProvider for ApiProvider {
                 cancellation.check().map_err(|_| Error::Cancelled)?;
                 crate::links::share_link(link).map(GitHubResponse::ShareLink)
             }
-            GitHubRequest::ReporterSearch { target, title } => Ok(GitHubResponse::ReporterSearch(
-                GitHubIssueReporter::new(&target, self.http.clone())
-                    .and_then(|reporter| reporter.search(&title, cancellation)),
-            )),
+            GitHubRequest::ReporterSearch { target, title } => {
+                let http = self.http.clone();
+                let token = cancellation.clone();
+                Ok(GitHubResponse::ReporterSearch(
+                    blocking::unblock(move || {
+                        GitHubIssueReporter::new(&target, http)
+                            .and_then(|reporter| reporter.search(&title, &token))
+                    })
+                    .await,
+                ))
+            }
             GitHubRequest::Issues {
                 repository,
                 labels,
@@ -57,15 +65,16 @@ impl GitHubProvider for ApiProvider {
                 page,
             } if authorization.is_none() => {
                 let repository = public_repository(repository)?;
-                run(crate::issues::issue_page(
+                crate::issues::issue_page(
                     &repository,
                     &labels,
                     state,
                     page,
-                    async |endpoint| {
-                        crate::api::public_get(self.http.clone(), cancellation, endpoint).await
+                    |endpoint| async move {
+                        crate::api::public_get(self.http.clone(), cancellation, &endpoint).await
                     },
-                ))
+                )
+                .await
                 .map(GitHubResponse::Issues)
             }
             GitHubRequest::SyncIssues {
@@ -74,33 +83,32 @@ impl GitHubProvider for ApiProvider {
                 page,
             } if authorization.is_none() => {
                 let repository = public_repository(repository)?;
-                run(crate::issue_sync::read(
-                    &repository,
-                    query,
-                    page,
-                    async |endpoint, etag| {
-                        crate::api::public_get_raw(self.http.clone(), cancellation, endpoint, etag)
-                            .await
-                    },
-                ))
+                crate::issue_sync::read(&repository, query, page, |endpoint, etag| async move {
+                    crate::api::public_get_raw(
+                        self.http.clone(),
+                        cancellation,
+                        &endpoint,
+                        etag.as_deref(),
+                    )
+                    .await
+                })
+                .await
                 .map(GitHubResponse::SyncIssues)
             }
             GitHubRequest::IssueMetadata { repository, number } if authorization.is_none() => {
                 let repository = public_repository(repository)?;
-                run(crate::issues::issue_metadata(
-                    &repository,
-                    number,
-                    async |endpoint| {
-                        crate::api::public_get(self.http.clone(), cancellation, endpoint).await
-                    },
-                ))
+                crate::issues::issue_metadata(&repository, number, |endpoint| async move {
+                    crate::api::public_get(self.http.clone(), cancellation, &endpoint).await
+                })
+                .await
                 .map(GitHubResponse::IssueMetadata)
             }
             GitHubRequest::IssueLabels { repository } if authorization.is_none() => {
                 let repository = public_repository(repository)?;
-                run(crate::issues::label_pages(&repository, async |endpoint| {
-                    crate::api::public_get(self.http.clone(), cancellation, endpoint).await
-                }))
+                crate::issues::label_pages(&repository, |endpoint| async move {
+                    crate::api::public_get(self.http.clone(), cancellation, &endpoint).await
+                })
+                .await
                 .map(GitHubResponse::IssueLabels)
             }
             GitHubRequest::ReporterSubmit {
@@ -113,9 +121,13 @@ impl GitHubProvider for ApiProvider {
                     credentials: self.credentials.clone(),
                     authorization,
                 };
+                let http = self.http.clone();
                 Ok(GitHubResponse::ReporterSubmit(
-                    GitHubIssueReporter::new(&target, self.http.clone())
-                        .and_then(|reporter| reporter.submit(&credentials, &title, &body)),
+                    blocking::unblock(move || {
+                        GitHubIssueReporter::new(&target, http)
+                            .and_then(|reporter| reporter.submit(&credentials, &title, &body))
+                    })
+                    .await,
                 ))
             }
             request => {
@@ -130,9 +142,10 @@ impl GitHubProvider for ApiProvider {
                     return self
                         .managed_settings
                         .read(&client, mode)
+                        .await
                         .map(GitHubResponse::ManagedSettings);
                 }
-                run(crate::dispatch::dispatch(&client, request))
+                crate::dispatch::dispatch(&client, request).await
             }
         }
     }
@@ -143,14 +156,6 @@ fn public_repository(repository: Repository) -> Result<Repository> {
         return Err(Error::AuthenticationRequired);
     }
     Repository::new(repository.host, repository.owner, repository.name)
-}
-
-fn run<T>(operation: impl Future<Output = Result<T>>) -> Result<T> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-        .map_err(|_| Error::Unavailable("GitHub API executor unavailable".into()))?
-        .block_on(operation)
 }
 
 struct SelectedCredentials {

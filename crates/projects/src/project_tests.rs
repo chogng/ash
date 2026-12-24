@@ -25,12 +25,13 @@ struct MemoryStore {
     commands: Mutex<BTreeMap<CommandId, ProjectCommit>>,
 }
 
+#[async_trait::async_trait]
 impl ProjectStore for MemoryStore {
-    fn list(&self) -> Result<Vec<super::Project>, ProjectStoreError> {
+    async fn list(&self) -> Result<Vec<super::Project>, ProjectStoreError> {
         Ok(self.projects.lock().unwrap().values().cloned().collect())
     }
 
-    fn find_by_session(
+    async fn find_by_session(
         &self,
         session: &SessionId,
     ) -> Result<Option<super::Project>, ProjectStoreError> {
@@ -43,7 +44,7 @@ impl ProjectStore for MemoryStore {
             .cloned())
     }
 
-    fn load(&self, project_id: &ProjectId) -> Result<super::Project, ProjectStoreError> {
+    async fn load(&self, project_id: &ProjectId) -> Result<super::Project, ProjectStoreError> {
         self.projects
             .lock()
             .unwrap()
@@ -52,14 +53,17 @@ impl ProjectStore for MemoryStore {
             .ok_or_else(|| ProjectStoreError::NotFound(project_id.to_string()))
     }
 
-    fn load_command(
+    async fn load_command(
         &self,
         command_id: &CommandId,
     ) -> Result<Option<ProjectCommit>, ProjectStoreError> {
         Ok(self.commands.lock().unwrap().get(command_id).cloned())
     }
 
-    fn commit(&self, commit: &ProjectCommit) -> Result<ProjectStoreOutcome, ProjectStoreError> {
+    async fn commit(
+        &self,
+        commit: &ProjectCommit,
+    ) -> Result<ProjectStoreOutcome, ProjectStoreError> {
         let mut commands = self.commands.lock().unwrap();
         if let Some(existing) = commands.get(&commit.request.command_id) {
             return if existing.request == commit.request {

@@ -21,11 +21,15 @@ fn wait_for(
     }
 }
 
-#[test]
-fn persistent_history_recalls_after_reopening_without_replaying_a_submission() {
+#[tokio::test]
+async fn persistent_history_recalls_after_reopening_without_replaying_a_submission() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("state.sqlite3");
-    let store = Arc::new(state::SqliteMessageHistory::open(&path, Retention::default()).unwrap());
+    let store = Arc::new(
+        state::SqliteMessageHistory::open(&path, Retention::default())
+            .await
+            .unwrap(),
+    );
     let (notify, wake) = mpsc::channel();
     let client = MessageHistory::with_waker(store.clone(), move || {
         let _ = notify.send(());
@@ -55,7 +59,10 @@ fn persistent_history_recalls_after_reopening_without_replaying_a_submission() {
     });
     input.handle_key(key(KeyCode::Down));
     assert_eq!(input.text(), "current draft");
-    assert_eq!(store.read(&Query::default()).unwrap().entries.len(), 1);
+    assert_eq!(
+        store.read(&Query::default()).await.unwrap().entries.len(),
+        1
+    );
 
     input.handle_key(key(KeyCode::Esc));
     input.textarea.clear();
@@ -68,12 +75,15 @@ fn persistent_history_recalls_after_reopening_without_replaying_a_submission() {
         input.handle_key(key(KeyCode::Enter)),
         ChatInputOutcome::Consumed
     );
-    assert_eq!(store.read(&Query::default()).unwrap().entries.len(), 1);
+    assert_eq!(
+        store.read(&Query::default()).await.unwrap().entries.len(),
+        1
+    );
     assert!(matches!(
         input.handle_key(key(KeyCode::Enter)),
         ChatInputOutcome::Submit(_)
     ));
-    while store.read(&Query::default()).unwrap().entries.len() < 2 {
+    while store.read(&Query::default()).await.unwrap().entries.len() < 2 {
         wake.recv_timeout(Duration::from_secs(5)).unwrap();
     }
 }
@@ -122,11 +132,12 @@ fn search_accepts_text_without_queueing_or_steering_it() {
     ));
 }
 
-#[test]
-fn freezing_history_search_restores_the_original_draft_and_dismisses_completion() {
+#[tokio::test]
+async fn freezing_history_search_restores_the_original_draft_and_dismisses_completion() {
     let root = tempfile::tempdir().unwrap();
     let store = Arc::new(
         state::SqliteMessageHistory::open(&root.path().join("state.sqlite3"), Retention::default())
+            .await
             .unwrap(),
     );
     let (notify, wake) = mpsc::channel();

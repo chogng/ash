@@ -80,8 +80,9 @@ impl CodebaseRetrievalContextSource {
     }
 }
 
+#[async_trait::async_trait]
 impl ContextSource for CodebaseRetrievalContextSource {
-    fn collect(
+    async fn collect(
         &self,
         request: &ContextSourceRequest<'_>,
         cancellation: &CancellationToken,
@@ -97,6 +98,7 @@ impl ContextSource for CodebaseRetrievalContextSource {
         let retrieval = self
             .service()?
             .retrieve_with_cancellation(&query, cancellation)
+            .await
             .map_err(|error| match error {
                 ash_codebase::CodebaseRetrievalError::Cancelled(message) => {
                     CoreError::Cancelled(message)

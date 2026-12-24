@@ -35,7 +35,9 @@ pub enum Error {
     #[error("workflow command conflicts with an earlier command")]
     Conflict,
     #[error("workflow storage: {0}")]
-    Storage(#[from] rusqlite::Error),
+    Storage(#[from] sqlx::Error),
+    #[error("workflow storage: {0}")]
+    Open(String),
     #[error("workflow record: {0}")]
     Record(#[from] serde_json::Error),
     #[error("workflow storage lock poisoned")]

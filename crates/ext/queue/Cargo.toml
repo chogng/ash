@@ -6,15 +6,19 @@ license-file.workspace = true
 publish.workspace = true
 
 [dependencies]
+async-trait.workspace = true
 contract = { package = "ash-queue-contract", path = "../../queue-contract" }
 extension-api = { package = "ash-extension-api", path = "../extension-api" }
 extension-items = { workspace = true }
-rusqlite = { workspace = true }
+ash-sqlite.workspace = true
+ash-async-utils = { workspace = true, features = ["wait"] }
+sqlx = { workspace = true, features = ["sqlite-bundled", "runtime-tokio"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 protocol = { package = "ash-protocol", path = "../../protocol" }
 
 [dev-dependencies]
+tokio = {workspace = true, features = ["macros", "rt-multi-thread", "sync"]}
 tempfile = { workspace = true }
 
 [lints]

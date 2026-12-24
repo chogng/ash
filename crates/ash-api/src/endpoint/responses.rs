@@ -59,7 +59,7 @@ fn cache_support(model: &str) -> CacheSupport {
     }
 }
 
-pub(crate) fn complete(
+pub(crate) async fn complete(
     endpoint: ApiEndpoint,
     target: &ResolvedApiTarget,
     model: &str,
@@ -82,7 +82,8 @@ pub(crate) fn complete(
             client,
             cancellation,
             &mut Collect,
-        );
+        )
+        .await;
     }
     let target = request_target(endpoint, target, model, request)?;
     let response = crate::requests::post_json(
@@ -93,11 +94,12 @@ pub(crate) fn complete(
         request,
         build_request(endpoint, model, request)?,
         cancellation,
-    )?;
+    )
+    .await?;
     parse_response(response)
 }
 
-pub(crate) fn stream(
+pub(crate) async fn stream(
     endpoint: ApiEndpoint,
     target: &ResolvedApiTarget,
     model: &str,
@@ -128,8 +130,9 @@ pub(crate) fn stream(
         sink,
         failure: None,
     };
-    let response =
-        client.execute_streaming_with_cancellation(&operation, cancellation, &mut body_sink);
+    let response = client
+        .execute_async(&operation, cancellation, Some(&mut body_sink))
+        .await;
     if let Some(error) = body_sink.failure.take() {
         return Err(error);
     }
@@ -175,7 +178,7 @@ impl OpenAiResponseBodySink<'_> {
     }
 }
 
-pub(crate) fn count_input_tokens(
+pub(crate) async fn count_input_tokens(
     endpoint: ApiEndpoint,
     target: &ResolvedApiTarget,
     model: &str,
@@ -190,7 +193,8 @@ pub(crate) fn count_input_tokens(
         endpoint.headers(&target, model, request)?,
         build_count_request(model, request)?,
         cancellation,
-    )?;
+    )
+    .await?;
     let input_tokens = response
         .get("input_tokens")
         .and_then(Value::as_u64)

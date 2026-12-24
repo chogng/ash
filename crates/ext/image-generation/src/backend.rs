@@ -24,11 +24,12 @@ pub struct GeneratedImage {
 
 /// Generates or edits one image using only the supplied prompt and resolved image data.
 /// Backends must observe cancellation, bound responses and never retry billable generation implicitly.
+#[async_trait::async_trait]
 pub trait ImageGenerationBackend: Send + Sync {
     fn service_name(&self) -> &str;
     fn network_scopes(&self) -> Vec<String>;
     fn credential_reference(&self) -> Option<String>;
-    fn generate(
+    async fn generate(
         &self,
         request: &ImageGenerationRequest,
         cancellation: &CancellationToken,
@@ -74,6 +75,7 @@ impl JsonImageGenerationBackend {
         })
     }
 }
+#[async_trait::async_trait]
 impl ImageGenerationBackend for JsonImageGenerationBackend {
     fn service_name(&self) -> &str {
         &self.service
@@ -84,7 +86,7 @@ impl ImageGenerationBackend for JsonImageGenerationBackend {
     fn credential_reference(&self) -> Option<String> {
         self.credential.clone()
     }
-    fn generate(
+    async fn generate(
         &self,
         request: &ImageGenerationRequest,
         cancellation: &CancellationToken,
@@ -105,7 +107,8 @@ impl ImageGenerationBackend for JsonImageGenerationBackend {
         .map_err(|e| e.to_string())?;
         let response = self
             .client
-            .execute_with_cancellation(&request, cancellation)
+            .execute_async(&request, cancellation, None)
+            .await
             .map_err(|e| e.to_string())?;
         if !response.is_success() {
             return Err(format!("image service returned HTTP {}", response.status()));

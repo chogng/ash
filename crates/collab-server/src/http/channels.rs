@@ -10,13 +10,13 @@ use serde_json::Value;
 use serde_json::json;
 use std::net::TcpStream;
 
-pub(super) fn handle(
+pub(super) async fn handle(
     stream: &mut TcpStream,
     host: &HttpRuntime,
     request: &HttpRequest,
     path: &str,
 ) -> Result<(), CollaborationServerError> {
-    let result = dispatch(host, request, path);
+    let result = dispatch(host, request, path).await;
     let (status, reason, body) = match result {
         Ok(body) => (200, "OK", body),
         Err(error) => {
@@ -33,7 +33,11 @@ pub(super) fn handle(
     super::write_json(stream, host, request, status, reason, &body)
 }
 
-fn dispatch(host: &HttpRuntime, request: &HttpRequest, path: &str) -> Result<Value, ChannelError> {
+async fn dispatch(
+    host: &HttpRuntime,
+    request: &HttpRequest,
+    path: &str,
+) -> Result<Value, ChannelError> {
     let token = super::bearer_token(request).ok_or(ChannelError::Denied)?;
     let snapshot = if request.method == "POST" && path == "/v1/channels/create" {
         if !super::authorized(request, host.options.bearer_token()) {
@@ -41,18 +45,20 @@ fn dispatch(host: &HttpRuntime, request: &HttpRequest, path: &str) -> Result<Val
         }
         let params: ChannelCreate =
             serde_json::from_slice(&request.body).map_err(|_| ChannelError::Invalid)?;
-        host.channels.create(
-            &ChannelCredential::parse(params.credential)?,
-            &params.name,
-            &params.member_name,
-        )?
+        host.channels
+            .create(
+                &ChannelCredential::parse(params.credential)?,
+                &params.name,
+                &params.member_name,
+            )
+            .await?
     } else {
         let credential =
             ChannelCredential::parse(token.into()).map_err(|_| ChannelError::Denied)?;
         if request.method == "POST" && path == "/v1/channels/messages" {
             let params =
                 serde_json::from_slice(&request.body).map_err(|_| ChannelError::Invalid)?;
-            return serde_json::to_value(host.channels.messages(&credential, params)?)
+            return serde_json::to_value(host.channels.messages(&credential, params).await?)
                 .map_err(|_| ChannelError::Storage);
         }
         if request.method == "POST" && matches!(path, "/v1/channels/notes" | "/v1/channels/call") {
@@ -63,27 +69,28 @@ fn dispatch(host: &HttpRuntime, request: &HttpRequest, path: &str) -> Result<Val
             } else {
                 ash_collab::channels::ChannelResourceKind::Call
             };
-            let access = host.channels.resource(&credential, params, kind)?;
+            let access = host.channels.resource(&credential, params, kind).await?;
             if path.ends_with("/call") {
                 host.calls
                     .as_ref()
                     .ok_or(ChannelError::Transport)?
-                    .open_channel(&access.credential)?;
+                    .open_channel(&access.credential)
+                    .await?;
                 host.updates.notify();
             }
             return serde_json::to_value(access).map_err(|_| ChannelError::Storage);
         }
         match (request.method.as_str(), path) {
-            ("GET", "/v1/channels/read") => host.channels.read(&credential)?,
+            ("GET", "/v1/channels/read") => host.channels.read(&credential).await?,
             ("POST", "/v1/channels/edit") => {
                 let edit: ChannelEditParams =
                     serde_json::from_slice(&request.body).map_err(|_| ChannelError::Invalid)?;
-                host.channels.edit(&credential, edit)?
+                host.channels.edit(&credential, edit).await?
             }
             ("POST", "/v1/channels/invite") => {
                 let invite: ChannelInvite =
                     serde_json::from_slice(&request.body).map_err(|_| ChannelError::Invalid)?;
-                host.channels.invite(&credential, invite)?
+                host.channels.invite(&credential, invite).await?
             }
             _ => return Err(ChannelError::Invalid),
         }

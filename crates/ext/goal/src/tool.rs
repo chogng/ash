@@ -46,7 +46,7 @@ impl GoalToolService {
         }
     }
 
-    fn execute_with_context(
+    async fn execute_with_context(
         &self,
         call: &ToolCall,
         cancellation: &CancellationToken,
@@ -58,9 +58,17 @@ impl GoalToolService {
         let identity = facts.execution_identity().ok_or_else(|| {
             CoreError::Execution("Goal tool requires durable caller identity".into())
         })?;
+        Self::execute_goal(&self.threads, call, identity).await
+    }
+
+    async fn execute_goal(
+        threads: &ThreadController,
+        call: &ToolCall,
+        identity: &ash_core::ToolExecutionIdentity,
+    ) -> Result<ToolExecutionOutput, CoreError> {
         match call.name.as_str() {
             GET_GOAL_TOOL_NAME => {
-                let goal = self.threads.get_goal(identity.thread_id())?;
+                let goal = threads.get_goal(identity.thread_id()).await?;
                 success(json!({
                     "goal": goal,
                     "remaining_tokens": goal.as_ref().and_then(|goal| goal.remaining_tokens()),
@@ -68,11 +76,9 @@ impl GoalToolService {
             }
             CREATE_GOAL_TOOL_NAME => {
                 let arguments: CreateGoalArguments = decode(&call.arguments)?;
-                let goal = self.threads.create_goal_from_tool(
-                    identity,
-                    arguments.objective,
-                    arguments.token_budget,
-                )?;
+                let goal = threads
+                    .create_goal_from_tool(identity, arguments.objective, arguments.token_budget)
+                    .await?;
                 success(json!({"goal": goal}))
             }
             UPDATE_GOAL_TOOL_NAME => {
@@ -81,9 +87,9 @@ impl GoalToolService {
                     UpdateGoalStatus::Complete => ThreadGoalStatus::Complete,
                     UpdateGoalStatus::Blocked => ThreadGoalStatus::Blocked,
                 };
-                let goal = self
-                    .threads
-                    .update_goal_status_from_agent(identity.thread_id(), status)?;
+                let goal = threads
+                    .update_goal_status_from_agent(identity.thread_id(), status)
+                    .await?;
                 success(json!({"goal": goal}))
             }
             _ => Err(CoreError::Policy(format!(
@@ -156,7 +162,19 @@ impl ToolService for GoalToolService {
         cancellation: &CancellationToken,
         facts: &ToolExecutionFacts,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_with_context(call, cancellation, facts)
+        async_utils::block_on(self.execute_with_context(call, cancellation, facts))
+    }
+
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _authorization: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        facts: &'a ToolExecutionFacts,
+        _interactions: Arc<dyn ash_core::ToolInteractionService>,
+        _sink: &'a mut dyn ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(self.execute_with_context(call, cancellation, facts))
     }
 
     fn execute_streaming_with_facts(

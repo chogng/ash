@@ -1,3 +1,5 @@
+mod batch;
+
 use super::code_mode::CodeModeBroker;
 use super::policy_feedback::denied_feedback;
 use super::policy_feedback::rejection_circuit_breaker;
@@ -37,6 +39,8 @@ use crate::tool_failure_streak::TOOL_REPETITION_FAILURE_THRESHOLD;
 use crate::tool_failure_streak::project_tool_failures;
 use ash_action_policy::ExecutionDecision;
 use ash_async_utils::CancellationToken;
+use ash_direct_tool_timing::ToolAdmission;
+use ash_direct_tool_timing::ToolGateTiming;
 use ash_protocol::ActionApprovalDecision;
 use ash_protocol::AgentRequest;
 use ash_protocol::AgentResponse;
@@ -47,6 +51,7 @@ use ash_protocol::ToolCall;
 use ash_protocol::ToolCallId;
 use ash_protocol::TurnId;
 use ash_turn_milestones::TurnMilestones;
+pub(super) use batch::BatchSlot;
 use core_api::HookEventDecision;
 use core_api::HookEventRequest;
 use core_api::HookEventScope;
@@ -59,7 +64,37 @@ pub(super) enum ToolSchedulingProgress {
     WaitingForCapability,
 }
 
+#[derive(Clone)]
+enum SchedulerTiming {
+    Disabled,
+    Direct(Arc<TurnMilestones>),
+    #[cfg(feature = "code-mode")]
+    Nested(ash_utils_critical_path::CriticalPath),
+}
+
+impl SchedulerTiming {
+    fn path(&self) -> Option<&ash_utils_critical_path::CriticalPath> {
+        match self {
+            Self::Disabled => None,
+            Self::Direct(turn) => Some(turn.path()),
+            #[cfg(feature = "code-mode")]
+            Self::Nested(path) => Some(path),
+        }
+    }
+
+    fn start(&self) -> ToolTiming {
+        match self {
+            Self::Disabled => ToolTiming::Disabled,
+            Self::Direct(turn) => ToolTiming::Direct(turn.clone(), turn.start_direct_call()),
+            #[cfg(feature = "code-mode")]
+            Self::Nested(path) => ToolTiming::Nested(path.clone()),
+        }
+    }
+}
+
+#[derive(Clone)]
 pub(super) struct ToolScheduler {
+    slot: Option<Arc<BatchSlot>>,
     threads: Arc<ThreadController>,
     tools: Arc<dyn ToolService>,
     policy: Arc<dyn ActionPolicyService>,
@@ -69,7 +104,8 @@ pub(super) struct ToolScheduler {
     code_mode: Option<CodeModeBroker>,
     harness_context: Option<Arc<dyn crate::HarnessContextProvider>>,
     execution_observer: Arc<dyn TurnExecutionObserver>,
-    timing: ToolTiming,
+    gate: Arc<ToolGateTiming>,
+    timing: SchedulerTiming,
 }
 
 impl ToolScheduler {
@@ -79,6 +115,7 @@ impl ToolScheduler {
         policy: Arc<dyn ActionPolicyService>,
     ) -> Self {
         Self {
+            slot: None,
             threads,
             tools,
             policy,
@@ -88,7 +125,8 @@ impl ToolScheduler {
             code_mode: None,
             harness_context: None,
             execution_observer: Arc::new(crate::NoTurnExecutionObserver),
-            timing: ToolTiming::Disabled,
+            gate: Arc::default(),
+            timing: SchedulerTiming::Disabled,
         }
     }
 
@@ -131,8 +169,13 @@ impl ToolScheduler {
         self
     }
 
+    pub(super) fn with_tool_gate(mut self, gate: Arc<ToolGateTiming>) -> Self {
+        self.gate = gate;
+        self
+    }
+
     pub(super) fn with_milestones(mut self, milestones: Option<Arc<TurnMilestones>>) -> Self {
-        self.timing = milestones.map_or(ToolTiming::Disabled, ToolTiming::Direct);
+        self.timing = milestones.map_or(SchedulerTiming::Disabled, SchedulerTiming::Direct);
         self
     }
 
@@ -141,17 +184,18 @@ impl ToolScheduler {
         mut self,
         path: Option<ash_utils_critical_path::CriticalPath>,
     ) -> Self {
-        self.timing = path.map_or(ToolTiming::Disabled, ToolTiming::Nested);
+        self.timing = path.map_or(SchedulerTiming::Disabled, SchedulerTiming::Nested);
         self
     }
 
-    pub(super) fn run_pending(
+    pub(super) async fn run_pending(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         cancellation: &CancellationToken,
     ) -> Result<ToolSchedulingProgress, CoreError> {
-        self.run_pending_matching(thread_id, turn_id, None, cancellation)
+        self.run_pending_matching(thread_id, turn_id, None, cancellation, None)
+            .await
     }
 
     /// Runs only one durable Tool Call.
@@ -159,22 +203,39 @@ impl ToolScheduler {
     /// Code Mode uses this entry point for a nested call so it cannot recursively consume the
     /// model-facing `exec` call or unrelated work already queued on the same Turn.
     #[cfg(feature = "code-mode")]
-    pub(super) fn run_pending_for_call(
+    pub(super) async fn run_pending_for_call(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         tool_call_id: &ToolCallId,
         cancellation: &CancellationToken,
     ) -> Result<ToolSchedulingProgress, CoreError> {
-        self.run_pending_matching(thread_id, turn_id, Some(tool_call_id), cancellation)
+        let scheduler = self.clone();
+        let thread_id = thread_id.clone();
+        let turn_id = turn_id.clone();
+        let tool_call_id = tool_call_id.clone();
+        let cancellation = cancellation.clone();
+        let task = batch::spawn_tool_task(async move {
+            scheduler
+                .run_pending_matching(
+                    &thread_id,
+                    &turn_id,
+                    Some(&tool_call_id),
+                    &cancellation,
+                    None,
+                )
+                .await
+        })?;
+        task.await.map_err(batch::task_error)?
     }
 
-    fn run_pending_matching(
+    async fn run_pending_matching(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         target_tool_call_id: Option<&ToolCallId>,
         cancellation: &CancellationToken,
+        admitted: Option<&ToolTiming>,
     ) -> Result<ToolSchedulingProgress, CoreError> {
         let mut refreshed_call = None;
         let mut refreshes = 0;
@@ -188,39 +249,45 @@ impl ToolScheduler {
             let selection = self
                 .timing
                 .path()
+                .filter(|_| admitted.is_none())
                 .map(|path| path.measure(ash_utils_critical_path::Work::ToolSelection));
-            let (session_id, work) = self.threads.with_thread_snapshot(thread_id, |snapshot| {
-                if let Some(streak) = project_tool_failures(&snapshot.items, turn_id)?.active()
-                    && streak.count >= TOOL_REPETITION_FAILURE_THRESHOLD
-                {
-                    return Err(CoreError::ToolRepetition(format!(
-                        "{} with arguments digest {} failed {} consecutive times",
-                        streak.tool_name, streak.arguments_digest, streak.count
-                    )));
-                }
-                let session_id = snapshot.session_id.clone();
-                let pending = next_pending_call(&snapshot, turn_id, target_tool_call_id)?;
-                Ok((
-                    session_id,
-                    pending.map(|call| (snapshot.into_owned(), call)),
-                ))
-            })?;
+            let (session_id, work) = self
+                .threads
+                .with_thread_snapshot(thread_id, |snapshot| {
+                    if let Some(streak) = project_tool_failures(&snapshot.items, turn_id)?.active()
+                        && streak.count >= TOOL_REPETITION_FAILURE_THRESHOLD
+                    {
+                        return Err(CoreError::ToolRepetition(format!(
+                            "{} with arguments digest {} failed {} consecutive times",
+                            streak.tool_name, streak.arguments_digest, streak.count
+                        )));
+                    }
+                    let session_id = snapshot.session_id.clone();
+                    let pending = next_pending_call(&snapshot, turn_id, target_tool_call_id)?;
+                    Ok((
+                        session_id,
+                        pending.map(|call| (snapshot.into_owned(), call)),
+                    ))
+                })
+                .await?;
             drop(selection);
             let Some((snapshot, pending)) = work else {
                 if resolved_any && target_tool_call_id.is_none() {
-                    let _ = self.hooks.event(
-                        &HookEventRequest {
-                            event: ash_protocol::HookEvent::PostToolBatch,
-                            scope: HookEventScope::Turn {
-                                session_id,
-                                thread_id: thread_id.clone(),
-                                turn_id: turn_id.clone(),
+                    let _ = core_api::run_sync_callback(|| {
+                        self.hooks.event(
+                            &HookEventRequest {
+                                event: ash_protocol::HookEvent::PostToolBatch,
+                                scope: HookEventScope::Turn {
+                                    session_id,
+                                    thread_id: thread_id.clone(),
+                                    turn_id: turn_id.clone(),
+                                },
+                                subject: None,
+                                tool_name: None,
                             },
-                            subject: None,
-                            tool_name: None,
-                        },
-                        cancellation,
-                    );
+                            cancellation,
+                        )
+                    });
                 }
                 return Ok(ToolSchedulingProgress::Complete);
             };
@@ -234,6 +301,32 @@ impl ToolScheduler {
                 .iter()
                 .find(|turn| &turn.turn_id == turn_id)
                 .ok_or_else(|| CoreError::NotFound(turn_id.to_string()))?;
+            let parallel_enabled = turn
+                .tool_profile
+                .as_ref()
+                .is_none_or(|profile| profile.parallel_tool_calls);
+            if target_tool_call_id.is_none() {
+                let mut calls = if parallel_enabled && self.tools.supports_parallel(&pending.call) {
+                    self.parallel_prefix(&snapshot, turn_id)?
+                } else {
+                    Vec::new()
+                };
+                let mode = if calls.is_empty() {
+                    calls.push(pending.call.id);
+                    ToolAdmission::Exclusive
+                } else {
+                    ToolAdmission::Parallel
+                };
+                drop(snapshot);
+                let progress = self
+                    .run_batch(thread_id, turn_id, calls, mode, cancellation)?
+                    .await
+                    .map_err(batch::task_error)??;
+                if progress != ToolSchedulingProgress::Complete {
+                    return Ok(progress);
+                }
+                continue;
+            }
             let control_broker = self.code_mode.as_ref().filter(|broker| {
                 broker.owns_control_binding(&pending.call, pending.binding.as_ref())
             });
@@ -256,7 +349,8 @@ impl ToolScheduler {
                 } else {
                     format!("durable tool binding is unavailable: {error}")
                 };
-                self.record_failure(thread_id, turn_id, pending.call.id, message)?;
+                self.record_failure(thread_id, turn_id, pending.call.id, message)
+                    .await?;
                 continue;
             }
             if !snapshot.started_tool_calls.contains(&pending.call.id)
@@ -281,7 +375,8 @@ impl ToolScheduler {
                 match provider.validate_tool_context(&request, &pending.call) {
                     Ok(()) => {}
                     Err(CoreError::InvalidInput(message)) => {
-                        self.record_failure(thread_id, turn_id, pending.call.id, message)?;
+                        self.record_failure(thread_id, turn_id, pending.call.id, message)
+                            .await?;
                         continue;
                     }
                     Err(error) => return Err(error),
@@ -289,6 +384,20 @@ impl ToolScheduler {
             }
             let frozen_policy_revision = turn.policy_revision.as_str();
             let approval_mode = turn.approval_mode;
+            // Binding validation can pin a different tool generation. Retry
+            // withdrawn parallel support through the outer dispatch loop.
+            if self.slot.is_some() && !self.tools.supports_parallel(&pending.call) {
+                return Ok(ToolSchedulingProgress::Complete);
+            }
+            // Nested Code Mode calls inherit their parent's exclusive gate.
+            let nested;
+            let timing = match admitted {
+                Some(timing) => timing,
+                None => {
+                    nested = self.timing.start();
+                    &nested
+                }
+            };
             let execution = ToolExecutionContext::new(
                 &snapshot,
                 turn,
@@ -296,7 +405,8 @@ impl ToolScheduler {
                 pending.binding.as_ref(),
                 frozen_policy_revision,
                 cancellation,
-                &self.timing,
+                timing,
+                self.slot.clone(),
             );
 
             if snapshot.started_tool_calls.contains(&pending.call.id)
@@ -320,12 +430,8 @@ impl ToolScheduler {
                         Arc::clone(&self.updates),
                         Arc::clone(&self.execution_observer),
                     )
-                    .complete_result_review(
-                        &execution,
-                        pending.call,
-                        request,
-                        response.decision,
-                    )?;
+                    .complete_result_review(&execution, pending.call, request, response.decision)
+                    .await?;
                     continue;
                 }
                 let output = self
@@ -345,11 +451,8 @@ impl ToolScheduler {
                     Arc::clone(&self.updates),
                     Arc::clone(&self.execution_observer),
                 )
-                .complete_execution_interaction(
-                    &execution,
-                    pending.call,
-                    output,
-                )?;
+                .complete_execution_interaction(&execution, pending.call, output)
+                .await?;
                 continue;
             }
 
@@ -363,32 +466,37 @@ impl ToolScheduler {
                             turn_id,
                             pending.call.id,
                             "user declined the requested one-time tool authorization",
-                        )?;
-                        let _ = self.hooks.event(
-                            &HookEventRequest {
-                                event: ash_protocol::HookEvent::PermissionDenied,
-                                scope: HookEventScope::Turn {
-                                    session_id: snapshot.session_id.clone(),
-                                    thread_id: thread_id.clone(),
-                                    turn_id: turn_id.clone(),
+                        )
+                        .await?;
+                        let _ = core_api::run_sync_callback(|| {
+                            self.hooks.event(
+                                &HookEventRequest {
+                                    event: ash_protocol::HookEvent::PermissionDenied,
+                                    scope: HookEventScope::Turn {
+                                        session_id: snapshot.session_id.clone(),
+                                        thread_id: thread_id.clone(),
+                                        turn_id: turn_id.clone(),
+                                    },
+                                    subject: Some("user declined".into()),
+                                    tool_name: Some(pending.call.name.to_string()),
                                 },
-                                subject: Some("user declined".into()),
-                                tool_name: Some(pending.call.name.to_string()),
-                            },
-                            cancellation,
-                        );
+                                cancellation,
+                            )
+                        });
                     }
                     ActionApprovalDecision::ApproveOnce
                     | ActionApprovalDecision::ApproveForSession
                     | ActionApprovalDecision::ApproveFileWriteForSession
                     | ActionApprovalDecision::ApproveCommandPrefixForSession
                     | ActionApprovalDecision::ApproveAndSaveRule => {
-                        let Some(reviewed) = self.prepare_review_or_record_failure(
-                            &snapshot,
-                            turn_id,
-                            &pending.item_id,
-                            &pending.call,
-                        )?
+                        let Some(reviewed) = self
+                            .prepare_review_or_record_failure(
+                                &snapshot,
+                                turn_id,
+                                &pending.item_id,
+                                &pending.call,
+                            )
+                            .await?
                         else {
                             continue;
                         };
@@ -398,7 +506,8 @@ impl ToolScheduler {
                                 turn_id,
                                 pending.call.id,
                                 "approved action no longer matches the exact prepared tool call",
-                            )?;
+                            )
+                            .await?;
                             continue;
                         }
                         if self.policy.revision() != frozen_policy_revision {
@@ -407,7 +516,8 @@ impl ToolScheduler {
                                 turn_id,
                                 pending.call.id,
                                 "permission policy changed while awaiting approval",
-                            )?;
+                            )
+                            .await?;
                             continue;
                         }
                         let approval_context = core_api::ActionPolicyContext {
@@ -415,17 +525,20 @@ impl ToolScheduler {
                             thread: thread_id,
                             turn: turn_id,
                         };
-                        let effect =
-                            self.policy
-                                .record_approval(&approval_context, &reviewed, decision)?;
+                        let effect = self
+                            .policy
+                            .record_approval_async(&approval_context, &reviewed, decision)
+                            .await?;
                         let approved_policy_revision = self.policy.revision();
                         if effect == core_api::ApprovalRecordEffect::PolicyChanged {
-                            self.threads.record_permission_policy_change(
-                                thread_id,
-                                turn_id,
-                                request_id,
-                                approved_policy_revision.clone(),
-                            )?;
+                            self.threads
+                                .record_permission_policy_change(
+                                    thread_id,
+                                    turn_id,
+                                    request_id,
+                                    approved_policy_revision.clone(),
+                                )
+                                .await?;
                         }
                         let execution = execution.with_policy_revision(&approved_policy_revision);
                         let authorization = ToolAuthorization::ApprovedOnce(OneTimeToolGrant::new(
@@ -440,7 +553,8 @@ impl ToolScheduler {
                                     turn_id,
                                     pending.call.id,
                                     "Plan and Ask cannot approve an outside-sandbox retry",
-                                )?;
+                                )
+                                .await?;
                                 continue;
                             }
                             if !snapshot.started_tool_calls.contains(&pending.call.id) {
@@ -449,7 +563,7 @@ impl ToolScheduler {
                                     turn_id,
                                     pending.call.id,
                                     "sandbox escalation approval does not reference a started Tool Call",
-                                )?;
+                                ).await?;
                                 continue;
                             }
                             if snapshot.escalated_tool_calls.contains(&pending.call.id) {
@@ -458,7 +572,7 @@ impl ToolScheduler {
                                     turn_id,
                                     pending.call.id,
                                     "approved outside-sandbox retry outcome is unknown after process interruption; the exact call was not retried",
-                                )?;
+                                ).await?;
                                 continue;
                             }
                             ToolExecutionOrchestrator::new(
@@ -475,22 +589,25 @@ impl ToolScheduler {
                                 &reviewed,
                                 denial,
                                 authorization,
-                            )?;
+                            )
+                            .await?;
                             self.run_after_tool(
                                 &execution,
                                 &pending.call.id,
                                 pending.call.name.to_string(),
-                            )?;
+                            )
+                            .await?;
                         } else if snapshot.started_tool_calls.contains(&pending.call.id) {
                             self.record_failure(
                                 thread_id,
                                 turn_id,
                                 pending.call.id,
                                 "tool execution outcome is unknown after process interruption; the exact call was not retried",
-                            )?;
+                            ).await?;
                         } else {
-                            let progress =
-                                self.execute(&execution, pending.call, &reviewed, authorization)?;
+                            let progress = self
+                                .execute(&execution, pending.call, &reviewed, authorization)
+                                .await?;
                             if progress != ToolSchedulingProgress::Complete {
                                 return Ok(progress);
                             }
@@ -506,16 +623,18 @@ impl ToolScheduler {
                     turn_id,
                     pending.call.id,
                     "tool execution outcome is unknown after process interruption; the exact call was not retried",
-                )?;
+                ).await?;
                 continue;
             }
 
-            let Some(reviewed) = self.prepare_review_or_record_failure(
-                &snapshot,
-                turn_id,
-                &pending.item_id,
-                &pending.call,
-            )?
+            let Some(reviewed) = self
+                .prepare_review_or_record_failure(
+                    &snapshot,
+                    turn_id,
+                    &pending.item_id,
+                    &pending.call,
+                )
+                .await?
             else {
                 continue;
             };
@@ -531,10 +650,25 @@ impl ToolScheduler {
                 &reviewed,
                 cancellation,
                 Some(&policy_context),
-                self.timing.path(),
-            )?;
+                timing.path(),
+            )
+            .await?;
             if approval_mode == ash_protocol::ApprovalMode::Auto
-                && self.threads.thread_sequence(thread_id)? != snapshot.sequence
+                && !{
+                    let current = self.threads.read_thread(thread_id).await?;
+                    if let Some(slot) = &self.slot {
+                        self.threads
+                            .review_context_unchanged(
+                                &current,
+                                snapshot.sequence,
+                                turn_id,
+                                Some(&slot.calls),
+                            )
+                            .await
+                    } else {
+                        Ok(current.sequence == snapshot.sequence)
+                    }
+                }?
             {
                 refreshes += 1;
                 if refreshes == 3 {
@@ -543,29 +677,34 @@ impl ToolScheduler {
                         turn_id,
                         pending.call.id,
                         "automatic review context kept changing; tool was not executed",
-                    )?;
+                    )
+                    .await?;
                 }
                 continue;
             }
             match decision {
                 ExecutionDecision::RunSandboxed(sandbox) => {
-                    let progress = self.execute(
-                        &execution,
-                        pending.call,
-                        &reviewed,
-                        ToolAuthorization::Sandboxed(sandbox),
-                    )?;
+                    let progress = self
+                        .execute(
+                            &execution,
+                            pending.call,
+                            &reviewed,
+                            ToolAuthorization::Sandboxed(sandbox),
+                        )
+                        .await?;
                     if progress != ToolSchedulingProgress::Complete {
                         return Ok(progress);
                     }
                 }
                 ExecutionDecision::RunUnsandboxed { grant_id } => {
-                    let progress = self.execute(
-                        &execution,
-                        pending.call,
-                        &reviewed,
-                        ToolAuthorization::UnsandboxedGrant { grant_id },
-                    )?;
+                    let progress = self
+                        .execute(
+                            &execution,
+                            pending.call,
+                            &reviewed,
+                            ToolAuthorization::UnsandboxedGrant { grant_id },
+                        )
+                        .await?;
                     if progress != ToolSchedulingProgress::Complete {
                         return Ok(progress);
                     }
@@ -583,8 +722,9 @@ impl ToolScheduler {
                     let authorization = ToolAuthorization::ExecPolicyGranted(
                         ExecPolicyToolGrant::new(pending.call.id.clone(), grant),
                     );
-                    let progress =
-                        self.execute(&execution, pending.call, &reviewed, authorization)?;
+                    let progress = self
+                        .execute(&execution, pending.call, &reviewed, authorization)
+                        .await?;
                     if progress != ToolSchedulingProgress::Complete {
                         return Ok(progress);
                     }
@@ -602,12 +742,10 @@ impl ToolScheduler {
                     let authorization = ToolAuthorization::AutoReviewed(
                         AutoReviewedToolGrant::new(pending.call.id.clone(), grant),
                     );
-                    let progress = match self.execute(
-                        &execution,
-                        pending.call.clone(),
-                        &reviewed,
-                        authorization,
-                    ) {
+                    let progress = match self
+                        .execute(&execution, pending.call.clone(), &reviewed, authorization)
+                        .await
+                    {
                         Err(CoreError::ReviewContextChanged) => {
                             refreshes += 1;
                             if refreshes == 3 {
@@ -616,7 +754,8 @@ impl ToolScheduler {
                                     turn_id,
                                     pending.call.id,
                                     "automatic review context kept changing; tool was not executed",
-                                )?;
+                                )
+                                .await?;
                             }
                             continue;
                         }
@@ -640,7 +779,8 @@ impl ToolScheduler {
                         PermissionBypassToolGrant::new(pending.call.id.clone(), grant),
                     );
                     if matches!(
-                        self.execute(&execution, pending.call, &reviewed, authorization)?,
+                        self.execute(&execution, pending.call, &reviewed, authorization)
+                            .await?,
                         ToolSchedulingProgress::WaitingForApproval
                     ) {
                         return Ok(ToolSchedulingProgress::WaitingForApproval);
@@ -652,38 +792,49 @@ impl ToolScheduler {
                         turn_id,
                         pending.call.id,
                         safer_action_feedback(&revision),
-                    )?;
-                    self.enforce_rejection_circuit_breaker(thread_id, turn_id)?;
+                    )
+                    .await?;
+                    self.enforce_rejection_circuit_breaker(thread_id, turn_id)
+                        .await?;
                 }
                 ExecutionDecision::AskUser(approval) => {
-                    let permission_decision = self.hooks.event(
-                        &HookEventRequest {
-                            event: ash_protocol::HookEvent::PermissionRequest,
-                            scope: HookEventScope::Turn {
-                                session_id: snapshot.session_id.clone(),
-                                thread_id: thread_id.clone(),
-                                turn_id: turn_id.clone(),
-                            },
-                            subject: None,
-                            tool_name: Some(pending.call.name.to_string()),
-                        },
-                        cancellation,
-                    )?;
-                    if let HookEventDecision::Deny { reason } = permission_decision {
-                        self.record_failure(thread_id, turn_id, pending.call.id, &reason)?;
-                        let _ = self.hooks.event(
+                    if let Some(slot) = &self.slot {
+                        slot.request_interaction();
+                    }
+                    execution.wait_for_commit().await?;
+                    let permission_decision = core_api::run_sync_callback(|| {
+                        self.hooks.event(
                             &HookEventRequest {
-                                event: ash_protocol::HookEvent::PermissionDenied,
+                                event: ash_protocol::HookEvent::PermissionRequest,
                                 scope: HookEventScope::Turn {
                                     session_id: snapshot.session_id.clone(),
                                     thread_id: thread_id.clone(),
                                     turn_id: turn_id.clone(),
                                 },
-                                subject: Some(reason),
+                                subject: None,
                                 tool_name: Some(pending.call.name.to_string()),
                             },
                             cancellation,
-                        );
+                        )
+                    })?;
+                    if let HookEventDecision::Deny { reason } = permission_decision {
+                        self.record_failure(thread_id, turn_id, pending.call.id, &reason)
+                            .await?;
+                        let _ = core_api::run_sync_callback(|| {
+                            self.hooks.event(
+                                &HookEventRequest {
+                                    event: ash_protocol::HookEvent::PermissionDenied,
+                                    scope: HookEventScope::Turn {
+                                        session_id: snapshot.session_id.clone(),
+                                        thread_id: thread_id.clone(),
+                                        turn_id: turn_id.clone(),
+                                    },
+                                    subject: Some(reason),
+                                    tool_name: Some(pending.call.name.to_string()),
+                                },
+                                cancellation,
+                            )
+                        });
                         continue;
                     }
                     let mut request = durable_approval_request(&reviewed, &approval)?;
@@ -695,17 +846,19 @@ impl ToolScheduler {
                         request.session_command_prefix =
                             crate::approval_request::session_command_prefix(&reviewed);
                     }
-                    self.threads.request_turn_interaction_on_path(
-                        thread_id,
-                        turn_id,
-                        RequestTurnInteraction {
-                            request_id: self.threads.next_interaction_request_id(),
-                            item_id: Some(pending.item_id),
-                            request: AgentRequest::Approval { request },
-                            deadline: None,
-                        },
-                        self.timing.path(),
-                    )?;
+                    self.threads
+                        .request_turn_interaction_on_path(
+                            thread_id,
+                            turn_id,
+                            RequestTurnInteraction {
+                                request_id: self.threads.next_interaction_request_id(),
+                                item_id: Some(pending.item_id),
+                                request: AgentRequest::Approval { request },
+                                deadline: None,
+                            },
+                            timing.path(),
+                        )
+                        .await?;
                     return Ok(ToolSchedulingProgress::WaitingForApproval);
                 }
                 ExecutionDecision::Block(reason) => {
@@ -717,29 +870,33 @@ impl ToolScheduler {
                         feedback.clone().unwrap_or_else(|| {
                             format!("tool execution blocked by policy: {reason:?}")
                         }),
-                    )?;
+                    )
+                    .await?;
                     if feedback.is_some() {
-                        self.enforce_rejection_circuit_breaker(thread_id, turn_id)?;
+                        self.enforce_rejection_circuit_breaker(thread_id, turn_id)
+                            .await?;
                     }
-                    let _ = self.hooks.event(
-                        &HookEventRequest {
-                            event: ash_protocol::HookEvent::PermissionDenied,
-                            scope: HookEventScope::Turn {
-                                session_id: snapshot.session_id.clone(),
-                                thread_id: thread_id.clone(),
-                                turn_id: turn_id.clone(),
+                    let _ = core_api::run_sync_callback(|| {
+                        self.hooks.event(
+                            &HookEventRequest {
+                                event: ash_protocol::HookEvent::PermissionDenied,
+                                scope: HookEventScope::Turn {
+                                    session_id: snapshot.session_id.clone(),
+                                    thread_id: thread_id.clone(),
+                                    turn_id: turn_id.clone(),
+                                },
+                                subject: Some(format!("{reason:?}")),
+                                tool_name: Some(pending.call.name.to_string()),
                             },
-                            subject: Some(format!("{reason:?}")),
-                            tool_name: Some(pending.call.name.to_string()),
-                        },
-                        cancellation,
-                    );
+                            cancellation,
+                        )
+                    });
                 }
             }
         }
     }
 
-    fn prepare_review(
+    async fn prepare_review(
         &self,
         snapshot: &ThreadSnapshot,
         turn_id: &TurnId,
@@ -779,19 +936,19 @@ impl ToolScheduler {
             .execution_approach();
         let request = constrain_analysis_review(request, mode)?;
         if let Some(environment) = &self.review_environment {
-            evidence.extend(environment.evidence(&snapshot.thread_id, &request)?);
+            evidence.extend(environment.evidence(&snapshot.thread_id, &request).await?);
         }
-        attach_review_context(request, &self.threads, snapshot, item_id, evidence)
+        attach_review_context(request, &self.threads, snapshot, item_id, evidence).await
     }
 
-    fn prepare_review_or_record_failure(
+    async fn prepare_review_or_record_failure(
         &self,
         snapshot: &ThreadSnapshot,
         turn_id: &TurnId,
         item_id: &ItemId,
         call: &ToolCall,
     ) -> Result<Option<ash_action_policy::ActionReviewRequest>, CoreError> {
-        match self.prepare_review(snapshot, turn_id, item_id, call) {
+        match self.prepare_review(snapshot, turn_id, item_id, call).await {
             Ok(review) => Ok(Some(review)),
             Err(error @ (CoreError::InvalidInput(_) | CoreError::Policy(_))) => {
                 self.record_failure(
@@ -799,27 +956,30 @@ impl ToolScheduler {
                     turn_id,
                     call.id.clone(),
                     format!("tool preparation rejected: {error}"),
-                )?;
+                )
+                .await?;
                 Ok(None)
             }
             Err(error) => Err(error),
         }
     }
 
-    fn enforce_rejection_circuit_breaker(
+    async fn enforce_rejection_circuit_breaker(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
     ) -> Result<(), CoreError> {
-        self.threads.with_thread_snapshot(thread_id, |snapshot| {
-            match rejection_circuit_breaker(&snapshot.items, turn_id) {
-                Some(reason) => Err(CoreError::PolicyCircuitBreaker(reason)),
-                None => Ok(()),
-            }
-        })
+        self.threads
+            .with_thread_snapshot(thread_id, |snapshot| {
+                match rejection_circuit_breaker(&snapshot.items, turn_id) {
+                    Some(reason) => Err(CoreError::PolicyCircuitBreaker(reason)),
+                    None => Ok(()),
+                }
+            })
+            .await
     }
 
-    fn execute(
+    async fn execute(
         &self,
         context: &ToolExecutionContext<'_>,
         call: ToolCall,
@@ -864,7 +1024,8 @@ impl ToolScheduler {
                     )));
                 }
                 Ok(authorization)
-            })?;
+            })
+            .await?;
         let tool_name = call.name.to_string();
         let tool_call_id = call.id.clone();
         let orchestrator = ToolExecutionOrchestrator::new(
@@ -889,33 +1050,44 @@ impl ToolScheduler {
                     "tool execution interaction must preserve Tool Call identity".into(),
                 ));
             }
-            orchestrator.start_execution_interaction(context, &call, reviewed, &authorization)?;
-            self.threads.request_turn_interaction_on_path(
-                context.thread_id(),
-                context.turn_id(),
-                RequestTurnInteraction {
-                    request_id: self.threads.next_interaction_request_id(),
-                    item_id: Some(context.item_id().clone()),
-                    request,
-                    deadline: None,
-                },
-                self.timing.path(),
-            )?;
+            if let Some(slot) = &self.slot {
+                slot.request_interaction();
+            }
+            context.wait_for_commit().await?;
+            orchestrator
+                .register_execution(context, &call, reviewed, &authorization)
+                .await?;
+            self.threads
+                .request_turn_interaction_on_path(
+                    context.thread_id(),
+                    context.turn_id(),
+                    RequestTurnInteraction {
+                        request_id: self.threads.next_interaction_request_id(),
+                        item_id: Some(context.item_id().clone()),
+                        request,
+                        deadline: None,
+                    },
+                    context.timing.path(),
+                )
+                .await?;
             return Ok(ToolSchedulingProgress::WaitingForCapability);
         }
-        let hook_decision = self.hooks.before_tool(
-            &BeforeToolHookRequest {
-                session_id: context.session_id().clone(),
-                thread_id: context.thread_id().clone(),
-                turn_id: context.turn_id().clone(),
-                tool_call_id: tool_call_id.clone(),
-                tool_name: tool_name.clone(),
-                tool_input: call.arguments.clone(),
-            },
-            context.cancellation(),
-        )?;
+        let hook_decision = core_api::run_sync_callback(|| {
+            self.hooks.before_tool(
+                &BeforeToolHookRequest {
+                    session_id: context.session_id().clone(),
+                    thread_id: context.thread_id().clone(),
+                    turn_id: context.turn_id().clone(),
+                    tool_call_id: tool_call_id.clone(),
+                    tool_name: tool_name.clone(),
+                    tool_input: call.arguments.clone(),
+                },
+                context.cancellation(),
+            )
+        })?;
         if let BeforeToolHookDecision::Deny { reason } = hook_decision {
-            self.record_failure(context.thread_id(), context.turn_id(), tool_call_id, reason)?;
+            self.record_failure(context.thread_id(), context.turn_id(), tool_call_id, reason)
+                .await?;
             return Ok(ToolSchedulingProgress::Complete);
         }
         let completion = match control_broker {
@@ -923,26 +1095,37 @@ impl ToolScheduler {
                 let control_call = call.clone();
                 let updates = Arc::clone(&self.updates);
                 let hooks = Arc::clone(&self.hooks);
-                orchestrator.execute_core_control(context, call, reviewed, authorization, || {
-                    broker.execute(
-                        context,
-                        &control_call,
-                        updates,
-                        hooks,
-                        Arc::clone(&self.execution_observer),
-                    )
-                })?
+                orchestrator
+                    .execute_core_control(context, call, reviewed, authorization, async || {
+                        broker
+                            .execute(
+                                context,
+                                &control_call,
+                                updates,
+                                hooks,
+                                Arc::clone(&self.execution_observer),
+                            )
+                            .await
+                    })
+                    .await?
             }
-            None => orchestrator.execute(context, call, reviewed, authorization)?,
+            None => {
+                orchestrator
+                    .execute(context, call, reviewed, authorization)
+                    .await?
+            }
         };
         match completion {
             ToolExecutionCompletion::Complete => {
-                self.run_after_tool(context, &tool_call_id, tool_name)?;
+                self.run_after_tool(context, &tool_call_id, tool_name)
+                    .await?;
                 Ok(ToolSchedulingProgress::Complete)
             }
             ToolExecutionCompletion::PolicyRejected => {
-                self.run_after_tool(context, &tool_call_id, tool_name)?;
-                self.enforce_rejection_circuit_breaker(context.thread_id(), context.turn_id())?;
+                self.run_after_tool(context, &tool_call_id, tool_name)
+                    .await?;
+                self.enforce_rejection_circuit_breaker(context.thread_id(), context.turn_id())
+                    .await?;
                 Ok(ToolSchedulingProgress::Complete)
             }
             ToolExecutionCompletion::WaitingForApproval => {
@@ -951,7 +1134,7 @@ impl ToolScheduler {
         }
     }
 
-    fn run_after_tool(
+    async fn run_after_tool(
         &self,
         context: &ToolExecutionContext<'_>,
         tool_call_id: &ToolCallId,
@@ -977,7 +1160,8 @@ impl ToolScheduler {
                         _ => None,
                     })
                     .unwrap_or(ToolExecutionOutcome::Failed))
-            })?;
+            })
+            .await?;
         self.hooks.after_tool(
             &AfterToolHookRequest {
                 session_id: context.session_id().clone(),
@@ -991,21 +1175,26 @@ impl ToolScheduler {
         )
     }
 
-    fn record_failure(
+    async fn record_failure(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         tool_call_id: ToolCallId,
         message: impl Into<String>,
     ) -> Result<(), CoreError> {
-        self.threads.record_tool_result(
-            thread_id,
-            turn_id,
-            RecordToolResultRequest {
-                tool_call_id,
-                output: ToolCallOutput::Failure(message.into()),
-            },
-        )?;
+        if let Some(slot) = &self.slot {
+            slot.wait().await?;
+        }
+        self.threads
+            .record_tool_result(
+                thread_id,
+                turn_id,
+                RecordToolResultRequest {
+                    tool_call_id,
+                    output: ToolCallOutput::Failure(message.into()),
+                },
+            )
+            .await?;
         Ok(())
     }
 }
@@ -1090,14 +1279,18 @@ fn next_pending_call(
         Some(target) => pending.find(|item| matches!(item, ThreadItem::ToolCall { tool_call_id, .. } if tool_call_id == target)),
         None => pending.last(),
     };
-    if let Some(ThreadItem::ToolCall {
+    item.map(pending_call).transpose().map(Option::flatten)
+}
+
+fn pending_call(item: &ThreadItem) -> Result<Option<PendingToolCall>, CoreError> {
+    if let ThreadItem::ToolCall {
         item_id,
         tool_call_id,
         name,
         arguments_json,
         binding,
         ..
-    }) = item
+    } = item
     {
         let arguments = serde_json::from_str(arguments_json).map_err(|error| {
             CoreError::Journal(format!(

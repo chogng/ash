@@ -151,82 +151,93 @@ impl CodebaseRefreshWorker {
         let thread = std::thread::Builder::new()
             .name("ash-codebase-refresh".into())
             .spawn(move || {
-                let mut next_rescan = None;
-                'refresh: while receiver.recv().is_ok() {
-                    if cancelled.is_cancelled() {
-                        break;
-                    }
-                    let event = loop {
-                        let mut pending = worker_pending
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        let delay = if matches!(*pending, PendingIndexRefresh::Rebuild) {
-                            next_rescan.and_then(|deadline: std::time::Instant| {
-                                deadline.checked_duration_since(std::time::Instant::now())
-                            })
-                        } else {
-                            None
-                        };
-                        let Some(delay) = delay else {
-                            break pending.take_event();
-                        };
-                        // Keep the invalidation pending during cooldown. Check and take
-                        // under the same lock so a path burst promoted to Rebuild cannot
-                        // race past the limit. Disconnect cancels the wait on shutdown.
-                        drop(pending);
-                        match receiver.recv_timeout(delay) {
-                            Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break 'refresh,
-                        }
-                    };
-                    if let Some(event) = event {
-                        let full_rescan = matches!(event, FileWatcherEvent::RescanRequired { .. });
-                        let previous_generation = worker_runtime
-                            .index()
-                            .snapshot()
-                            .map(|snapshot| snapshot.generation)
-                            .ok();
-                        worker_runtime.apply_watcher_event(&event, &cancelled);
-                        if full_rescan {
-                            next_rescan = Some(std::time::Instant::now() + INDEX_RESCAN_INTERVAL);
-                        }
+                ash_async_utils::block_on(async move {
+                    let mut next_rescan = None;
+                    'refresh: while receiver.recv().is_ok() {
                         if cancelled.is_cancelled() {
                             break;
                         }
-                        let current_generation = worker_runtime
-                            .index()
-                            .snapshot()
-                            .map(|snapshot| snapshot.generation)
-                            .ok();
-                        let verified_rescan = full_rescan
-                            && matches!(worker_runtime.state(), CodebaseRuntimeState::Ready(_));
-                        if previous_generation != current_generation || verified_rescan {
-                            if let Err(error) = worker_runtime.index().handoff_matching_overlays() {
-                                log::warn!("codebase overlay handoff failed: {error}");
+                        let event = loop {
+                            let mut pending = worker_pending
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            let delay = if matches!(*pending, PendingIndexRefresh::Rebuild) {
+                                next_rescan.and_then(|deadline: std::time::Instant| {
+                                    deadline.checked_duration_since(std::time::Instant::now())
+                                })
+                            } else {
+                                None
+                            };
+                            let Some(delay) = delay else {
+                                break pending.take_event();
+                            };
+                            // Keep the invalidation pending during cooldown. Check and take
+                            // under the same lock so a path burst promoted to Rebuild cannot
+                            // race past the limit. Disconnect cancels the wait on shutdown.
+                            drop(pending);
+                            match receiver.recv_timeout(delay) {
+                                Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                                    break 'refresh;
+                                }
                             }
-                            if let Err(error) = symbol_index.reconcile() {
-                                log::warn!("symbol-index reconcile failed: {error}");
+                        };
+                        if let Some(event) = event {
+                            let full_rescan =
+                                matches!(event, FileWatcherEvent::RescanRequired { .. });
+                            let previous_generation = worker_runtime
+                                .index()
+                                .snapshot()
+                                .await
+                                .map(|snapshot| snapshot.generation)
+                                .ok();
+                            worker_runtime.apply_watcher_event(&event, &cancelled).await;
+                            if full_rescan {
+                                next_rescan =
+                                    Some(std::time::Instant::now() + INDEX_RESCAN_INTERVAL);
                             }
-                            if let Err(error) = symbol_index.reconcile_overlay() {
-                                log::warn!("symbol-index overlay reconcile failed: {error}");
+                            if cancelled.is_cancelled() {
+                                break;
                             }
-                            if let Some(semantic) = &semantic {
-                                // A persisted source index can already match a startup rescan,
-                                // while the selected model still has no matching vectors. Do
-                                // not cancel a current sync or rebuild ready vectors for a
-                                // duplicate hint that leaves the source generation unchanged.
-                                if previous_generation != current_generation
-                                    || matches!(
-                                        semantic.snapshot().state,
-                                        SemanticIndexJobState::Idle | SemanticIndexJobState::Stale
-                                    )
+                            let current_generation = worker_runtime
+                                .index()
+                                .snapshot()
+                                .await
+                                .map(|snapshot| snapshot.generation)
+                                .ok();
+                            let verified_rescan = full_rescan
+                                && matches!(worker_runtime.state(), CodebaseRuntimeState::Ready(_));
+                            if previous_generation != current_generation || verified_rescan {
+                                if let Err(error) =
+                                    worker_runtime.index().handoff_matching_overlays().await
                                 {
-                                    semantic.schedule();
+                                    log::warn!("codebase overlay handoff failed: {error}");
+                                }
+                                if let Err(error) = symbol_index.reconcile().await {
+                                    log::warn!("symbol-index reconcile failed: {error}");
+                                }
+                                if let Err(error) = symbol_index.reconcile_overlay() {
+                                    log::warn!("symbol-index overlay reconcile failed: {error}");
+                                }
+                                if let Some(semantic) = &semantic {
+                                    // A persisted source index can already match a startup rescan,
+                                    // while the selected model still has no matching vectors. Do
+                                    // not cancel a current sync or rebuild ready vectors for a
+                                    // duplicate hint that leaves the source generation unchanged.
+                                    if previous_generation != current_generation
+                                        || matches!(
+                                            semantic.snapshot().state,
+                                            SemanticIndexJobState::Idle
+                                                | SemanticIndexJobState::Stale
+                                        )
+                                    {
+                                        semantic.schedule().await;
+                                    }
                                 }
                             }
                         }
                     }
-                }
+                })
             })
             .map_err(|error| format!("failed to initialize codebase refresh worker: {error}"))?;
         Ok(Self {

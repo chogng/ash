@@ -17,7 +17,7 @@ ash-file-system = { workspace = true }
 ash-tools = { workspace = true }
 
 [dev-dependencies]
-ash-async-utils = { workspace = true }
+ash-async-utils = { workspace = true, features = ["wait"] }
 ash-protocol = { workspace = true }
 ash-file-access = { workspace = true }
 

@@ -38,6 +38,7 @@ use git_turn_changes::TurnChangeSetDraft;
 use git_turn_changes::TurnChangeStore;
 use git_turn_changes::TurnChangeStoreError;
 use git_turn_changes::TurnCommitStore;
+use sqlx::Row;
 use std::collections::BTreeMap;
 use std::fs;
 use std::sync::Arc;
@@ -56,24 +57,21 @@ fn database_path(label: &str) -> std::path::PathBuf {
     ))
 }
 
-#[test]
-fn session_search_backfills_version_two_history_without_replaying_events() {
+#[tokio::test]
+async fn session_search_backfills_version_two_history_without_replaying_events() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("history-backfill.sqlite");
-    let (store, threads, thread_id, _) = history_window_fixture(&path, 2);
-    let events = store.load(&thread_id).unwrap();
+    let (store, threads, thread_id, _) = history_window_fixture(&path, 2).await;
+    let events = store.load(&thread_id).await.unwrap();
     drop(threads);
     drop(store);
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute_batch(
-            "DROP TABLE session_search_keys;
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::raw_sql("DROP TABLE session_search_keys;
              DROP TABLE session_message_search;
-             UPDATE ash_schema_migrations SET version = 2 WHERE component = 'thread-history-index';",
-        )
+             UPDATE ash_schema_migrations SET version = 2 WHERE component = 'thread-history-index';").execute(&mut connection).await
         .unwrap();
     drop(connection);
-    let store = SqliteThreadStore::open(&path).unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
     let results = store
         .list_sessions_page(&ash_thread_store::SessionCatalogQuery {
             search: Some("contin tas".into()),
@@ -82,14 +80,15 @@ fn session_search_backfills_version_two_history_without_replaying_events() {
             access: Some(ash_protocol::SessionAccess::Workspace),
             archived: Some(false),
         })
+        .await
         .unwrap();
     assert_eq!(results.sessions.len(), 1);
     assert_eq!(results.sessions[0].session_id.as_str(), thread_id.as_str());
-    assert_eq!(store.load(&thread_id).unwrap(), events);
+    assert_eq!(store.load(&thread_id).await.unwrap(), events);
 }
 
-#[test]
-fn manual_pull_requests_survive_reopen_and_follow_session_deletion() {
+#[tokio::test]
+async fn manual_pull_requests_survive_reopen_and_follow_session_deletion() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
     let session = SessionId::new("session").unwrap();
@@ -101,57 +100,111 @@ fn manual_pull_requests_survive_reopen_and_follow_session_deletion() {
     let normalized =
         github::Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
     {
-        let store = SqliteThreadStore::open(&path).unwrap();
-        append_created_thread(&store, &session, &root, 1);
-        append_created_thread(&store, &other_session, &other, 2);
-        assert!(store.attach_pull_request(&root, &repository, 7).unwrap());
-        assert!(!store.attach_pull_request(&root, &normalized, 7).unwrap());
-        assert!(store.record_pull_request(&root, &normalized, 7).unwrap());
-        assert!(!store.record_pull_request(&root, &normalized, 7).unwrap());
-        assert!(!store.attach_pull_request(&root, &normalized, 7).unwrap());
-        store.attach_pull_request(&other, &normalized, 8).unwrap();
-        assert!(store.attach_pull_request(&root, &repository, 0).is_err());
+        let store = SqliteThreadStore::open(&path).await.unwrap();
+        append_created_thread(&store, &session, &root, 1).await;
+        append_created_thread(&store, &other_session, &other, 2).await;
+        assert!(
+            store
+                .attach_pull_request(&root, &repository, 7)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !store
+                .attach_pull_request(&root, &normalized, 7)
+                .await
+                .unwrap()
+        );
+        assert!(
+            store
+                .record_pull_request(&root, &normalized, 7)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !store
+                .record_pull_request(&root, &normalized, 7)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !store
+                .attach_pull_request(&root, &normalized, 7)
+                .await
+                .unwrap()
+        );
+        store
+            .attach_pull_request(&other, &normalized, 8)
+            .await
+            .unwrap();
+        assert!(
+            store
+                .attach_pull_request(&root, &repository, 0)
+                .await
+                .is_err()
+        );
     }
-    let store = SqliteThreadStore::open(&path).unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
     let artifact_id = store
         .pull_request_artifact_id(&root, &normalized, 7)
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(
-        store.list_pull_requests(&root).unwrap(),
+        store.list_pull_requests(&root).await.unwrap(),
         vec![(normalized.clone(), 7, true, Some(artifact_id.clone()), None)]
     );
-    assert!(store.detach_pull_request(&root, &repository, 7).unwrap());
-    assert!(!store.detach_pull_request(&root, &repository, 7).unwrap());
-    assert!(store.record_pull_request(&root, &repository, 7).unwrap());
+    assert!(
+        store
+            .detach_pull_request(&root, &repository, 7)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !store
+            .detach_pull_request(&root, &repository, 7)
+            .await
+            .unwrap()
+    );
+    assert!(
+        store
+            .record_pull_request(&root, &repository, 7)
+            .await
+            .unwrap()
+    );
     assert_ne!(
         store
             .pull_request_artifact_id(&root, &repository, 7)
+            .await
             .unwrap()
             .as_deref(),
         Some(artifact_id.as_str())
     );
-    store.delete_session(&session).unwrap();
-    assert!(store.list_pull_requests(&root).unwrap().is_empty());
+    store.delete_session(&session).await.unwrap();
+    assert!(store.list_pull_requests(&root).await.unwrap().is_empty());
     assert_eq!(
-        store.list_pull_requests(&other).unwrap(),
+        store.list_pull_requests(&other).await.unwrap(),
         vec![(normalized, 8, false, None, None)]
     );
 }
 
-#[test]
-fn manual_artifact_action_is_durable_and_scoped_to_its_attachment() {
+#[tokio::test]
+async fn manual_artifact_action_is_durable_and_scoped_to_its_attachment() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
     let session = SessionId::new("session").unwrap();
     let root = ThreadId::new("session").unwrap();
     let repository =
         github::Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &session, &root, 1);
-    store.record_pull_request(&root, &repository, 7).unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &session, &root, 1).await;
+    store
+        .record_pull_request(&root, &repository, 7)
+        .await
+        .unwrap();
     let artifact = store
         .pull_request_artifact_id(&root, &repository, 7)
+        .await
         .unwrap()
         .unwrap();
     let head = "a".repeat(40);
@@ -171,46 +224,70 @@ fn manual_artifact_action_is_durable_and_scoped_to_its_attachment() {
             method: "",
             ..request(id)
         };
-        store.begin_artifact_action(lifecycle(action)).unwrap();
-        assert!(store.begin_artifact_action(lifecycle("duplicate")).is_err());
-        store.finish_artifact_action(action, true).unwrap();
-        let recorded = &store.latest_artifact_actions(&root).unwrap()[&artifact];
+        store
+            .begin_artifact_action(lifecycle(action))
+            .await
+            .unwrap();
+        assert!(
+            store
+                .begin_artifact_action(lifecycle("duplicate"))
+                .await
+                .is_err()
+        );
+        store.finish_artifact_action(action, true).await.unwrap();
+        let recorded = &store.latest_artifact_actions(&root).await.unwrap()[&artifact];
         assert_eq!(recorded.action, action);
         assert_eq!(recorded.state, "accepted");
     }
-    store.begin_artifact_action(request("first")).unwrap();
+    store.begin_artifact_action(request("first")).await.unwrap();
     drop(store);
-    let store = SqliteThreadStore::open(&path).unwrap();
-    assert!(store.begin_artifact_action(request("first")).is_err());
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    assert!(store.begin_artifact_action(request("first")).await.is_err());
     assert!(
         store
             .begin_artifact_action(request("independent-monitor"))
+            .await
             .is_err()
     );
     assert_eq!(
-        store.latest_artifact_actions(&root).unwrap()[&artifact].state,
+        store.latest_artifact_actions(&root).await.unwrap()[&artifact].state,
         "unconfirmed"
     );
-    store.finish_artifact_action("first", false).unwrap();
+    store.finish_artifact_action("first", false).await.unwrap();
     assert_eq!(
-        store.latest_artifact_actions(&root).unwrap()[&artifact].state,
+        store.latest_artifact_actions(&root).await.unwrap()[&artifact].state,
         "rejected"
     );
-    store.begin_artifact_action(request("second")).unwrap();
-    store.finish_artifact_action("second", true).unwrap();
-    store.finish_artifact_action("second", false).unwrap();
+    store
+        .begin_artifact_action(request("second"))
+        .await
+        .unwrap();
+    store.finish_artifact_action("second", true).await.unwrap();
+    store.finish_artifact_action("second", false).await.unwrap();
     assert_eq!(
-        store.latest_artifact_actions(&root).unwrap()[&artifact].state,
+        store.latest_artifact_actions(&root).await.unwrap()[&artifact].state,
         "accepted"
     );
-    store.detach_pull_request(&root, &repository, 7).unwrap();
-    store.record_pull_request(&root, &repository, 7).unwrap();
-    assert!(store.begin_artifact_action(request("third")).is_err());
-    assert!(store.latest_artifact_actions(&root).unwrap().is_empty());
+    store
+        .detach_pull_request(&root, &repository, 7)
+        .await
+        .unwrap();
+    store
+        .record_pull_request(&root, &repository, 7)
+        .await
+        .unwrap();
+    assert!(store.begin_artifact_action(request("third")).await.is_err());
+    assert!(
+        store
+            .latest_artifact_actions(&root)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
-#[test]
-fn manual_issues_survive_reopen_and_follow_session_deletion() {
+#[tokio::test]
+async fn manual_issues_survive_reopen_and_follow_session_deletion() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
     let session = SessionId::new("session").unwrap();
@@ -222,29 +299,32 @@ fn manual_issues_survive_reopen_and_follow_session_deletion() {
     let normalized =
         github::Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
     {
-        let store = SqliteThreadStore::open(&path).unwrap();
-        append_created_thread(&store, &session, &root, 1);
-        append_created_thread(&store, &other_session, &other, 2);
-        assert!(store.attach_issue(&root, &repository, 7).unwrap());
-        assert!(!store.attach_issue(&root, &normalized, 7).unwrap());
-        store.attach_issue(&other, &normalized, 8).unwrap();
-        assert!(store.attach_issue(&root, &repository, 0).is_err());
+        let store = SqliteThreadStore::open(&path).await.unwrap();
+        append_created_thread(&store, &session, &root, 1).await;
+        append_created_thread(&store, &other_session, &other, 2).await;
+        assert!(store.attach_issue(&root, &repository, 7).await.unwrap());
+        assert!(!store.attach_issue(&root, &normalized, 7).await.unwrap());
+        store.attach_issue(&other, &normalized, 8).await.unwrap();
+        assert!(store.attach_issue(&root, &repository, 0).await.is_err());
     }
-    let store = SqliteThreadStore::open(&path).unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
     assert_eq!(
-        store.list_issues(&root).unwrap(),
+        store.list_issues(&root).await.unwrap(),
         vec![(normalized.clone(), 7)]
     );
-    assert!(store.detach_issue(&root, &repository, 7).unwrap());
-    assert!(!store.detach_issue(&root, &repository, 7).unwrap());
-    store.attach_issue(&root, &repository, 9).unwrap();
-    store.delete_session(&session).unwrap();
-    assert!(store.list_issues(&root).unwrap().is_empty());
-    assert_eq!(store.list_issues(&other).unwrap(), vec![(normalized, 8)]);
+    assert!(store.detach_issue(&root, &repository, 7).await.unwrap());
+    assert!(!store.detach_issue(&root, &repository, 7).await.unwrap());
+    store.attach_issue(&root, &repository, 9).await.unwrap();
+    store.delete_session(&session).await.unwrap();
+    assert!(store.list_issues(&root).await.unwrap().is_empty());
+    assert_eq!(
+        store.list_issues(&other).await.unwrap(),
+        vec![(normalized, 8)]
+    );
 }
 
-#[test]
-fn schema_13_upgrade_keeps_prs_and_adds_issue_references_with_freeze_triggers() {
+#[tokio::test]
+async fn schema_13_upgrade_keeps_prs_and_adds_issue_references_with_freeze_triggers() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
     let session = SessionId::new("upgrade").unwrap();
@@ -252,23 +332,34 @@ fn schema_13_upgrade_keeps_prs_and_adds_issue_references_with_freeze_triggers() 
     let repository =
         github::Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
     {
-        let store = SqliteThreadStore::open(&path).unwrap();
-        append_created_thread(&store, &session, &root, 1);
-        store.attach_pull_request(&root, &repository, 7).unwrap();
+        let store = SqliteThreadStore::open(&path).await.unwrap();
+        append_created_thread(&store, &session, &root, 1).await;
+        store
+            .attach_pull_request(&root, &repository, 7)
+            .await
+            .unwrap();
     }
-    let mut connection = rusqlite::Connection::open(&path).unwrap();
-    connection.execute_batch("DROP TABLE thread_issues; ALTER TABLE thread_pull_requests DROP COLUMN artifact_source_turn; ALTER TABLE thread_pull_requests DROP COLUMN artifact_source_thread; ALTER TABLE thread_pull_requests DROP COLUMN artifact_id; ALTER TABLE thread_pull_requests DROP COLUMN is_artifact;").unwrap();
-    prepare_legacy_event_store(&mut connection, 13);
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::raw_sql("DROP TABLE thread_issues; ALTER TABLE thread_pull_requests DROP COLUMN artifact_source_turn; ALTER TABLE thread_pull_requests DROP COLUMN artifact_source_thread; ALTER TABLE thread_pull_requests DROP COLUMN artifact_id; ALTER TABLE thread_pull_requests DROP COLUMN is_artifact;").execute(&mut connection).await.unwrap();
+    prepare_legacy_event_store(&mut connection, 13).await;
     drop(connection);
-    let store = SqliteThreadStore::open(&path).unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
     assert_eq!(
-        store.list_pull_requests(&root).unwrap(),
+        store.list_pull_requests(&root).await.unwrap(),
         vec![(repository.clone(), 7, false, None, None)]
     );
-    assert!(store.attach_issue(&root, &repository, 7).unwrap());
-    assert_eq!(store.list_issues(&root).unwrap(), vec![(repository, 7)]);
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    let triggers: u32 = connection.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'thread_issues'", [], |row| row.get(0)).unwrap();
+    assert!(store.attach_issue(&root, &repository, 7).await.unwrap());
+    assert_eq!(
+        store.list_issues(&root).await.unwrap(),
+        vec![(repository, 7)]
+    );
+    let mut connection = crate::test_connection(&path).await;
+    let triggers: u32 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'thread_issues'",
+    )
+    .fetch_one(&mut connection)
+    .await
+    .unwrap();
     assert_eq!(triggers, 3);
 }
 
@@ -345,7 +436,7 @@ fn legacy_catalog_target_is_read_without_rewriting_the_record() {
     assert_eq!(restored, expected);
 }
 
-fn append_created_thread(
+async fn append_created_thread(
     store: &SqliteThreadStore,
     session_id: &SessionId,
     thread_id: &ThreadId,
@@ -380,20 +471,21 @@ fn append_created_thread(
             }],
             catalog: catalog(session_id, thread_id, 1),
         })
+        .await
         .unwrap();
 }
 
-fn append_recent_activity(
+async fn append_recent_activity(
     store: &SqliteThreadStore,
     label: &str,
     root: &str,
     time: u64,
     count: usize,
 ) {
-    append_recent_activity_with_padding(store, label, root, time, count, 0);
+    append_recent_activity_with_padding(store, label, root, time, count, 0).await;
 }
 
-fn append_recent_activity_with_padding(
+async fn append_recent_activity_with_padding(
     store: &SqliteThreadStore,
     label: &str,
     root: &str,
@@ -481,15 +573,18 @@ fn append_recent_activity_with_padding(
                 })
                 .collect(),
         })
+        .await
         .unwrap();
 }
 
-#[test]
-fn recent_tool_calls_apply_the_byte_budget_after_interleaving_sessions() {
+#[tokio::test]
+async fn recent_tool_calls_apply_the_byte_budget_after_interleaving_sessions() {
     let root = tempfile::tempdir().unwrap();
-    let store = SqliteThreadStore::open(root.path().join("activity.sqlite")).unwrap();
-    append_recent_activity_with_padding(&store, "busy", "/project", 90, 500, 30_000);
-    append_recent_activity(&store, "quiet", "/project", 50, 1);
+    let store = SqliteThreadStore::open(root.path().join("activity.sqlite"))
+        .await
+        .unwrap();
+    append_recent_activity_with_padding(&store, "busy", "/project", 90, 500, 30_000).await;
+    append_recent_activity(&store, "quiet", "/project", 50, 1).await;
     let history = store
         .recent_tool_calls(&ash_thread_store::RecentToolCallsQuery {
             root: "/project".into(),
@@ -498,6 +593,7 @@ fn recent_tool_calls_apply_the_byte_budget_after_interleaving_sessions() {
             sessions: 50,
             commands_per_session: 2000,
         })
+        .await
         .unwrap();
     assert_eq!(history.sessions_available, 2);
     assert_eq!(history.commands_available, 501);
@@ -513,21 +609,25 @@ fn recent_tool_calls_apply_the_byte_budget_after_interleaving_sessions() {
     assert!(total > ash_thread_store::MAX_RECENT_ARGUMENT_TOTAL_BYTES - 31_000);
 }
 
-#[test]
-fn recent_tool_calls_are_scoped_bounded_and_removed_with_their_sessions() {
+#[tokio::test]
+async fn recent_tool_calls_are_scoped_bounded_and_removed_with_their_sessions() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("activity.sqlite");
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_recent_activity(&store, "older", "/project", 49, 1);
-    append_recent_activity(&store, "first", "/project", 50, 2);
-    append_recent_activity(&store, "second", "/project", 60, 1);
-    append_recent_activity(&store, "future", "/project", 101, 1);
-    append_recent_activity(&store, "other", "/project-neighbor", 99, 100);
-    append_recent_activity(&store, "remote", "/project", 98, 1);
-    append_recent_activity(&store, "pending", "/project", 98, 1);
-    append_recent_activity(&store, "denied", "/project", 98, 1);
-    rusqlite::Connection::open(&path).unwrap().execute("INSERT INTO history_imports (source, digest, host, thread_count) VALUES ('import', 'fixture', 'remote.example.com', 1)", []).unwrap();
-    rusqlite::Connection::open(&path).unwrap().execute("INSERT INTO remote_history_bindings (thread_id, source, host, root) VALUES ('remote', 'import', 'remote.example.com', '/project')", []).unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_recent_activity(&store, "older", "/project", 49, 1).await;
+    append_recent_activity(&store, "first", "/project", 50, 2).await;
+    append_recent_activity(&store, "second", "/project", 60, 1).await;
+    append_recent_activity(&store, "future", "/project", 101, 1).await;
+    append_recent_activity(&store, "other", "/project-neighbor", 99, 100).await;
+    append_recent_activity(&store, "remote", "/project", 98, 1).await;
+    append_recent_activity(&store, "pending", "/project", 98, 1).await;
+    append_recent_activity(&store, "denied", "/project", 98, 1).await;
+    sqlx::query(
+        "INSERT INTO history_imports (source, digest, host, thread_count) VALUES ('import', 'fixture', 'remote.example.com', 1)",
+    ).execute(&mut crate::test_connection(&path).await).await.unwrap();
+    sqlx::query(
+        "INSERT INTO remote_history_bindings (thread_id, source, host, root) VALUES ('remote', 'import', 'remote.example.com', '/project')",
+    ).execute(&mut crate::test_connection(&path).await).await.unwrap();
     let query = ash_thread_store::RecentToolCallsQuery {
         root: "/project".into(),
         since_unix_ms: 50,
@@ -535,7 +635,7 @@ fn recent_tool_calls_are_scoped_bounded_and_removed_with_their_sessions() {
         sessions: 50,
         commands_per_session: 200,
     };
-    let history = store.recent_tool_calls(&query).unwrap();
+    let history = store.recent_tool_calls(&query).await.unwrap();
     assert_eq!(
         (history.sessions_available, history.commands_available),
         (2, 3)
@@ -559,13 +659,14 @@ fn recent_tool_calls_are_scoped_bounded_and_removed_with_their_sessions() {
                 && !call.arguments_json.contains("private user"))
     );
     drop(store);
-    let reopened = SqliteThreadStore::open(&path).unwrap();
-    assert_eq!(reopened.recent_tool_calls(&query).unwrap(), history);
+    let reopened = SqliteThreadStore::open(&path).await.unwrap();
+    assert_eq!(reopened.recent_tool_calls(&query).await.unwrap(), history);
     reopened
         .delete_session(&SessionId::new("second").unwrap())
+        .await
         .unwrap();
     assert_eq!(
-        reopened.recent_tool_calls(&query).unwrap().calls,
+        reopened.recent_tool_calls(&query).await.unwrap().calls,
         calls[1..]
     );
     for index in 0..10 {
@@ -575,16 +676,17 @@ fn recent_tool_calls_are_scoped_bounded_and_removed_with_their_sessions() {
             "/project",
             70 + index,
             1,
-        );
+        )
+        .await;
     }
-    let sessions = reopened.recent_tool_calls(&query).unwrap();
+    let sessions = reopened.recent_tool_calls(&query).await.unwrap();
     assert_eq!(sessions.sessions_available, 11);
     assert_eq!(sessions.calls.len(), 12);
     let narrow = ash_thread_store::RecentToolCallsQuery {
         sessions: 2,
         ..query.clone()
     };
-    let selected = reopened.recent_tool_calls(&narrow).unwrap();
+    let selected = reopened.recent_tool_calls(&narrow).await.unwrap();
     assert_eq!(
         selected
             .calls
@@ -593,12 +695,12 @@ fn recent_tool_calls_are_scoped_bounded_and_removed_with_their_sessions() {
             .collect::<Vec<_>>(),
         ["recent-9", "recent-8"]
     );
-    append_recent_activity(&reopened, "bulk", "/project", 90, 100);
+    append_recent_activity(&reopened, "bulk", "/project", 90, 100).await;
     let fair = ash_thread_store::RecentToolCallsQuery {
         commands_per_session: 3,
         ..query.clone()
     };
-    let bounded = reopened.recent_tool_calls(&fair).unwrap();
+    let bounded = reopened.recent_tool_calls(&fair).await.unwrap();
     assert_eq!(
         (bounded.sessions_available, bounded.commands_available),
         (12, 112)
@@ -625,6 +727,7 @@ fn recent_tool_calls_are_scoped_bounded_and_removed_with_their_sessions() {
                 since_unix_ms: 0,
                 ..query.clone()
             })
+            .await
             .unwrap()
             .calls
             .iter()
@@ -637,13 +740,14 @@ fn recent_tool_calls_are_scoped_bounded_and_removed_with_their_sessions() {
             "/project",
             200 + index,
             1,
-        );
+        )
+        .await;
     }
     let wider = ash_thread_store::RecentToolCallsQuery {
         until_unix_ms: 1000,
         ..query
     };
-    let default = reopened.recent_tool_calls(&wider).unwrap();
+    let default = reopened.recent_tool_calls(&wider).await.unwrap();
     assert_eq!(default.calls.len(), 50);
     assert!(
         default
@@ -656,6 +760,7 @@ fn recent_tool_calls_are_scoped_bounded_and_removed_with_their_sessions() {
             sessions: 100,
             ..wider
         })
+        .await
         .unwrap();
     assert!(
         expanded
@@ -665,13 +770,13 @@ fn recent_tool_calls_are_scoped_bounded_and_removed_with_their_sessions() {
     );
 }
 
-#[test]
-fn sqlite_turn_changes_compare_and_swap_complete_records() {
+#[tokio::test]
+async fn sqlite_turn_changes_compare_and_swap_complete_records() {
     let path = database_path("turn-changes-cas");
     let thread_id = ThreadId::new("thread-1").unwrap();
-    let store = SqliteTurnChangeStore::open(&path).unwrap();
+    let store = SqliteTurnChangeStore::open(&path).await.unwrap();
     let original = open_change_set(thread_id.clone());
-    store.insert(&original).unwrap();
+    store.insert(&original).await.unwrap();
 
     let mut sealed = original.clone();
     sealed
@@ -682,15 +787,18 @@ fn sqlite_turn_changes_compare_and_swap_complete_records() {
             Default::default(),
         )
         .unwrap();
-    store.compare_and_swap(original.revision, &sealed).unwrap();
+    store
+        .compare_and_swap(original.revision, &sealed)
+        .await
+        .unwrap();
 
-    assert_eq!(store.load(&sealed.change_set_id).unwrap(), sealed);
+    assert_eq!(store.load(&sealed.change_set_id).await.unwrap(), sealed);
     assert_eq!(
-        store.list_for_thread(&thread_id).unwrap(),
+        store.list_for_thread(&thread_id).await.unwrap(),
         vec![sealed.clone()]
     );
     assert_eq!(
-        store.compare_and_swap(original.revision, &sealed),
+        store.compare_and_swap(original.revision, &sealed).await,
         Err(TurnChangeStoreError::RevisionConflict {
             expected: original.revision,
             actual: sealed.revision,
@@ -700,13 +808,13 @@ fn sqlite_turn_changes_compare_and_swap_complete_records() {
     fs::remove_file(path).unwrap();
 }
 
-#[test]
-fn sqlite_turn_change_commands_replay_the_original_response() {
+#[tokio::test]
+async fn sqlite_turn_change_commands_replay_the_original_response() {
     let path = database_path("turn-changes-command");
     let thread_id = ThreadId::new("thread-1").unwrap();
-    let store = SqliteTurnChangeStore::open(&path).unwrap();
+    let store = SqliteTurnChangeStore::open(&path).await.unwrap();
     let original = open_change_set(thread_id);
-    store.insert(&original).unwrap();
+    store.insert(&original).await.unwrap();
 
     let mut updated = original.clone();
     updated
@@ -721,33 +829,41 @@ fn sqlite_turn_change_commands_replay_the_original_response() {
                 &[updated.clone()],
                 r#"{"revision":2}"#,
             )
+            .await
             .unwrap(),
         TurnChangeCommandOutcome::Applied
     );
 
     let mut advanced = updated.clone();
     advanced.update_draft("feat: later edit".into()).unwrap();
-    store.compare_and_swap(updated.revision, &advanced).unwrap();
+    store
+        .compare_and_swap(updated.revision, &advanced)
+        .await
+        .unwrap();
     assert_eq!(
-        store.replay_command("command-1", "fingerprint-1").unwrap(),
+        store
+            .replay_command("command-1", "fingerprint-1")
+            .await
+            .unwrap(),
         Some(r#"{"revision":2}"#.into())
     );
     assert_eq!(
         store
             .apply_command("command-1", "fingerprint-1", None, &[updated], "ignored",)
+            .await
             .unwrap(),
         TurnChangeCommandOutcome::Replayed(r#"{"revision":2}"#.into())
     );
     assert!(matches!(
-        store.replay_command("command-1", "different"),
+        store.replay_command("command-1", "different").await,
         Err(TurnChangeStoreError::CommandConflict(_))
     ));
     drop(store);
     fs::remove_file(path).unwrap();
 }
 
-#[test]
-fn sqlite_thread_store_recovers_typed_events() {
+#[tokio::test]
+async fn sqlite_thread_store_recovers_typed_events() {
     let path = database_path("recovery");
     let session_id = SessionId::new("session_1").unwrap();
     let thread_id = ThreadId::new("thread_1").unwrap();
@@ -774,6 +890,7 @@ fn sqlite_thread_store_recovers_typed_events() {
 
     let expected_catalog = catalog(&session_id, &thread_id, 1);
     SqliteThreadStore::open(&path)
+        .await
         .unwrap()
         .append_batch(&ThreadEventBatch {
             history_index: None,
@@ -784,28 +901,33 @@ fn sqlite_thread_store_recovers_typed_events() {
             events: vec![thread_event.clone()],
             catalog: expected_catalog.clone(),
         })
+        .await
         .unwrap();
 
-    let reopened = SqliteThreadStore::open(&path).unwrap();
-    assert_eq!(reopened.load(&thread_id).unwrap(), vec![thread_event]);
-    assert_eq!(reopened.list_catalog().unwrap(), vec![expected_catalog]);
+    let reopened = SqliteThreadStore::open(&path).await.unwrap();
+    assert_eq!(reopened.load(&thread_id).await.unwrap(), vec![thread_event]);
+    assert_eq!(
+        reopened.list_catalog().await.unwrap(),
+        vec![expected_catalog]
+    );
     drop(reopened);
     fs::remove_file(path).unwrap();
 }
 
-#[test]
-fn sqlite_session_catalog_reads_only_the_requested_session() {
+#[tokio::test]
+async fn sqlite_session_catalog_reads_only_the_requested_session() {
     let path = database_path("session-catalog");
     let first_session = SessionId::new("session-first").unwrap();
     let second_session = SessionId::new("session-second").unwrap();
     let first_thread = ThreadId::new("thread-first").unwrap();
     let second_thread = ThreadId::new("thread-second").unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &first_session, &first_thread, 1);
-    append_created_thread(&store, &second_session, &second_thread, 2);
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &first_session, &first_thread, 1).await;
+    append_created_thread(&store, &second_session, &second_thread, 2).await;
     assert_eq!(
         store
             .read_session(&first_session)
+            .await
             .unwrap()
             .unwrap()
             .session_id,
@@ -814,19 +936,19 @@ fn sqlite_session_catalog_reads_only_the_requested_session() {
     assert!(
         store
             .read_session(&SessionId::new("missing").unwrap())
+            .await
             .unwrap()
             .is_none()
     );
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute(
-            "UPDATE thread_catalog SET record_json = 'invalid' WHERE thread_id = ?1",
-            [second_thread.as_str()],
-        )
+    sqlx::query("UPDATE thread_catalog SET record_json = 'invalid' WHERE thread_id = ?1")
+        .bind(second_thread.as_str())
+        .execute(&mut crate::test_connection(&path).await)
+        .await
         .unwrap();
     assert_eq!(
         store
             .read_session(&second_session)
+            .await
             .unwrap()
             .unwrap()
             .session_id,
@@ -834,96 +956,97 @@ fn sqlite_session_catalog_reads_only_the_requested_session() {
     );
 
     assert_eq!(
-        store.session_catalog(&first_session).unwrap(),
+        store.session_catalog(&first_session).await.unwrap(),
         vec![catalog(&first_session, &first_thread, 1)]
     );
     assert!(
         store
             .session_catalog(&SessionId::new("missing").unwrap())
+            .await
             .unwrap()
             .is_empty()
     );
     assert!(matches!(
-        store.session_catalog(&second_session),
+        store.session_catalog(&second_session).await,
         Err(ThreadStoreError::CatalogDamaged(thread_id)) if thread_id == second_thread
     ));
     drop(store);
     fs::remove_file(path).unwrap();
 }
 
-#[test]
-fn sqlite_session_list_reads_one_verified_row_per_session() {
+#[tokio::test]
+async fn sqlite_session_list_reads_one_verified_row_per_session() {
     let path = database_path("session-list");
     let session_id = SessionId::new("session-list").unwrap();
     let thread_id = ThreadId::new("thread-list").unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &session_id, &thread_id, 1);
-    let expected = store.list_sessions().unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &session_id, &thread_id, 1).await;
+    let expected = store.list_sessions().await.unwrap();
     assert_eq!(expected.len(), 1);
     assert_eq!(expected[0].threads[0].thread_id, thread_id);
 
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute(
-            "UPDATE thread_catalog SET record_json = 'invalid' WHERE thread_id = ?1",
-            [thread_id.as_str()],
-        )
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::query("UPDATE thread_catalog SET record_json = 'invalid' WHERE thread_id = ?1")
+        .bind(thread_id.as_str())
+        .execute(&mut connection)
+        .await
         .unwrap();
-    assert_eq!(store.list_sessions().unwrap(), expected);
-    connection
-        .execute(
-            "UPDATE session_catalog SET record_json = 'invalid' WHERE session_id = ?1",
-            [session_id.as_str()],
-        )
+    assert_eq!(store.list_sessions().await.unwrap(), expected);
+    sqlx::query("UPDATE session_catalog SET record_json = 'invalid' WHERE session_id = ?1")
+        .bind(session_id.as_str())
+        .execute(&mut connection)
+        .await
         .unwrap();
     assert!(matches!(
-        store.list_sessions(),
+        store.list_sessions().await,
         Err(ThreadStoreError::SessionCatalogDamaged(damaged)) if damaged == session_id
     ));
     store
         .backfill_catalog(&catalog(&session_id, &thread_id, 1))
+        .await
         .unwrap();
-    assert_eq!(store.list_sessions().unwrap(), expected);
+    assert_eq!(store.list_sessions().await.unwrap(), expected);
     drop(connection);
     drop(store);
     fs::remove_file(path).unwrap();
 }
 
-#[test]
-fn sqlite_session_list_migrates_existing_thread_catalog() {
+#[tokio::test]
+async fn sqlite_session_list_migrates_existing_thread_catalog() {
     let path = database_path("session-list-migration");
     let session_id = SessionId::new("session-migration").unwrap();
     let thread_id = ThreadId::new("thread-migration").unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &session_id, &thread_id, 1);
-    let expected = store.list_sessions().unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &session_id, &thread_id, 1).await;
+    let expected = store.list_sessions().await.unwrap();
     drop(store);
-    let mut connection = rusqlite::Connection::open(&path).unwrap();
-    prepare_legacy_event_store(&mut connection, 8);
+    let mut connection = crate::test_connection(&path).await;
+    prepare_legacy_event_store(&mut connection, 8).await;
     drop(connection);
 
-    let reopened = SqliteThreadStore::open(&path).unwrap();
-    assert_eq!(reopened.list_sessions().unwrap(), expected);
+    let reopened = SqliteThreadStore::open(&path).await.unwrap();
+    assert_eq!(reopened.list_sessions().await.unwrap(), expected);
     drop(reopened);
     fs::remove_file(path).unwrap();
 }
 
-#[test]
-fn sqlite_session_list_tracks_thread_archive_in_the_event_transaction() {
+#[tokio::test]
+async fn sqlite_session_list_tracks_thread_archive_in_the_event_transaction() {
     let path = database_path("session-list-archive");
     let session_id = SessionId::new("session-archive").unwrap();
     let thread_id = ThreadId::new("thread-archive").unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &session_id, &thread_id, 1);
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute_batch(
-            "CREATE TABLE session_write_count (count INTEGER NOT NULL);
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &session_id, &thread_id, 1).await;
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::raw_sql(
+        "CREATE TABLE session_write_count (count INTEGER NOT NULL);
              INSERT INTO session_write_count VALUES (0);
              CREATE TRIGGER count_session_writes AFTER UPDATE ON session_catalog
              BEGIN UPDATE session_write_count SET count = count + 1; END;",
-        )
-        .unwrap();
+    )
+    .execute(&mut connection)
+    .await
+    .unwrap();
     store
         .append_batch(&ThreadEventBatch {
             history_index: None,
@@ -947,11 +1070,12 @@ fn sqlite_session_list_tracks_thread_archive_in_the_event_transaction() {
             }],
             catalog: catalog(&session_id, &thread_id, 2),
         })
+        .await
         .unwrap();
     assert_eq!(
-        connection
-            .query_row("SELECT count FROM session_write_count", [], |row| row
-                .get::<_, i64>(0))
+        sqlx::query_scalar::<_, i64>("SELECT count FROM session_write_count")
+            .fetch_one(&mut connection)
+            .await
             .unwrap(),
         0
     );
@@ -982,16 +1106,17 @@ fn sqlite_session_list_tracks_thread_archive_in_the_event_transaction() {
             }],
             catalog: archived,
         })
+        .await
         .unwrap();
 
     assert_eq!(
-        store.list_sessions().unwrap()[0].status,
+        store.list_sessions().await.unwrap()[0].status,
         ash_protocol::SessionStatus::Archived
     );
     assert_eq!(
-        connection
-            .query_row("SELECT count FROM session_write_count", [], |row| row
-                .get::<_, i64>(0))
+        sqlx::query_scalar::<_, i64>("SELECT count FROM session_write_count")
+            .fetch_one(&mut connection)
+            .await
             .unwrap(),
         1
     );
@@ -1000,14 +1125,14 @@ fn sqlite_session_list_tracks_thread_archive_in_the_event_transaction() {
     fs::remove_file(path).unwrap();
 }
 
-#[test]
-fn sqlite_session_cache_migration_retains_outer_branch_management_without_history_replay() {
+#[tokio::test]
+async fn sqlite_session_cache_migration_retains_outer_branch_management_without_history_replay() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("branch-management.sqlite3");
     let session_id = SessionId::new("branch-management").unwrap();
     let thread_id = ThreadId::new(session_id.as_str()).unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &session_id, &thread_id, 1);
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &session_id, &thread_id, 1).await;
     let mut record = catalog(&session_id, &thread_id, 1);
     record.manager = SessionManagerInfo {
         status: ash_protocol::SessionManagerStatus::NeedsInput,
@@ -1017,91 +1142,89 @@ fn sqlite_session_cache_migration_retains_outer_branch_management_without_histor
         }),
         summary: None,
     };
-    store.backfill_catalog(&record).unwrap();
+    store.backfill_catalog(&record).await.unwrap();
     let mut cached =
-        serde_json::to_value(store.read_session(&session_id).unwrap().unwrap()).unwrap();
+        serde_json::to_value(store.read_session(&session_id).await.unwrap().unwrap()).unwrap();
     cached["threads"][0]
         .as_object_mut()
         .unwrap()
         .remove("manager");
     let cached = serde_json::to_string(&cached).unwrap();
     drop(store);
-    let mut connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute(
-            "UPDATE session_catalog SET record_json = ?1, record_version = 2, record_digest = ?2",
-            rusqlite::params![
-                cached,
-                ash_protocol::ContentDigest::sha256(cached.as_bytes()).as_str()
-            ],
-        )
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::query(
+        "UPDATE session_catalog SET record_json = ?1, record_version = 2, record_digest = ?2",
+    )
+    .bind(&cached)
+    .bind(ash_protocol::ContentDigest::sha256(cached.as_bytes()).as_str())
+    .execute(&mut connection)
+    .await
+    .unwrap();
+    sqlx::raw_sql("DELETE FROM thread_events;")
+        .execute(&mut connection)
+        .await
         .unwrap();
-    connection
-        .execute_batch("DELETE FROM thread_events;")
-        .unwrap();
-    prepare_legacy_event_store(&mut connection, 12);
-    let before: (String, i64, String) = connection
-        .query_row(
-            "SELECT record_json, record_version, record_digest FROM thread_catalog",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .unwrap();
+    prepare_legacy_event_store(&mut connection, 12).await;
+    let before: (String, i64, String) =
+        sqlx::query("SELECT record_json, record_version, record_digest FROM thread_catalog")
+            .try_map(|row: sqlx::sqlite::SqliteRow| {
+                Ok((row.try_get(0)?, row.try_get(1)?, row.try_get(2)?))
+            })
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
     drop(connection);
 
-    let reopened = SqliteThreadStore::open(&path).unwrap();
+    let reopened = SqliteThreadStore::open(&path).await.unwrap();
     assert!(
-        matches!(reopened.load(&thread_id), Err(ThreadStoreError::Storage(message)) if message.contains("durable event tail"))
+        matches!(reopened.load(&thread_id).await, Err(ThreadStoreError::Storage(message)) if message.contains("durable event tail"))
     );
-    let restored = reopened.read_session(&session_id).unwrap().unwrap();
+    let restored = reopened.read_session(&session_id).await.unwrap().unwrap();
     let wire = serde_json::to_value(&restored).unwrap();
     assert_eq!(
         wire["threads"][0]["manager"],
         serde_json::to_value(&record.manager).unwrap()
     );
     assert_eq!(restored.manager, record.manager);
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    let after = connection
-        .query_row(
-            "SELECT record_json, record_version, record_digest FROM thread_catalog",
-            [],
-            |row| {
+    let mut connection = crate::test_connection(&path).await;
+    let after =
+        sqlx::query("SELECT record_json, record_version, record_digest FROM thread_catalog")
+            .try_map(|row: sqlx::sqlite::SqliteRow| {
                 Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, String>(2)?,
+                    row.try_get::<String, _>(0)?,
+                    row.try_get::<i64, _>(1)?,
+                    row.try_get::<String, _>(2)?,
                 ))
-            },
-        )
-        .unwrap();
+            })
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
     assert_eq!(after, before);
     assert_eq!(
-        connection
-            .query_row("SELECT record_version FROM session_catalog", [], |row| row
-                .get::<_, i64>(
-                0
-            ))
+        sqlx::query("SELECT record_version FROM session_catalog")
+            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<i64, _>(0))
+            .fetch_one(&mut connection)
+            .await
             .unwrap(),
         3
     );
 }
 
-#[test]
-fn sqlite_session_catalog_persists_and_recovers_automation_source() {
+#[tokio::test]
+async fn sqlite_session_catalog_persists_and_recovers_automation_source() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("automation-source.sqlite3");
     let id = format!("thread:automation-session-sha256-{}", "b".repeat(64));
     let session_id = SessionId::new(&id).unwrap();
     let thread_id = ThreadId::new(&id).unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &session_id, &thread_id, 1);
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &session_id, &thread_id, 1).await;
     drop(store);
 
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    let json: String = connection
-        .query_row("SELECT record_json FROM session_catalog", [], |row| {
-            row.get(0)
-        })
+    let mut connection = crate::test_connection(&path).await;
+    let json: String = sqlx::query_scalar("SELECT record_json FROM session_catalog")
+        .fetch_one(&mut connection)
+        .await
         .unwrap();
     let mut legacy: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(
@@ -1109,53 +1232,57 @@ fn sqlite_session_catalog_persists_and_recovers_automation_source() {
         "automation"
     );
     let json = serde_json::to_string(&legacy).unwrap();
-    connection
-        .execute(
-            "UPDATE session_catalog SET record_json = ?1, record_digest = ?2",
-            rusqlite::params![
-                json,
-                ash_protocol::ContentDigest::sha256(json.as_bytes()).as_str()
-            ],
-        )
+    sqlx::query("UPDATE session_catalog SET record_json = ?1, record_digest = ?2")
+        .bind(&json)
+        .bind(ash_protocol::ContentDigest::sha256(json.as_bytes()).as_str())
+        .execute(&mut connection)
+        .await
         .unwrap();
     drop(connection);
 
-    let reopened = SqliteThreadStore::open(&path).unwrap();
+    let reopened = SqliteThreadStore::open(&path).await.unwrap();
     let source = Some(ash_protocol::SessionSource::Automation);
     assert_eq!(
-        reopened.read_session(&session_id).unwrap().unwrap().source,
+        reopened
+            .read_session(&session_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .source,
         source
     );
-    assert_eq!(reopened.list_sessions().unwrap()[0].source, source);
+    assert_eq!(reopened.list_sessions().await.unwrap()[0].source, source);
 }
 
-#[test]
-fn sqlite_session_catalog_tracks_model_only_updates() {
+#[tokio::test]
+async fn sqlite_session_catalog_tracks_model_only_updates() {
     assert_session_catalog_fact_updates(
         Some(ModelRef::new(
             ProviderId::new("test").unwrap(),
             ModelId::new("selected-model").unwrap(),
         )),
         None,
-    );
+    )
+    .await;
 }
 
-#[test]
-fn session_activity_metadata_is_repaired_from_history_once() {
+#[tokio::test]
+async fn session_activity_metadata_is_repaired_from_history_once() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("activity-backfill.sqlite3");
-    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
     let session_id = SessionId::new("activity-backfill").unwrap();
     let thread_id = ThreadId::new(session_id.as_str()).unwrap();
-    append_created_thread(&store, &session_id, &thread_id, 1);
-    let history = store.load(&thread_id).unwrap();
-    let connection = rusqlite::Connection::open(&path).unwrap();
+    append_created_thread(&store, &session_id, &thread_id, 1).await;
+    let history = store.load(&thread_id).await.unwrap();
+    let mut connection = crate::test_connection(&path).await;
     for table in ["thread_catalog", "session_catalog"] {
-        let json: String = connection
-            .query_row(&format!("SELECT record_json FROM {table}"), [], |row| {
-                row.get(0)
-            })
-            .unwrap();
+        let json: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT record_json FROM {table}"
+        )))
+        .fetch_one(&mut connection)
+        .await
+        .unwrap();
         let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
         let thread = if table == "thread_catalog" {
             &mut value["thread"]
@@ -1167,42 +1294,42 @@ fn session_activity_metadata_is_repaired_from_history_once() {
             .unwrap()
             .remove("lastActivityAtUnixMs");
         let json = serde_json::to_string(&value).unwrap();
-        connection
-            .execute(
-                &format!("UPDATE {table} SET record_json = ?1, record_digest = ?2"),
-                rusqlite::params![
-                    json,
-                    ash_protocol::ContentDigest::sha256(json.as_bytes()).as_str()
-                ],
-            )
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE {table} SET record_json = ?1, record_digest = ?2"
+        )))
+        .bind(&json)
+        .bind(ash_protocol::ContentDigest::sha256(json.as_bytes()).as_str())
+        .execute(&mut connection)
+        .await
+        .unwrap();
     }
     let threads = ThreadController::with_store(store.clone());
     assert_eq!(
-        threads.list_sessions().unwrap()[0].threads[0].last_activity_at_unix_ms,
+        threads.list_sessions().await.unwrap()[0].threads[0].last_activity_at_unix_ms,
         Some(1)
     );
-    assert_eq!(store.load(&thread_id).unwrap(), history);
+    assert_eq!(store.load(&thread_id).await.unwrap(), history);
     drop(threads);
     let reopened = ThreadController::with_store(store);
     assert_eq!(
-        reopened.list_sessions().unwrap()[0].threads[0].last_activity_at_unix_ms,
+        reopened.list_sessions().await.unwrap()[0].threads[0].last_activity_at_unix_ms,
         Some(1)
     );
     assert!(reopened.list_loaded_threads().unwrap().is_empty());
 }
 
-#[test]
-fn sqlite_session_catalog_tracks_target_only_updates() {
+#[tokio::test]
+async fn sqlite_session_catalog_tracks_target_only_updates() {
     assert_session_catalog_fact_updates(
         None,
         Some(ash_protocol::SessionExecutionTarget::Local {
             root: std::env::temp_dir().join("catalog-project"),
         }),
-    );
+    )
+    .await;
 }
 
-fn assert_session_catalog_fact_updates(
+async fn assert_session_catalog_fact_updates(
     model: Option<ModelRef>,
     execution_target: Option<ash_protocol::SessionExecutionTarget>,
 ) {
@@ -1210,8 +1337,8 @@ fn assert_session_catalog_fact_updates(
     let path = directory.path().join("catalog-facts.sqlite3");
     let session_id = SessionId::new("catalog-facts").unwrap();
     let thread_id = ThreadId::new(session_id.as_str()).unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &session_id, &thread_id, 1);
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &session_id, &thread_id, 1).await;
     // The store accepts the caller's complete catalog, independently from event reduction.
     // Isolate exported facts that can change without changing Thread display metadata.
     for (index, (model, execution_target)) in [(model, execution_target), (None, None)]
@@ -1245,28 +1372,32 @@ fn assert_session_catalog_fact_updates(
                 }],
                 catalog: record.clone(),
             })
+            .await
             .unwrap();
         let expected = session_from_catalog(vec![record.clone()]).unwrap();
-        assert_eq!(store.session_catalog(&session_id).unwrap(), vec![record]);
         assert_eq!(
-            store.read_session(&session_id).unwrap(),
+            store.session_catalog(&session_id).await.unwrap(),
+            vec![record]
+        );
+        assert_eq!(
+            store.read_session(&session_id).await.unwrap(),
             Some(expected.clone())
         );
-        assert_eq!(store.list_sessions().unwrap(), vec![expected.clone()]);
-        let reopened = SqliteThreadStore::open(&path).unwrap();
+        assert_eq!(store.list_sessions().await.unwrap(), vec![expected.clone()]);
+        let reopened = SqliteThreadStore::open(&path).await.unwrap();
         assert_eq!(
-            reopened.read_session(&session_id).unwrap(),
+            reopened.read_session(&session_id).await.unwrap(),
             Some(expected.clone())
         );
-        assert_eq!(reopened.list_sessions().unwrap(), vec![expected]);
+        assert_eq!(reopened.list_sessions().await.unwrap(), vec![expected]);
     }
-    let expected = store.list_sessions().unwrap();
+    let expected = store.list_sessions().await.unwrap();
     drop(store);
-    let reopened = SqliteThreadStore::open(&path).unwrap();
-    assert_eq!(reopened.list_sessions().unwrap(), expected);
+    let reopened = SqliteThreadStore::open(&path).await.unwrap();
+    assert_eq!(reopened.list_sessions().await.unwrap(), expected);
 }
 
-fn start_catalog_model_turn(
+async fn start_catalog_model_turn(
     threads: &ThreadController,
     thread_id: &ThreadId,
     command: &str,
@@ -1274,6 +1405,7 @@ fn start_catalog_model_turn(
 ) -> TurnId {
     threads
         .start_turn(thread_id, catalog_model_turn_request(command, model))
+        .await
         .unwrap()
         .turn_id
 }
@@ -1305,15 +1437,15 @@ fn catalog_model_turn_request(command: &str, model: ModelRef) -> StartTurnReques
     }
 }
 
-#[test]
-fn sqlite_replays_a_saved_session_directory_change_and_preserves_history() {
+#[tokio::test]
+async fn sqlite_replays_a_saved_session_directory_change_and_preserves_history() {
     let profile = tempfile::tempdir().unwrap();
     let path = profile.path().join("directory-switch.sqlite");
     let previous = profile.path().join("previous");
     let destination = profile.path().join("destination");
     let id = SessionId::new("directory-session").unwrap();
     let thread_id = ThreadId::new(id.as_str()).unwrap();
-    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
     let threads = ThreadController::with_store(store.clone());
     threads
         .create_thread(CreateThreadRequest {
@@ -1327,16 +1459,19 @@ fn sqlite_replays_a_saved_session_directory_change_and_preserves_history() {
                 root: previous.clone(),
             }),
         })
+        .await
         .unwrap();
     let model = ModelRef::new(
         ProviderId::new("directory-provider").unwrap(),
         ModelId::new("directory-model").unwrap(),
     );
-    let before = start_catalog_model_turn(&threads, &thread_id, "before-directory", model.clone());
+    let before =
+        start_catalog_model_turn(&threads, &thread_id, "before-directory", model.clone()).await;
     threads
         .complete_turn(&thread_id, &before, "Before".into())
+        .await
         .unwrap();
-    let original = store.load(&thread_id).unwrap();
+    let original = store.load(&thread_id).await.unwrap();
     let command = ash_protocol::CommandId::new("directory-command").unwrap();
     assert!(
         threads
@@ -1344,49 +1479,58 @@ fn sqlite_replays_a_saved_session_directory_change_and_preserves_history() {
                 &id,
                 Some(&destination),
                 command.clone(),
-                |_, _| {
+                |_, _| async {
                     Err(core_api::CoreError::InvalidInput(
                         "destination unavailable".into(),
                     ))
                 },
-                |_, _| unreachable!()
+                |_, _| async { unreachable!() }
             )
+            .await
             .is_err()
     );
-    assert_eq!(store.load(&thread_id).unwrap(), original);
+    assert_eq!(store.load(&thread_id).await.unwrap(), original);
     let changed = threads
         .change_session_directory(
             &id,
             Some(&destination),
             command.clone(),
-            |_, _| Ok(()),
-            |_, _| Ok(()),
+            |_, _| async { Ok(()) },
+            |_, _| async { Ok(()) },
         )
+        .await
         .unwrap();
     let retried = threads
         .change_session_directory(
             &id,
             Some(&destination),
             command,
-            |_, _| unreachable!(),
-            |_, _| Ok(()),
+            |_, _| async { unreachable!() },
+            |_, _| async { Ok(()) },
         )
+        .await
         .unwrap();
     assert_eq!(changed.sequence, retried.sequence);
-    let after = start_catalog_model_turn(&threads, &thread_id, "after-directory", model);
+    let after = start_catalog_model_turn(&threads, &thread_id, "after-directory", model).await;
     threads
         .complete_turn(&thread_id, &after, "After".into())
+        .await
         .unwrap();
     drop(threads);
     drop(store);
-    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
     let target = Some(ash_protocol::SessionExecutionTarget::Local { root: destination });
     assert_eq!(
-        store.read_session(&id).unwrap().unwrap().execution_target,
+        store
+            .read_session(&id)
+            .await
+            .unwrap()
+            .unwrap()
+            .execution_target,
         target
     );
     let threads = ThreadController::with_store(store.clone());
-    let replayed = threads.read_thread(&thread_id).unwrap();
+    let replayed = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(replayed.execution_target, target);
     assert_eq!(replayed.title, "Existing conversation");
     let expected_directories = [
@@ -1403,6 +1547,7 @@ fn sqlite_replays_a_saved_session_directory_change_and_preserves_history() {
     );
     let page = threads
         .read_thread_history(&thread_id, &latest_history_window(2))
+        .await
         .unwrap();
     assert_eq!(
         page.thread
@@ -1413,7 +1558,7 @@ fn sqlite_replays_a_saved_session_directory_change_and_preserves_history() {
         expected_directories
     );
     assert_eq!(
-        &store.load(&thread_id).unwrap()[..original.len()],
+        &store.load(&thread_id).await.unwrap()[..original.len()],
         original.as_slice()
     );
     threads
@@ -1421,59 +1566,74 @@ fn sqlite_replays_a_saved_session_directory_change_and_preserves_history() {
             &id,
             None,
             ash_protocol::CommandId::new("clear-directory").unwrap(),
-            |_, _| Ok(()),
-            |_, _| Ok(()),
+            |_, _| async { Ok(()) },
+            |_, _| async { Ok(()) },
         )
+        .await
         .unwrap();
     drop(threads);
     drop(store);
-    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
     assert_eq!(
-        store.read_session(&id).unwrap().unwrap().execution_target,
+        store
+            .read_session(&id)
+            .await
+            .unwrap()
+            .unwrap()
+            .execution_target,
         None
     );
     let cleared = ThreadController::with_store(store.clone())
         .read_thread(&thread_id)
+        .await
         .unwrap();
     assert_eq!(cleared.execution_target, None);
     assert_eq!(cleared.title, "Existing conversation");
     assert_eq!(
-        &store.load(&thread_id).unwrap()[..original.len()],
+        &store.load(&thread_id).await.unwrap()[..original.len()],
         original.as_slice()
     );
 }
 
-#[test]
-fn sqlite_session_directory_checks_all_members_before_commit() {
+#[tokio::test]
+async fn sqlite_session_directory_checks_all_members_before_commit() {
     let profile = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteThreadStore::open(&profile.path().join("members.sqlite")).unwrap());
+    let store = Arc::new(
+        SqliteThreadStore::open(&profile.path().join("members.sqlite"))
+            .await
+            .unwrap(),
+    );
     let controller = ThreadController::with_store(store.clone());
     let session = SessionId::new("first").unwrap();
-    let make = |name: &str| {
-        controller.create_thread(CreateThreadRequest {
-            session_id: session.clone(),
-            thread_id: ThreadId::new(name).unwrap(),
-            agent_id: ash_protocol::AgentId::new(format!("agent-{name}")).unwrap(),
-            origin: Default::default(),
-            agent: None,
-            title: name.into(),
-            execution_target: None,
-        })
+    let make = async |name: &str| {
+        controller
+            .create_thread(CreateThreadRequest {
+                session_id: session.clone(),
+                thread_id: ThreadId::new(name).unwrap(),
+                agent_id: ash_protocol::AgentId::new(format!("agent-{name}")).unwrap(),
+                origin: Default::default(),
+                agent: None,
+                title: name.into(),
+                execution_target: None,
+            })
+            .await
     };
-    let root = make("first").unwrap();
-    let peer = make("second").unwrap();
+    let root = make("first").await.unwrap();
+    let peer = make("second").await.unwrap();
     let command = ash_protocol::CommandId::new("bind-members").unwrap();
-    let change = |prepare: &mut dyn FnMut(
+    let change = async |prepare: &mut dyn FnMut(
         &ThreadId,
         Option<&ash_protocol::SessionExecutionTarget>,
     ) -> Result<(), core_api::CoreError>| {
-        controller.change_session_directory(
-            &session,
-            Some(profile.path()),
-            command.clone(),
-            prepare,
-            |_, _| Ok(()),
-        )
+        controller
+            .change_session_directory(
+                &session,
+                Some(profile.path()),
+                command.clone(),
+                |thread, target| std::future::ready(prepare(thread, target)),
+                |_, _| async { Ok(()) },
+            )
+            .await
     };
     assert!(
         change(&mut |thread, _| if thread == &peer.thread_id {
@@ -1483,28 +1643,31 @@ fn sqlite_session_directory_checks_all_members_before_commit() {
         } else {
             Ok(())
         })
+        .await
         .is_err()
     );
-    assert_eq!(controller.read_thread(&root.thread_id).unwrap(), root);
-    assert_eq!(controller.read_thread(&peer.thread_id).unwrap(), peer);
+    assert_eq!(controller.read_thread(&root.thread_id).await.unwrap(), root);
+    assert_eq!(controller.read_thread(&peer.thread_id).await.unwrap(), peer);
     assert!(
         change(&mut |thread, _| {
             if thread == &peer.thread_id {
-                make("third")?;
+                async_utils::block_on(make("third"))?;
             }
             Ok(())
         })
+        .await
         .is_err()
     );
-    assert_eq!(controller.read_thread(&root.thread_id).unwrap(), root);
-    assert_eq!(controller.read_thread(&peer.thread_id).unwrap(), peer);
-    let switched = change(&mut |_, _| Ok(())).unwrap();
-    assert_eq!(change(&mut |_, _| unreachable!()).unwrap(), switched);
-    assert!(make("stale-unbound").is_err());
+    assert_eq!(controller.read_thread(&root.thread_id).await.unwrap(), root);
+    assert_eq!(controller.read_thread(&peer.thread_id).await.unwrap(), peer);
+    let switched = change(&mut |_, _| Ok(())).await.unwrap();
+    assert_eq!(change(&mut |_, _| unreachable!()).await.unwrap(), switched);
+    assert!(make("stale-unbound").await.is_err());
     for id in ["first", "second", "third"] {
         assert_eq!(
             controller
                 .read_thread(&ThreadId::new(id).unwrap())
+                .await
                 .unwrap()
                 .execution_target,
             switched.execution_target
@@ -1512,8 +1675,8 @@ fn sqlite_session_directory_checks_all_members_before_commit() {
     }
 }
 
-#[test]
-fn sqlite_moves_an_independent_thread_and_replays_its_new_session() {
+#[tokio::test]
+async fn sqlite_moves_an_independent_thread_and_replays_its_new_session() {
     use agent_graph_store::AgentGraphStore;
 
     let directory = tempfile::tempdir().unwrap();
@@ -1521,9 +1684,9 @@ fn sqlite_moves_an_independent_thread_and_replays_its_new_session() {
     let source = SessionId::new("move-source").unwrap();
     let destination = SessionId::new("move-target").unwrap();
     let thread_id = ThreadId::new("move-conversation").unwrap();
-    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
     let threads = ThreadController::with_store(store.clone());
-    let create = |id: &str, session_id: &SessionId| {
+    let create = async |id: &str, session_id: &SessionId| {
         threads
             .create_thread(CreateThreadRequest {
                 execution_target: None,
@@ -1534,11 +1697,12 @@ fn sqlite_moves_an_independent_thread_and_replays_its_new_session() {
                 thread_id: ThreadId::new(id).unwrap(),
                 title: id.into(),
             })
+            .await
             .unwrap()
     };
-    let source_root = create(source.as_str(), &source);
-    create(destination.as_str(), &destination);
-    let before = create(thread_id.as_str(), &source);
+    let source_root = create(source.as_str(), &source).await;
+    create(destination.as_str(), &destination).await;
+    let before = create(thread_id.as_str(), &source).await;
     threads
         .rename_thread(
             &thread_id,
@@ -1546,12 +1710,14 @@ fn sqlite_moves_an_independent_thread_and_replays_its_new_session() {
             "Conversation history".into(),
             ash_protocol::ThreadTitleSource::Manual,
         )
+        .await
         .unwrap();
-    let original_history = store.load(&thread_id).unwrap();
+    let original_history = store.load(&thread_id).await.unwrap();
     let command = || ash_protocol::CommandId::new("move-thread").unwrap();
     assert!(
         threads
             .move_thread_to_session(&source_root.thread_id, &source, &destination, command())
+            .await
             .is_err()
     );
     assert!(
@@ -1562,12 +1728,14 @@ fn sqlite_moves_an_independent_thread_and_replays_its_new_session() {
                 &SessionId::new("missing").unwrap(),
                 command()
             )
+            .await
             .is_err()
     );
-    assert_eq!(store.load(&thread_id).unwrap(), original_history);
+    assert_eq!(store.load(&thread_id).await.unwrap(), original_history);
 
     let moved = threads
         .move_thread_to_session(&thread_id, &source, &destination, command())
+        .await
         .unwrap();
     assert_eq!(moved.thread_id, thread_id);
     assert_eq!(moved.agent_id, before.agent_id);
@@ -1575,17 +1743,19 @@ fn sqlite_moves_an_independent_thread_and_replays_its_new_session() {
     assert_eq!(
         threads
             .move_thread_to_session(&thread_id, &source, &destination, command())
+            .await
             .unwrap()
             .sequence,
         moved.sequence
     );
     assert_eq!(
-        store.list_session_thread_ids(&source).unwrap(),
+        store.list_session_thread_ids(&source).await.unwrap(),
         vec![source_root.thread_id]
     );
     assert!(
         store
             .read_session(&destination)
+            .await
             .unwrap()
             .unwrap()
             .threads
@@ -1595,6 +1765,7 @@ fn sqlite_moves_an_independent_thread_and_replays_its_new_session() {
     assert_eq!(
         store
             .read_thread_binding(&thread_id)
+            .await
             .unwrap()
             .unwrap()
             .session_id,
@@ -1603,12 +1774,12 @@ fn sqlite_moves_an_independent_thread_and_replays_its_new_session() {
     drop(threads);
     drop(store);
 
-    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
     let threads = ThreadController::with_store(store.clone());
-    let replayed = threads.read_thread(&thread_id).unwrap();
+    let replayed = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(replayed.session_id, destination);
     assert_eq!(replayed.title, "Conversation history");
-    let replayed_events = store.load(&thread_id).unwrap();
+    let replayed_events = store.load(&thread_id).await.unwrap();
     assert_eq!(replayed_events.len(), original_history.len() + 1);
     assert_eq!(
         &replayed_events[..original_history.len()],
@@ -1617,6 +1788,7 @@ fn sqlite_moves_an_independent_thread_and_replays_its_new_session() {
     assert!(
         store
             .read_session(&source)
+            .await
             .unwrap()
             .unwrap()
             .threads
@@ -1625,11 +1797,11 @@ fn sqlite_moves_an_independent_thread_and_replays_its_new_session() {
     );
 }
 
-#[test]
-fn sqlite_model_provider_migration_backfills_legacy_catalog_once() {
+#[tokio::test]
+async fn sqlite_model_provider_migration_backfills_legacy_catalog_once() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("model-migration.sqlite3");
-    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
     let threads = ThreadController::with_store(store.clone());
     let id = ThreadId::new("legacy-catalog").unwrap();
     threads
@@ -1642,45 +1814,44 @@ fn sqlite_model_provider_migration_backfills_legacy_catalog_once() {
             thread_id: id.clone(),
             title: "Legacy catalog".into(),
         })
+        .await
         .unwrap();
-    let events = store.load(&id).unwrap();
-    let mut catalog = serde_json::to_value(store.list_catalog().unwrap().remove(0)).unwrap();
+    let events = store.load(&id).await.unwrap();
+    let mut catalog = serde_json::to_value(store.list_catalog().await.unwrap().remove(0)).unwrap();
     catalog
         .as_object_mut()
         .unwrap()
         .remove("resumable_model_providers");
     let json = serde_json::to_string(&catalog).unwrap();
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute(
-            "UPDATE thread_catalog SET record_json = ?1, record_digest = ?2 WHERE thread_id = ?3",
-            rusqlite::params![
-                json,
-                ash_protocol::ContentDigest::sha256(json.as_bytes()).as_str(),
-                id.as_str()
-            ],
-        )
-        .unwrap();
+    sqlx::query(
+        "UPDATE thread_catalog SET record_json = ?1, record_digest = ?2 WHERE thread_id = ?3",
+    )
+    .bind(&json)
+    .bind(ash_protocol::ContentDigest::sha256(json.as_bytes()).as_str())
+    .bind(id.as_str())
+    .execute(&mut crate::test_connection(&path).await)
+    .await
+    .unwrap();
     drop(threads);
     drop(store);
     let old = ProviderId::new("legacy-provider").unwrap();
     let new = ProviderId::new("current-provider").unwrap();
     let mapping = [(old.clone(), new.clone())].into_iter().collect();
-    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
     let threads = ThreadController::with_store(store.clone());
-    threads.migrate_model_providers(&mapping).unwrap();
+    threads.migrate_model_providers(&mapping).await.unwrap();
     assert_eq!(threads.list_loaded_threads().unwrap().len(), 1);
-    assert_eq!(store.load(&id).unwrap(), events);
+    assert_eq!(store.load(&id).await.unwrap(), events);
     assert_eq!(
-        store.list_catalog().unwrap()[0].resumable_model_providers,
+        store.list_catalog().await.unwrap()[0].resumable_model_providers,
         Some(Default::default())
     );
     drop(threads);
     drop(store);
 
-    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
     let threads = ThreadController::with_store(store.clone());
-    threads.migrate_model_providers(&mapping).unwrap();
+    threads.migrate_model_providers(&mapping).await.unwrap();
     assert!(threads.list_loaded_threads().unwrap().is_empty());
     // History added after an earlier migration must still be discovered from its own catalog.
     threads
@@ -1695,27 +1866,28 @@ fn sqlite_model_provider_migration_backfills_legacy_catalog_once() {
                 )),
             },
         )
+        .await
         .unwrap();
     drop(threads);
     let threads = ThreadController::with_store(store.clone());
-    threads.migrate_model_providers(&mapping).unwrap();
-    assert!(matches!(threads.read_thread(&id).unwrap().advisor,
+    threads.migrate_model_providers(&mapping).await.unwrap();
+    assert!(matches!(threads.read_thread(&id).await.unwrap().advisor,
         ash_protocol::AdvisorSelection::Model { config } if config.model.as_ref().is_some_and(|model| model.provider == new)));
-    let events = store.load(&id).unwrap();
+    let events = store.load(&id).await.unwrap();
     drop(threads);
     let threads = ThreadController::with_store(store.clone());
-    threads.migrate_model_providers(&mapping).unwrap();
+    threads.migrate_model_providers(&mapping).await.unwrap();
     assert!(threads.list_loaded_threads().unwrap().is_empty());
-    assert_eq!(store.load(&id).unwrap(), events);
+    assert_eq!(store.load(&id).await.unwrap(), events);
 }
 
-#[test]
-fn sqlite_session_catalog_follows_waiting_turn_model_migration_and_reopen() {
+#[tokio::test]
+async fn sqlite_session_catalog_follows_waiting_turn_model_migration_and_reopen() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("catalog-model-migration.sqlite3");
     let session_id = SessionId::new("catalog-model-migration").unwrap();
     let thread_id = ThreadId::new(session_id.as_str()).unwrap();
-    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
     let threads = ThreadController::with_store(store.clone());
     threads
         .create_thread(CreateThreadRequest {
@@ -1727,6 +1899,7 @@ fn sqlite_session_catalog_follows_waiting_turn_model_migration_and_reopen() {
             thread_id: thread_id.clone(),
             title: "Model migration".into(),
         })
+        .await
         .unwrap();
     let old = ModelRef::new(
         ProviderId::new("legacy-provider").unwrap(),
@@ -1736,11 +1909,12 @@ fn sqlite_session_catalog_follows_waiting_turn_model_migration_and_reopen() {
         ProviderId::new("current-provider").unwrap(),
         old.model.clone(),
     );
-    let completed = start_catalog_model_turn(&threads, &thread_id, "completed", old.clone());
+    let completed = start_catalog_model_turn(&threads, &thread_id, "completed", old.clone()).await;
     threads
         .complete_turn(&thread_id, &completed, "Historical answer".into())
+        .await
         .unwrap();
-    let waiting = start_catalog_model_turn(&threads, &thread_id, "waiting", old.clone());
+    let waiting = start_catalog_model_turn(&threads, &thread_id, "waiting", old.clone()).await;
     threads
         .request_turn_interaction(
             &thread_id,
@@ -1765,23 +1939,27 @@ fn sqlite_session_catalog_follows_waiting_turn_model_migration_and_reopen() {
                 deadline: None,
             },
         )
+        .await
         .unwrap();
-    let before = threads.read_thread(&thread_id).unwrap();
-    let before_catalog = store.session_catalog(&session_id).unwrap();
+    let before = threads.read_thread(&thread_id).await.unwrap();
+    let before_catalog = store.session_catalog(&session_id).await.unwrap();
     assert_eq!(
         before.turns[1].status,
         ash_protocol::TurnStatus::WaitingForUserInput
     );
-    assert_eq!(store.list_sessions().unwrap()[0].model, Some(old.clone()));
+    assert_eq!(
+        store.list_sessions().await.unwrap()[0].model,
+        Some(old.clone())
+    );
     drop(threads);
     drop(store);
-    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
     let threads = ThreadController::with_store(store.clone());
-    assert_eq!(threads.recover_thread(&thread_id).unwrap(), before);
+    assert_eq!(threads.recover_thread(&thread_id).await.unwrap(), before);
     let mapping = [(old.provider, new.provider.clone())].into_iter().collect();
-    threads.migrate_model_providers(&mapping).unwrap();
-    let after = threads.read_thread(&thread_id).unwrap();
-    let after_catalog = store.session_catalog(&session_id).unwrap();
+    threads.migrate_model_providers(&mapping).await.unwrap();
+    let after = threads.read_thread(&thread_id).await.unwrap();
+    let after_catalog = store.session_catalog(&session_id).await.unwrap();
     assert_eq!(after_catalog[0].thread, before_catalog[0].thread);
     assert_eq!(after_catalog[0].manager, before_catalog[0].manager);
     assert_eq!(after.sequence, before.sequence + 1);
@@ -1796,6 +1974,7 @@ fn sqlite_session_catalog_follows_waiting_turn_model_migration_and_reopen() {
     assert_eq!(
         store
             .read_history_page(&thread_id, &latest_history_window(2))
+            .await
             .unwrap()
             .unwrap()
             .thread,
@@ -1804,45 +1983,45 @@ fn sqlite_session_catalog_follows_waiting_turn_model_migration_and_reopen() {
     let expected = session_from_catalog(after_catalog).unwrap();
     assert_eq!(expected.model, Some(new.clone()));
     assert_eq!(
-        store.read_session(&session_id).unwrap(),
+        store.read_session(&session_id).await.unwrap(),
         Some(expected.clone())
     );
-    assert_eq!(store.list_sessions().unwrap(), vec![expected.clone()]);
-    threads.migrate_model_providers(&mapping).unwrap();
+    assert_eq!(store.list_sessions().await.unwrap(), vec![expected.clone()]);
+    threads.migrate_model_providers(&mapping).await.unwrap();
     assert_eq!(
-        threads.read_thread(&thread_id).unwrap().sequence,
+        threads.read_thread(&thread_id).await.unwrap().sequence,
         after.sequence
     );
     drop(threads);
     drop(store);
-    let reopened = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    let reopened = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
     let recovered = ThreadController::with_store(reopened.clone());
-    assert_eq!(recovered.read_thread(&thread_id).unwrap(), after);
+    assert_eq!(recovered.read_thread(&thread_id).await.unwrap(), after);
     assert_eq!(
-        recovered.read_session_catalog(&session_id).unwrap(),
+        recovered.read_session_catalog(&session_id).await.unwrap(),
         Some(expected.clone())
     );
-    assert_eq!(reopened.list_sessions().unwrap(), vec![expected]);
+    assert_eq!(reopened.list_sessions().await.unwrap(), vec![expected]);
 }
 
-#[test]
+#[tokio::test]
 #[ignore = "manual warm-list performance comparison"]
-fn benchmark_session_list_against_thread_catalog_assembly() {
+async fn benchmark_session_list_against_thread_catalog_assembly() {
     for threads_per_session in [1, 5] {
         let path = database_path("session-list-benchmark");
-        let store = SqliteThreadStore::open(&path).unwrap();
+        let store = SqliteThreadStore::open(&path).await.unwrap();
         let mut ordinal = 1;
         for index in 0..300 {
             let session_id = SessionId::new(format!("session-{index}")).unwrap();
             for branch in 0..threads_per_session {
                 let thread_id = ThreadId::new(format!("thread-{index}-{branch}")).unwrap();
-                append_created_thread(&store, &session_id, &thread_id, ordinal);
+                append_created_thread(&store, &session_id, &thread_id, ordinal).await;
                 ordinal += 1;
             }
         }
-        let old = || {
+        let old = async || {
             let mut grouped = BTreeMap::<SessionId, Vec<ThreadCatalogRecord>>::new();
-            for record in store.list_catalog().unwrap() {
+            for record in store.list_catalog().await.unwrap() {
                 grouped
                     .entry(record.session_id.clone())
                     .or_default()
@@ -1854,15 +2033,15 @@ fn benchmark_session_list_against_thread_catalog_assembly() {
                 .collect::<Result<Vec<_>, _>>()
                 .unwrap()
         };
-        assert_eq!(old(), store.list_sessions().unwrap());
+        assert_eq!(old().await, store.list_sessions().await.unwrap());
         let mut old_ns = 0;
         let mut new_ns = 0;
         for _ in 0..10 {
             let start = Instant::now();
-            std::hint::black_box(old());
+            std::hint::black_box(old().await);
             old_ns += start.elapsed().as_nanos();
             let start = Instant::now();
-            std::hint::black_box(store.list_sessions().unwrap());
+            std::hint::black_box(store.list_sessions().await.unwrap());
             new_ns += start.elapsed().as_nanos();
         }
         eprintln!(
@@ -1871,49 +2050,50 @@ fn benchmark_session_list_against_thread_catalog_assembly() {
             new_ns as f64 / 10_000_000.0
         );
         drop(store);
-        let mut connection = rusqlite::Connection::open(&path).unwrap();
-        prepare_legacy_event_store(&mut connection, 8);
+        let mut connection = crate::test_connection(&path).await;
+        prepare_legacy_event_store(&mut connection, 8).await;
         drop(connection);
         let start = Instant::now();
-        let migrated = SqliteThreadStore::open(&path).unwrap();
+        let migrated = SqliteThreadStore::open(&path).await.unwrap();
         eprintln!(
             "300 sessions x {threads_per_session} threads: one-time migration {:.3} ms",
             start.elapsed().as_secs_f64() * 1000.0
         );
-        assert_eq!(migrated.list_sessions().unwrap().len(), 300);
+        assert_eq!(migrated.list_sessions().await.unwrap().len(), 300);
         drop(migrated);
         fs::remove_file(path).unwrap();
     }
 }
 
-#[test]
-fn sqlite_catalog_startup_queries_read_only_missing_and_resumable_threads() {
+#[tokio::test]
+async fn sqlite_catalog_startup_queries_read_only_missing_and_resumable_threads() {
     let path = database_path("catalog-startup");
     let session_id = SessionId::new("session-startup").unwrap();
     let healthy = ThreadId::new("thread-healthy").unwrap();
     let missing = ThreadId::new("thread-missing").unwrap();
     let resumable = ThreadId::new("thread-resumable").unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &session_id, &healthy, 1);
-    append_created_thread(&store, &session_id, &missing, 2);
-    append_created_thread(&store, &session_id, &resumable, 3);
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute(
-            "DELETE FROM thread_catalog WHERE thread_id = ?1",
-            [missing.as_str()],
-        )
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &session_id, &healthy, 1).await;
+    append_created_thread(&store, &session_id, &missing, 2).await;
+    append_created_thread(&store, &session_id, &resumable, 3).await;
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::query("DELETE FROM thread_catalog WHERE thread_id = ?1")
+        .bind(missing.as_str())
+        .execute(&mut connection)
+        .await
         .unwrap();
-    connection
-        .execute(
-            "UPDATE thread_catalog SET requires_startup_recovery = 1 WHERE thread_id = ?1",
-            [resumable.as_str()],
-        )
+    sqlx::query("UPDATE thread_catalog SET requires_startup_recovery = 1 WHERE thread_id = ?1")
+        .bind(resumable.as_str())
+        .execute(&mut connection)
+        .await
         .unwrap();
 
-    assert_eq!(store.missing_catalog_thread_ids().unwrap(), vec![missing]);
     assert_eq!(
-        store.startup_recovery_thread_ids().unwrap(),
+        store.missing_catalog_thread_ids().await.unwrap(),
+        vec![missing]
+    );
+    assert_eq!(
+        store.startup_recovery_thread_ids().await.unwrap(),
         vec![resumable]
     );
     drop(connection);
@@ -1921,38 +2101,44 @@ fn sqlite_catalog_startup_queries_read_only_missing_and_resumable_threads() {
     fs::remove_file(path).unwrap();
 }
 
-#[test]
-fn sqlite_thread_store_opens_current_catalog_while_another_connection_writes() {
+#[tokio::test]
+async fn sqlite_thread_store_opens_current_catalog_while_another_connection_writes() {
     let path = database_path("catalog-open-read");
-    let store = SqliteThreadStore::open(&path).unwrap();
-    let writer = rusqlite::Connection::open(&path).unwrap();
-    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    let mut writer = crate::test_connection(&path).await;
+    sqlx::raw_sql("BEGIN IMMEDIATE")
+        .execute(&mut writer)
+        .await
+        .unwrap();
 
-    let reader = SqliteThreadStore::open(&path).unwrap();
-    assert!(reader.list_catalog().unwrap().is_empty());
+    let reader = SqliteThreadStore::open(&path).await.unwrap();
+    assert!(reader.list_catalog().await.unwrap().is_empty());
 
-    writer.execute_batch("ROLLBACK").unwrap();
+    sqlx::raw_sql("ROLLBACK")
+        .execute(&mut writer)
+        .await
+        .unwrap();
     drop(reader);
     drop(writer);
     drop(store);
     fs::remove_file(path).unwrap();
 }
 
-#[test]
-fn sqlite_delete_session_removes_all_thread_history_and_change_sets_atomically() {
+#[tokio::test]
+async fn sqlite_delete_session_removes_all_thread_history_and_change_sets_atomically() {
     let path = database_path("delete-session");
     let deleted_session = SessionId::new("session-delete").unwrap();
     let kept_session = SessionId::new("session-keep").unwrap();
     let first = ThreadId::new("thread-delete-1").unwrap();
     let second = ThreadId::new("thread-delete-2").unwrap();
     let kept = ThreadId::new("thread-keep").unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &deleted_session, &first, 1);
-    append_created_thread(&store, &deleted_session, &second, 2);
-    append_created_thread(&store, &kept_session, &kept, 3);
-    let change_store = SqliteTurnChangeStore::open(&path).unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &deleted_session, &first, 1).await;
+    append_created_thread(&store, &deleted_session, &second, 2).await;
+    append_created_thread(&store, &kept_session, &kept, 3).await;
+    let change_store = SqliteTurnChangeStore::open(&path).await.unwrap();
     let capture = open_change_set(first.clone());
-    change_store.insert(&capture).unwrap();
+    change_store.insert(&capture).await.unwrap();
     let commit = git_turn_changes::TurnCommitRecord {
         commit_id: "deletion-preview".into(),
         session_id: deleted_session.clone(),
@@ -1971,65 +2157,75 @@ fn sqlite_delete_session_removes_all_thread_history_and_change_sets_atomically()
     };
     change_store
         .save_preview(&commit, "deletion-preview", "preview", "{}")
+        .await
         .unwrap();
-    let connection = rusqlite::Connection::open(&path).unwrap();
+    let mut connection = crate::test_connection(&path).await;
     let mut pending = commit.clone();
     pending.state = git_turn_changes::TurnCommitState::Publishing;
-    connection
-        .execute(
-            "UPDATE turn_commits SET record_json = ?1 WHERE commit_id = ?2",
-            rusqlite::params![serde_json::to_string(&pending).unwrap(), pending.commit_id],
-        )
+    sqlx::query("UPDATE turn_commits SET record_json = ?1 WHERE commit_id = ?2")
+        .bind(serde_json::to_string(&pending).unwrap())
+        .bind(&pending.commit_id)
+        .execute(&mut connection)
+        .await
         .unwrap();
-    assert!(store.delete_session(&deleted_session).is_err());
+    assert!(store.delete_session(&deleted_session).await.is_err());
     pending.state = git_turn_changes::TurnCommitState::Recovering {
         paths: vec!["note".into()],
         error: None,
     };
-    connection
-        .execute(
-            "UPDATE turn_commits SET record_json = ?1 WHERE commit_id = ?2",
-            rusqlite::params![serde_json::to_string(&pending).unwrap(), pending.commit_id],
-        )
+    sqlx::query("UPDATE turn_commits SET record_json = ?1 WHERE commit_id = ?2")
+        .bind(serde_json::to_string(&pending).unwrap())
+        .bind(&pending.commit_id)
+        .execute(&mut connection)
+        .await
         .unwrap();
-    assert!(store.delete_session(&deleted_session).is_err());
-    assert!(!store.load(&first).unwrap().is_empty());
-    assert!(change_store.load(&capture.change_set_id).is_ok());
-    connection
-        .execute(
-            "UPDATE turn_commits SET record_json = ?1 WHERE commit_id = ?2",
-            rusqlite::params![serde_json::to_string(&commit).unwrap(), commit.commit_id],
-        )
+    assert!(store.delete_session(&deleted_session).await.is_err());
+    assert!(!store.load(&first).await.unwrap().is_empty());
+    assert!(change_store.load(&capture.change_set_id).await.is_ok());
+    sqlx::query("UPDATE turn_commits SET record_json = ?1 WHERE commit_id = ?2")
+        .bind(serde_json::to_string(&commit).unwrap())
+        .bind(&commit.commit_id)
+        .execute(&mut connection)
+        .await
         .unwrap();
     drop(connection);
 
     assert_eq!(
-        store.delete_session(&deleted_session).unwrap(),
+        store.delete_session(&deleted_session).await.unwrap(),
         vec![first.clone(), second.clone()]
     );
 
-    assert!(store.load(&first).unwrap().is_empty());
-    assert!(store.load(&second).unwrap().is_empty());
-    assert_eq!(store.load(&kept).unwrap().len(), 1);
-    assert_eq!(store.list_sessions().unwrap().len(), 1);
-    assert_eq!(store.list_sessions().unwrap()[0].session_id, kept_session);
+    assert!(store.load(&first).await.unwrap().is_empty());
+    assert!(store.load(&second).await.unwrap().is_empty());
+    assert_eq!(store.load(&kept).await.unwrap().len(), 1);
+    assert_eq!(store.list_sessions().await.unwrap().len(), 1);
     assert_eq!(
-        store.list_catalog().unwrap(),
+        store.list_sessions().await.unwrap()[0].session_id,
+        kept_session
+    );
+    assert_eq!(
+        store.list_catalog().await.unwrap(),
         vec![catalog(&kept_session, &kept, 1)]
     );
-    assert!(change_store.list_for_thread(&first).unwrap().is_empty());
-    assert!(change_store.list_commits(&first).unwrap().is_empty());
+    assert!(
+        change_store
+            .list_for_thread(&first)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(change_store.list_commits(&first).await.unwrap().is_empty());
     drop(change_store);
     drop(store);
     fs::remove_file(path).unwrap();
 }
 
-#[test]
-fn sqlite_thread_catalog_rejects_index_metadata_mismatch() {
+#[tokio::test]
+async fn sqlite_thread_catalog_rejects_index_metadata_mismatch() {
     let path = database_path("catalog-metadata");
     let session_id = SessionId::new("session_1").unwrap();
     let thread_id = ThreadId::new("thread_1").unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
     store
         .append_batch(&ThreadEventBatch {
             history_index: None,
@@ -2059,61 +2255,58 @@ fn sqlite_thread_catalog_rejects_index_metadata_mismatch() {
             }],
             catalog: catalog(&session_id, &thread_id, 1),
         })
+        .await
         .unwrap();
     drop(store);
 
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute(
-            "UPDATE thread_catalog SET session_id = 'wrong-session' WHERE thread_id = ?1",
-            [thread_id.as_str()],
-        )
+    sqlx::query("UPDATE thread_catalog SET session_id = 'wrong-session' WHERE thread_id = ?1")
+        .bind(thread_id.as_str())
+        .execute(&mut crate::test_connection(&path).await)
+        .await
         .unwrap();
     assert!(matches!(
-        SqliteThreadStore::open(&path).unwrap().list_catalog(),
+        SqliteThreadStore::open(&path).await.unwrap().list_catalog().await,
         Err(ThreadStoreError::CatalogDamaged(damaged)) if damaged == thread_id
     ));
     fs::remove_file(path).unwrap();
 }
 
-#[test]
-fn sqlite_thread_catalog_rejects_changed_record_content() {
+#[tokio::test]
+async fn sqlite_thread_catalog_rejects_changed_record_content() {
     let path = database_path("catalog-digest");
     let session_id = SessionId::new("session-digest").unwrap();
     let thread_id = ThreadId::new("thread-digest").unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &session_id, &thread_id, 1);
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute(
-            "UPDATE thread_catalog SET record_json = REPLACE(record_json, 'Primary', 'Altered')
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &session_id, &thread_id, 1).await;
+    sqlx::query(
+        "UPDATE thread_catalog SET record_json = REPLACE(record_json, 'Primary', 'Altered')
              WHERE thread_id = ?1",
-            [thread_id.as_str()],
-        )
-        .unwrap();
+    )
+    .bind(thread_id.as_str())
+    .execute(&mut crate::test_connection(&path).await)
+    .await
+    .unwrap();
 
     assert!(matches!(
-        store.session_catalog(&session_id),
+        store.session_catalog(&session_id).await,
         Err(ThreadStoreError::CatalogDamaged(damaged)) if damaged == thread_id
     ));
     drop(store);
     fs::remove_file(path).unwrap();
 }
 
-#[test]
-fn sqlite_thread_catalog_migrates_old_rows_and_marks_invalid_rows_for_rebuild() {
+#[tokio::test]
+async fn sqlite_thread_catalog_migrates_old_rows_and_marks_invalid_rows_for_rebuild() {
     let path = database_path("catalog-migration");
     let session_id = SessionId::new("session-migration").unwrap();
     let healthy = ThreadId::new("thread-healthy").unwrap();
     let invalid = ThreadId::new("thread-invalid").unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &session_id, &healthy, 1);
-    append_created_thread(&store, &session_id, &invalid, 2);
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &session_id, &healthy, 1).await;
+    append_created_thread(&store, &session_id, &invalid, 2).await;
     drop(store);
-    let mut connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute_batch(
-            "PRAGMA foreign_keys = OFF;
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::raw_sql("PRAGMA foreign_keys = OFF;
              BEGIN;
              CREATE TABLE old_catalog (
                  thread_id TEXT PRIMARY KEY,
@@ -2127,30 +2320,31 @@ fn sqlite_thread_catalog_migrates_old_rows_and_marks_invalid_rows_for_rebuild() 
              DROP TABLE thread_catalog;
              ALTER TABLE old_catalog RENAME TO thread_catalog;
              UPDATE thread_catalog SET record_json = 'invalid' WHERE thread_id = 'thread-invalid';
-             COMMIT;",
-        )
+             COMMIT;").execute(&mut connection).await
         .unwrap();
-    prepare_legacy_event_store(&mut connection, 7);
+    prepare_legacy_event_store(&mut connection, 7).await;
     drop(connection);
 
-    let reopened = SqliteThreadStore::open(&path).unwrap();
+    let reopened = SqliteThreadStore::open(&path).await.unwrap();
     // Migrated rows predate the authoritative model field, even when their JSON is valid.
     assert_eq!(
-        reopened.missing_catalog_thread_ids().unwrap(),
+        reopened.missing_catalog_thread_ids().await.unwrap(),
         vec![healthy.clone(), invalid.clone()]
     );
     reopened
         .backfill_catalog(&catalog(&session_id, &healthy, 1))
+        .await
         .unwrap();
     assert_eq!(
-        reopened.missing_catalog_thread_ids().unwrap(),
+        reopened.missing_catalog_thread_ids().await.unwrap(),
         vec![invalid.clone()]
     );
     reopened
         .backfill_catalog(&catalog(&session_id, &invalid, 1))
+        .await
         .unwrap();
     assert_eq!(
-        reopened.session_catalog(&session_id).unwrap(),
+        reopened.session_catalog(&session_id).await.unwrap(),
         vec![
             catalog(&session_id, &healthy, 1),
             catalog(&session_id, &invalid, 1)
@@ -2160,8 +2354,8 @@ fn sqlite_thread_catalog_migrates_old_rows_and_marks_invalid_rows_for_rebuild() 
     fs::remove_file(path).unwrap();
 }
 
-#[test]
-fn sqlite_thread_append_is_atomic_and_sequence_checked() {
+#[tokio::test]
+async fn sqlite_thread_append_is_atomic_and_sequence_checked() {
     let path = database_path("sequence");
     let session_id = SessionId::new("session_1").unwrap();
     let thread_id = ThreadId::new("thread_1").unwrap();
@@ -2185,7 +2379,7 @@ fn sqlite_thread_append_is_atomic_and_sequence_checked() {
             title: "Primary".into(),
         },
     };
-    let store = SqliteThreadStore::open(&path).unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
     store
         .append_batch(&ThreadEventBatch {
             history_index: None,
@@ -2196,16 +2390,19 @@ fn sqlite_thread_append_is_atomic_and_sequence_checked() {
             events: vec![event.clone()],
             catalog: catalog(&session_id, &thread_id, 1),
         })
+        .await
         .unwrap();
-    let stale = store.append_batch(&ThreadEventBatch {
-        history_index: None,
-        history_prefixes: Vec::new(),
-        batch_id: "batch-2".into(),
-        thread_id: thread_id.clone(),
-        expected_sequence: 0,
-        events: vec![event],
-        catalog: catalog(&session_id, &thread_id, 1),
-    });
+    let stale = store
+        .append_batch(&ThreadEventBatch {
+            history_index: None,
+            history_prefixes: Vec::new(),
+            batch_id: "batch-2".into(),
+            thread_id: thread_id.clone(),
+            expected_sequence: 0,
+            events: vec![event],
+            catalog: catalog(&session_id, &thread_id, 1),
+        })
+        .await;
 
     assert!(matches!(
         stale,
@@ -2214,13 +2411,13 @@ fn sqlite_thread_append_is_atomic_and_sequence_checked() {
             actual: 1
         })
     ));
-    assert_eq!(store.load(&thread_id).unwrap().len(), 1);
+    assert_eq!(store.load(&thread_id).await.unwrap().len(), 1);
     drop(store);
     fs::remove_file(path).unwrap();
 }
 
-#[test]
-fn sqlite_thread_recovery_rejects_metadata_mismatch_and_accepts_legacy_schema() {
+#[tokio::test]
+async fn sqlite_thread_recovery_rejects_metadata_mismatch_and_accepts_legacy_schema() {
     let path = database_path("legacy-schema");
     let session_id = SessionId::new("session_1").unwrap();
     let thread_id = ThreadId::new("thread_1").unwrap();
@@ -2244,7 +2441,7 @@ fn sqlite_thread_recovery_rejects_metadata_mismatch_and_accepts_legacy_schema() 
             title: "Primary".into(),
         },
     };
-    let store = SqliteThreadStore::open(&path).unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
     store
         .append_batch(&ThreadEventBatch {
             history_index: None,
@@ -2255,23 +2452,23 @@ fn sqlite_thread_recovery_rejects_metadata_mismatch_and_accepts_legacy_schema() 
             events: vec![event.clone()],
             catalog: catalog(&session_id, &thread_id, 1),
         })
+        .await
         .unwrap();
     drop(store);
 
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute(
-            "UPDATE thread_events SET schema_version = ?1 WHERE thread_id = ?2 AND sequence = 1",
-            rusqlite::params![
-                ash_history::MINIMUM_SUPPORTED_EVENT_SCHEMA_VERSION,
-                thread_id.as_str()
-            ],
-        )
-        .unwrap();
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::query(
+        "UPDATE thread_events SET schema_version = ?1 WHERE thread_id = ?2 AND sequence = 1",
+    )
+    .bind(ash_history::MINIMUM_SUPPORTED_EVENT_SCHEMA_VERSION)
+    .bind(thread_id.as_str())
+    .execute(&mut connection)
+    .await
+    .unwrap();
     assert!(matches!(
-        SqliteThreadStore::open(&path)
+        SqliteThreadStore::open(&path).await
             .unwrap()
-            .load(&thread_id),
+            .load(&thread_id).await,
         Err(ThreadStoreError::Storage(message))
             if message.contains("metadata disagrees")
     ));
@@ -2279,36 +2476,39 @@ fn sqlite_thread_recovery_rejects_metadata_mismatch_and_accepts_legacy_schema() 
     event.schema_version = ash_history::MINIMUM_SUPPORTED_EVENT_SCHEMA_VERSION;
     let json = serde_json::to_string(&event).unwrap();
     let digest = ash_protocol::ContentDigest::sha256(json.as_bytes());
-    connection
-        .execute(
-            "INSERT INTO history_records (digest, record_json) VALUES (?1, ?2)",
-            rusqlite::params![digest.as_str(), json],
-        )
+    sqlx::query("INSERT INTO history_records (digest, record_json) VALUES (?1, ?2)")
+        .bind(digest.as_str())
+        .bind(&json)
+        .execute(&mut connection)
+        .await
         .unwrap();
-    connection
-        .execute(
-            "UPDATE thread_events SET record_digest = ?1 WHERE thread_id = ?2 AND sequence = 1",
-            rusqlite::params![digest.as_str(), thread_id.as_str()],
-        )
-        .unwrap();
+    sqlx::query(
+        "UPDATE thread_events SET record_digest = ?1 WHERE thread_id = ?2 AND sequence = 1",
+    )
+    .bind(digest.as_str())
+    .bind(thread_id.as_str())
+    .execute(&mut connection)
+    .await
+    .unwrap();
 
     assert_eq!(
         SqliteThreadStore::open(&path)
+            .await
             .unwrap()
             .load(&thread_id)
+            .await
             .unwrap(),
         vec![event.clone()]
     );
-    connection
-        .execute(
-            "UPDATE thread_streams SET current_sequence = 2 WHERE thread_id = ?1",
-            [thread_id.as_str()],
-        )
+    sqlx::query("UPDATE thread_streams SET current_sequence = 2 WHERE thread_id = ?1")
+        .bind(thread_id.as_str())
+        .execute(&mut connection)
+        .await
         .unwrap();
     assert!(matches!(
-        SqliteThreadStore::open(&path)
+        SqliteThreadStore::open(&path).await
             .unwrap()
-            .load(&thread_id),
+            .load(&thread_id).await,
         Err(ThreadStoreError::Storage(message))
             if message.contains("durable event tail")
     ));
@@ -2317,21 +2517,22 @@ fn sqlite_thread_recovery_rejects_metadata_mismatch_and_accepts_legacy_schema() 
 }
 
 #[cfg(unix)]
-#[test]
-fn sqlite_authority_database_is_private_to_the_host_user() {
+#[tokio::test]
+async fn sqlite_authority_database_is_private_to_the_host_user() {
     use std::os::unix::fs::MetadataExt;
     use std::os::unix::fs::PermissionsExt;
 
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
-    drop(SqliteThreadStore::open(&path).unwrap());
+    // Keep a connection alive so a delayed last-close WAL checkpoint cannot change ctime.
+    let _owner = SqliteThreadStore::open(&path).await.unwrap();
     assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
     fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-    drop(SqliteThreadStore::open(&path).unwrap());
+    drop(SqliteThreadStore::open(&path).await.unwrap());
     let before = fs::metadata(&path).unwrap();
     assert_eq!(before.mode() & 0o777, 0o600);
 
-    drop(SqliteThreadStore::open(&path).unwrap());
+    drop(SqliteThreadStore::open(&path).await.unwrap());
     let after = fs::metadata(&path).unwrap();
     assert_eq!(
         (after.ctime(), after.ctime_nsec()),
@@ -2339,85 +2540,90 @@ fn sqlite_authority_database_is_private_to_the_host_user() {
     );
 }
 
-#[test]
-fn sqlite_catalog_model_upgrade_requires_history_rebuild_and_preserves_root_model() {
+#[tokio::test]
+async fn sqlite_catalog_model_upgrade_requires_history_rebuild_and_preserves_root_model() {
     let path = database_path("catalog-model-upgrade");
     let session_id = SessionId::new("model-root").unwrap();
     let thread_id = ThreadId::new(session_id.as_str()).unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &session_id, &thread_id, 1);
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &session_id, &thread_id, 1).await;
     let mut record = catalog(&session_id, &thread_id, 1);
     record.model = Some(ash_protocol::ModelRef::new(
         ash_protocol::ProviderId::new("test").unwrap(),
         ash_protocol::ModelId::new("root-model").unwrap(),
     ));
-    store.backfill_catalog(&record).unwrap();
-    assert_eq!(store.list_sessions().unwrap()[0].model, record.model);
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute("UPDATE thread_catalog SET record_version = 1", [])
+    store.backfill_catalog(&record).await.unwrap();
+    assert_eq!(store.list_sessions().await.unwrap()[0].model, record.model);
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::query("UPDATE thread_catalog SET record_version = 1")
+        .execute(&mut connection)
+        .await
         .unwrap();
-    connection
-        .execute("UPDATE session_catalog SET record_version = 1", [])
+    sqlx::query("UPDATE session_catalog SET record_version = 1")
+        .execute(&mut connection)
+        .await
         .unwrap();
     assert!(matches!(
-        store.list_sessions(),
+        store.list_sessions().await,
         Err(ThreadStoreError::SessionCatalogDamaged(_))
     ));
     assert!(matches!(
-        store.session_catalog(&session_id),
+        store.session_catalog(&session_id).await,
         Err(ThreadStoreError::CatalogDamaged(_))
     ));
-    store.backfill_catalog(&record).unwrap();
+    store.backfill_catalog(&record).await.unwrap();
     drop(store);
-    let reopened = SqliteThreadStore::open(&path).unwrap();
-    assert_eq!(reopened.list_sessions().unwrap()[0].model, record.model);
+    let reopened = SqliteThreadStore::open(&path).await.unwrap();
+    assert_eq!(
+        reopened.list_sessions().await.unwrap()[0].model,
+        record.model
+    );
     drop(reopened);
     drop(connection);
     fs::remove_file(path).unwrap();
 }
 
-#[test]
-fn event_ranges_read_only_the_requested_committed_index_and_reject_gaps() {
+#[tokio::test]
+async fn event_ranges_read_only_the_requested_committed_index_and_reject_gaps() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("range.sqlite");
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_recent_activity(&store, "range", "/project", 1, 4);
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_recent_activity(&store, "range", "/project", 1, 4).await;
     let thread = ThreadId::new("range").unwrap();
-    let expected = store.load(&thread).unwrap();
-    let page = store.load_range(&thread, 2, 3).unwrap();
+    let expected = store.load(&thread).await.unwrap();
+    let store = std::sync::Arc::new(store);
+
+    let page = store.clone().load_range(&thread, 2, 3).await.unwrap();
+    assert!(store.clone().load_range(&thread, 0, 501).await.is_err());
     assert_eq!(page.current_sequence, expected.len() as u64);
     assert_eq!(page.events, expected[2..5]);
     assert!(
         store
             .load_range(&thread, expected.len() as u64 + 1, 1)
+            .await
             .is_err()
     );
-    assert!(store.load_range(&thread, 0, 0).is_err());
-    assert!(store.load_range(&thread, 0, 501).is_err());
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute(
-            "DELETE FROM thread_events WHERE thread_id = 'range' AND sequence = 1",
-            [],
-        )
+    assert!(store.load_range(&thread, 0, 0).await.is_err());
+    assert!(store.load_range(&thread, 0, 501).await.is_err());
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::query("DELETE FROM thread_events WHERE thread_id = 'range' AND sequence = 1")
+        .execute(&mut connection)
+        .await
         .unwrap();
     // An unrelated earlier damaged record must not be read again for a later page.
     assert_eq!(
-        store.load_range(&thread, 2, 3).unwrap().events,
+        store.load_range(&thread, 2, 3).await.unwrap().events,
         expected[2..5]
     );
-    assert!(store.load_range(&thread, 0, 2).is_err());
-    connection
-        .execute(
-            "DELETE FROM thread_events WHERE thread_id = 'range' AND sequence = 4",
-            [],
-        )
+    assert!(store.load_range(&thread, 0, 2).await.is_err());
+    sqlx::query("DELETE FROM thread_events WHERE thread_id = 'range' AND sequence = 4")
+        .execute(&mut connection)
+        .await
         .unwrap();
-    assert!(store.load_range(&thread, 2, 3).is_err());
+    assert!(store.load_range(&thread, 2, 3).await.is_err());
 }
 
-fn history_window_fixture(
+async fn history_window_fixture(
     path: &std::path::Path,
     count: usize,
 ) -> (
@@ -2426,7 +2632,7 @@ fn history_window_fixture(
     ThreadId,
     ash_protocol::Thread,
 ) {
-    let store = Arc::new(SqliteThreadStore::open(path).unwrap());
+    let store = Arc::new(SqliteThreadStore::open(path).await.unwrap());
     let threads = ThreadController::with_store(store.clone());
     let thread_id = ThreadId::new("history-window").unwrap();
     threads
@@ -2439,6 +2645,7 @@ fn history_window_fixture(
             title: "History window".into(),
             execution_target: None,
         })
+        .await
         .unwrap();
     for index in 0..count {
         let turn = start_catalog_model_turn(
@@ -2449,17 +2656,19 @@ fn history_window_fixture(
                 ProviderId::new("test").unwrap(),
                 ModelId::new("test").unwrap(),
             ),
-        );
+        )
+        .await;
         threads
             .complete_turn(
                 &thread_id,
                 &turn,
                 format!("Answer {index}: {}", "x".repeat(32 * 1024)),
             )
+            .await
             .unwrap();
     }
     let expected =
-        core_api::ThreadView::from(threads.read_thread(&thread_id).unwrap()).public_thread();
+        core_api::ThreadView::from(threads.read_thread(&thread_id).await.unwrap()).public_thread();
     (store, threads, thread_id, expected)
 }
 
@@ -2469,13 +2678,13 @@ fn latest_history_window(limit: u32) -> ash_thread_store::ThreadHistoryWindow {
     }
 }
 
-#[test]
-fn sqlite_reopens_agent_plan_and_swarm_history() {
+#[tokio::test]
+async fn sqlite_reopens_agent_plan_and_swarm_history() {
     use ash_protocol::TaskExecution;
 
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("task-history.sqlite");
-    let (store, threads, thread_id, _) = history_window_fixture(&path, 0);
+    let (store, threads, thread_id, _) = history_window_fixture(&path, 0).await;
     let model = ModelRef::new(
         ProviderId::new("test").unwrap(),
         ModelId::new("test").unwrap(),
@@ -2507,14 +2716,19 @@ fn sqlite_reopens_agent_plan_and_swarm_history() {
                 .with_task_instructions(&task_instructions)
                 .with_task_command(Some(execution));
         }
-        let turn = threads.start_turn(&thread_id, request).unwrap().turn_id;
+        let turn = threads
+            .start_turn(&thread_id, request)
+            .await
+            .unwrap()
+            .turn_id;
         threads
             .complete_turn(&thread_id, &turn, format!("Answer to {message}"))
+            .await
             .unwrap();
     }
     let expected =
-        core_api::ThreadView::from(threads.read_thread(&thread_id).unwrap()).public_thread();
-    let original = store.load(&thread_id).unwrap();
+        core_api::ThreadView::from(threads.read_thread(&thread_id).await.unwrap()).public_thread();
+    let original = store.load(&thread_id).await.unwrap();
     assert!(
         original
             .iter()
@@ -2523,9 +2737,10 @@ fn sqlite_reopens_agent_plan_and_swarm_history() {
     drop(threads);
     drop(store);
 
-    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
     let page = store
         .read_history_page(&thread_id, &latest_history_window(3))
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(page.thread, expected);
@@ -2538,20 +2753,21 @@ fn sqlite_reopens_agent_plan_and_swarm_history() {
         executions
     );
     let threads = ThreadController::with_store(store.clone());
-    let replayed =
-        core_api::ThreadView::from(threads.recover_thread(&thread_id).unwrap()).public_thread();
+    let replayed = core_api::ThreadView::from(threads.recover_thread(&thread_id).await.unwrap())
+        .public_thread();
     assert_eq!(replayed, expected);
-    assert_eq!(store.load(&thread_id).unwrap(), original);
+    assert_eq!(store.load(&thread_id).await.unwrap(), original);
 }
 
-#[test]
-fn history_window_cold_reads_and_reconnect_skip_unrequested_records() {
+#[tokio::test]
+async fn history_window_cold_reads_and_reconnect_skip_unrequested_records() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("history-window.sqlite");
-    let (store, threads, thread_id, expected) = history_window_fixture(&path, 6);
+    let (store, threads, thread_id, expected) = history_window_fixture(&path, 6).await;
     let cursor = expected.sequence - 3;
     let gap = store
         .load_range(&thread_id, cursor, 3)
+        .await
         .unwrap()
         .events
         .into_iter()
@@ -2568,14 +2784,19 @@ fn history_window_cold_reads_and_reconnect_skip_unrequested_records() {
         .collect::<Vec<_>>();
     drop(threads);
     drop(store);
-    let connection = rusqlite::Connection::open(&path).unwrap();
+    let mut connection = crate::test_connection(&path).await;
     // Both sources would fail decoding if the reader loaded the complete history before selecting.
-    connection.execute("UPDATE history_records SET record_json = 'invalid' WHERE digest = (SELECT record_digest FROM thread_events WHERE thread_id = ?1 AND sequence = 1)", [thread_id.as_str()]).unwrap();
-    connection.execute("UPDATE thread_history_turns SET turn_json = 'invalid' WHERE thread_id = ?1 AND ordinal = 0", [thread_id.as_str()]).unwrap();
-    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    sqlx::query(
+        "UPDATE history_records SET record_json = 'invalid' WHERE digest = (SELECT record_digest FROM thread_events WHERE thread_id = ?1 AND sequence = 1)",
+    ).bind(thread_id.as_str()).execute(&mut connection).await.unwrap();
+    sqlx::query(
+        "UPDATE thread_history_turns SET turn_json = 'invalid' WHERE thread_id = ?1 AND ordinal = 0",
+    ).bind(thread_id.as_str()).execute(&mut connection).await.unwrap();
+    let store = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
     let cold = ThreadController::with_store(store.clone());
     let page = cold
         .read_thread_history(&thread_id, &latest_history_window(2))
+        .await
         .unwrap();
     let mut latest = expected.clone();
     latest.turns = expected.turns[4..].to_vec();
@@ -2589,38 +2810,48 @@ fn history_window_cold_reads_and_reconnect_skip_unrequested_records() {
                 turn_limit: std::num::NonZeroU32::new(2).unwrap(),
             },
         )
+        .await
         .unwrap();
     let mut previous = expected.clone();
     previous.turns = expected.turns[1..3].to_vec();
     assert_eq!(older.thread, previous);
     assert!(older.has_older_turns);
-    assert_eq!(cold.thread_updates_after(&thread_id, cursor).unwrap(), gap);
+    assert_eq!(
+        cold.thread_updates_after(&thread_id, cursor).await.unwrap(),
+        gap
+    );
     assert!(
         cold.thread_updates_after(&thread_id, expected.sequence + 1)
+            .await
             .is_err()
     );
-    assert!(cold.read_thread(&thread_id).is_err());
+    assert!(cold.read_thread(&thread_id).await.is_err());
 }
 
-#[test]
-fn history_window_repairs_missing_stale_and_damaged_indexes() {
+#[tokio::test]
+async fn history_window_repairs_missing_stale_and_damaged_indexes() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("history-repair.sqlite");
-    let (store, threads, thread_id, expected) = history_window_fixture(&path, 3);
+    let (store, threads, thread_id, expected) = history_window_fixture(&path, 3).await;
     drop(threads);
     let mut latest = expected.clone();
     latest.turns = expected.turns[1..].to_vec();
-    let connection = rusqlite::Connection::open(&path).unwrap();
+    let mut connection = crate::test_connection(&path).await;
     for damage in [
         "DELETE FROM thread_history_index WHERE thread_id = ?1",
         "UPDATE thread_history_index SET sequence = 0 WHERE thread_id = ?1",
         "UPDATE thread_history_index SET header_json = 'invalid' WHERE thread_id = ?1",
         "UPDATE thread_history_turns SET turn_json = 'invalid' WHERE thread_id = ?1 AND ordinal = 2",
     ] {
-        connection.execute(damage, [thread_id.as_str()]).unwrap();
+        sqlx::query(damage)
+            .bind(thread_id.as_str())
+            .execute(&mut connection)
+            .await
+            .unwrap();
         let cold = ThreadController::with_store(store.clone());
         assert_eq!(
             cold.read_thread_history(&thread_id, &latest_history_window(2))
+                .await
                 .unwrap()
                 .thread,
             latest
@@ -2628,20 +2859,19 @@ fn history_window_repairs_missing_stale_and_damaged_indexes() {
         assert_eq!(
             store
                 .read_history_page(&thread_id, &latest_history_window(2))
+                .await
                 .unwrap()
                 .unwrap()
                 .thread,
             latest
         );
     }
-    connection
-        .pragma_update(None, "foreign_keys", "ON")
-        .unwrap();
-    connection
-        .execute(
-            "DELETE FROM thread_history_turns WHERE thread_id = ?1 AND turn_id = ?2",
-            rusqlite::params![thread_id.as_str(), expected.turns[2].turn_id.as_str()],
-        )
+
+    sqlx::query("DELETE FROM thread_history_turns WHERE thread_id = ?1 AND turn_id = ?2")
+        .bind(thread_id.as_str())
+        .bind(expected.turns[2].turn_id.as_str())
+        .execute(&mut connection)
+        .await
         .unwrap();
     let older = ash_thread_store::ThreadHistoryWindow::Before {
         turn_id: expected.turns[2].turn_id.clone(),
@@ -2650,6 +2880,7 @@ fn history_window_repairs_missing_stale_and_damaged_indexes() {
     let cold = ThreadController::with_store(store.clone());
     assert_eq!(
         cold.read_thread_history(&thread_id, &older)
+            .await
             .unwrap()
             .thread
             .turns,
@@ -2658,6 +2889,7 @@ fn history_window_repairs_missing_stale_and_damaged_indexes() {
     assert!(
         store
             .read_history_page(&thread_id, &older)
+            .await
             .unwrap()
             .is_some()
     );
@@ -2670,26 +2902,29 @@ fn history_window_repairs_missing_stale_and_damaged_indexes() {
                 turn_limit: std::num::NonZeroU32::new(2).unwrap(),
             },
         )
+        .await
         .unwrap();
     assert!(first.thread.turns.is_empty());
     assert!(!first.has_older_turns);
     assert!(matches!(
-        ThreadController::with_store(store.clone()).read_thread_history(
-            &thread_id,
-            &ash_thread_store::ThreadHistoryWindow::Before {
-                turn_id: TurnId::new("missing").unwrap(),
-                turn_limit: std::num::NonZeroU32::new(2).unwrap()
-            }
-        ),
+        ThreadController::with_store(store.clone())
+            .read_thread_history(
+                &thread_id,
+                &ash_thread_store::ThreadHistoryWindow::Before {
+                    turn_id: TurnId::new("missing").unwrap(),
+                    turn_limit: std::num::NonZeroU32::new(2).unwrap()
+                }
+            )
+            .await,
         Err(core_api::CoreError::InvalidInput(_))
     ));
 }
 
-#[test]
-fn history_window_retains_live_interactions_outside_an_older_page() {
+#[tokio::test]
+async fn history_window_retains_live_interactions_outside_an_older_page() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("history-interaction.sqlite");
-    let (store, threads, thread_id, _) = history_window_fixture(&path, 2);
+    let (store, threads, thread_id, _) = history_window_fixture(&path, 2).await;
     let turn = start_catalog_model_turn(
         &threads,
         &thread_id,
@@ -2698,7 +2933,8 @@ fn history_window_retains_live_interactions_outside_an_older_page() {
             ProviderId::new("test").unwrap(),
             ModelId::new("test").unwrap(),
         ),
-    );
+    )
+    .await;
     threads
         .request_turn_interaction(
             &thread_id,
@@ -2723,8 +2959,9 @@ fn history_window_retains_live_interactions_outside_an_older_page() {
                 deadline: None,
             },
         )
+        .await
         .unwrap();
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     let expected = ash_protocol::AgentRequestEnvelope {
         session_id: snapshot.session_id.clone(),
         thread_id: thread_id.clone(),
@@ -2747,6 +2984,7 @@ fn history_window_retains_live_interactions_outside_an_older_page() {
                 turn_limit: std::num::NonZeroU32::new(1).unwrap(),
             },
         )
+        .await
         .unwrap();
     assert_eq!(page.thread.turns.len(), 1);
     assert_eq!(
@@ -2756,26 +2994,50 @@ fn history_window_retains_live_interactions_outside_an_older_page() {
     assert_eq!(page.pending_interactions, vec![expected]);
 }
 
-#[test]
-fn session_environment_ids_survive_restart_and_fork_independently() {
+#[tokio::test]
+async fn session_environment_ids_survive_restart_and_fork_independently() {
     use ash_environment_id::RegisteredEnvironmentId;
 
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("environments.sqlite");
-    let (store, threads, thread_id, _) = history_window_fixture(&path, 1);
+    let (store, threads, thread_id, _) = history_window_fixture(&path, 1).await;
     let session = SessionId::new(thread_id.as_str()).unwrap();
     let remote = RegisteredEnvironmentId::new("remote").unwrap();
     let local = RegisteredEnvironmentId::local();
-    let original = threads
+    let original = store
         .environment_ids(&session, &[remote.clone(), local.clone()])
+        .await
         .unwrap();
+    store
+        .set_session_mcp_enabled(&session, "fixture", false)
+        .await
+        .unwrap();
+    assert!(
+        store
+            .disabled_mcp_servers(&session)
+            .await
+            .unwrap()
+            .contains("fixture")
+    );
+    store
+        .set_session_mcp_enabled(&session, "fixture", true)
+        .await
+        .unwrap();
+    assert!(
+        store
+            .disabled_mcp_servers(&session)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     drop(threads);
     drop(store);
 
-    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
     let threads = ThreadController::with_store(store.clone());
     let reordered = threads
         .environment_ids(&session, &[local, remote.clone()])
+        .await
         .unwrap();
     assert_eq!(reordered, [original[1].clone(), original[0].clone()]);
     let fork = threads
@@ -2787,43 +3049,45 @@ fn session_environment_ids_survive_restart_and_fork_independently() {
                 title: "Fork".into(),
             },
         )
+        .await
         .unwrap();
     let parent = threads
         .environment_ids(&session, &[RegisteredEnvironmentId::new("parent").unwrap()])
+        .await
         .unwrap();
     let child = threads
         .environment_ids(
             &fork.session_id,
             &[RegisteredEnvironmentId::new("child").unwrap()],
         )
+        .await
         .unwrap();
     assert_eq!(parent[0].model(), child[0].model());
     assert_ne!(parent[0].registered(), child[0].registered());
-    threads.archive_thread(&thread_id).unwrap();
-    threads.delete_session_threads(&session).unwrap();
+    threads.archive_thread(&thread_id).await.unwrap();
+    threads.delete_session_threads(&session).await.unwrap();
     assert_eq!(
         threads
             .environment_ids(&fork.session_id, &[remote])
+            .await
             .unwrap(),
         original[..1]
     );
-    let db = rusqlite::Connection::open(&path).unwrap();
+    let mut db = crate::test_connection(&path).await;
     assert_eq!(
-        db.query_row(
-            "SELECT session_id FROM session_environment_ids",
-            [],
-            |row| row.get::<_, String>(0)
-        )
-        .unwrap(),
+        sqlx::query_scalar::<_, String>("SELECT session_id FROM session_environment_ids")
+            .fetch_one(&mut db)
+            .await
+            .unwrap(),
         fork.session_id.as_str()
     );
 }
 
-#[test]
-fn history_window_fork_index_survives_source_deletion() {
+#[tokio::test]
+async fn history_window_fork_index_survives_source_deletion() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("history-fork.sqlite");
-    let (store, threads, thread_id, _) = history_window_fixture(&path, 4);
+    let (store, threads, thread_id, _) = history_window_fixture(&path, 4).await;
     let fork = threads
         .fork_session(
             &ash_core::NoThreadWorktreeBinder,
@@ -2833,65 +3097,74 @@ fn history_window_fork_index_survives_source_deletion() {
                 title: "Fork".into(),
             },
         )
+        .await
         .unwrap();
     let mut expected = core_api::ThreadView::from(fork.clone()).public_thread();
     expected.turns = expected.turns[2..].to_vec();
-    threads.archive_thread(&thread_id).unwrap();
+    threads.archive_thread(&thread_id).await.unwrap();
     threads
         .delete_session_threads(&SessionId::new(thread_id.as_str()).unwrap())
+        .await
         .unwrap();
     drop(threads);
     drop(store);
-    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    let store = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
     let cold = ThreadController::with_store(store.clone());
     assert_eq!(
         cold.read_thread_history(&fork.thread_id, &latest_history_window(2))
+            .await
             .unwrap()
             .thread,
         expected
     );
-    assert_eq!(store.history_index_sequence(&thread_id).unwrap(), None);
+    assert_eq!(
+        store.history_index_sequence(&thread_id).await.unwrap(),
+        None
+    );
 }
 
-#[test]
-fn history_window_index_failure_rolls_back_the_event_commit() {
+#[tokio::test]
+async fn history_window_index_failure_rolls_back_the_event_commit() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("history-index-atomic.sqlite");
-    let (store, threads, thread_id, expected) = history_window_fixture(&path, 2);
-    let events = store.load(&thread_id).unwrap();
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection.execute_batch("CREATE TRIGGER reject_history_index BEFORE UPDATE ON thread_history_index BEGIN SELECT RAISE(ABORT, 'forced history index failure'); END;").unwrap();
-    assert!(threads.archive_thread(&thread_id).is_err());
-    assert_eq!(store.load(&thread_id).unwrap(), events);
+    let (store, threads, thread_id, expected) = history_window_fixture(&path, 2).await;
+    let events = store.load(&thread_id).await.unwrap();
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::raw_sql("CREATE TRIGGER reject_history_index BEFORE UPDATE ON thread_history_index BEGIN SELECT RAISE(ABORT, 'forced history index failure'); END;").execute(&mut connection).await.unwrap();
+    assert!(threads.archive_thread(&thread_id).await.is_err());
+    assert_eq!(store.load(&thread_id).await.unwrap(), events);
     assert_eq!(
-        core_api::ThreadView::from(threads.read_thread(&thread_id).unwrap()).public_thread(),
+        core_api::ThreadView::from(threads.read_thread(&thread_id).await.unwrap()).public_thread(),
         expected
     );
     assert_eq!(
         store
             .read_history_page(&thread_id, &latest_history_window(2))
+            .await
             .unwrap()
             .unwrap()
             .thread,
         expected
     );
-    connection
-        .execute_batch("DROP TRIGGER reject_history_index")
+    sqlx::raw_sql("DROP TRIGGER reject_history_index")
+        .execute(&mut connection)
+        .await
         .unwrap();
-    let archived = threads.archive_thread(&thread_id).unwrap();
+    let archived = threads.archive_thread(&thread_id).await.unwrap();
     let page = store
         .read_history_page(&thread_id, &latest_history_window(2))
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(page.thread.sequence, archived.sequence);
     assert_eq!(page.thread.status, ThreadStatus::Archived);
 }
 
-#[test]
-fn history_window_metadata_updates_do_not_rewrite_existing_message_bodies() {
+#[tokio::test]
+async fn history_window_metadata_updates_do_not_rewrite_existing_message_bodies() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("history-incremental.sqlite");
-    let (store, threads, thread_id, _) = history_window_fixture(&path, 1);
+    let (store, threads, thread_id, _) = history_window_fixture(&path, 1).await;
     let turn = start_catalog_model_turn(
         &threads,
         &thread_id,
@@ -2900,9 +3173,10 @@ fn history_window_metadata_updates_do_not_rewrite_existing_message_bodies() {
             ProviderId::new("test").unwrap(),
             ModelId::new("test").unwrap(),
         ),
-    );
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection.execute_batch("CREATE TRIGGER reject_old_item_rewrite BEFORE UPDATE ON thread_history_items BEGIN SELECT RAISE(ABORT, 'old item was rewritten'); END; CREATE TRIGGER reject_old_item_delete BEFORE DELETE ON thread_history_items BEGIN SELECT RAISE(ABORT, 'old item was deleted'); END;").unwrap();
+    )
+    .await;
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::raw_sql("CREATE TRIGGER reject_old_item_rewrite BEFORE UPDATE ON thread_history_items BEGIN SELECT RAISE(ABORT, 'old item was rewritten'); END; CREATE TRIGGER reject_old_item_delete BEFORE DELETE ON thread_history_items BEGIN SELECT RAISE(ABORT, 'old item was deleted'); END;").execute(&mut connection).await.unwrap();
     threads
         .update_plan(
             &thread_id,
@@ -2915,45 +3189,51 @@ fn history_window_metadata_updates_do_not_rewrite_existing_message_bodies() {
                 }],
             },
         )
+        .await
         .unwrap();
     threads
         .complete_turn(&thread_id, &turn, "Final answer".into())
+        .await
         .unwrap();
     let expected =
-        core_api::ThreadView::from(threads.read_thread(&thread_id).unwrap()).public_thread();
+        core_api::ThreadView::from(threads.read_thread(&thread_id).await.unwrap()).public_thread();
     assert_eq!(
         store
             .read_history_page(&thread_id, &latest_history_window(2))
+            .await
             .unwrap()
             .unwrap()
             .thread,
         expected
     );
     // Keep the count and row present but change the body; a subsequent metadata write must not read or repair it.
-    connection.execute("UPDATE thread_history_items SET item_json = 'invalid' WHERE thread_id = ?1 AND turn_id = ?2 AND ordinal = 0",
-        rusqlite::params![thread_id.as_str(), expected.turns[0].turn_id.as_str()]).unwrap_err();
-    connection
-        .execute_batch("DROP TRIGGER reject_old_item_rewrite; DROP TRIGGER reject_old_item_delete")
+    sqlx::query(
+        "UPDATE thread_history_items SET item_json = 'invalid' WHERE thread_id = ?1 AND turn_id = ?2 AND ordinal = 0",
+    ).bind(thread_id.as_str()).bind(expected.turns[0].turn_id.as_str()).execute(&mut connection).await.map(|result|result.rows_affected()).unwrap_err();
+    sqlx::raw_sql("DROP TRIGGER reject_old_item_rewrite; DROP TRIGGER reject_old_item_delete")
+        .execute(&mut connection)
+        .await
         .unwrap();
-    connection.execute("UPDATE thread_history_items SET item_json = 'invalid' WHERE thread_id = ?1 AND turn_id = ?2 AND ordinal = 0",
-        rusqlite::params![thread_id.as_str(), expected.turns[0].turn_id.as_str()]).unwrap();
-    threads.archive_thread(&thread_id).unwrap();
-    let body: String = connection.query_row("SELECT item_json FROM thread_history_items WHERE thread_id = ?1 AND turn_id = ?2 AND ordinal = 0",
-        rusqlite::params![thread_id.as_str(), expected.turns[0].turn_id.as_str()], |row| row.get(0)).unwrap();
+    sqlx::query(
+        "UPDATE thread_history_items SET item_json = 'invalid' WHERE thread_id = ?1 AND turn_id = ?2 AND ordinal = 0",
+    ).bind(thread_id.as_str()).bind(expected.turns[0].turn_id.as_str()).execute(&mut connection).await.unwrap();
+    threads.archive_thread(&thread_id).await.unwrap();
+    let body: String = sqlx::query_scalar("SELECT item_json FROM thread_history_items WHERE thread_id = ?1 AND turn_id = ?2 AND ordinal = 0").bind(thread_id.as_str()).bind(expected.turns[0].turn_id.as_str()).fetch_one(&mut connection).await.unwrap();
     assert_eq!(body, "invalid");
     let rebuilt = threads
         .read_thread_history(&thread_id, &latest_history_window(2))
+        .await
         .unwrap();
     assert_eq!(rebuilt.thread.status, ThreadStatus::Archived);
     assert_eq!(rebuilt.thread.turns, expected.turns);
 }
 
-#[test]
-fn session_catalog_search_indexes_only_user_input_and_forgets_deleted_history() {
+#[tokio::test]
+async fn session_catalog_search_indexes_only_user_input_and_forgets_deleted_history() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("search.sqlite");
-    let (store, _threads, thread_id, _) = history_window_fixture(&path, 2);
-    let find = |search: &str| {
+    let (store, _threads, thread_id, _) = history_window_fixture(&path, 2).await;
+    let find = async |search: &str| {
         store
             .list_sessions_page(&ash_thread_store::SessionCatalogQuery {
                 search: Some(search.into()),
@@ -2962,76 +3242,80 @@ fn session_catalog_search_indexes_only_user_input_and_forgets_deleted_history() 
                 access: None,
                 archived: None,
             })
+            .await
             .unwrap()
             .sessions
             .len()
     };
-    assert_eq!(find("History Window"), 1);
-    assert_eq!(find("contin tas"), 1);
-    assert_eq!(find("Answer"), 0);
-    assert_eq!(find("Continue OR unrelated"), 0);
-    assert_eq!(find("\""), 0);
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute_batch("PRAGMA foreign_keys = ON")
+    assert_eq!(find("History Window").await, 1);
+    assert_eq!(find("contin tas").await, 1);
+    assert_eq!(find("Answer").await, 0);
+    assert_eq!(find("Continue OR unrelated").await, 0);
+    assert_eq!(find("\"").await, 0);
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::raw_sql("PRAGMA foreign_keys = ON")
+        .execute(&mut connection)
+        .await
         .unwrap();
-    connection
-        .execute(
-            "DELETE FROM thread_history_index WHERE thread_id = ?1",
-            [thread_id.as_str()],
-        )
+    sqlx::query("DELETE FROM thread_history_index WHERE thread_id = ?1")
+        .bind(thread_id.as_str())
+        .execute(&mut connection)
+        .await
         .unwrap();
-    assert_eq!(find("contin tas"), 0);
-    assert_eq!(find("History"), 1);
+    assert_eq!(find("contin tas").await, 0);
+    assert_eq!(find("History").await, 1);
 }
 
-#[test]
-fn history_window_cache_encoding_upgrade_preserves_canonical_events() {
+#[tokio::test]
+async fn history_window_cache_encoding_upgrade_preserves_canonical_events() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("history-cache-upgrade.sqlite");
-    let (store, threads, thread_id, expected) = history_window_fixture(&path, 2);
-    let events = store.load(&thread_id).unwrap();
+    let (store, threads, thread_id, expected) = history_window_fixture(&path, 2).await;
+    let events = store.load(&thread_id).await.unwrap();
     drop(threads);
     drop(store);
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute(
-            "UPDATE ash_schema_migrations SET version = 1 WHERE component = 'thread-history-index'",
-            [],
-        )
-        .unwrap();
-    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
-    assert_eq!(store.history_index_sequence(&thread_id).unwrap(), None);
-    assert_eq!(store.load(&thread_id).unwrap(), events);
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::query(
+        "UPDATE ash_schema_migrations SET version = 1 WHERE component = 'thread-history-index'",
+    )
+    .execute(&mut connection)
+    .await
+    .unwrap();
+    let store = Arc::new(SqliteThreadStore::open(&path).await.unwrap());
+    assert_eq!(
+        store.history_index_sequence(&thread_id).await.unwrap(),
+        None
+    );
+    assert_eq!(store.load(&thread_id).await.unwrap(), events);
     assert_eq!(
         ThreadController::with_store(store.clone())
             .read_thread_history(&thread_id, &latest_history_window(2))
+            .await
             .unwrap()
             .thread,
         expected
     );
-    let version: i64 = connection
-        .query_row(
-            "SELECT version FROM ash_schema_migrations WHERE component = 'thread-history-index'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let version: i64 = sqlx::query_scalar(
+        "SELECT version FROM ash_schema_migrations WHERE component = 'thread-history-index'",
+    )
+    .fetch_one(&mut connection)
+    .await
+    .unwrap();
     assert_eq!(version, 3);
 }
 
 #[path = "sqlite/voice_history_tests.rs"]
 mod voice_history_tests;
 
-#[test]
-fn model_usage_commits_with_history_and_survives_reopen_and_deletion() {
+#[tokio::test]
+async fn model_usage_commits_with_history_and_survives_reopen_and_deletion() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("usage.sqlite");
     let session = SessionId::new("usage").unwrap();
     let thread = ThreadId::new("usage").unwrap();
     let turn = TurnId::new("turn").unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &session, &thread, 1);
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &session, &thread, 1).await;
     let usage = ash_protocol::ModelUsage {
         input_tokens: Some(7),
         ..Default::default()
@@ -3074,12 +3358,13 @@ fn model_usage_commits_with_history_and_survives_reopen_and_deletion() {
             sequence: 2,
             recorded_at: Timestamp(30),
             event,
-            ..store.load(&thread).unwrap().remove(0)
+            ..store.load(&thread).await.unwrap().remove(0)
         }],
     };
-    let read = |range, kind| {
+    let read = async |range, kind| {
         let mut values = Vec::new();
         SqliteUsageStore::open(&path)
+            .await
             .unwrap()
             .visit_model_usage(range, kind, &mut |event| {
                 assert_eq!(event.provider.unwrap().as_str(), "test");
@@ -3087,35 +3372,38 @@ fn model_usage_commits_with_history_and_survives_reopen_and_deletion() {
                 values.push((event.purpose, event.completed_at_ms, event.usage));
                 Ok(())
             })
+            .await
             .unwrap();
         values
     };
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute_batch(
-            "CREATE TRIGGER reject_append BEFORE INSERT ON thread_events
+    let mut connection = crate::test_connection(&path).await;
+    sqlx::raw_sql(
+        "CREATE TRIGGER reject_append BEFORE INSERT ON thread_events
          BEGIN SELECT RAISE(ABORT, 'rollback'); END;",
-        )
+    )
+    .execute(&mut connection)
+    .await
+    .unwrap();
+    assert!(store.append_batch(&batch).await.is_err());
+    assert!(read(0..40, None).await.is_empty());
+    sqlx::raw_sql("DROP TRIGGER reject_append")
+        .execute(&mut connection)
+        .await
         .unwrap();
-    assert!(store.append_batch(&batch).is_err());
-    assert!(read(0..40, None).is_empty());
-    connection
-        .execute_batch("DROP TRIGGER reject_append")
-        .unwrap();
-    store.append_batch(&batch).unwrap();
-    assert!(store.append_batch(&batch).is_err());
+    store.append_batch(&batch).await.unwrap();
+    assert!(store.append_batch(&batch).await.is_err());
     let expected = vec![(
         ash_protocol::ModelUsagePurpose::Conversation,
         20,
         Some(usage),
     )];
-    assert_eq!(read(20..21, Some(SessionAccess::Workspace)), expected);
-    assert!(read(0..20, None).is_empty());
-    assert!(read(0..40, Some(SessionAccess::Profile)).is_empty());
+    assert_eq!(read(20..21, Some(SessionAccess::Workspace)).await, expected);
+    assert!(read(0..20, None).await.is_empty());
+    assert!(read(0..40, Some(SessionAccess::Profile)).await.is_empty());
     drop(store);
 
-    let current = SqliteUsageStore::open(&path).unwrap();
-    let label = current.session_label(&session).unwrap().unwrap();
+    let current = SqliteUsageStore::open(&path).await.unwrap();
+    let label = current.session_label(&session).await.unwrap().unwrap();
     current
         .visit_model_usage(0..40, None, &mut |row| {
             assert_eq!(row.label.as_ref(), Some(&label));
@@ -3128,52 +3416,56 @@ fn model_usage_commits_with_history_and_survives_reopen_and_deletion() {
             ));
             Ok(())
         })
+        .await
         .unwrap();
     drop(current);
-    let store = SqliteThreadStore::open(&path).unwrap();
-    assert_eq!(read(0..40, None), expected);
-    store.delete_session(&session).unwrap();
-    assert!(store.list_thread_ids().unwrap().is_empty());
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    assert_eq!(read(0..40, None).await, expected);
+    store.delete_session(&session).await.unwrap();
+    assert!(store.list_thread_ids().await.unwrap().is_empty());
     drop(store);
-    let _reopened = SqliteThreadStore::open(&path).unwrap();
-    assert_eq!(read(0..40, Some(SessionAccess::Workspace)), expected);
-    assert!(read(0..40, Some(SessionAccess::Profile)).is_empty());
+    let _reopened = SqliteThreadStore::open(&path).await.unwrap();
+    assert_eq!(read(0..40, Some(SessionAccess::Workspace)).await, expected);
+    assert!(read(0..40, Some(SessionAccess::Profile)).await.is_empty());
 }
 
-#[test]
-fn new_ledger_labels_existing_sessions_without_replaying_history() {
+#[tokio::test]
+async fn new_ledger_labels_existing_sessions_without_replaying_history() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.sqlite");
     let session = SessionId::new("existing").unwrap();
     let thread = ThreadId::new("existing").unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &session, &thread, 1);
-    let history = store.load(&thread).unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &session, &thread, 1).await;
+    let history = store.load(&thread).await.unwrap();
     drop(store);
 
-    let db = rusqlite::Connection::open(&path).unwrap();
-    db.execute_batch(
+    let mut db = crate::test_connection(&path).await;
+    sqlx::raw_sql(
         "DROP TABLE profile_model_usage;
          DROP TABLE profile_usage_labels;
          DELETE FROM ash_schema_migrations WHERE component = 'thread-usage-index';",
     )
+    .execute(&mut db)
+    .await
     .unwrap();
     drop(db);
 
-    let store = SqliteThreadStore::open(&path).unwrap();
-    assert_eq!(store.load(&thread).unwrap(), history);
-    let label = store.session_label(&session).unwrap().unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    assert_eq!(store.load(&thread).await.unwrap(), history);
+    let label = store.session_label(&session).await.unwrap().unwrap();
     assert_eq!(label.created_at_unix_ms, 1);
     store
         .visit_model_usage(0..10, None, &mut |_| panic!("unexpected usage"))
+        .await
         .unwrap();
     drop(store);
-    let reopened = SqliteUsageStore::open(&path).unwrap();
-    assert_eq!(reopened.session_label(&session).unwrap(), Some(label));
+    let reopened = SqliteUsageStore::open(&path).await.unwrap();
+    assert_eq!(reopened.session_label(&session).await.unwrap(), Some(label));
 }
 
-#[test]
-fn profile_usage_can_be_written_and_reopened_without_a_thread_store() {
+#[tokio::test]
+async fn profile_usage_can_be_written_and_reopened_without_a_thread_store() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
     let event = ash_usage_store::ModelUsageEvent {
@@ -3187,23 +3479,27 @@ fn profile_usage_can_be_written_and_reopened_without_a_thread_store() {
         usage: None,
     };
     SqliteUsageStore::open(&path)
+        .await
         .unwrap()
         .record_usage(SessionAccess::Profile, event.clone())
+        .await
         .unwrap();
 
     let mut calls = Vec::new();
     SqliteUsageStore::open(&path)
+        .await
         .unwrap()
         .visit_model_usage(42..43, Some(SessionAccess::Profile), &mut |call| {
             calls.push(call);
             Ok(())
         })
+        .await
         .unwrap();
     assert_eq!(calls, [event]);
 }
 
-#[test]
-fn background_usage_preserves_scope_after_deletion_and_counts_late_responses() {
+#[tokio::test]
+async fn background_usage_preserves_scope_after_deletion_and_counts_late_responses() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("background.sqlite");
     let session = SessionId::new("background").unwrap();
@@ -3222,60 +3518,63 @@ fn background_usage_preserves_scope_after_deletion_and_counts_late_responses() {
             ..Default::default()
         }),
     };
-    let usage = SqliteUsageStore::open(&path).unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &session, &thread, 1);
+    let usage = SqliteUsageStore::open(&path).await.unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &session, &thread, 1).await;
     let mut missing = event.clone();
     missing.purpose = ash_protocol::ModelUsagePurpose::ThreadRecap;
     missing.usage = None;
     for response in [&event, &missing] {
         usage
             .record_usage(SessionAccess::Workspace, response.clone())
+            .await
             .unwrap();
     }
     drop(usage);
-    let usage = SqliteUsageStore::open(path).unwrap();
-    let read = |range, access| {
+    let usage = SqliteUsageStore::open(path).await.unwrap();
+    let read = async |range, access| {
         let mut rows = Vec::new();
         usage
             .visit_model_usage(range, access, &mut |row| {
                 rows.push(row);
                 Ok(())
             })
+            .await
             .unwrap();
         rows.sort_by_key(|row| row.purpose);
         rows
     };
-    assert_eq!(store.load(&thread).unwrap().len(), 1);
-    assert!(read(0..20, None).is_empty());
-    assert!(read(20..21, Some(SessionAccess::Profile)).is_empty());
+    assert_eq!(store.load(&thread).await.unwrap().len(), 1);
+    assert!(read(0..20, None).await.is_empty());
+    assert!(read(20..21, Some(SessionAccess::Profile)).await.is_empty());
     assert_eq!(
-        read(20..21, Some(SessionAccess::Workspace)),
+        read(20..21, Some(SessionAccess::Workspace)).await,
         [event.clone(), missing.clone()]
     );
-    store.delete_session(&session).unwrap();
+    store.delete_session(&session).await.unwrap();
     usage
         .record_usage(SessionAccess::Profile, event.clone())
+        .await
         .unwrap();
     assert_eq!(
-        read(0..40, Some(SessionAccess::Workspace)),
+        read(0..40, Some(SessionAccess::Workspace)).await,
         [event.clone(), missing]
     );
-    assert_eq!(read(0..40, Some(SessionAccess::Profile)), [event]);
-    assert_eq!(read(0..40, None).len(), 3);
+    assert_eq!(read(0..40, Some(SessionAccess::Profile)).await, [event]);
+    assert_eq!(read(0..40, None).await.len(), 3);
 }
 
-#[test]
-fn usage_label_survives_archive_deletion_and_late_responses_until_cleared() {
+#[tokio::test]
+async fn usage_label_survives_archive_deletion_and_late_responses_until_cleared() {
     use ash_protocol::ModelUsageSessionStatus::{Active, Archived, Deleted};
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("ledger.sqlite");
     let session = SessionId::new("private-session").unwrap();
     let thread = ThreadId::new("private-session").unwrap();
-    let store = SqliteThreadStore::open(&path).unwrap();
-    append_created_thread(&store, &session, &thread, 1);
-    let usage = SqliteUsageStore::open(&path).unwrap();
-    let label = usage.session_label(&session).unwrap().unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &session, &thread, 1).await;
+    let usage = SqliteUsageStore::open(&path).await.unwrap();
+    let label = usage.session_label(&session).await.unwrap().unwrap();
     assert_eq!(label.created_at_unix_ms, 1);
     assert_eq!(label.status, Active);
     assert_ne!(label.id, session.as_str());
@@ -3301,33 +3600,37 @@ fn usage_label_survives_archive_deletion_and_late_responses_until_cleared() {
     for _ in 0..2 {
         usage
             .record_usage(SessionAccess::Workspace, event.clone())
+            .await
             .unwrap();
     }
     let mut record = catalog(&session, &thread, 1);
     record.thread.status = ThreadStatus::Archived;
     record.archived_at_unix_ms = Some(2);
-    store.backfill_catalog(&record).unwrap();
-    let archived = usage.session_label(&session).unwrap().unwrap();
+    store.backfill_catalog(&record).await.unwrap();
+    let archived = usage.session_label(&session).await.unwrap().unwrap();
     assert_eq!(archived.status, Archived);
     assert_eq!(archived.id, label.id);
     store
         .backfill_catalog(&catalog(&session, &thread, 1))
+        .await
         .unwrap();
-    assert_eq!(usage.session_label(&session).unwrap().unwrap(), label);
-    store.delete_session(&session).unwrap();
-    assert!(usage.session_label(&session).unwrap().is_none());
+    assert_eq!(usage.session_label(&session).await.unwrap().unwrap(), label);
+    store.delete_session(&session).await.unwrap();
+    assert!(usage.session_label(&session).await.unwrap().is_none());
     event.invocation_id = Some(ash_protocol::ModelInvocationId::new("call-2").unwrap());
     usage
         .record_usage(SessionAccess::Workspace, event.clone())
+        .await
         .unwrap();
     drop(usage);
-    let usage = SqliteUsageStore::open(&path).unwrap();
+    let usage = SqliteUsageStore::open(&path).await.unwrap();
     let mut rows = Vec::new();
     usage
         .visit_model_usage(0..50, None, &mut |row| {
             rows.push(row);
             Ok(())
         })
+        .await
         .unwrap();
     assert_eq!(rows.len(), 2);
     for row in rows {
@@ -3338,14 +3641,19 @@ fn usage_label_survives_archive_deletion_and_late_responses_until_cleared() {
         assert_eq!(row.reference_cost, event.reference_cost);
     }
 
-    append_created_thread(&store, &session, &thread, 2);
-    let replacement = usage.session_label(&session).unwrap().unwrap();
+    append_created_thread(&store, &session, &thread, 2).await;
+    let replacement = usage.session_label(&session).await.unwrap().unwrap();
     assert_ne!(replacement.id, label.id);
-    assert_eq!(usage.clear_usage().unwrap(), 2);
-    assert_eq!(usage.session_label(&session).unwrap().unwrap(), replacement);
-    assert_eq!(store.load(&thread).unwrap().len(), 1);
+    assert_eq!(usage.clear_usage().await.unwrap(), 2);
+    assert_eq!(
+        usage.session_label(&session).await.unwrap().unwrap(),
+        replacement
+    );
+    assert_eq!(store.load(&thread).await.unwrap().len(), 1);
     SqliteUsageStore::open(&path)
+        .await
         .unwrap()
         .visit_model_usage(0..50, None, &mut |_| panic!("cleared call returned"))
+        .await
         .unwrap();
 }

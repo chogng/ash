@@ -11,8 +11,11 @@ name = "ash_file_system"
 path = "src/lib.rs"
 
 [dependencies]
+async-fs.workspace = true
+blocking.workspace = true
+futures-lite.workspace = true
 trash.workspace = true
-ash-async-utils = { workspace = true }
+ash-async-utils = { workspace = true, features = ["wait"] }
 ec4rs = { workspace = true }
 chardetng = { workspace = true }
 encoding_rs = { workspace = true, features = ["fast-legacy-encode"] }
@@ -44,6 +47,9 @@ libc = { workspace = true }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 clipboard-win = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt"] }
 
 [lints.rust]
 # Windows replacement preserves the target ACL through a narrowly scoped Win32 call.

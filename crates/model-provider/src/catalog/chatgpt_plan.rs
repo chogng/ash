@@ -76,8 +76,11 @@ impl ModelCatalogSource for PlanCatalogSource {
             let cancellation = CancellationSource::new();
             let token = cancellation.token();
             let cancel_on_drop = cancellation.cancel_on_drop();
-            let result = tokio::task::spawn_blocking(move || {
-                let target = auth.api_target()
+            let result = async move {
+                let resolver = auth.clone();
+                let target = tokio::task::spawn_blocking(move || resolver.api_target())
+                    .await
+                    .map_err(|_| catalog_error(CatalogSourceErrorKind::Transient))?
                     .map_err(|_| catalog_error(CatalogSourceErrorKind::Authentication))?;
                 if !matches!(target.binding().identity(), RequestIdentity::Account { account_id: current, .. } if current == &account_id) {
                     return Err(catalog_error(CatalogSourceErrorKind::Authentication));
@@ -86,7 +89,7 @@ impl ModelCatalogSource for PlanCatalogSource {
                     .map_err(|_| catalog_error(CatalogSourceErrorKind::InvalidRequest))?;
                 let operation = target.request(HttpMethod::Get, url, Vec::new(), Vec::new())
                     .map_err(|_| catalog_error(CatalogSourceErrorKind::InvalidRequest))?;
-                let response = client.execute_with_cancellation(&operation, &token)
+                let response = client.execute_async(&operation, &token, None).await
                     .map_err(|_| catalog_error(if token.is_cancelled() {
                         CatalogSourceErrorKind::Cancelled
                     } else { CatalogSourceErrorKind::Unreachable }))?;
@@ -119,14 +122,18 @@ impl ModelCatalogSource for PlanCatalogSource {
                 if token.is_cancelled() {
                     return Err(catalog_error(CatalogSourceErrorKind::Cancelled));
                 }
-                if auth.account_id().map_err(|_| catalog_error(CatalogSourceErrorKind::Authentication))?.as_deref() != Some(&account_id) {
+                let current = tokio::task::spawn_blocking(move || auth.account_id())
+                    .await
+                    .map_err(|_| catalog_error(CatalogSourceErrorKind::Transient))?
+                    .map_err(|_| catalog_error(CatalogSourceErrorKind::Authentication))?;
+                if current.as_deref() != Some(&account_id) {
                     return Err(catalog_error(CatalogSourceErrorKind::Authentication));
                 }
                 Ok(CatalogDiscoveryOutcome::Modified(
                     DiscoveredCatalog::new(scope, DiscoveryCoverage::CompleteAgentCatalog, SystemTime::now())
                         .with_models(models),
                 ))
-            }).await.map_err(|_| catalog_error(CatalogSourceErrorKind::Transient))?;
+            }.await;
             cancel_on_drop.disarm();
             result
         })

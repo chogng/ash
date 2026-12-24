@@ -38,14 +38,18 @@ impl InMemorySymbolIndexStore {
     }
 }
 
+#[async_trait::async_trait]
 impl SymbolIndexStore for InMemorySymbolIndexStore {
-    fn snapshot(&self, root_id: &IndexRootId) -> Result<SymbolIndexSnapshot, SymbolIndexError> {
+    async fn snapshot(
+        &self,
+        root_id: &IndexRootId,
+    ) -> Result<SymbolIndexSnapshot, SymbolIndexError> {
         let state = self.state.read().unwrap_or_else(|error| error.into_inner());
         ensure_root(root_id, &state.snapshot.root_id)?;
         Ok(state.snapshot.clone())
     }
 
-    fn load_projection(
+    async fn load_projection(
         &self,
         root_id: &IndexRootId,
     ) -> Result<StoredSymbolProjection, SymbolIndexError> {
@@ -57,7 +61,7 @@ impl SymbolIndexStore for InMemorySymbolIndexStore {
         })
     }
 
-    fn load_manifest(
+    async fn load_manifest(
         &self,
         root_id: &IndexRootId,
     ) -> Result<StoredSymbolManifest, SymbolIndexError> {
@@ -81,7 +85,7 @@ impl SymbolIndexStore for InMemorySymbolIndexStore {
         })
     }
 
-    fn update_projection(
+    async fn update_projection(
         &self,
         root_id: &IndexRootId,
         update: SymbolProjectionUpdate<'_>,
@@ -119,7 +123,7 @@ impl SymbolIndexStore for InMemorySymbolIndexStore {
         Ok(state.snapshot.clone())
     }
 
-    fn replace_projection(
+    async fn replace_projection(
         &self,
         root_id: &IndexRootId,
         source_generation: u64,

@@ -8,11 +8,11 @@ fn output() -> Turn {
     ]})).unwrap()
 }
 
-#[test]
-fn native_document_replay_keeps_user_edits_and_metadata_after_restart() {
+#[tokio::test]
+async fn native_document_replay_keeps_user_edits_and_metadata_after_restart() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("state.sqlite");
-    let catalog = Arc::new(SqliteArtifactCatalog::open(&path).unwrap());
+    let catalog = Arc::new(SqliteArtifactCatalog::open(&path).await.unwrap());
     let directory = dunce::canonicalize(temp.path()).unwrap().join("documents");
     let documents = Documents::new(catalog.clone(), directory.clone());
     let session = SessionId::new("session").unwrap();
@@ -55,10 +55,14 @@ fn native_document_replay_keeps_user_edits_and_metadata_after_restart() {
     assert!(documents.file_path("../outside").is_none());
 }
 
-#[test]
-fn document_routes_exclude_other_native_artifact_kinds() {
+#[tokio::test]
+async fn document_routes_exclude_other_native_artifact_kinds() {
     let temp = tempfile::tempdir().unwrap();
-    let catalog = Arc::new(SqliteArtifactCatalog::open(&temp.path().join("state.sqlite")).unwrap());
+    let catalog = Arc::new(
+        SqliteArtifactCatalog::open(&temp.path().join("state.sqlite"))
+            .await
+            .unwrap(),
+    );
     let id = "a".repeat(64);
     catalog
         .register_native(&ArtifactRegistration {
@@ -106,10 +110,14 @@ fn reply_becomes_word_paragraphs_runs_lists_and_tables() {
     assert_eq!(xml.matches("<w:p>").count(), xml.matches("</w:p>").count());
 }
 
-#[test]
-fn removal_requires_the_original_session_and_an_exclusive_native_publication() {
+#[tokio::test]
+async fn removal_requires_the_original_session_and_an_exclusive_native_publication() {
     let temp = tempfile::tempdir().unwrap();
-    let catalog = Arc::new(SqliteArtifactCatalog::open(&temp.path().join("state.sqlite")).unwrap());
+    let catalog = Arc::new(
+        SqliteArtifactCatalog::open(&temp.path().join("state.sqlite"))
+            .await
+            .unwrap(),
+    );
     let directory = dunce::canonicalize(temp.path()).unwrap().join("documents");
     let documents = Documents::new(catalog.clone(), directory);
     let session = SessionId::new("owner").unwrap();

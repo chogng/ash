@@ -5,8 +5,7 @@ use ash_protocol::Turn;
 use ash_sqlite::Migration;
 use ash_sqlite::Migrator;
 use ash_thread_store::ThreadStoreError;
-use rusqlite::Connection;
-use rusqlite::params;
+use sqlx::Row;
 
 const MIGRATOR: Migrator<'_> = Migrator::new(
     "thread-completions",
@@ -26,12 +25,17 @@ pub struct ThreadCompletion {
     pub turn: Turn,
 }
 
-pub(super) fn migrate(connection: &mut Connection) -> Result<(), ThreadStoreError> {
-    MIGRATOR.run(connection).map_err(ThreadStoreError::Storage)
+pub(super) async fn migrate(
+    connection: &mut sqlx::SqliteConnection,
+) -> Result<(), ThreadStoreError> {
+    MIGRATOR
+        .run_async(connection)
+        .await
+        .map_err(ThreadStoreError::Storage)
 }
 
-pub(super) fn stage(
-    connection: &Connection,
+pub(super) async fn stage(
+    connection: &mut sqlx::SqliteConnection,
     session_id: &SessionId,
     thread_id: &ThreadId,
     sequence: u64,
@@ -39,43 +43,45 @@ pub(super) fn stage(
 ) -> Result<(), ThreadStoreError> {
     let json = serde_json::to_string(turn).map_err(error)?;
     let digest = ContentDigest::sha256(json.as_bytes());
-    connection
-        .execute(
-            "INSERT OR IGNORE INTO pending_thread_completions
+    sqlx::query(
+        "INSERT OR IGNORE INTO pending_thread_completions
          (thread_id, sequence, session_id, turn_json, turn_digest) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                thread_id.as_str(),
-                super::connection::to_sql_integer(sequence).map_err(error)?,
-                session_id.as_str(),
-                json,
-                digest.as_str()
-            ],
-        )
-        .map_err(error)?;
+    )
+    .bind(thread_id.as_str())
+    .bind(super::connection::to_sql_integer(sequence).map_err(error)?)
+    .bind(session_id.as_str())
+    .bind(&json)
+    .bind(digest.as_str())
+    .execute(&mut *connection)
+    .await
+    .map_err(error)?;
     Ok(())
 }
 
-pub(super) fn pending(
-    connection: &Connection,
+pub(super) async fn pending(
+    connection: &mut sqlx::SqliteConnection,
     after_id: i64,
 ) -> Result<Vec<ThreadCompletion>, ThreadStoreError> {
-    let mut statement = connection
-        .prepare(
-            "SELECT id, session_id, thread_id, turn_json, turn_digest
+    let rows = sqlx::query(
+        "SELECT id, session_id, thread_id, turn_json, turn_digest
          FROM pending_thread_completions WHERE id > ?1 ORDER BY id LIMIT 64",
-        )
-        .map_err(error)?;
-    let rows = statement
-        .query_map([after_id], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
-            ))
-        })
-        .map_err(error)?;
+    )
+    .bind(&after_id)
+    .fetch_all(&mut *connection)
+    .await
+    .map(|rows| {
+        rows.into_iter()
+            .map(|row: sqlx::sqlite::SqliteRow| -> sqlx::Result<_> {
+                Ok((
+                    row.try_get::<i64, _>(0)?,
+                    row.try_get::<String, _>(1)?,
+                    row.try_get::<String, _>(2)?,
+                    row.try_get::<String, _>(3)?,
+                    row.try_get::<String, _>(4)?,
+                ))
+            })
+    })
+    .map_err(error)?;
     rows.map(|row| {
         let (id, session, thread, json, digest) = row.map_err(error)?;
         if ContentDigest::sha256(json.as_bytes()).as_str() != digest {
@@ -91,9 +97,14 @@ pub(super) fn pending(
     .collect()
 }
 
-pub(super) fn acknowledge(connection: &Connection, id: i64) -> Result<(), ThreadStoreError> {
-    connection
-        .execute("DELETE FROM pending_thread_completions WHERE id = ?1", [id])
+pub(super) async fn acknowledge(
+    connection: &mut sqlx::SqliteConnection,
+    id: i64,
+) -> Result<(), ThreadStoreError> {
+    sqlx::query("DELETE FROM pending_thread_completions WHERE id = ?1")
+        .bind(&id)
+        .execute(&mut *connection)
+        .await
         .map_err(error)?;
     Ok(())
 }

@@ -89,7 +89,7 @@ impl ToolExecutorRuntime {
             call_id: call.id.clone(),
         };
         self.store_prepared(scope.clone(), prepared);
-        self.execute_for_turn(
+        ash_async_utils::block_on(self.execute_for_turn(
             &binding,
             call,
             authorization,
@@ -100,7 +100,7 @@ impl ToolExecutorRuntime {
             Some((review.action().digest(), review.file_write())),
             None,
             &mut RecordingSink::default(),
-        )
+        ))
     }
 }
 
@@ -185,20 +185,19 @@ pub(crate) fn assert_managed_sandbox_execution(
             arguments: serde_json::json!({"program":std::env::current_exe().unwrap(), "arguments":[], "working_directory":"."}),
         };
         let scope = prepare_test_call(&runtime, &call, "managed-thread", "managed-turn");
-        let output = runtime
-            .execute_for_turn(
-                &binding,
-                &call,
-                &authorization,
-                &CancellationSource::new().token(),
-                &ash_protocol::SessionId::new("managed-session").unwrap(),
-                &ash_protocol::ThreadId::new("managed-thread").unwrap(),
-                &TurnId::new("managed-turn").unwrap(),
-                None,
-                None,
-                &mut RecordingSink::default(),
-            )
-            .unwrap();
+        let output = ash_async_utils::block_on(runtime.execute_for_turn(
+            &binding,
+            &call,
+            &authorization,
+            &CancellationSource::new().token(),
+            &ash_protocol::SessionId::new("managed-session").unwrap(),
+            &ash_protocol::ThreadId::new("managed-thread").unwrap(),
+            &TurnId::new("managed-turn").unwrap(),
+            None,
+            None,
+            &mut RecordingSink::default(),
+        ))
+        .unwrap();
         assert!(observed.load(Ordering::SeqCst));
         if matches!(authorization, ToolAuthorization::Sandboxed(_)) {
             assert!(matches!(output, ToolExecutionOutput::SandboxDenied(_)));
@@ -311,8 +310,8 @@ impl ToolOutputSink for RecordingSink {
     }
 }
 
-#[test]
-fn composed_executor_keeps_its_output_schema_in_the_durable_binding() {
+#[tokio::test]
+async fn composed_executor_keeps_its_output_schema_in_the_durable_binding() {
     use ash_core::StartToolTurnRequest;
     use ash_core::ThreadController;
     use ash_core::TurnExecutor;
@@ -423,6 +422,7 @@ fn composed_executor_keeps_its_output_schema_in_the_durable_binding() {
             thread_id: thread_id.clone(),
             title: "Schema executor".into(),
         })
+        .await
         .unwrap();
     let executor = TurnExecutor::new(
         threads.clone(),
@@ -442,11 +442,12 @@ fn composed_executor_keeps_its_output_schema_in_the_durable_binding() {
                 binding,
             },
         )
+        .await
         .unwrap();
-    executor.start(&thread_id, &turn.turn_id).unwrap();
+    executor.start(&thread_id, &turn.turn_id).await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let snapshot = loop {
-        let snapshot = threads.read_thread(&thread_id).unwrap();
+        let snapshot = threads.read_thread(&thread_id).await.unwrap();
         if matches!(
             snapshot.turns[0].status,
             TurnStatus::Completed | TurnStatus::Failed
@@ -507,22 +508,21 @@ fn executor_runtime_preserves_registry_binding_environment_and_output() {
     let mut sink = RecordingSink::default();
     prepare_test_call(&runtime, &call, "thread-7", "turn-7");
 
-    let output = runtime
-        .execute_for_turn(
-            &binding,
-            &call,
-            &ToolAuthorization::UnsandboxedGrant {
-                grant_id: GrantId::new("test"),
-            },
-            &CancellationSource::new().token(),
-            &ash_protocol::SessionId::new("session-7").unwrap(),
-            &ash_protocol::ThreadId::new("thread-7").unwrap(),
-            &TurnId::new("turn-7").unwrap(),
-            None,
-            None,
-            &mut sink,
-        )
-        .unwrap();
+    let output = ash_async_utils::block_on(runtime.execute_for_turn(
+        &binding,
+        &call,
+        &ToolAuthorization::UnsandboxedGrant {
+            grant_id: GrantId::new("test"),
+        },
+        &CancellationSource::new().token(),
+        &ash_protocol::SessionId::new("session-7").unwrap(),
+        &ash_protocol::ThreadId::new("thread-7").unwrap(),
+        &TurnId::new("turn-7").unwrap(),
+        None,
+        None,
+        &mut sink,
+    ))
+    .unwrap();
 
     assert!(observed.load(Ordering::SeqCst));
     assert!(matches!(
@@ -581,7 +581,7 @@ fn executor_runtime_rechecks_and_retires_a_revoked_dir_authorization() {
     prepare_test_call(&runtime, &call, "thread-9", "turn-9");
     authorization.revoke();
 
-    let result = runtime.execute_for_turn(
+    let result = ash_async_utils::block_on(runtime.execute_for_turn(
         &binding,
         &call,
         &ToolAuthorization::UnsandboxedGrant {
@@ -594,7 +594,7 @@ fn executor_runtime_rechecks_and_retires_a_revoked_dir_authorization() {
         None,
         None,
         &mut RecordingSink::default(),
-    );
+    ));
 
     assert!(matches!(result, Err(CoreError::Execution(_))));
     assert!(!executed.load(Ordering::SeqCst));
@@ -644,22 +644,21 @@ fn executor_runtime_preserves_original_image_detail_until_model_capability_gate(
     };
     prepare_test_call(&runtime, &call, "thread-8", "turn-8");
 
-    let output = runtime
-        .execute_for_turn(
-            &binding,
-            &call,
-            &ToolAuthorization::UnsandboxedGrant {
-                grant_id: GrantId::new("test"),
-            },
-            &CancellationSource::new().token(),
-            &ash_protocol::SessionId::new("session-8").unwrap(),
-            &ash_protocol::ThreadId::new("thread-8").unwrap(),
-            &TurnId::new("turn-8").unwrap(),
-            None,
-            None,
-            &mut RecordingSink::default(),
-        )
-        .unwrap();
+    let output = ash_async_utils::block_on(runtime.execute_for_turn(
+        &binding,
+        &call,
+        &ToolAuthorization::UnsandboxedGrant {
+            grant_id: GrantId::new("test"),
+        },
+        &CancellationSource::new().token(),
+        &ash_protocol::SessionId::new("session-8").unwrap(),
+        &ash_protocol::ThreadId::new("thread-8").unwrap(),
+        &TurnId::new("turn-8").unwrap(),
+        None,
+        None,
+        &mut RecordingSink::default(),
+    ))
+    .unwrap();
 
     assert!(matches!(
         output,

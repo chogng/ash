@@ -274,6 +274,17 @@ impl ash_core::ToolService for InstructionToolService {
             },
         )
     }
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ash_protocol::ToolCall,
+        authorization: &'a ash_core::ToolAuthorization,
+        cancellation: &'a ash_async_utils::CancellationToken,
+        facts: &'a ash_core::ToolExecutionFacts,
+        _interactions: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        _sink: &'a mut dyn ash_core::ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move { self.execute_with_facts(call, authorization, cancellation, facts) })
+    }
     fn execute_streaming_with_facts(
         &self,
         call: &ash_protocol::ToolCall,

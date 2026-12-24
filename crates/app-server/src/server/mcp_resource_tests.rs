@@ -93,8 +93,9 @@ impl ActionPolicyService for ResourceTool {
     }
 }
 
-#[test]
-fn linked_resource_rpc_uses_canonical_coordinates_frozen_bindings_and_connection_owned_bytes() {
+#[tokio::test]
+async fn linked_resource_rpc_uses_canonical_coordinates_frozen_bindings_and_connection_owned_bytes()
+{
     let tools = Arc::new(ResourceTool::default());
     let server = crate::tests::server().with_tool_service(tools.clone(), tools.clone());
     let mut owner = server.connection();
@@ -114,7 +115,12 @@ fn linked_resource_rpc_uses_canonical_coordinates_frozen_bindings_and_connection
             .unwrap(),
     )
     .unwrap();
-    let sequence = server.threads().read_thread(&thread_id).unwrap().sequence;
+    let sequence = server
+        .threads()
+        .read_thread(&thread_id)
+        .await
+        .unwrap()
+        .sequence;
     let turn = server
         .threads()
         .start_turn(
@@ -138,6 +144,7 @@ fn linked_resource_rpc_uses_canonical_coordinates_frozen_bindings_and_connection
                 }],
             },
         )
+        .await
         .unwrap();
     let tool_call = ToolCall {
         id: ToolCallId::new("documents-call").unwrap(),
@@ -160,6 +167,7 @@ fn linked_resource_rpc_uses_canonical_coordinates_frozen_bindings_and_connection
                 binding: Some(binding),
             },
         )
+        .await
         .unwrap();
     let result = server
         .threads()
@@ -181,6 +189,7 @@ fn linked_resource_rpc_uses_canonical_coordinates_frozen_bindings_and_connection
                 }]),
             },
         )
+        .await
         .unwrap();
     let params = json!({"sessionId":session_id,"threadId":thread_id,"itemId":result.item.item_id(),"contentIndex":0,"operationId":"resource-read"});
     let opened = call(
@@ -438,8 +447,8 @@ impl core_api::ModelService for NoAppModel {
     }
 }
 
-#[test]
-fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation() {
+#[tokio::test]
+async fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation() {
     let tools = Arc::new(AppTools::default());
     let server = Arc::new(
         super::AppServer::new(
@@ -490,6 +499,7 @@ fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation() {
                 }],
             },
         )
+        .await
         .unwrap();
     let origin = ToolCall {
         id: ToolCallId::new("report-origin").unwrap(),
@@ -512,6 +522,7 @@ fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation() {
                 binding: Some(binding),
             },
         )
+        .await
         .unwrap();
     let result = server
         .threads()
@@ -533,10 +544,12 @@ fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation() {
                 }]),
             },
         )
+        .await
         .unwrap();
     server
         .threads()
         .complete_turn_without_agent_message(&thread_id, &turn.turn_id)
+        .await
         .unwrap();
     let app_list = json!({"sessionId":session_id,"threadId":thread_id,"itemId":result.item.item_id(),"contentIndex":0});
     let listed = call(
@@ -656,7 +669,7 @@ fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation() {
         let worker = std::thread::spawn(move || call(&worker_server, &mut worker_owner, request));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let snapshot = loop {
-            let snapshot = server.threads().read_thread(&thread_id).unwrap();
+            let snapshot = server.threads().read_thread(&thread_id).await.unwrap();
             if snapshot
                 .turns
                 .last()
@@ -717,7 +730,7 @@ fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation() {
                 decision == "decline",
                 "{response}"
             );
-            let recorded = server.threads().read_thread(&thread_id).unwrap();
+            let recorded = server.threads().read_thread(&thread_id).await.unwrap();
             assert!(
                 recorded
                     .items
@@ -727,7 +740,7 @@ fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation() {
         }
         assert_eq!(tools.executions.load(Ordering::Relaxed), 1);
         if index == 0 {
-            let original = server.threads().read_thread(&thread_id).unwrap();
+            let original = server.threads().read_thread(&thread_id).await.unwrap();
             let mut other = server.connection();
             let initialized = call(
                 &server,
@@ -742,7 +755,7 @@ fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation() {
                 std::thread::spawn(move || call(&worker_server, &mut worker_owner, request));
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
             let separate = loop {
-                let current = server.threads().read_thread(&thread_id).unwrap();
+                let current = server.threads().read_thread(&thread_id).await.unwrap();
                 if current.turns.len() > original.turns.len() || worker.is_finished() {
                     break current;
                 }
@@ -765,13 +778,13 @@ fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation() {
                 response["error"]["message"], "RequestCancelled",
                 "{response}"
             );
-            let after = server.threads().read_thread(&thread_id).unwrap();
+            let after = server.threads().read_thread(&thread_id).await.unwrap();
             assert_eq!(
                 after.turns[original.turns.len() - 1],
                 original.turns[original.turns.len() - 1]
             );
         }
-        let recorded = server.threads().read_thread(&thread_id).unwrap();
+        let recorded = server.threads().read_thread(&thread_id).await.unwrap();
         let turn_id = &recorded.turns.last().unwrap().turn_id;
         assert!(!recorded.items.iter().any(|item| matches!(item, ash_protocol::ThreadItem::AgentMessage { turn_id: owner, .. } if owner == turn_id)));
     }

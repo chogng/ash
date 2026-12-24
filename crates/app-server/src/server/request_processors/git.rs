@@ -99,6 +99,7 @@ use std::num::NonZeroUsize;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tokio_util::context::RuntimeExt as _;
 use worktree::WorktreeAvailability;
 use worktree::WorktreeOwner;
 use worktree::WorktreeSelector;
@@ -116,7 +117,7 @@ pub(super) trait GitRequestProcessorContext: Send + Sync {
         permission: ash_file_access::Permission,
     ) -> Result<ash_file_access::Authorization, RpcError>;
 
-    fn delete_worktree_session(
+    async fn delete_worktree_session(
         &self,
         owner_thread_id: &str,
         command_id: &ash_protocol::CommandId,
@@ -125,7 +126,7 @@ pub(super) trait GitRequestProcessorContext: Send + Sync {
         &self,
         request: &core_api::HookEventRequest,
     ) -> Result<core_api::HookEventDecision, super::RpcError>;
-    fn session_dir_authorization(
+    async fn session_dir_authorization(
         &self,
         session_id: &ash_protocol::SessionId,
         root: &Path,
@@ -144,7 +145,7 @@ pub(super) struct GitRequestProcessor<'ctx, C: GitRequestProcessorContext + ?Siz
     updates: &'ctx UpdateBroker,
     environment_runtime:
         &'ctx std::sync::Arc<std::sync::RwLock<super::environment_runtime::EnvironmentRuntime>>,
-    environment_runtime_gate: &'ctx std::sync::Arc<std::sync::Mutex<()>>,
+    environment_runtime_gate: &'ctx std::sync::Arc<async_lock::Mutex<()>>,
     config: &'ctx Option<super::Arc<super::ConfigStore>>,
     dir_services: &'ctx Option<super::Arc<super::thread_dirs::ThreadDirs>>,
     git_attribution_policy:
@@ -165,7 +166,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         environment_runtime: &'ctx std::sync::Arc<
             std::sync::RwLock<super::environment_runtime::EnvironmentRuntime>,
         >,
-        environment_runtime_gate: &'ctx std::sync::Arc<std::sync::Mutex<()>>,
+        environment_runtime_gate: &'ctx std::sync::Arc<async_lock::Mutex<()>>,
         config: &'ctx Option<super::Arc<super::ConfigStore>>,
         dir_services: &'ctx Option<super::Arc<super::thread_dirs::ThreadDirs>>,
         git_attribution_policy: &'ctx Option<
@@ -212,7 +213,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
 }
 
 impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> {
-    pub(super) fn git_ai_contribution(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_ai_contribution(&self, value: &Value) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::git::GitAIContributionParams;
         use ash_app_server_protocol::protocol::git::GitAIContributionResult;
         let params: GitAIContributionParams = decode(value)?;
@@ -248,6 +249,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 scope,
                 &evidence,
             )
+            .await
             .map_err(git_error)?;
         let co_author = if present {
             self.git_attribution_policy
@@ -434,16 +436,15 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         })
     }
 
-    pub(super) fn git_version(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_version(&self, value: &Value) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::git::GitInstallationDto;
         use ash_app_server_protocol::protocol::git::GitVersionResult;
         let _: GitRepositoryParams = decode(value)?;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
+        let runtime = super::request_dispatch::runtime()
             .map_err(|_| RpcError::new(-32603, AppServerErrorName::InternalError))?;
         let installation = match runtime
-            .block_on(crate::git_service::current_client().version())
+            .wrap(crate::git_service::current_client().version())
+            .await
             .and_then(|version| {
                 version.check_supported()?;
                 Ok(version)
@@ -672,7 +673,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         result(&GitOperationResult { status })
     }
 
-    pub(super) fn git_clone(
+    pub(super) async fn git_clone(
         &self,
         connection: &ConnectionState,
         value: &Value,
@@ -689,16 +690,15 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         if !parent.is_absolute() {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
+        let runtime = super::request_dispatch::runtime()
             .map_err(|_| git_error(GitRuntimeError::Service(GitServiceError::Runtime)))?;
         let path = runtime
-            .block_on(
+            .wrap(
                 crate::git_service::current_client()
                     .clone_repository_reference(&params.url, parent, params.reference.as_deref())
                     .with_cancellation(cancellation.clone()),
             )
+            .await
             .map_err(|_| git_error(GitRuntimeError::Service(GitServiceError::Cancelled)))?
             .map_err(|error| git_error(GitRuntimeError::Service(GitServiceError::Git(error))))?;
         result(&GitCloneResult {
@@ -706,7 +706,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         })
     }
 
-    pub(super) fn git_clone_to(
+    pub(super) async fn git_clone_to(
         &self,
         connection: &ConnectionState,
         value: &Value,
@@ -722,12 +722,10 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         if params.target_path.len() > 32768 {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
+        let runtime = super::request_dispatch::runtime()
             .map_err(|_| git_error(GitRuntimeError::Service(GitServiceError::Runtime)))?;
         let path = runtime
-            .block_on(
+            .wrap(
                 crate::git_service::current_client()
                     .clone_repository_to(
                         &params.url,
@@ -736,6 +734,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                     )
                     .with_cancellation(cancellation.clone()),
             )
+            .await
             .map_err(|_| git_error(GitRuntimeError::Service(GitServiceError::Cancelled)))?
             .map_err(|error| git_error(GitRuntimeError::Service(GitServiceError::Git(error))))?;
         result(&GitCloneResult {
@@ -764,7 +763,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         result(&GitCloneCancelResult {})
     }
 
-    pub(super) fn git_repository_contexts(
+    pub(super) async fn git_repository_contexts(
         &self,
         value: &Value,
         cancellation: &CancellationToken,
@@ -783,6 +782,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 &params.session_directory.path,
                 Permission::InspectRepository,
             )
+            .await
             .map_err(session_git_error)?;
         let binding = match (authorization.subject(), self.dir_services) {
             (ash_file_access::GrantSubject::Thread(thread_id), Some(dirs)) => dirs
@@ -800,7 +800,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         result(&GitRepositoryContextsResult { repositories })
     }
 
-    pub(super) fn git_session_comparison(
+    pub(super) async fn git_session_comparison(
         &self,
         value: &Value,
         cancellation: &CancellationToken,
@@ -817,27 +817,29 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 &params.session_directory.path,
                 ash_file_access::Permission::InspectRepository,
             )
+            .await
             .map_err(session_git_error)?;
         let observe = matches!(
             params.comparison,
             ash_app_server_protocol::protocol::git::GitSessionComparisonDto::Uncommitted
         );
+        let watch = if observe && params.native_diff.unwrap_or_default() {
+            self.context
+                .session_dir_authorization(
+                    &params.session_directory.session_id,
+                    &params.session_directory.path,
+                    ash_file_access::Permission::WatchFiles,
+                )
+                .await
+                .ok()
+        } else {
+            None
+        };
         let comparison = super::git_runtime::session_comparison(
             &authorization,
             &params.repository_id,
             params.comparison,
             params.native_diff.unwrap_or_default().then(|| {
-                let watch = observe
-                    .then(|| {
-                        self.context
-                            .session_dir_authorization(
-                                &params.session_directory.session_id,
-                                &params.session_directory.path,
-                                ash_file_access::Permission::WatchFiles,
-                            )
-                            .ok()
-                    })
-                    .flatten();
                 self.context
                     .git_previews()
                     .scope(watch, None, params.known_baselines.as_deref())
@@ -906,7 +908,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         result(&changes)
     }
 
-    pub(super) fn git_repositories(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_repositories(&self, value: &Value) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::git::GitDiscoveryParams = decode(value)?;
         let folders = params
             .folders
@@ -944,7 +946,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                     .collect::<Result<Vec<_>, RpcError>>()
             })
             .transpose()?;
-        let runtime = match self.git_discovery_runtime(folders.as_deref()) {
+        let runtime = match self.git_discovery_runtime(folders.as_deref()).await {
             Ok(runtime) => runtime,
             Err(error)
                 if error.message == AppServerErrorName::GitWorkspaceUnavailable
@@ -980,7 +982,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         result(&discovered)
     }
 
-    fn git_discovery_runtime(
+    async fn git_discovery_runtime(
         &self,
         folders: Option<&[GitDiscoveryOptions]>,
     ) -> Result<Arc<GitRuntime>, RpcError> {
@@ -997,29 +999,32 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             self.connection.replace_session_git_scope(None);
             return self.context.git_runtime_service();
         };
-        let scoped = (|| -> Result<_, RpcError> {
+        let scoped: Result<_, RpcError> = async {
             let (session_id, path) = session_directory_from_workspace_id(Some(folder_id))
                 .ok()
                 .flatten()
                 .filter(|(_, path)| path.is_absolute() && folders.len() == 1)
                 .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-            let authorization = self
+            let authorization = match self
                 .context
                 .session_dir_authorization(&session_id, &path, Permission::MutateRepository)
-                .or_else(|_| {
-                    self.context.session_dir_authorization(
-                        &session_id,
-                        &path,
-                        Permission::InspectRepository,
-                    )
-                })
-                .map_err(session_git_error)?;
+                .await
+            {
+                Ok(grant) => grant,
+                Err(_) => self
+                    .context
+                    .session_dir_authorization(&session_id, &path, Permission::InspectRepository)
+                    .await
+                    .map_err(session_git_error)?,
+            };
             let watch_authorization = self
                 .context
                 .session_dir_authorization(&session_id, &path, Permission::WatchFiles)
+                .await
                 .ok();
             Ok((authorization, watch_authorization))
-        })();
+        }
+        .await;
         let (authorization, watch_authorization) = scoped.inspect_err(|_| {
             self.connection.replace_session_git_scope(None);
         })?;
@@ -1399,7 +1404,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         result(&GitBranchListResult { branches })
     }
 
-    pub(super) fn git_worktree_create(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_worktree_create(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitWorktreeCreateParams = decode(value)?;
         if let HookEventDecision::Deny { reason } =
             self.context.emit_hook_event(&HookEventRequest {
@@ -1424,12 +1429,13 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             .map_err(|error| core_error(core_api::CoreError::InvalidInput(error)))?;
         if preferences.fetch_before_create {
             dirs.runtime
-                .block_on(dirs.worktrees.fetch_before_create(&source))
+                .wrap(dirs.worktrees.fetch_before_create(&source))
+                .await
                 .map_err(|error| core_error(core_api::CoreError::Execution(error.to_string())))?;
         }
         let path = dirs
             .runtime
-            .block_on(dirs.worktrees.create_unbound_with_options(
+            .wrap(dirs.worktrees.create_unbound_with_options(
                 &source,
                 &params.name,
                 &worktree::WorktreePopulationOptions {
@@ -1437,6 +1443,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                     symlink_folders: params.symlink_folders,
                 },
             ))
+            .await
             .map_err(|error| {
                 eprintln!("App Server worktree creation failed: {error:#}");
                 let name = crate::server::worktree_setup_failure(error.as_ref())
@@ -1452,7 +1459,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         })
     }
 
-    pub(super) fn git_worktree_list(
+    pub(super) async fn git_worktree_list(
         &self,
         connection: &ConnectionState,
         value: &Value,
@@ -1477,12 +1484,8 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                     );
                 })?;
             let listed = authorization
-                .execute(
-                    authorization.subject(),
-                    authorization.dir(),
-                    ash_file_access::Permission::InspectRepository,
-                    || Self::list_worktrees_at(authorization.dir().canonical_path()),
-                )
+                .execute_async(|| Self::list_worktrees_at(authorization.dir().canonical_path()))
+                .await
                 .map_err(|_| RpcError::new(-32073, AppServerErrorName::PermissionRequired))?
                 .inspect_err(|error| {
                     log::debug!(
@@ -1492,10 +1495,14 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 })?;
             return result(&listed);
         }
-        result(&self.git_worktree_list_result(params.repository_id.as_deref())?)
+        result(
+            &self
+                .git_worktree_list_result(params.repository_id.as_deref())
+                .await?,
+        )
     }
 
-    pub(super) fn git_worktree_watch(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_worktree_watch(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitWorktreeWatchParams = decode(value)?;
         self.connection.require_directory_grants_host()?;
         if params.source_path.len() > 32_768 || params.source_path.contains('\0') {
@@ -1520,22 +1527,17 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             .context
             .authorize_worktree_source(source, ash_file_access::Permission::WatchFiles)?;
         let failed = || RpcError::new(-32061, AppServerErrorName::GitOperationFailed);
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| failed())?;
+        let runtime = super::request_dispatch::runtime().map_err(|_| failed())?;
         let repository = authorization
-            .execute(
-                authorization.subject(),
-                authorization.dir(),
-                ash_file_access::Permission::WatchFiles,
-                || {
-                    runtime.block_on(
+            .execute_async(|| async {
+                runtime
+                    .wrap(
                         ash_git::GitClient::system()
                             .open_repository(authorization.dir().canonical_path()),
                     )
-                },
-            )
+                    .await
+            })
+            .await
             .map_err(|_| RpcError::new(-32073, AppServerErrorName::PermissionRequired))?
             .map_err(|error| match error {
                 GitError::NotAWorkingTree { .. } => {
@@ -1578,7 +1580,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         result(&())
     }
 
-    pub(super) fn git_worktree_delete(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_worktree_delete(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitWorktreeDeleteParams = decode(value)?;
         if params.checkout_root.is_empty() || params.checkout_root.len() > 32_768 {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
@@ -1610,10 +1612,11 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 dirs.release_search(&checkout_root)
                     .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
                 dirs.runtime
-                    .block_on(
+                    .wrap(
                         dirs.worktrees
                             .remove_unbound(&source, Path::new(&params.checkout_root)),
                     )
+                    .await
                     .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
             }
             GitWorktreeDeleteMode::SessionAndWorktrees => {
@@ -1623,7 +1626,8 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
                 let worktree = dirs
                     .runtime
-                    .block_on(dirs.worktrees.list(&source))
+                    .wrap(dirs.worktrees.list(&source))
+                    .await
                     .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?
                     .into_iter()
                     .find(|worktree| worktree.checkout_root() == checkout_root)
@@ -1639,13 +1643,18 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                     .ok_or_else(|| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?
                     .to_owned();
                 self.context
-                    .delete_worktree_session(&thread_id, &params.command_id)?;
+                    .delete_worktree_session(&thread_id, &params.command_id)
+                    .await?;
             }
         }
-        result(&self.git_worktree_list_result(params.repository_id.as_deref())?)
+        result(
+            &self
+                .git_worktree_list_result(params.repository_id.as_deref())
+                .await?,
+        )
     }
 
-    fn git_worktree_list_result(
+    async fn git_worktree_list_result(
         &self,
         repository_id: Option<&str>,
     ) -> Result<GitWorktreeListResult, RpcError> {
@@ -1653,15 +1662,16 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             .git_runtime_service()?
             .readable_source_for(repository_id)
             .map_err(git_error)?;
-        Self::list_worktrees_at(&source)
+        Self::list_worktrees_at(&source).await
     }
 
-    fn list_worktrees_at(source: &Path) -> Result<GitWorktreeListResult, RpcError> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
+    async fn list_worktrees_at(source: &Path) -> Result<GitWorktreeListResult, RpcError> {
+        let runtime = super::request_dispatch::runtime()
             .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
-        let worktrees = match runtime.block_on(worktree::WorktreeManager::list_existing(source)) {
+        let worktrees = match runtime
+            .wrap(worktree::WorktreeManager::list_existing(source))
+            .await
+        {
             Ok(worktrees) => worktrees,
             Err(error)
                 if matches!(
@@ -1721,7 +1731,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         Ok(GitWorktreeListResult { worktrees })
     }
 
-    pub(super) fn git_worktree_resolve(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_worktree_resolve(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitWorktreeResolveParams = decode(value)?;
         if params.checkout_root.is_empty() || params.checkout_root.len() > 32_768 {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
@@ -1736,10 +1746,11 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             .ok_or_else(|| RpcError::new(-32060, AppServerErrorName::GitUnavailable))?;
         let worktree = dirs
             .runtime
-            .block_on(dirs.worktrees.resolve(
+            .wrap(dirs.worktrees.resolve(
                 &source,
                 &WorktreeSelector::CheckoutRoot(PathBuf::from(params.checkout_root)),
             ))
+            .await
             .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
         if !matches!(worktree.availability(), WorktreeAvailability::Ready)
             || !matches!(worktree.owner(), WorktreeOwner::Unbound)
@@ -2220,16 +2231,13 @@ pub(super) fn request_client(value: &Value) -> Result<Option<ash_git::GitClient>
 }
 
 impl<C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'_, C> {
-    pub(super) fn git_init(
+    pub(super) async fn git_init(
         &self,
         value: &serde_json::Value,
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<serde_json::Value, RpcError> {
         let params: ash_app_server_protocol::protocol::git::GitInitParams = super::decode(value)?;
-        let _gate = self
-            .environment_runtime_gate
-            .lock()
-            .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?;
+        let _gate = self.environment_runtime_gate.lock().await;
         let authorization = {
             let runtime = self
                 .environment_runtime
@@ -2254,6 +2262,7 @@ impl<C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'_, C> {
             &params.initial_branch,
             cancellation,
         )
+        .await
         .map_err(super::git_operations::git_error)?;
         git.reconcile().map_err(super::git_operations::git_error)?;
         super::result(&git.repositories())

@@ -21,4 +21,4 @@ async-io = { workspace = true, optional = true }
 event-listener = { workspace = true, optional = true }
 
 [dev-dependencies]
-pollster = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }

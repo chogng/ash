@@ -25,7 +25,7 @@ impl core_api::ModelService for Model {
     }
 }
 
-fn setup(root: &Path) -> (AppServer, Value) {
+async fn setup(root: &Path) -> (AppServer, Value) {
     let server = AppServer::new(
         Arc::new(ThreadController::with_store(Arc::new(
             InMemoryThreadStore::default(),
@@ -44,6 +44,7 @@ fn setup(root: &Path) -> (AppServer, Value) {
             command_id: CommandId::new("import-root").unwrap(),
             title: "import".into(),
         })
+        .await
         .unwrap();
     server
         .environment_runtime
@@ -83,11 +84,11 @@ fn fixture(root: &Path) {
     .unwrap();
 }
 
-#[test]
-fn instruction_import_rpc_publishes_reviewed_files_and_retries_without_overwriting() {
+#[tokio::test]
+async fn instruction_import_rpc_publishes_reviewed_files_and_retries_without_overwriting() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path());
-    let (server, directory) = setup(root.path());
+    let (server, directory) = setup(root.path()).await;
     let mut connection = server.connection();
     let mut request_id = 0;
     let mut rpc = |method: &str, params: Value| -> Value {
@@ -160,16 +161,17 @@ fn instruction_import_rpc_publishes_reviewed_files_and_retries_without_overwriti
     );
 }
 
-#[test]
-fn instruction_import_rejects_stale_sources_and_revoked_write_permission() {
+#[tokio::test]
+async fn instruction_import_rejects_stale_sources_and_revoked_write_permission() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path());
-    let (server, directory) = setup(root.path());
+    let (server, directory) = setup(root.path()).await;
     let preview = server
         .instruction_import_processor()
         .instruction_import_preview(
             &json!({"scope":"directory","source":"copilot","directory":directory,"sources":[]}),
         )
+        .await
         .unwrap();
     let params = json!({"scope":"directory","source":"copilot","directory":directory,"sources":[],"digest":preview["digest"]});
     std::fs::write(
@@ -181,6 +183,7 @@ fn instruction_import_rejects_stale_sources_and_revoked_write_permission() {
         server
             .instruction_import_processor()
             .instruction_import(&params)
+            .await
             .is_err()
     );
     assert!(!root.path().join("ASH.md").exists());
@@ -189,6 +192,7 @@ fn instruction_import_rejects_stale_sources_and_revoked_write_permission() {
         .instruction_import_preview(
             &json!({"scope":"directory","source":"copilot","directory":directory,"sources":[]}),
         )
+        .await
         .unwrap();
     let session = serde_json::from_value(directory["sessionId"].clone()).unwrap();
     let runtime = server.environment_runtime.read().unwrap();
@@ -208,13 +212,13 @@ fn instruction_import_rejects_stale_sources_and_revoked_write_permission() {
             .instruction_import_processor().instruction_import(
                 &json!({"scope":"directory","source":"copilot","directory":directory,"sources":[],"digest":preview["digest"]})
             )
-            .is_err()
+            .await.is_err()
     );
     assert!(!root.path().join("ASH.md").exists());
 }
 
-#[test]
-fn instruction_import_preserves_manual_selection_and_rejects_invalid_targets() {
+#[tokio::test]
+async fn instruction_import_preserves_manual_selection_and_rejects_invalid_targets() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path());
     std::fs::write(
@@ -229,12 +233,13 @@ fn instruction_import_preserves_manual_selection_and_rejects_invalid_targets() {
         "---\napplyTo: '**'\n---\nInvalid target",
     )
     .unwrap();
-    let (server, directory) = setup(root.path());
+    let (server, directory) = setup(root.path()).await;
     let preview = server
         .instruction_import_processor()
         .instruction_import_preview(
             &json!({"scope":"directory","source":"copilot","directory":directory,"sources":[]}),
         )
+        .await
         .unwrap();
     assert!(
         preview["items"]
@@ -248,12 +253,12 @@ fn instruction_import_preserves_manual_selection_and_rejects_invalid_targets() {
         .instruction_import_processor().instruction_import_preview(
             &json!({"scope":"directory","source":"copilot","directory":directory,"sources":selected}),
         )
-        .unwrap();
+        .await.unwrap();
     server
         .instruction_import_processor().instruction_import(
             &json!({"scope":"directory","source":"copilot","directory":directory,"sources":selected,"digest":preview["digest"]}),
         )
-        .unwrap();
+        .await.unwrap();
     let snapshot = ash_instructions::InstructionCatalog::discover(root.path()).snapshot();
     assert_eq!(
         snapshot.entries()[0].load_policy(),
@@ -264,28 +269,29 @@ fn instruction_import_preserves_manual_selection_and_rejects_invalid_targets() {
             .instruction_import_processor().instruction_import_preview(
                 &json!({"scope":"directory","source":"copilot","directory":directory,"sources":["AGENTS.md"]})
             )
-            .is_err()
+            .await.is_err()
     );
 }
 
 #[cfg(unix)]
-#[test]
-fn instruction_import_refuses_symlink_targets_even_within_the_project() {
+#[tokio::test]
+async fn instruction_import_refuses_symlink_targets_even_within_the_project() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path());
     std::fs::write(root.path().join("existing.md"), "").unwrap();
     std::os::unix::fs::symlink("existing.md", root.path().join("ASH.md")).unwrap();
-    let (server, directory) = setup(root.path());
+    let (server, directory) = setup(root.path()).await;
     let preview = server
         .instruction_import_processor()
         .instruction_import_preview(
             &json!({"scope":"directory","source":"copilot","directory":directory,"sources":[]}),
         )
+        .await
         .unwrap();
     assert_eq!(preview["items"][0]["status"], "conflict");
     server
         .instruction_import_processor().instruction_import(&json!({"scope":"directory","source":"copilot","directory":directory,"sources":[],"digest":preview["digest"]}))
-        .unwrap();
+        .await.unwrap();
     assert_eq!(
         std::fs::read_to_string(root.path().join("existing.md")).unwrap(),
         ""
@@ -298,25 +304,27 @@ fn instruction_import_refuses_symlink_targets_even_within_the_project() {
     );
 }
 
-#[test]
-fn instruction_import_binds_source_identity_and_reports_colliding_rule_names() {
+#[tokio::test]
+async fn instruction_import_binds_source_identity_and_reports_colliding_rule_names() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path());
     std::fs::write(root.path().join("CLAUDE.md"), "Other source").unwrap();
-    let (server, directory) = setup(root.path());
+    let (server, directory) = setup(root.path()).await;
     let preview = server
         .instruction_import_processor()
         .instruction_import_preview(
             &json!({"scope":"directory","source":"copilot","directory":directory,"sources":[]}),
         )
+        .await
         .unwrap();
-    assert!(server.instruction_import_processor().instruction_import(&json!({"scope":"directory","source":"claude","directory":directory,"sources":[],"digest":preview["digest"]})).is_err());
+    assert!(server.instruction_import_processor().instruction_import(&json!({"scope":"directory","source":"claude","directory":directory,"sources":[],"digest":preview["digest"]})).await.is_err());
     assert!(
         server
             .instruction_import_processor()
             .instruction_import_preview(
                 &json!({"scope":"directory","directory":directory,"sources":[]})
             )
+            .await
             .is_err()
     );
     assert!(!root.path().join("ASH.md").exists());
@@ -329,6 +337,7 @@ fn instruction_import_binds_source_identity_and_reports_colliding_rule_names() {
         .instruction_import_preview(
             &json!({"scope":"directory","source":"claude","directory":directory,"sources":[]}),
         )
+        .await
         .unwrap();
     assert_eq!(
         preview["items"]
@@ -339,7 +348,7 @@ fn instruction_import_binds_source_identity_and_reports_colliding_rule_names() {
             .count(),
         2
     );
-    server.instruction_import_processor().instruction_import(&json!({"scope":"directory","source":"claude","directory":directory,"sources":[],"digest":preview["digest"]})).unwrap();
+    server.instruction_import_processor().instruction_import(&json!({"scope":"directory","source":"claude","directory":directory,"sources":[],"digest":preview["digest"]})).await.unwrap();
     assert!(!root.path().join("ASH.md").exists());
 }
 
@@ -363,8 +372,8 @@ fn grant_target(server: &AppServer, directory: &Value, root: &Path, permissions:
         .unwrap();
 }
 
-#[test]
-fn instruction_import_user_rpc_publishes_to_selected_home_and_refreshes_user_catalog() {
+#[tokio::test]
+async fn instruction_import_user_rpc_publishes_to_selected_home_and_refreshes_user_catalog() {
     let source = tempfile::tempdir().unwrap();
     let target = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(source.path().join(".claude/rules")).unwrap();
@@ -384,7 +393,7 @@ fn instruction_import_user_rpc_publishes_to_selected_home_and_refreshes_user_cat
     )
     .unwrap();
     std::fs::write(source.path().join(".claude/notes.md"), "Linked notes").unwrap();
-    let (server, directory) = setup(source.path());
+    let (server, directory) = setup(source.path()).await;
     let home = Arc::new(ash_home::AshHome::new(
         ash_utils_absolute_path::AbsolutePathBuf::from_absolute(target.path()).unwrap(),
     ));
@@ -501,20 +510,21 @@ fn instruction_import_user_rpc_publishes_to_selected_home_and_refreshes_user_cat
     );
 }
 
-#[test]
-fn instruction_import_user_checks_separate_target_permissions_scope_and_home_identity() {
+#[tokio::test]
+async fn instruction_import_user_checks_separate_target_permissions_scope_and_home_identity() {
     let source = tempfile::tempdir().unwrap();
     let target = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
     std::fs::create_dir(source.path().join(".codex")).unwrap();
     std::fs::write(source.path().join(".codex/AGENTS.md"), "Ordinary").unwrap();
     std::fs::write(source.path().join(".codex/AGENTS.override.md"), "Override").unwrap();
-    let (server, directory) = setup(source.path());
+    let (server, directory) = setup(source.path()).await;
     let request = json!({"scope":"user","source":"codex","directory":directory,"sources":[]});
     assert!(
         server
             .instruction_import_processor()
             .instruction_import_preview(&request)
+            .await
             .is_err()
     );
     let mut server = server.with_home(Arc::new(ash_home::AshHome::new(
@@ -524,6 +534,7 @@ fn instruction_import_user_checks_separate_target_permissions_scope_and_home_ide
         server
             .instruction_import_processor()
             .instruction_import_preview(&request)
+            .await
             .is_err()
     );
     grant_target(
@@ -535,6 +546,7 @@ fn instruction_import_user_checks_separate_target_permissions_scope_and_home_ide
     let preview = server
         .instruction_import_processor()
         .instruction_import_preview(&request)
+        .await
         .unwrap();
     assert_eq!(preview["items"][0]["content"], "Override");
     assert_eq!(preview["items"].as_array().unwrap().len(), 1);
@@ -543,6 +555,7 @@ fn instruction_import_user_checks_separate_target_permissions_scope_and_home_ide
         server
             .instruction_import_processor()
             .instruction_import(&apply)
+            .await
             .is_err()
     );
     let session = serde_json::from_value(directory["sessionId"].clone()).unwrap();
@@ -567,6 +580,7 @@ fn instruction_import_user_checks_separate_target_permissions_scope_and_home_ide
         server
             .instruction_import_processor()
             .instruction_import(&wrong_scope)
+            .await
             .is_err()
     );
     grant_target(
@@ -586,6 +600,7 @@ fn instruction_import_user_checks_separate_target_permissions_scope_and_home_ide
         server
             .instruction_import_processor()
             .instruction_import(&apply)
+            .await
             .is_err()
     );
     assert!(!other.path().join("ASH.md").exists());
@@ -597,6 +612,7 @@ fn instruction_import_user_checks_separate_target_permissions_scope_and_home_ide
         server
             .instruction_import_processor()
             .instruction_import(&apply)
+            .await
             .is_err()
     );
     assert!(!target.path().join("ASH.md").exists());
@@ -607,14 +623,15 @@ fn instruction_import_user_checks_separate_target_permissions_scope_and_home_ide
             server
                 .instruction_import_processor()
                 .instruction_import_preview(&request)
+                .await
                 .is_err()
         );
     }
 }
 
 #[cfg(unix)]
-#[test]
-fn instruction_import_user_rejects_symlink_rule_directory() {
+#[tokio::test]
+async fn instruction_import_user_rejects_symlink_rule_directory() {
     let source = tempfile::tempdir().unwrap();
     let target = tempfile::tempdir().unwrap();
     let actual = target.path().join("actual");
@@ -622,7 +639,7 @@ fn instruction_import_user_rejects_symlink_rule_directory() {
     std::fs::create_dir_all(source.path().join(".claude/rules")).unwrap();
     std::fs::write(source.path().join(".claude/rules/global.md"), "User rule").unwrap();
     std::os::unix::fs::symlink(&actual, target.path().join("instructions")).unwrap();
-    let (server, directory) = setup(source.path());
+    let (server, directory) = setup(source.path()).await;
     let server = server.with_home(Arc::new(ash_home::AshHome::new(
         ash_utils_absolute_path::AbsolutePathBuf::from_absolute(target.path()).unwrap(),
     )));
@@ -640,8 +657,9 @@ fn instruction_import_user_rejects_symlink_rule_directory() {
     let preview = server
         .instruction_import_processor()
         .instruction_import_preview(&request)
+        .await
         .unwrap();
     assert_eq!(preview["items"][0]["status"], "conflict");
-    server.instruction_import_processor().instruction_import(&json!({"scope":"user","source":"claude","directory":directory,"sources":[],"digest":preview["digest"]})).unwrap();
+    server.instruction_import_processor().instruction_import(&json!({"scope":"user","source":"claude","directory":directory,"sources":[],"digest":preview["digest"]})).await.unwrap();
     assert!(!actual.join("claude-global.md").exists());
 }

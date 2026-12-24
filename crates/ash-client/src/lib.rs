@@ -16,6 +16,7 @@ pub use operation::AshClient;
 pub use operation::ClientRequest;
 pub use operation::ClientResponse;
 pub use operation::OperationClient;
+pub use operation::OperationFuture;
 pub use operation::OperationStreamSink;
 pub use retry::BackoffPolicy;
 pub use retry::RetryPolicy;

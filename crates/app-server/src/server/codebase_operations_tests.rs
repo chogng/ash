@@ -130,8 +130,8 @@ impl SemanticModelProvider for SemanticTestProvider {
     }
 }
 
-#[test]
-fn rpc_reports_generation_and_returns_revision_bound_local_chunks() {
+#[tokio::test]
+async fn rpc_reports_generation_and_returns_revision_bound_local_chunks() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join(".git")).unwrap();
     std::fs::write(
@@ -147,11 +147,12 @@ fn rpc_reports_generation_and_returns_revision_bound_local_chunks() {
         .unwrap();
     server
         .switch_local_dir_root(dir.path().to_path_buf())
+        .await
         .unwrap();
     let Ok(codebase) = server.codebase_service() else {
         panic!("Codebase should be installed");
     };
-    codebase.rebuild().unwrap();
+    codebase.rebuild().await.unwrap();
     let mut connection = server.connection();
 
     let initialize = call(
@@ -246,8 +247,8 @@ fn rpc_reports_generation_and_returns_revision_bound_local_chunks() {
     assert_eq!(invalid_empty_params["error"]["message"], "InvalidParams");
 }
 
-#[test]
-fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index() {
+#[tokio::test]
+async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index() {
     let dir = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     let initialized = std::process::Command::new("git")
@@ -294,6 +295,7 @@ fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index() {
         .unwrap();
     server
         .switch_local_dir_root(dir.path().to_path_buf())
+        .await
         .unwrap();
     // Search storage belongs to the common Git directory; deletion must release
     // that repository lease even though the active Directory is its worktree.
@@ -364,7 +366,7 @@ fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index() {
     assert!(index_directory.join(format!("tgrep-{version}")).is_dir());
 
     // A substring inside an FTS token must be supplied by the shared grep capability.
-    server.codebase_service().unwrap().rebuild().unwrap();
+    server.codebase_service().unwrap().rebuild().await.unwrap();
     let codebase = call(
         &server,
         &mut connection,
@@ -481,8 +483,8 @@ fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index() {
     );
 }
 
-#[test]
-fn rpc_retrieval_uses_local_semantic_models_installed_before_dir_activation() {
+#[tokio::test]
+async fn rpc_retrieval_uses_local_semantic_models_installed_before_dir_activation() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join(".git")).unwrap();
     std::fs::write(
@@ -508,15 +510,17 @@ fn rpc_retrieval_uses_local_semantic_models_installed_before_dir_activation() {
         .unwrap();
     server
         .switch_local_dir_root(dir.path().to_path_buf())
+        .await
         .unwrap();
     let Ok(codebase) = server.codebase_service() else {
         panic!("Codebase should be installed");
     };
-    codebase.rebuild().unwrap();
+    codebase.rebuild().await.unwrap();
     server
         .codebase_semantic_service()
         .expect("semantic runtime")
         .sync()
+        .await
         .expect("semantic sync");
     let mut connection = server.connection();
     call(
@@ -543,8 +547,8 @@ fn rpc_retrieval_uses_local_semantic_models_installed_before_dir_activation() {
     assert_eq!(retrieval["result"]["degradations"], serde_json::json!([]));
 }
 
-#[test]
-fn codebase_model_config_rebinds_after_provider_changes() {
+#[tokio::test]
+async fn codebase_model_config_rebinds_after_provider_changes() {
     let dir = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join(".git")).unwrap();
@@ -568,11 +572,12 @@ fn codebase_model_config_rebinds_after_provider_changes() {
         .unwrap();
     server
         .switch_local_dir_root(dir.path().to_path_buf())
+        .await
         .unwrap();
     let Ok(codebase) = server.codebase_service() else {
         panic!("Codebase should be installed");
     };
-    codebase.rebuild().unwrap();
+    codebase.rebuild().await.unwrap();
     let mut connection = server.connection();
     call(
         &server,
@@ -624,6 +629,7 @@ fn codebase_model_config_rebinds_after_provider_changes() {
         .codebase_semantic_service()
         .expect("configured semantic runtime")
         .sync()
+        .await
         .unwrap();
     assert_eq!(provider.embedding_runtime_count.load(Ordering::Relaxed), 1);
 
@@ -659,8 +665,8 @@ fn codebase_model_config_rebinds_after_provider_changes() {
     );
 }
 
-#[test]
-fn unavailable_rerank_keeps_codebase_model_runtime_inactive() {
+#[tokio::test]
+async fn unavailable_rerank_keeps_codebase_model_runtime_inactive() {
     let dir = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join(".git")).unwrap();
@@ -679,6 +685,7 @@ fn unavailable_rerank_keeps_codebase_model_runtime_inactive() {
         .unwrap();
     server
         .switch_local_dir_root(dir.path().to_path_buf())
+        .await
         .unwrap();
     let mut connection = server.connection();
     call(
@@ -742,7 +749,7 @@ fn unavailable_rerank_keeps_codebase_model_runtime_inactive() {
     );
     assert!(server.codebase_semantic_service().is_none());
 
-    server.codebase_service().unwrap().rebuild().unwrap();
+    server.codebase_service().unwrap().rebuild().await.unwrap();
     let status = call(
         &server,
         &mut connection,
@@ -757,8 +764,8 @@ fn unavailable_rerank_keeps_codebase_model_runtime_inactive() {
     );
 }
 
-#[test]
-fn rpc_codebase_status_keeps_source_ready_during_embedding_work_and_failure() {
+#[tokio::test]
+async fn rpc_codebase_status_keeps_source_ready_during_embedding_work_and_failure() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join(".git")).unwrap();
     std::fs::write(dir.path().join("lib.rs"), "pub fn lexical_marker() {}\n").unwrap();
@@ -783,6 +790,7 @@ fn rpc_codebase_status_keeps_source_ready_during_embedding_work_and_failure() {
     let release = ReleaseStatusEmbedding(gate);
     server
         .switch_local_dir_root(dir.path().to_path_buf())
+        .await
         .unwrap();
     started_rx.recv_timeout(Duration::from_secs(10)).unwrap();
     let mut connection = server.connection();
@@ -863,8 +871,8 @@ fn rpc_codebase_status_keeps_source_ready_during_embedding_work_and_failure() {
     );
 }
 
-#[test]
-fn rpc_codebase_status_reports_vector_publication_and_source_generation_drift() {
+#[tokio::test]
+async fn rpc_codebase_status_reports_vector_publication_and_source_generation_drift() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join(".git")).unwrap();
     std::fs::write(
@@ -885,6 +893,7 @@ fn rpc_codebase_status_reports_vector_publication_and_source_generation_drift() 
         .unwrap();
     server
         .switch_local_dir_root(dir.path().to_path_buf())
+        .await
         .unwrap();
     let mut connection = server.connection();
     call(
@@ -910,7 +919,7 @@ fn rpc_codebase_status_reports_vector_publication_and_source_generation_drift() 
 
     // Rebuilding identical sources publishes a new source generation without new model
     // work. This exercises the interval before the watcher schedules semantic refresh.
-    server.codebase_service().unwrap().rebuild().unwrap();
+    server.codebase_service().unwrap().rebuild().await.unwrap();
     let stale = call(
         &server,
         &mut connection,
@@ -925,7 +934,7 @@ fn rpc_codebase_status_reports_vector_publication_and_source_generation_drift() 
         stale["result"]["embedding"]["publishedGeneration"]
     );
 
-    server.codebase_semantic_job().unwrap().schedule();
+    server.codebase_semantic_job().unwrap().schedule().await;
     let refreshed =
         wait_for_embedding_state(&server, &mut connection, &mut next_request_id, "ready");
     assert_eq!(

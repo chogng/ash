@@ -12,12 +12,14 @@ name = "guardian_reviewer"
 path = "src/lib.rs"
 
 [dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
+ash-utils-critical-path.workspace = true
 diagnostics = { workspace = true }
 protocol = { package = "ash-protocol", path = "../../protocol" }
 guardian-context = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
-async-utils = { package = "ash-async-utils", path = "../../async-utils" }
+async-utils = { package = "ash-async-utils", path = "../../async-utils", features = ["wait"] }
 action-policy = { package = "ash-action-policy", path = "../../action-policy" }
 sandboxing = { package = "ash-sandboxing", path = "../../sandboxing" }
 

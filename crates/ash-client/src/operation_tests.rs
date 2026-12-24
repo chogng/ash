@@ -155,18 +155,19 @@ fn cancellation_stops_the_model_http_connection() {
     .unwrap();
     let cancellation = CancellationSource::new();
     let token = cancellation.token();
-    let (done, completed) = mpsc::channel();
-    let caller = thread::spawn(move || {
-        done.send(client.execute_with_cancellation(&request, &token))
-            .unwrap();
-    });
+    let mut response = client.execute_async(&request, &token, None);
+    assert!(
+        response
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+            .is_pending()
+    );
     started.recv_timeout(Duration::from_secs(2)).unwrap();
     cancellation.cancel();
     assert!(matches!(
-        completed.recv_timeout(Duration::from_secs(2)).unwrap(),
+        ash_async_utils::block_on(response),
         Err(ClientError::Cancelled(_))
     ));
-    caller.join().unwrap();
     server.join().unwrap();
 }
 

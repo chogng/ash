@@ -60,8 +60,8 @@ fn input_only_uses_public_context_and_requested_operation_hints() {
     assert!(title_input(&items, &turn, ids, "en\n").is_none());
 }
 
-#[test]
-fn activity_inference_is_tool_free_and_discards_cancelled_replies() {
+#[tokio::test]
+async fn activity_inference_is_tool_free_and_discards_cancelled_replies() {
     struct TitleModel;
     impl ModelService for TitleModel {
         fn invoke(
@@ -92,8 +92,8 @@ fn activity_inference_is_tool_free_and_discards_cancelled_replies() {
     let threads = crate::ThreadController::with_store(std::sync::Arc::new(
         crate::InMemoryThreadStore::default(),
     ));
-    let thread_id = crate::tests::create_thread(&threads, "activity");
-    let generate = || {
+    let thread_id = crate::tests::create_thread(&threads, "activity").await;
+    let generate = async || {
         PreparedActivityTitle {
             thread_id: thread_id.clone(),
             conversation_model: model.clone(),
@@ -104,15 +104,16 @@ fn activity_inference_is_tool_free_and_discards_cancelled_replies() {
             &LightweightModelService::new(&TitleModel, model.clone(), None),
             &source.token(),
         )
+        .await
         .unwrap()
     };
     assert_eq!(
-        generate(),
+        generate().await,
         Some(ActivityTitle {
             active: "Checking files".into(),
             completed: "Checked files".into()
         })
     );
     source.cancel();
-    assert_eq!(generate(), None);
+    assert_eq!(generate().await, None);
 }

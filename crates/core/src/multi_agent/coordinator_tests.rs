@@ -72,11 +72,19 @@ impl ash_extension_api::SkillActivationContributor for FixedSkillActivation {
     }
 }
 
-#[test]
-fn spawn_creates_seeded_child_thread_and_initial_turn_idempotently() {
-    let fixture = fixture();
-    let first = fixture.coordinator.spawn(spawn_request(&fixture)).unwrap();
-    let replayed = fixture.coordinator.spawn(spawn_request(&fixture)).unwrap();
+#[tokio::test]
+async fn spawn_creates_seeded_child_thread_and_initial_turn_idempotently() {
+    let fixture = fixture().await;
+    let first = fixture
+        .coordinator
+        .spawn(spawn_request(&fixture))
+        .await
+        .unwrap();
+    let replayed = fixture
+        .coordinator
+        .spawn(spawn_request(&fixture))
+        .await
+        .unwrap();
 
     assert_eq!(first.child_thread_id, replayed.child_thread_id);
     assert_eq!(first.child_turn_id, replayed.child_turn_id);
@@ -84,13 +92,21 @@ fn spawn_creates_seeded_child_thread_and_initial_turn_idempotently() {
     assert_eq!(replayed.disposition, AgentCommandDisposition::Replayed);
     assert_eq!(first.context_seed.parent_sequence, 4);
 
-    let child = fixture.threads.read_thread(&first.child_thread_id).unwrap();
+    let child = fixture
+        .threads
+        .read_thread(&first.child_thread_id)
+        .await
+        .unwrap();
     assert_eq!(
         child.parent_thread_id,
         Some(fixture.parent_thread_id.clone())
     );
 
-    let child = fixture.threads.read_thread(&first.child_thread_id).unwrap();
+    let child = fixture
+        .threads
+        .read_thread(&first.child_thread_id)
+        .await
+        .unwrap();
     assert_eq!(child.agent_context_seed, Some(first.context_seed));
     assert_eq!(child.turns.len(), 1);
     assert_eq!(child.turns[0].activated_skills, vec![test_activation()]);
@@ -107,6 +123,7 @@ fn spawn_creates_seeded_child_thread_and_initial_turn_idempotently() {
                 budget: ContextBudget::provider_managed(),
             },
         )
+        .await
         .unwrap()
     else {
         panic!("provider-managed context should be ready")
@@ -150,6 +167,7 @@ fn spawn_creates_seeded_child_thread_and_initial_turn_idempotently() {
     let parent = fixture
         .threads
         .read_thread(&fixture.parent_thread_id)
+        .await
         .unwrap();
     let tree = project_agent_tree(&[parent, child]);
     assert_eq!(tree.roots.len(), 1);
@@ -162,9 +180,9 @@ fn spawn_creates_seeded_child_thread_and_initial_turn_idempotently() {
     ));
 }
 
-#[test]
-fn spawn_reuses_an_explicit_agent_identity_across_sessions() {
-    let fixture = fixture();
+#[tokio::test]
+async fn spawn_reuses_an_explicit_agent_identity_across_sessions() {
+    let fixture = fixture().await;
     let member = fixture
         .threads
         .start_thread(
@@ -180,14 +198,16 @@ fn spawn_reuses_an_explicit_agent_identity_across_sessions() {
                 title: "member".into(),
             },
         )
+        .await
         .unwrap();
     let mut request = spawn_request(&fixture);
     request.agent_id = Some(member.agent_id.clone());
 
-    let spawned = fixture.coordinator.spawn(request).unwrap();
+    let spawned = fixture.coordinator.spawn(request).await.unwrap();
     let child = fixture
         .threads
         .read_thread(&spawned.child_thread_id)
+        .await
         .unwrap();
     assert_eq!(child.agent_id, member.agent_id);
     assert_ne!(child.session_id, member.session_id);
@@ -196,21 +216,22 @@ fn spawn_reuses_an_explicit_agent_identity_across_sessions() {
     let mut replay = spawn_request(&fixture);
     replay.agent_id = Some(member.agent_id);
     assert_eq!(
-        fixture.coordinator.spawn(replay).unwrap().disposition,
+        fixture.coordinator.spawn(replay).await.unwrap().disposition,
         AgentCommandDisposition::Replayed
     );
     assert!(matches!(
-        fixture.coordinator.spawn(spawn_request(&fixture)),
+        fixture.coordinator.spawn(spawn_request(&fixture)).await,
         Err(crate::CoreError::CommandConflict)
     ));
 }
 
-#[test]
-fn code_mode_agent_scope_keeps_controls_and_limits_nested_tools() {
-    let fixture = fixture_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly);
+#[tokio::test]
+async fn code_mode_agent_scope_keeps_controls_and_limits_nested_tools() {
+    let fixture = fixture_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly).await;
     let parent = fixture
         .threads
         .read_thread(&fixture.parent_thread_id)
+        .await
         .unwrap();
     let parent_facts = ToolExecutionFacts::for_turn(
         &parent,
@@ -242,10 +263,11 @@ fn code_mode_agent_scope_keeps_controls_and_limits_nested_tools() {
         ToolName::new("exec").unwrap(),
         ToolName::new("wait").unwrap(),
     ]);
-    let spawned = fixture.coordinator.spawn(request).unwrap();
+    let spawned = fixture.coordinator.spawn(request).await.unwrap();
     let child = fixture
         .threads
         .read_thread(&spawned.child_thread_id)
+        .await
         .unwrap();
     let ModelInvocationPreparation::Ready(invocation) = fixture
         .threads
@@ -265,6 +287,7 @@ fn code_mode_agent_scope_keeps_controls_and_limits_nested_tools() {
                 budget: ContextBudget::provider_managed(),
             },
         )
+        .await
         .unwrap()
     else {
         panic!("provider-managed context should be ready")
@@ -304,12 +327,13 @@ fn code_mode_agent_scope_keeps_controls_and_limits_nested_tools() {
     );
 }
 
-#[test]
-fn selected_and_forked_context_are_materialized_into_the_immutable_child_seed() {
-    let fixture = fixture();
+#[tokio::test]
+async fn selected_and_forked_context_are_materialized_into_the_immutable_child_seed() {
+    let fixture = fixture().await;
     let parent = fixture
         .threads
         .read_thread(&fixture.parent_thread_id)
+        .await
         .unwrap();
     let item_id = parent.items[0].item_id().clone();
     let mut selected = spawn_request_with_id(&fixture, "delegation-selected");
@@ -320,14 +344,14 @@ fn selected_and_forked_context_are_materialized_into_the_immutable_child_seed() 
             item_id,
         }],
     };
-    let selected = fixture.coordinator.spawn(selected).unwrap();
+    let selected = fixture.coordinator.spawn(selected).await.unwrap();
     assert_eq!(selected.context_seed.materialized_context.len(), 1);
 
     let mut forked = spawn_request_with_id(&fixture, "delegation-forked");
     forked.inheritance = AgentContextMode::ForkedPrefix {
         selection: ForkedAgentContext::LastTurns { count: 1 },
     };
-    let forked = fixture.coordinator.spawn(forked).unwrap();
+    let forked = fixture.coordinator.spawn(forked).await.unwrap();
     assert_eq!(forked.context_seed.materialized_context.len(), 1);
     let ModelInvocationPreparation::Ready(invocation) = fixture
         .threads
@@ -342,6 +366,7 @@ fn selected_and_forked_context_are_materialized_into_the_immutable_child_seed() 
                 budget: ContextBudget::provider_managed(),
             },
         )
+        .await
         .unwrap()
     else {
         panic!("forked context should be ready")
@@ -358,16 +383,18 @@ fn selected_and_forked_context_are_materialized_into_the_immutable_child_seed() 
     );
 }
 
-#[test]
-fn joins_freeze_targets_and_satisfy_all_any_and_quorum_durably() {
-    let fixture = fixture();
+#[tokio::test]
+async fn joins_freeze_targets_and_satisfy_all_any_and_quorum_durably() {
+    let fixture = fixture().await;
     let first = fixture
         .coordinator
         .spawn(spawn_request_with_id(&fixture, "delegation-first"))
+        .await
         .unwrap();
     let second = fixture
         .coordinator
         .spawn(spawn_request_with_id(&fixture, "delegation-second"))
+        .await
         .unwrap();
     for spawned in [&first, &second] {
         fixture
@@ -377,6 +404,7 @@ fn joins_freeze_targets_and_satisfy_all_any_and_quorum_durably() {
                 &spawned.child_turn_id,
                 "done".into(),
             )
+            .await
             .unwrap();
     }
     fixture
@@ -388,6 +416,7 @@ fn joins_freeze_targets_and_satisfy_all_any_and_quorum_durably() {
             summary: "first".into(),
             artifacts: Vec::new(),
         })
+        .await
         .unwrap();
 
     let any = fixture
@@ -398,6 +427,7 @@ fn joins_freeze_targets_and_satisfy_all_any_and_quorum_durably() {
             policy: AgentJoinPolicy::Any,
             delegations: None,
         })
+        .await
         .unwrap();
     assert_eq!(any.join.status, AgentJoinStatus::Satisfied);
     assert_eq!(any.results.len(), 1);
@@ -409,6 +439,7 @@ fn joins_freeze_targets_and_satisfy_all_any_and_quorum_durably() {
             policy: AgentJoinPolicy::All,
             delegations: None,
         })
+        .await
         .unwrap();
     assert_eq!(all.join.status, AgentJoinStatus::Waiting);
     let quorum = fixture
@@ -419,6 +450,7 @@ fn joins_freeze_targets_and_satisfy_all_any_and_quorum_durably() {
             policy: AgentJoinPolicy::Quorum { count: 2 },
             delegations: None,
         })
+        .await
         .unwrap();
     assert_eq!(quorum.join.status, AgentJoinStatus::Waiting);
 
@@ -431,10 +463,12 @@ fn joins_freeze_targets_and_satisfy_all_any_and_quorum_durably() {
             summary: "second".into(),
             artifacts: Vec::new(),
         })
+        .await
         .unwrap();
     let parent = fixture
         .threads
         .read_thread(&fixture.parent_thread_id)
+        .await
         .unwrap();
     assert_eq!(
         parent
@@ -453,10 +487,15 @@ fn joins_freeze_targets_and_satisfy_all_any_and_quorum_durably() {
         AgentJoinStatus::Satisfied
     );
 
-    let first_child = fixture.threads.read_thread(&first.child_thread_id).unwrap();
+    let first_child = fixture
+        .threads
+        .read_thread(&first.child_thread_id)
+        .await
+        .unwrap();
     let second_child = fixture
         .threads
         .read_thread(&second.child_thread_id)
+        .await
         .unwrap();
     let tree = project_agent_tree(&[parent, first_child, second_child]);
     assert_eq!(tree.roots[0].joins.len(), 3);
@@ -474,10 +513,14 @@ fn joins_freeze_targets_and_satisfy_all_any_and_quorum_durably() {
     }));
 }
 
-#[test]
-fn failed_child_is_reconciled_to_one_terminal_result() {
-    let fixture = fixture();
-    let spawned = fixture.coordinator.spawn(spawn_request(&fixture)).unwrap();
+#[tokio::test]
+async fn failed_child_is_reconciled_to_one_terminal_result() {
+    let fixture = fixture().await;
+    let spawned = fixture
+        .coordinator
+        .spawn(spawn_request(&fixture))
+        .await
+        .unwrap();
     fixture
         .threads
         .record_agent_message(
@@ -485,6 +528,7 @@ fn failed_child_is_reconciled_to_one_terminal_result() {
             &spawned.child_turn_id,
             "The change looks correct so far".into(),
         )
+        .await
         .unwrap();
     fixture
         .threads
@@ -493,16 +537,19 @@ fn failed_child_is_reconciled_to_one_terminal_result() {
             &spawned.child_turn_id,
             ash_protocol::StableTurnError::model_invocation_failed(),
         )
+        .await
         .unwrap();
 
     let first = fixture
         .coordinator
         .reconcile_terminal_delegation(&spawned.child_thread_id)
+        .await
         .unwrap()
         .unwrap();
     let replayed = fixture
         .coordinator
         .reconcile_terminal_delegation(&spawned.child_thread_id)
+        .await
         .unwrap()
         .unwrap();
 
@@ -512,6 +559,7 @@ fn failed_child_is_reconciled_to_one_terminal_result() {
     let parent = fixture
         .threads
         .read_thread(&fixture.parent_thread_id)
+        .await
         .unwrap();
     assert_eq!(parent.received_delegation_results.len(), 1);
     assert!(parent.items.iter().all(|item| {
@@ -519,10 +567,14 @@ fn failed_child_is_reconciled_to_one_terminal_result() {
     }));
 }
 
-#[test]
-fn terminal_child_summary_does_not_reuse_an_earlier_turn_answer() {
-    let fixture = fixture();
-    let spawned = fixture.coordinator.spawn(spawn_request(&fixture)).unwrap();
+#[tokio::test]
+async fn terminal_child_summary_does_not_reuse_an_earlier_turn_answer() {
+    let fixture = fixture().await;
+    let spawned = fixture
+        .coordinator
+        .spawn(spawn_request(&fixture))
+        .await
+        .unwrap();
     fixture
         .threads
         .complete_turn(
@@ -530,10 +582,12 @@ fn terminal_child_summary_does_not_reuse_an_earlier_turn_answer() {
             &spawned.child_turn_id,
             "Earlier review passed".into(),
         )
+        .await
         .unwrap();
     let child = fixture
         .threads
         .read_thread(&spawned.child_thread_id)
+        .await
         .unwrap();
     let turn = fixture
         .threads
@@ -558,14 +612,17 @@ fn terminal_child_summary_does_not_reuse_an_earlier_turn_answer() {
                 }],
             },
         )
+        .await
         .unwrap();
     fixture
         .threads
         .complete_turn_without_agent_message(&spawned.child_thread_id, &turn.turn_id)
+        .await
         .unwrap();
     let result = fixture
         .coordinator
         .reconcile_terminal_delegation(&spawned.child_thread_id)
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(result.status, DelegationResultStatus::Completed);
@@ -574,16 +631,21 @@ fn terminal_child_summary_does_not_reuse_an_earlier_turn_answer() {
         fixture
             .coordinator
             .reconcile_terminal_delegation(&spawned.child_thread_id)
+            .await
             .unwrap(),
         Some(result),
     );
 }
 
-#[test]
-fn interrupted_children_distinguish_policy_stops_from_cancellation() {
+#[tokio::test]
+async fn interrupted_children_distinguish_policy_stops_from_cancellation() {
     for policy_stop in [false, true] {
-        let fixture = fixture();
-        let spawned = fixture.coordinator.spawn(spawn_request(&fixture)).unwrap();
+        let fixture = fixture().await;
+        let spawned = fixture
+            .coordinator
+            .spawn(spawn_request(&fixture))
+            .await
+            .unwrap();
         fixture
             .threads
             .record_agent_message(
@@ -591,6 +653,7 @@ fn interrupted_children_distinguish_policy_stops_from_cancellation() {
                 &spawned.child_turn_id,
                 "Work is still progressing".into(),
             )
+            .await
             .unwrap();
         let reason = if policy_stop {
             crate::thread_controller::TurnInterruption::PolicyCircuitBreaker(
@@ -602,10 +665,12 @@ fn interrupted_children_distinguish_policy_stops_from_cancellation() {
         fixture
             .threads
             .interrupt_execution(&spawned.child_thread_id, &spawned.child_turn_id, reason)
+            .await
             .unwrap();
         let result = fixture
             .coordinator
             .reconcile_terminal_delegation(&spawned.child_thread_id)
+            .await
             .unwrap()
             .unwrap();
         assert_eq!(
@@ -625,6 +690,7 @@ fn interrupted_children_distinguish_policy_stops_from_cancellation() {
             fixture
                 .coordinator
                 .reconcile_terminal_delegation(&spawned.child_thread_id)
+                .await
                 .unwrap()
                 .unwrap(),
             result
@@ -632,6 +698,7 @@ fn interrupted_children_distinguish_policy_stops_from_cancellation() {
         let parent = fixture
             .threads
             .read_thread(&fixture.parent_thread_id)
+            .await
             .unwrap();
         assert_eq!(parent.received_delegation_results.len(), 1);
         assert_eq!(
@@ -643,18 +710,21 @@ fn interrupted_children_distinguish_policy_stops_from_cancellation() {
     }
 }
 
-#[test]
-fn structural_agent_budget_rejects_a_second_live_child_without_partial_delegation() {
-    let fixture = fixture();
+#[tokio::test]
+async fn structural_agent_budget_rejects_a_second_live_child_without_partial_delegation() {
+    let fixture = fixture().await;
     let coordinator = MultiAgentCoordinator::new(
         Arc::clone(&fixture.threads),
         AgentTreeLimits::new(4, 1, 16).unwrap(),
     );
     coordinator
         .spawn(spawn_request_with_id(&fixture, "delegation-first"))
+        .await
         .unwrap();
 
-    let Err(error) = coordinator.spawn(spawn_request_with_id(&fixture, "delegation-over-budget"))
+    let Err(error) = coordinator
+        .spawn(spawn_request_with_id(&fixture, "delegation-over-budget"))
+        .await
     else {
         panic!("structural Agent budget must reject the second live child")
     };
@@ -667,6 +737,7 @@ fn structural_agent_budget_rejects_a_second_live_child_without_partial_delegatio
     let parent = fixture
         .threads
         .read_thread(&fixture.parent_thread_id)
+        .await
         .unwrap();
     assert!(
         !parent
@@ -675,10 +746,14 @@ fn structural_agent_budget_rejects_a_second_live_child_without_partial_delegatio
     );
 }
 
-#[test]
-fn later_child_turns_cannot_expand_the_spawned_skill_ceiling() {
-    let fixture = fixture();
-    let spawned = fixture.coordinator.spawn(spawn_request(&fixture)).unwrap();
+#[tokio::test]
+async fn later_child_turns_cannot_expand_the_spawned_skill_ceiling() {
+    let fixture = fixture().await;
+    let spawned = fixture
+        .coordinator
+        .spawn(spawn_request(&fixture))
+        .await
+        .unwrap();
     fixture
         .threads
         .complete_turn(
@@ -686,6 +761,7 @@ fn later_child_turns_cannot_expand_the_spawned_skill_ceiling() {
             &spawned.child_turn_id,
             "first turn complete".into(),
         )
+        .await
         .unwrap();
     let disallowed = FrozenSkillActivation {
         id: SkillId::new(
@@ -726,10 +802,12 @@ fn later_child_turns_cannot_expand_the_spawned_skill_ceiling() {
                 }],
             },
         )
+        .await
         .unwrap();
     let child = fixture
         .threads
         .read_thread(&spawned.child_thread_id)
+        .await
         .unwrap();
     assert!(child.turns[1].activated_skills.is_empty());
     fixture
@@ -739,6 +817,7 @@ fn later_child_turns_cannot_expand_the_spawned_skill_ceiling() {
             &second.turn_id,
             "second turn complete".into(),
         )
+        .await
         .unwrap();
 
     let mut explicit = disallowed;
@@ -750,27 +829,30 @@ fn later_child_turns_cannot_expand_the_spawned_skill_ceiling() {
         .threads
         .install_extensions(Arc::new(extensions.build()))
         .unwrap();
-    let result = fixture.threads.start_turn(
-        &spawned.child_thread_id,
-        StartTurnRequest {
-            context_policy: Default::default(),
-            advisor: None,
-            kind: ash_protocol::TurnKind::Coding,
-            instructions: crate::test_turn_instructions(),
-            command_id: CommandId::new("child-third-turn").unwrap(),
-            expected_sequence: SequenceExpectation::Any,
-            model: None,
-            reasoning_effort: None,
-            policy_revision: "policy-v1".into(),
-            approval_mode: ash_protocol::ApprovalMode::Manual,
-            tool_mode: ash_protocol::ToolMode::Direct,
-            tool_profile: None,
-            activated_skills: Vec::new(),
-            input: vec![UserInput::Skill {
-                skill: explicit_ref,
-            }],
-        },
-    );
+    let result = fixture
+        .threads
+        .start_turn(
+            &spawned.child_thread_id,
+            StartTurnRequest {
+                context_policy: Default::default(),
+                advisor: None,
+                kind: ash_protocol::TurnKind::Coding,
+                instructions: crate::test_turn_instructions(),
+                command_id: CommandId::new("child-third-turn").unwrap(),
+                expected_sequence: SequenceExpectation::Any,
+                model: None,
+                reasoning_effort: None,
+                policy_revision: "policy-v1".into(),
+                approval_mode: ash_protocol::ApprovalMode::Manual,
+                tool_mode: ash_protocol::ToolMode::Direct,
+                tool_profile: None,
+                activated_skills: Vec::new(),
+                input: vec![UserInput::Skill {
+                    skill: explicit_ref,
+                }],
+            },
+        )
+        .await;
     assert!(matches!(
         result,
         Err(crate::CoreError::InvalidInput(message))
@@ -778,12 +860,13 @@ fn later_child_turns_cannot_expand_the_spawned_skill_ceiling() {
     ));
 }
 
-#[test]
-fn cancelling_a_parent_delegation_interrupts_every_live_descendant() {
-    let fixture = fixture();
+#[tokio::test]
+async fn cancelling_a_parent_delegation_interrupts_every_live_descendant() {
+    let fixture = fixture().await;
     let child = fixture
         .coordinator
         .spawn(spawn_request_with_id(&fixture, "delegation-child"))
+        .await
         .unwrap();
     let grandchild = fixture
         .coordinator
@@ -814,14 +897,20 @@ fn cancelling_a_parent_delegation_interrupts_every_live_descendant() {
                 skills: Vec::new(),
             },
         })
+        .await
         .unwrap();
 
     let result = fixture
         .coordinator
         .cancel_delegation(&fixture.parent_thread_id, &child.delegation_id)
+        .await
         .unwrap();
     assert_eq!(result.status, DelegationResultStatus::Cancelled);
-    let child_snapshot = fixture.threads.read_thread(&child.child_thread_id).unwrap();
+    let child_snapshot = fixture
+        .threads
+        .read_thread(&child.child_thread_id)
+        .await
+        .unwrap();
     assert!(
         child_snapshot
             .agent_cancellations_received
@@ -842,6 +931,7 @@ fn cancelling_a_parent_delegation_interrupts_every_live_descendant() {
     let grandchild_snapshot = fixture
         .threads
         .read_thread(&grandchild.child_thread_id)
+        .await
         .unwrap();
     assert_eq!(
         grandchild_snapshot.turns[0].status,
@@ -849,12 +939,13 @@ fn cancelling_a_parent_delegation_interrupts_every_live_descendant() {
     );
 }
 
-#[test]
-fn recovery_finishes_waiting_joins_and_committed_tree_cancellation() {
-    let fixture = fixture();
+#[tokio::test]
+async fn recovery_finishes_waiting_joins_and_committed_tree_cancellation() {
+    let fixture = fixture().await;
     let completed = fixture
         .coordinator
         .spawn(spawn_request_with_id(&fixture, "delegation-completed"))
+        .await
         .unwrap();
     fixture
         .threads
@@ -863,6 +954,7 @@ fn recovery_finishes_waiting_joins_and_committed_tree_cancellation() {
             &completed.child_turn_id,
             "done".into(),
         )
+        .await
         .unwrap();
     fixture
         .coordinator
@@ -873,6 +965,7 @@ fn recovery_finishes_waiting_joins_and_committed_tree_cancellation() {
             summary: "done".into(),
             artifacts: Vec::new(),
         })
+        .await
         .unwrap();
     let join_id = AgentJoinId::new("join-recovery").unwrap();
     fixture
@@ -888,6 +981,7 @@ fn recovery_finishes_waiting_joins_and_committed_tree_cancellation() {
                 satisfied_by: Vec::new(),
             },
         )
+        .await
         .unwrap();
     let cancelled = fixture
         .coordinator
@@ -895,6 +989,7 @@ fn recovery_finishes_waiting_joins_and_committed_tree_cancellation() {
             &fixture,
             "delegation-cancel-recovery",
         ))
+        .await
         .unwrap();
     fixture
         .threads
@@ -902,16 +997,19 @@ fn recovery_finishes_waiting_joins_and_committed_tree_cancellation() {
             &fixture.parent_thread_id,
             cancelled.delegation_id.clone(),
         )
+        .await
         .unwrap();
 
     fixture
         .coordinator
         .recover_session(&fixture.session_id)
+        .await
         .unwrap();
 
     let parent = fixture
         .threads
         .read_thread(&fixture.parent_thread_id)
+        .await
         .unwrap();
     assert_eq!(
         parent.agent_joins.get(&join_id).unwrap().status,
@@ -927,29 +1025,33 @@ fn recovery_finishes_waiting_joins_and_committed_tree_cancellation() {
     );
 }
 
-#[test]
-fn recovery_finishes_a_spawn_after_only_the_parent_request_committed() {
-    let fixture = fixture();
+#[tokio::test]
+async fn recovery_finishes_a_spawn_after_only_the_parent_request_committed() {
+    let fixture = fixture().await;
     let request = spawn_request(&fixture);
     let parent = fixture
         .threads
         .read_thread(&fixture.parent_thread_id)
+        .await
         .unwrap();
     let seed = build_context_seed(request, parent.sequence).unwrap();
     fixture
         .threads
         .record_delegation_requested(&fixture.parent_thread_id, seed)
+        .await
         .unwrap();
 
     let recovered = fixture
         .coordinator
         .recover_session(&fixture.session_id)
+        .await
         .unwrap();
 
     assert_eq!(recovered.len(), 1);
     let parent = fixture
         .threads
         .read_thread(&fixture.parent_thread_id)
+        .await
         .unwrap();
     let delegation = parent
         .delegations
@@ -961,23 +1063,30 @@ fn recovery_finishes_a_spawn_after_only_the_parent_request_committed() {
     );
 }
 
-#[test]
-fn messages_and_results_apply_exactly_once_across_threads() {
-    let fixture = fixture();
-    let spawned = fixture.coordinator.spawn(spawn_request(&fixture)).unwrap();
+#[tokio::test]
+async fn messages_and_results_apply_exactly_once_across_threads() {
+    let fixture = fixture().await;
+    let spawned = fixture
+        .coordinator
+        .spawn(spawn_request(&fixture))
+        .await
+        .unwrap();
     let delivered = fixture
         .coordinator
         .send_message(message_request(&fixture, &spawned.child_thread_id))
+        .await
         .unwrap();
     let replayed = fixture
         .coordinator
         .send_message(message_request(&fixture, &spawned.child_thread_id))
+        .await
         .unwrap();
     assert_eq!(delivered.message, replayed.message);
 
     let child = fixture
         .threads
         .read_thread(&spawned.child_thread_id)
+        .await
         .unwrap();
     assert_eq!(child.received_agent_messages.len(), 1);
     let ModelInvocationPreparation::Ready(invocation) = fixture
@@ -993,6 +1102,7 @@ fn messages_and_results_apply_exactly_once_across_threads() {
                 budget: ContextBudget::provider_managed(),
             },
         )
+        .await
         .unwrap()
     else {
         panic!("provider-managed context should be ready")
@@ -1016,6 +1126,7 @@ fn messages_and_results_apply_exactly_once_across_threads() {
             &spawned.child_turn_id,
             "No regressions found".into(),
         )
+        .await
         .unwrap();
     let first = fixture
         .coordinator
@@ -1026,6 +1137,7 @@ fn messages_and_results_apply_exactly_once_across_threads() {
             summary: "No regressions found".into(),
             artifacts: Vec::new(),
         })
+        .await
         .unwrap();
     let replayed = fixture
         .coordinator
@@ -1036,23 +1148,29 @@ fn messages_and_results_apply_exactly_once_across_threads() {
             summary: "No regressions found".into(),
             artifacts: Vec::new(),
         })
+        .await
         .unwrap();
     assert_eq!(first, replayed);
 
     let parent = fixture
         .threads
         .read_thread(&fixture.parent_thread_id)
+        .await
         .unwrap();
     assert_eq!(parent.received_delegation_results.len(), 1);
     assert_eq!(parent.received_agent_messages.len(), 1);
 }
 
-#[test]
-fn completed_child_rejects_new_messages_but_replays_prior_delivery() {
-    let fixture = fixture();
-    let spawned = fixture.coordinator.spawn(spawn_request(&fixture)).unwrap();
+#[tokio::test]
+async fn completed_child_rejects_new_messages_but_replays_prior_delivery() {
+    let fixture = fixture().await;
+    let spawned = fixture
+        .coordinator
+        .spawn(spawn_request(&fixture))
+        .await
+        .unwrap();
     let request = message_request(&fixture, &spawned.child_thread_id);
-    let delivered = fixture.coordinator.send_message(request).unwrap();
+    let delivered = fixture.coordinator.send_message(request).await.unwrap();
     fixture
         .threads
         .complete_turn(
@@ -1060,47 +1178,55 @@ fn completed_child_rejects_new_messages_but_replays_prior_delivery() {
             &spawned.child_turn_id,
             "done".into(),
         )
+        .await
         .unwrap();
 
     let replayed = fixture
         .coordinator
         .send_message(message_request(&fixture, &spawned.child_thread_id))
+        .await
         .unwrap();
     assert_eq!(replayed.message, delivered.message);
 
     let mut new_message = message_request(&fixture, &spawned.child_thread_id);
     new_message.message_id = AgentMessageId::new("new-after-completion").unwrap();
     assert!(matches!(
-        fixture.coordinator.send_message(new_message),
+        fixture.coordinator.send_message(new_message).await,
         Err(crate::CoreError::InvalidInput(message)) if message.contains("completed Agent delegation")
     ));
     let child = fixture
         .threads
         .read_thread(&spawned.child_thread_id)
+        .await
         .unwrap();
     assert_eq!(child.received_agent_messages.len(), 1);
 }
 
-#[test]
-fn messages_cannot_cross_their_exact_delegation_route() {
-    let fixture = fixture();
+#[tokio::test]
+async fn messages_cannot_cross_their_exact_delegation_route() {
+    let fixture = fixture().await;
     let first = fixture
         .coordinator
         .spawn(spawn_request_with_id(&fixture, "delegation-first"))
+        .await
         .unwrap();
     let second = fixture
         .coordinator
         .spawn(spawn_request_with_id(&fixture, "delegation-second"))
+        .await
         .unwrap();
 
-    let result = fixture.coordinator.send_message(SendAgentMessageRequest {
-        message_id: AgentMessageId::new("wrong-delegation-route").unwrap(),
-        delegation_id: Some(first.delegation_id),
-        sender_thread_id: fixture.parent_thread_id.clone(),
-        receiver_thread_id: second.child_thread_id.clone(),
-        text: "This must not reach the sibling delegation".into(),
-        provenance: AgentMessageProvenance::Agent,
-    });
+    let result = fixture
+        .coordinator
+        .send_message(SendAgentMessageRequest {
+            message_id: AgentMessageId::new("wrong-delegation-route").unwrap(),
+            delegation_id: Some(first.delegation_id),
+            sender_thread_id: fixture.parent_thread_id.clone(),
+            receiver_thread_id: second.child_thread_id.clone(),
+            text: "This must not reach the sibling delegation".into(),
+            provenance: AgentMessageProvenance::Agent,
+        })
+        .await;
     let Err(error) = result else {
         panic!("cross-delegation message must be rejected")
     };
@@ -1113,14 +1239,19 @@ fn messages_cannot_cross_their_exact_delegation_route() {
     let second_child = fixture
         .threads
         .read_thread(&second.child_thread_id)
+        .await
         .unwrap();
     assert!(second_child.received_agent_messages.is_empty());
 }
 
-#[test]
-fn recovery_reconciles_a_terminal_child_result_once_without_a_join() {
-    let fixture = fixture();
-    let spawned = fixture.coordinator.spawn(spawn_request(&fixture)).unwrap();
+#[tokio::test]
+async fn recovery_reconciles_a_terminal_child_result_once_without_a_join() {
+    let fixture = fixture().await;
+    let spawned = fixture
+        .coordinator
+        .spawn(spawn_request(&fixture))
+        .await
+        .unwrap();
     fixture
         .threads
         .complete_turn(
@@ -1128,24 +1259,29 @@ fn recovery_reconciles_a_terminal_child_result_once_without_a_join() {
             &spawned.child_turn_id,
             "Recovered result".into(),
         )
+        .await
         .unwrap();
 
     fixture
         .coordinator
         .recover_session(&fixture.session_id)
+        .await
         .unwrap();
     fixture
         .coordinator
         .recover_session(&fixture.session_id)
+        .await
         .unwrap();
 
     let child = fixture
         .threads
         .read_thread(&spawned.child_thread_id)
+        .await
         .unwrap();
     let parent = fixture
         .threads
         .read_thread(&fixture.parent_thread_id)
+        .await
         .unwrap();
     assert_eq!(child.produced_delegation_results.len(), 1);
     assert_eq!(parent.received_delegation_results.len(), 1);
@@ -1159,12 +1295,13 @@ fn recovery_reconciles_a_terminal_child_result_once_without_a_join() {
     );
 }
 
-#[test]
-fn reducers_reject_corrupted_seed_and_result_digests() {
-    let fixture = fixture();
+#[tokio::test]
+async fn reducers_reject_corrupted_seed_and_result_digests() {
+    let fixture = fixture().await;
     let parent = fixture
         .threads
         .read_thread(&fixture.parent_thread_id)
+        .await
         .unwrap();
     let mut seed = build_context_seed(spawn_request(&fixture), parent.sequence).unwrap();
     seed.digest =
@@ -1173,10 +1310,15 @@ fn reducers_reject_corrupted_seed_and_result_digests() {
         fixture
             .threads
             .record_delegation_requested(&fixture.parent_thread_id, seed)
+            .await
             .is_err()
     );
 
-    let spawned = fixture.coordinator.spawn(spawn_request(&fixture)).unwrap();
+    let spawned = fixture
+        .coordinator
+        .spawn(spawn_request(&fixture))
+        .await
+        .unwrap();
     fixture
         .threads
         .complete_turn(
@@ -1184,10 +1326,12 @@ fn reducers_reject_corrupted_seed_and_result_digests() {
             &spawned.child_turn_id,
             "done".into(),
         )
+        .await
         .unwrap();
     let child = fixture
         .threads
         .read_thread(&spawned.child_thread_id)
+        .await
         .unwrap();
     let corrupted = DelegationResult {
         delegation_id: spawned.delegation_id,
@@ -1205,26 +1349,27 @@ fn reducers_reject_corrupted_seed_and_result_digests() {
         fixture
             .threads
             .record_delegation_result_produced(&spawned.child_thread_id, corrupted)
+            .await
             .is_err()
     );
 }
 
-fn fixture() -> Fixture {
-    fixture_with_tool_mode(ash_protocol::ToolMode::Direct)
+async fn fixture() -> Fixture {
+    fixture_with_tool_mode(ash_protocol::ToolMode::Direct).await
 }
 
-fn fixture_with_tool_mode(tool_mode: ash_protocol::ToolMode) -> Fixture {
-    fixture_with_agent(tool_mode, None)
+async fn fixture_with_tool_mode(tool_mode: ash_protocol::ToolMode) -> Fixture {
+    fixture_with_agent(tool_mode, None).await
 }
 
-fn fixture_with_agent(
+async fn fixture_with_agent(
     tool_mode: ash_protocol::ToolMode,
     agent: Option<ash_protocol::AgentConfiguration>,
 ) -> Fixture {
-    fixture_with_profile(tool_mode, agent, None)
+    fixture_with_profile(tool_mode, agent, None).await
 }
 
-fn fixture_with_profile(
+async fn fixture_with_profile(
     tool_mode: ash_protocol::ToolMode,
     agent: Option<ash_protocol::AgentConfiguration>,
     tool_profile: Option<ash_protocol::ToolProfileSnapshot>,
@@ -1245,6 +1390,7 @@ fn fixture_with_profile(
                 title: "parent".into(),
             },
         )
+        .await
         .unwrap();
     let turn = threads
         .start_turn(
@@ -1268,6 +1414,7 @@ fn fixture_with_profile(
                 }],
             },
         )
+        .await
         .unwrap();
     Fixture {
         store,
@@ -1345,8 +1492,8 @@ fn message_request(fixture: &Fixture, child_thread_id: &ThreadId) -> SendAgentMe
     }
 }
 
-#[test]
-fn root_role_and_default_worker_share_rules_without_inheriting_responsibilities() {
+#[tokio::test]
+async fn root_role_and_default_worker_share_rules_without_inheriting_responsibilities() {
     for tool_mode in [
         ash_protocol::ToolMode::Direct,
         ash_protocol::ToolMode::CodeModeOnly,
@@ -1371,17 +1518,19 @@ fn root_role_and_default_worker_share_rules_without_inheriting_responsibilities(
                 },
                 base_instructions: Some(ash_prompts::AGENT_INSTRUCTIONS.freeze()),
             }),
-        );
+        )
+        .await;
         let mut forbidden = spawn_request_with_id(&fixture, "too-broad");
         forbidden
             .capability_scope
             .tools
             .push(ToolName::new("blocked").unwrap());
-        assert!(fixture.coordinator.spawn(forbidden).is_err());
+        assert!(fixture.coordinator.spawn(forbidden).await.is_err());
         assert!(
             fixture
                 .threads
                 .read_thread(&fixture.parent_thread_id)
+                .await
                 .unwrap()
                 .delegations
                 .is_empty()
@@ -1391,10 +1540,11 @@ fn root_role_and_default_worker_share_rules_without_inheriting_responsibilities(
         request.inheritance = AgentContextMode::ForkedPrefix {
             selection: ForkedAgentContext::Full,
         };
-        let spawned = fixture.coordinator.spawn(request).unwrap();
+        let spawned = fixture.coordinator.spawn(request).await.unwrap();
         let child = fixture
             .threads
             .read_thread(&spawned.child_thread_id)
+            .await
             .unwrap();
         assert!(child.agent_configuration().unwrap().role.is_none());
         for (thread_id, turn_id, expects_parent_role) in [
@@ -1418,6 +1568,7 @@ fn root_role_and_default_worker_share_rules_without_inheriting_responsibilities(
                         budget: ContextBudget::provider_managed(),
                     },
                 )
+                .await
                 .unwrap()
             else {
                 panic!("fixture context should fit")
@@ -1448,9 +1599,10 @@ fn root_role_and_default_worker_share_rules_without_inheriting_responsibilities(
     }
 }
 
-#[test]
-fn completed_children_release_live_capacity_and_recorded_delegations_keep_their_configuration() {
-    let mut fixture = fixture();
+#[tokio::test]
+async fn completed_children_release_live_capacity_and_recorded_delegations_keep_their_configuration()
+ {
+    let mut fixture = fixture().await;
     fixture.coordinator = MultiAgentCoordinator::new(
         fixture.threads.clone(),
         AgentTreeLimits::new(4, 1, 4).unwrap(),
@@ -1458,32 +1610,44 @@ fn completed_children_release_live_capacity_and_recorded_delegations_keep_their_
     let first = fixture
         .coordinator
         .spawn(spawn_request_with_id(&fixture, "first-completed"))
+        .await
         .unwrap();
     fixture
         .threads
         .complete_turn(&first.child_thread_id, &first.child_turn_id, "done".into())
+        .await
         .unwrap();
-    let before = fixture.threads.read_thread(&first.child_thread_id).unwrap();
+    let before = fixture
+        .threads
+        .read_thread(&first.child_thread_id)
+        .await
+        .unwrap();
     let resumed = fixture
         .coordinator
         .resume_delegation(&fixture.parent_thread_id, &first.delegation_id)
+        .await
         .unwrap();
     assert_eq!(resumed.context_seed, first.context_seed);
     assert_eq!(
-        fixture.threads.read_thread(&first.child_thread_id).unwrap(),
+        fixture
+            .threads
+            .read_thread(&first.child_thread_id)
+            .await
+            .unwrap(),
         before
     );
     assert!(
         fixture
             .coordinator
             .spawn(spawn_request_with_id(&fixture, "second-live"))
+            .await
             .is_ok()
     );
 }
 
-#[test]
-fn concurrent_spawns_reserve_capacity_once_per_session() {
-    let fixture = fixture();
+#[tokio::test]
+async fn concurrent_spawns_reserve_capacity_once_per_session() {
+    let fixture = fixture().await;
     let barrier = std::sync::Barrier::new(8);
     let succeeded = std::thread::scope(|scope| {
         let handles = (0..8)
@@ -1496,9 +1660,11 @@ fn concurrent_spawns_reserve_capacity_once_per_session() {
                         AgentTreeLimits::new(4, 2, 8).unwrap(),
                     );
                     barrier.wait();
-                    coordinator
-                        .spawn(spawn_request_with_id(fixture, &format!("parallel-{index}")))
-                        .is_ok()
+                    ash_async_utils::block_on(
+                        coordinator
+                            .spawn(spawn_request_with_id(fixture, &format!("parallel-{index}"))),
+                    )
+                    .is_ok()
                 })
             })
             .collect::<Vec<_>>();
@@ -1512,6 +1678,7 @@ fn concurrent_spawns_reserve_capacity_once_per_session() {
         fixture
             .threads
             .read_thread(&fixture.parent_thread_id)
+            .await
             .unwrap()
             .delegations
             .len(),
@@ -1519,22 +1686,24 @@ fn concurrent_spawns_reserve_capacity_once_per_session() {
     );
 }
 
-#[test]
-fn full_context_uses_original_history_and_appends_delegation_after_the_prefix() {
-    let fixture = fixture();
+#[tokio::test]
+async fn full_context_uses_original_history_and_appends_delegation_after_the_prefix() {
+    let fixture = fixture().await;
     let parent = fixture
         .threads
         .read_thread(&fixture.parent_thread_id)
+        .await
         .unwrap();
     let mut request = spawn_request(&fixture);
     request.inheritance = AgentContextMode::ForkedPrefix {
         selection: ForkedAgentContext::Full,
     };
-    let spawned = fixture.coordinator.spawn(request).unwrap();
+    let spawned = fixture.coordinator.spawn(request).await.unwrap();
     assert!(spawned.context_seed.materialized_context.is_empty());
     let child = fixture
         .threads
         .read_thread(&spawned.child_thread_id)
+        .await
         .unwrap();
     assert_eq!(&child.items[..parent.items.len()], parent.items.as_slice());
     let prefix = child.history_sources.get(&parent.thread_id).unwrap();
@@ -1552,6 +1721,7 @@ fn full_context_uses_original_history_and_appends_delegation_after_the_prefix() 
                 budget: ContextBudget::provider_managed(),
             },
         )
+        .await
         .unwrap()
     else {
         panic!("context must fit");
@@ -1565,8 +1735,8 @@ fn full_context_uses_original_history_and_appends_delegation_after_the_prefix() 
     assert!(suffix.contains("This is delegated work"));
 }
 
-#[test]
-fn positive_tool_scope_constrains_direct_child_creation_and_further_delegation() {
+#[tokio::test]
+async fn positive_tool_scope_constrains_direct_child_creation_and_further_delegation() {
     let name = |name: &str| ToolName::new(name).unwrap();
     for (allowed, disabled, permits_spawn) in [
         (vec![name("allowed"), name("delegated")], vec![], true),
@@ -1586,34 +1756,49 @@ fn positive_tool_scope_constrains_direct_child_creation_and_further_delegation()
         .unwrap();
         profile.allowed_tools = Some(allowed);
         profile.disabled_tools = disabled;
-        let fixture = fixture_with_profile(ash_protocol::ToolMode::Direct, None, Some(profile));
+        let fixture =
+            fixture_with_profile(ash_protocol::ToolMode::Direct, None, Some(profile)).await;
         let mut forbidden = spawn_request_with_id(&fixture, "outside-own-scope");
         forbidden.capability_scope.tools = vec![name("blocked")];
-        assert!(fixture.coordinator.spawn(forbidden).is_err());
+        assert!(fixture.coordinator.spawn(forbidden).await.is_err());
         let mut forbidden = spawn_request_with_id(&fixture, "outside-delegation-scope");
         forbidden.capability_scope.delegation_tools = vec![name("blocked")];
-        assert!(fixture.coordinator.spawn(forbidden).is_err());
+        assert!(fixture.coordinator.spawn(forbidden).await.is_err());
         let parent = fixture
             .threads
             .read_thread(&fixture.parent_thread_id)
+            .await
             .unwrap();
         assert!(parent.delegations.is_empty());
         assert_eq!(
-            fixture.coordinator.spawn(spawn_request(&fixture)).is_ok(),
+            fixture
+                .coordinator
+                .spawn(spawn_request(&fixture))
+                .await
+                .is_ok(),
             permits_spawn
         );
     }
 }
 
-#[test]
-fn message_delivery_metadata_survives_compaction_and_replay_without_another_delivery() {
-    let fixture = fixture();
-    let child = fixture.coordinator.spawn(spawn_request(&fixture)).unwrap();
+#[tokio::test]
+async fn message_delivery_metadata_survives_compaction_and_replay_without_another_delivery() {
+    let fixture = fixture().await;
+    let child = fixture
+        .coordinator
+        .spawn(spawn_request(&fixture))
+        .await
+        .unwrap();
     let delivered = fixture
         .coordinator
         .send_message(message_request(&fixture, &child.child_thread_id))
+        .await
         .unwrap();
-    let before = fixture.threads.read_thread(&child.child_thread_id).unwrap();
+    let before = fixture
+        .threads
+        .read_thread(&child.child_thread_id)
+        .await
+        .unwrap();
     fixture
         .threads
         .commit_context_checkpoint(
@@ -1636,11 +1821,12 @@ fn message_delivery_metadata_survives_compaction_and_replay_without_another_deli
                 generator_model: None,
             },
         )
+        .await
         .unwrap();
     let events = fixture.store.events();
     let received = events.iter().find(|event| matches!(&event.event, ash_protocol::ThreadEvent::AgentMessageReceived { message, .. } if message.message_id == delivered.message.message_id)).unwrap().clone();
     let restored = ThreadController::with_store(fixture.store.clone());
-    let state = restored.read_thread(&child.child_thread_id).unwrap();
+    let state = restored.read_thread(&child.child_thread_id).await.unwrap();
     assert_eq!(
         state.received_agent_messages,
         before.received_agent_messages
@@ -1648,6 +1834,7 @@ fn message_delivery_metadata_survives_compaction_and_replay_without_another_deli
     assert_eq!(state.context_checkpoints.len(), 1);
     restored
         .record_agent_message_received(&child.child_thread_id, delivered.message)
+        .await
         .unwrap();
     let after = fixture.store.events();
     assert_eq!(after.len(), events.len());

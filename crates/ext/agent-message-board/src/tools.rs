@@ -52,6 +52,7 @@ pub(crate) fn executor(runtime: Arc<Runtime>, access: Access) -> Arc<dyn ToolExe
     Arc::new(BoardTool { runtime, access })
 }
 
+#[derive(Clone)]
 struct BoardTool {
     runtime: Arc<Runtime>,
     access: Access,
@@ -71,19 +72,29 @@ impl ToolExecutor for BoardTool {
     }
 
     fn execute(&self, call: ToolInvocation) -> ToolExecutionFuture<'_> {
+        let service = self.clone();
         Box::pin(async move {
-            if call.binding().exposed_name().as_str() != self.access.name() {
+            if let Err(signal) = call.context().cancellation().check() {
+                return ToolExecutionOutcome::NotStarted(ToolStartFailure::new(
+                    signal.reason().to_string(),
+                ));
+            }
+            if call.binding().exposed_name().as_str() != service.access.name() {
                 return ToolExecutionOutcome::NotStarted(ToolStartFailure::new(
                     "board tool binding does not match",
                 ));
             }
-            let result = self.runtime.execute(self.access, &call).and_then(|value| {
-                let text = serde_json::to_string(&value)?;
-                if text.len() > OUTPUT_BYTES {
-                    return Err(crate::model::input("board output exceeds 8000 bytes"));
-                }
-                Ok(text)
-            });
+            let result = service
+                .runtime
+                .execute(service.access, &call)
+                .await
+                .and_then(|value| {
+                    let text = serde_json::to_string(&value)?;
+                    if text.len() > OUTPUT_BYTES {
+                        return Err(crate::model::input("board output exceeds 8000 bytes"));
+                    }
+                    Ok(text)
+                });
             let output = match result {
                 Ok(text) => ToolOutput::success(vec![ToolContent::Text(text)]),
                 Err(error) => ToolOutput::error(vec![ToolContent::Text(error.to_string())]),

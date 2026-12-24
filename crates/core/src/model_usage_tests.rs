@@ -33,8 +33,8 @@ fn aggregate_usage_preserves_partial_reports_and_unknown_invocations() {
     assert!(!summary.reasoning_tokens.complete);
 }
 
-#[test]
-fn historical_costs_group_by_currency_and_retain_unknown_calls_until_cleared() {
+#[tokio::test]
+async fn historical_costs_group_by_currency_and_retain_unknown_calls_until_cleared() {
     let store = crate::InMemoryThreadStore::default();
     let amount = |currency: &str, pico_units: &str| ash_protocol::ModelMoneyAmount {
         currency: currency.into(),
@@ -69,10 +69,14 @@ fn historical_costs_group_by_currency_and_retain_unknown_calls_until_cleared() {
         };
         store
             .record_usage(SessionAccess::Profile, event.clone())
+            .await
             .unwrap();
-        store.record_usage(SessionAccess::Profile, event).unwrap();
+        store
+            .record_usage(SessionAccess::Profile, event)
+            .await
+            .unwrap();
     }
-    let rows = session_usage(&store, &[0, 10], None).unwrap();
+    let rows = session_usage(&store, &[0, 10], None).await.unwrap();
     assert_eq!(rows.len(), 1);
     assert!(rows[0].label.is_none());
     assert_eq!(rows[0].usage.model_invocations, 4);
@@ -83,9 +87,15 @@ fn historical_costs_group_by_currency_and_retain_unknown_calls_until_cleared() {
     );
     assert!(
         session_usage(&store, &[0, 10], Some(SessionAccess::Workspace))
+            .await
             .unwrap()
             .is_empty()
     );
-    assert_eq!(store.clear_usage().unwrap(), 4);
-    assert!(session_usage(&store, &[0, 10], None).unwrap().is_empty());
+    assert_eq!(store.clear_usage().await.unwrap(), 4);
+    assert!(
+        session_usage(&store, &[0, 10], None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }

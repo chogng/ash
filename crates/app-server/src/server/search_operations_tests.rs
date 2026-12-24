@@ -108,8 +108,8 @@ fn omitted_freshness_preserves_current_disk_search() {
     assert_eq!(search_query(params).mode, search::TextSearchMode::Current);
 }
 
-#[test]
-fn file_glob_rpc_uses_authorized_roots_ignore_rules_and_limits() {
+#[tokio::test]
+async fn file_glob_rpc_uses_authorized_roots_ignore_rules_and_limits() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
@@ -126,9 +126,10 @@ fn file_glob_rpc_uses_authorized_roots_ignore_rules_and_limits() {
         GrantSource::HostConfiguration,
         Permissions::new([Permission::SearchFiles, Permission::InspectRepository]),
     );
-    let server = glob_server();
+    let server = glob_server().await;
     server
         .activate_local_dirs(vec![("folder".into(), grant.clone())])
+        .await
         .unwrap();
     let mut connection = server.connection();
     glob_call(
@@ -195,6 +196,7 @@ fn file_glob_rpc_uses_authorized_roots_ignore_rules_and_limits() {
                 ),
             ),
         ])
+        .await
         .unwrap();
     let mut denied = params.clone();
     denied["operationId"] = serde_json::json!("no-search-permission");
@@ -215,8 +217,8 @@ fn file_glob_rpc_uses_authorized_roots_ignore_rules_and_limits() {
     server.close_connection(connection);
 }
 
-#[test]
-fn multi_root_search_tracks_backend_changes_for_text_and_paths() {
+#[tokio::test]
+async fn multi_root_search_tracks_backend_changes_for_text_and_paths() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
@@ -232,7 +234,7 @@ fn multi_root_search_tracks_backend_changes_for_text_and_paths() {
     )
     .unwrap();
     let store = Arc::new(config);
-    let server = glob_server().with_config_store(Arc::clone(&store));
+    let server = glob_server().await.with_config_store(Arc::clone(&store));
     let runtime = server.environment_runtime_control().unwrap();
     let primary = tempfile::tempdir().unwrap();
     let secondary = tempfile::tempdir().unwrap();
@@ -253,6 +255,7 @@ fn multi_root_search_tracks_backend_changes_for_text_and_paths() {
     let added = grant("added", &added);
     server
         .activate_local_dirs(vec![primary.clone(), secondary.clone()])
+        .await
         .unwrap();
     let service = server.grep_index_context().unwrap().0;
     let mut connection = server.connection();
@@ -281,6 +284,7 @@ fn multi_root_search_tracks_backend_changes_for_text_and_paths() {
         if revision > 0 {
             server
                 .activate_local_dirs(dirs.iter().copied().cloned().collect())
+                .await
                 .unwrap();
             assert!(Arc::ptr_eq(
                 &service,
@@ -342,8 +346,8 @@ fn multi_root_search_tracks_backend_changes_for_text_and_paths() {
     server.close_connection(connection);
 }
 
-#[test]
-fn file_fuzzy_rpc_ranks_indexed_binary_paths_and_respects_configuration_and_grants() {
+#[tokio::test]
+async fn file_fuzzy_rpc_ranks_indexed_binary_paths_and_respects_configuration_and_grants() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
@@ -369,7 +373,7 @@ fn file_fuzzy_rpc_ranks_indexed_binary_paths_and_respects_configuration_and_gran
         GrantSource::HostConfiguration,
         Permissions::new([Permission::SearchFiles, Permission::InspectRepository]),
     );
-    let server = glob_server();
+    let server = glob_server().await;
     server
         .activate_local_dirs(vec![
             ("folder".into(), grant.clone()),
@@ -382,6 +386,7 @@ fn file_fuzzy_rpc_ranks_indexed_binary_paths_and_respects_configuration_and_gran
                 ),
             ),
         ])
+        .await
         .unwrap();
     let mut connection = server.connection();
     glob_call(
@@ -472,15 +477,15 @@ fn file_fuzzy_rpc_ranks_indexed_binary_paths_and_respects_configuration_and_gran
     server.close_connection(connection);
 }
 
-#[test]
-fn file_glob_cancellation_is_connection_owned_and_keeps_a_terminal_reply() {
+#[tokio::test]
+async fn file_glob_cancellation_is_connection_owned_and_keeps_a_terminal_reply() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
     use ash_file_access::Permissions;
     let root = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("file.txt"), "text").unwrap();
-    let server = glob_server();
+    let server = glob_server().await;
     server
         .activate_local_dirs(vec![(
             "folder".into(),
@@ -490,6 +495,7 @@ fn file_glob_cancellation_is_connection_owned_and_keeps_a_terminal_reply() {
                 Permissions::new([Permission::SearchFiles, Permission::InspectRepository]),
             ),
         )])
+        .await
         .unwrap();
     let mut first = server.connection();
     let mut second = server.connection();
@@ -550,7 +556,7 @@ fn file_glob_cancellation_is_connection_owned_and_keeps_a_terminal_reply() {
     server.close_connection(second);
 }
 
-fn glob_server() -> AppServer {
+async fn glob_server() -> AppServer {
     use crate::local::ProviderModelService;
     use crate::server::DirGrantPolicy;
     use ash_core::InMemoryThreadStore;
@@ -592,21 +598,22 @@ fn glob_call(
     .unwrap()
 }
 
-#[test]
-fn file_glob_session_target_requires_that_sessions_directory_authorization() {
+#[tokio::test]
+async fn file_glob_session_target_requires_that_sessions_directory_authorization() {
     use ash_file_access::GrantSource;
     use ash_file_access::Permissions;
     let primary = tempfile::tempdir().unwrap();
     let extra = tempfile::tempdir().unwrap();
     let ungranted = tempfile::tempdir().unwrap();
     std::fs::write(extra.path().join("session.txt"), "text").unwrap();
-    let server = glob_server();
+    let server = glob_server().await;
     server
         .switch_local_dir_root_with_permissions(
             primary.path().to_path_buf(),
             GrantSource::HostConfiguration,
             Permissions::new([Permission::BrowseFiles]),
         )
+        .await
         .unwrap();
     let session = server
         .start_thread(core_api::StartThreadRequest {
@@ -619,6 +626,7 @@ fn file_glob_session_target_requires_that_sessions_directory_authorization() {
             command_id: ash_protocol::CommandId::new("glob-session").unwrap(),
             title: "Glob session".into(),
         })
+        .await
         .unwrap();
     let (path, _, _) = server
         .add_session_dir(
@@ -626,6 +634,7 @@ fn file_glob_session_target_requires_that_sessions_directory_authorization() {
             extra.path().to_path_buf(),
             Permissions::new([Permission::SearchFiles]),
         )
+        .await
         .unwrap();
     assert!(server.content_search_service_for(None).is_err());
     assert!(server.grep_index_context().is_err());
@@ -681,6 +690,7 @@ fn file_glob_session_target_requires_that_sessions_directory_authorization() {
     );
     server
         .remove_session_dir(&session.session_id, &path)
+        .await
         .unwrap();
     fuzzy["operationId"] = serde_json::json!("session-fuzzy-revoked");
     assert_eq!(
@@ -697,8 +707,8 @@ fn file_glob_session_target_requires_that_sessions_directory_authorization() {
     server.close_connection(connection);
 }
 
-#[test]
-fn file_search_filters_are_applied_on_the_authorized_backend_before_limits() {
+#[tokio::test]
+async fn file_search_filters_are_applied_on_the_authorized_backend_before_limits() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
@@ -719,9 +729,10 @@ fn file_search_filters_are_applied_on_the_authorized_backend_before_limits() {
         GrantSource::HostConfiguration,
         Permissions::new([Permission::SearchFiles]),
     );
-    let server = glob_server();
+    let server = glob_server().await;
     server
         .activate_local_dirs(vec![("folder".into(), grant)])
+        .await
         .unwrap();
     let mut connection = server.connection();
     glob_call(

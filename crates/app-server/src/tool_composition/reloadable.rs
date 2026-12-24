@@ -411,6 +411,11 @@ impl ToolService for ReloadableToolService {
         self.runtime.current_generation().tools.tool_sets()
     }
 
+    fn supports_parallel(&self, call: &ToolCall) -> bool {
+        self.generation_for_call(call)
+            .is_ok_and(|generation| generation.tools.supports_parallel(call))
+    }
+
     fn tool_category(&self, name: &ToolName) -> Option<ash_protocol::ToolCategory> {
         self.runtime.current_generation().tools.tool_category(name)
     }
@@ -590,6 +595,22 @@ impl ToolService for ReloadableToolService {
         )
     }
 
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        authorization: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        facts: &'a ToolExecutionFacts,
+        interactions: Arc<dyn ash_core::ToolInteractionService>,
+        sink: &'a mut dyn ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            self.bound_tools(call)?
+                .execute_async(call, authorization, cancellation, facts, interactions, sink)
+                .await
+        })
+    }
+
     fn execute_streaming_with_facts_and_interactions(
         &self,
         call: &ToolCall,
@@ -599,15 +620,14 @@ impl ToolService for ReloadableToolService {
         interactions: Arc<dyn ash_core::ToolInteractionService>,
         sink: &mut dyn ToolOutputSink,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        self.bound_tools(call)?
-            .execute_streaming_with_facts_and_interactions(
-                call,
-                authorization,
-                cancellation,
-                facts,
-                interactions,
-                sink,
-            )
+        ash_async_utils::block_on(self.execute_async(
+            call,
+            authorization,
+            cancellation,
+            facts,
+            interactions,
+            sink,
+        ))
     }
 }
 
@@ -687,6 +707,26 @@ struct ReloadableActionPolicyService {
     runtime: Arc<ReloadableTools>,
 }
 
+impl ReloadableActionPolicyService {
+    fn policy_generation(
+        &self,
+        request: &ActionReviewRequest,
+    ) -> Result<Arc<ToolGeneration>, CoreError> {
+        Ok(match request.tool_call_scope() {
+            Some(scope) => self
+                .runtime
+                .pinned_generation(
+                    &(scope.thread_id.clone(), scope.turn_id.clone()),
+                    &scope.call_id,
+                )?
+                .ok_or_else(|| {
+                    CoreError::Policy("tool call policy binding is unavailable".into())
+                })?,
+            None => self.runtime.current_generation(),
+        })
+    }
+}
+
 impl ActionPolicyService for ReloadableActionPolicyService {
     fn check_approval_mode(&self, mode: ash_protocol::ApprovalMode) -> Result<(), CoreError> {
         self.runtime
@@ -722,19 +762,37 @@ impl ActionPolicyService for ReloadableActionPolicyService {
         request: &ActionReviewRequest,
         cancellation: &CancellationToken,
     ) -> Result<ExecutionDecision, CoreError> {
-        let generation = match request.tool_call_scope() {
-            Some(scope) => self
-                .runtime
-                .pinned_generation(
-                    &(scope.thread_id.clone(), scope.turn_id.clone()),
-                    &scope.call_id,
-                )?
-                .ok_or_else(|| {
-                    CoreError::Policy("tool call policy binding is unavailable".into())
-                })?,
-            None => self.runtime.current_generation(),
-        };
-        generation.policy.decide(request, cancellation)
+        ash_async_utils::block_on(self.decide_async(None, request, cancellation))
+    }
+
+    fn validate_execution_async<'a>(
+        &'a self,
+        context: &'a core_api::ActionPolicyContext<'_>,
+        request: &'a ActionReviewRequest,
+        authority: ash_protocol::ToolExecutionAuthority,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ()> {
+        Box::pin(async move {
+            self.policy_generation(request)?
+                .policy
+                .validate_execution_async(context, request, authority, cancellation)
+                .await
+        })
+    }
+
+    fn decide_async<'a>(
+        &'a self,
+        context: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            let generation = self.policy_generation(request)?;
+            generation
+                .policy
+                .decide_async(context, request, cancellation)
+                .await
+        })
     }
 }
 

@@ -5,9 +5,7 @@ use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::collections::VecDeque;
-use std::marker::PhantomData;
 use std::ops::Deref;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::Condvar;
 use std::sync::Mutex;
@@ -15,37 +13,21 @@ use std::sync::Weak;
 
 const MAX_NOTIFICATION_QUEUE_LEN: usize = 4_096;
 
-thread_local! {
-    // Only synchronous notifications caused by this request on its issuing connection are held.
-    // Background producers and server requests must continue while the request is running.
-    static DEFERRED: RefCell<Vec<DeferredNotifications>> = const { RefCell::new(Vec::new()) };
+tokio::task_local! {
+    static DEFERRED: NotificationDeferral;
 }
 
-struct DeferredNotifications {
-    owner: Arc<NotificationQueueInner>,
-    state: NotificationQueueState,
-}
-
-pub(super) struct NotificationDeferral {
+struct NotificationDeferral {
     queue: NotificationQueue,
     session_id: Option<String>,
-    _thread: PhantomData<Rc<()>>,
+    state: RefCell<NotificationQueueState>,
 }
 
 impl Drop for NotificationDeferral {
     fn drop(&mut self) {
-        let deferred = DEFERRED.with(|pending| {
-            pending
-                .borrow_mut()
-                .pop()
-                .expect("request notification scope exists")
-        });
-        assert!(
-            Arc::ptr_eq(&self.queue.inner, &deferred.owner),
-            "request notification scopes close in stack order"
-        );
-        self.queue.extend_queued(deferred.state.values);
-        if deferred.state.closed {
+        let state = self.state.get_mut();
+        self.queue.extend_queued(std::mem::take(&mut state.values));
+        if state.closed {
             self.queue.close();
         }
         if let Some(session_id) = &self.session_id {
@@ -261,10 +243,11 @@ impl NotificationQueue {
         self.inner.changed.notify_all();
     }
 
-    pub(super) fn defer_causal_notifications(
+    pub(super) async fn defer_causal_notifications<F: Future>(
         &self,
         session_id: Option<&str>,
-    ) -> NotificationDeferral {
+        future: F,
+    ) -> F::Output {
         let budget = {
             let mut state = self.inner.state.lock().unwrap();
             let budget = state.budget.clone();
@@ -280,17 +263,18 @@ impl NotificationQueue {
             }
             budget
         };
-        DEFERRED.with(|pending| {
-            pending.borrow_mut().push(DeferredNotifications {
-                owner: Arc::clone(&self.inner),
-                state: NotificationQueueState::new(budget),
-            })
-        });
-        NotificationDeferral {
-            queue: self.clone(),
-            session_id: session_id.map(str::to_owned),
-            _thread: PhantomData,
-        }
+        // Scope the buffer to each poll of this request. Other tasks on the same
+        // worker must continue delivering their own notifications.
+        DEFERRED
+            .scope(
+                NotificationDeferral {
+                    queue: self.clone(),
+                    session_id: session_id.map(str::to_owned),
+                    state: RefCell::new(NotificationQueueState::new(budget)),
+                },
+                future,
+            )
+            .await
     }
 
     fn release_session_notifications(&self, session_id: &str) {
@@ -364,25 +348,26 @@ impl NotificationQueue {
     }
 
     fn enqueue(&self, values: impl IntoIterator<Item = NotificationPayload>) {
-        let immediate = DEFERRED.with(|pending| {
-            let mut pending = pending.borrow_mut();
-            let deferred = pending
-                .iter_mut()
-                .rev()
-                .find(|pending| Arc::ptr_eq(&pending.owner, &self.inner));
-            let Some(deferred) = deferred else {
-                return values.into_iter().collect::<Vec<_>>();
-            };
-            let mut immediate = Vec::new();
-            for value in values {
-                if value.get("id").is_some() {
-                    immediate.push(value);
-                } else {
-                    deferred.state.push_value(value);
+        let mut values = Some(values);
+        let immediate = DEFERRED
+            .try_with(|deferred| {
+                if !Arc::ptr_eq(&deferred.queue.inner, &self.inner) {
+                    return None;
                 }
-            }
-            immediate
-        });
+                let values = values.take().unwrap();
+                let mut immediate = Vec::new();
+                for value in values {
+                    if value.get("id").is_some() {
+                        immediate.push(value);
+                    } else {
+                        deferred.state.borrow_mut().push_value(value);
+                    }
+                }
+                Some(immediate)
+            })
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| values.unwrap().into_iter().collect());
         self.extend_immediate(immediate);
     }
 
@@ -399,25 +384,26 @@ impl NotificationQueue {
     }
 
     fn extend_queued(&self, values: impl IntoIterator<Item = QueuedNotification>) {
-        let immediate = DEFERRED.with(|pending| {
-            let mut pending = pending.borrow_mut();
-            let deferred = pending
-                .iter_mut()
-                .rev()
-                .find(|pending| Arc::ptr_eq(&pending.owner, &self.inner));
-            let Some(deferred) = deferred else {
-                return values.into_iter().collect::<Vec<_>>();
-            };
-            let mut immediate = Vec::new();
-            for value in values {
-                if value.get("id").is_some() {
-                    immediate.push(value);
-                } else {
-                    deferred.state.extend([value]);
+        let mut values = Some(values);
+        let immediate = DEFERRED
+            .try_with(|deferred| {
+                if !Arc::ptr_eq(&deferred.queue.inner, &self.inner) {
+                    return None;
                 }
-            }
-            immediate
-        });
+                let values = values.take().unwrap();
+                let mut immediate = Vec::new();
+                for value in values {
+                    if value.get("id").is_some() {
+                        immediate.push(value);
+                    } else {
+                        deferred.state.borrow_mut().extend([value]);
+                    }
+                }
+                Some(immediate)
+            })
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| values.unwrap().into_iter().collect());
         let mut state = self.inner.state.lock().unwrap();
         state.extend(immediate);
         if !state.values.is_empty() || state.closed {

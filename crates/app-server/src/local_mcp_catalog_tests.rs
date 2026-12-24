@@ -373,8 +373,8 @@ impl ModelService for CatalogModel {
     }
 }
 
-#[test]
-fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
+#[tokio::test]
+async fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
     let fixture = McpServer::start();
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
@@ -407,7 +407,9 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
     .unwrap();
     fixture.wait_for_stream();
     let history = Arc::new(
-        ash_state::SqliteThreadStore::open(profile.path().join("threads.sqlite3")).unwrap(),
+        ash_state::SqliteThreadStore::open(profile.path().join("threads.sqlite3"))
+            .await
+            .unwrap(),
     );
     let threads = Arc::new(ThreadController::with_store(history.clone()));
     let model = Arc::new(CatalogModel::default());
@@ -466,6 +468,7 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
             thread_id: thread_id.clone(),
             title: "MCP refresh".into(),
         })
+        .await
         .unwrap();
     let mut request_id = 1;
     for stage in 0..3 {
@@ -619,16 +622,18 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
                 None,
                 crate::client_host::TextDocumentMode::FileSystem,
             )
+            .await
             .unwrap();
         server
             .turn_executor_backend()
             .start(&thread_id, &turn.turn_id)
+            .await
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
         let cancellation = CancellationSource::new().token();
         let completed = loop {
             let changed = threads.thread_changed(&thread_id).unwrap();
-            let snapshot = threads.read_thread(&thread_id).unwrap();
+            let snapshot = threads.read_thread(&thread_id).await.unwrap();
             assert_ne!(
                 snapshot.turns[stage].status,
                 TurnStatus::Failed,
@@ -643,12 +648,9 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
                 "MCP turn {stage} timed out: {:?}",
                 snapshot.items
             );
-            pollster::block_on(ash_async_utils::wait_until(
-                changed,
-                deadline,
-                &cancellation,
-            ))
-            .unwrap();
+            ash_async_utils::wait_until(changed, deadline, &cancellation)
+                .await
+                .unwrap();
         };
         let call_id = ToolCallId::new(format!("catalog-cell-{}", stage * 2)).unwrap();
         let result = completed

@@ -25,6 +25,29 @@ pub fn find_nearest_ancestor_with_markers<M>(
 where
     M: AsRef<Path>,
 {
+    find_nearest_ancestor_with_probe(start, markers, error_policy, |candidate| {
+        fs::metadata(candidate).map(|_| ())
+    })
+}
+
+/// Runs marker probes in order without blocking the caller on filesystem metadata.
+pub async fn find_nearest_ancestor_with_markers_async<M: AsRef<Path>>(
+    start: &Path,
+    markers: &[M],
+    error_policy: FindUpErrorPolicy,
+) -> io::Result<Option<PathBuf>> {
+    probe_ancestors(start, markers, error_policy, |path| async move {
+        async_fs::metadata(path).await.map(|_| ())
+    })
+    .await
+}
+
+async fn probe_ancestors<M: AsRef<Path>, F: Future<Output = io::Result<()>>>(
+    start: &Path,
+    markers: &[M],
+    error_policy: FindUpErrorPolicy,
+    mut probe: impl FnMut(PathBuf) -> F,
+) -> io::Result<Option<PathBuf>> {
     if !start.is_absolute() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -32,9 +55,19 @@ where
         ));
     }
     validate_markers(markers)?;
-    find_nearest_ancestor_with_probe(start, markers, error_policy, |candidate| {
-        fs::metadata(candidate).map(|_| ())
-    })
+    for ancestor in start.ancestors() {
+        for marker in markers {
+            match probe(ancestor.join(marker.as_ref())).await {
+                Ok(()) => return Ok(Some(ancestor.to_path_buf())),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => match error_policy {
+                    FindUpErrorPolicy::Propagate => return Err(error),
+                    FindUpErrorPolicy::Ignore => {}
+                },
+            }
+        }
+    }
+    Ok(None)
 }
 
 fn validate_markers<M>(markers: &[M]) -> io::Result<()>
@@ -79,19 +112,9 @@ where
     M: AsRef<Path>,
     Probe: FnMut(&Path) -> io::Result<()>,
 {
-    for ancestor in start.ancestors() {
-        for marker in markers {
-            match probe(&ancestor.join(marker.as_ref())) {
-                Ok(()) => return Ok(Some(ancestor.to_path_buf())),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => match error_policy {
-                    FindUpErrorPolicy::Propagate => return Err(error),
-                    FindUpErrorPolicy::Ignore => {}
-                },
-            }
-        }
-    }
-    Ok(None)
+    ash_async_utils::block_on(probe_ancestors(start, markers, error_policy, |candidate| {
+        std::future::ready(probe(&candidate))
+    }))
 }
 
 #[cfg(test)]

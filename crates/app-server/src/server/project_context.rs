@@ -11,8 +11,9 @@ use std::sync::Arc;
 /// Folder and file references never grant access to the underlying files.
 pub(super) struct ProjectContext(pub(super) Arc<ProjectCoordinator>);
 
+#[async_trait::async_trait]
 impl ContextContributor for ProjectContext {
-    fn collect(
+    async fn collect(
         &self,
         request: &ContextSourceRequest<'_>,
         cancellation: &CancellationToken,

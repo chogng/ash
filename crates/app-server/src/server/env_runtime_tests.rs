@@ -60,8 +60,8 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
-#[test]
-fn workspace_worktrees_can_be_listed_without_managed_thread_directories() {
+#[tokio::test]
+async fn workspace_worktrees_can_be_listed_without_managed_thread_directories() {
     let source = TestDir::new("workspace-worktree-source", "file.txt");
     let checkout = source.path.join(".git").join("review");
     for args in [
@@ -177,20 +177,25 @@ impl core_api::ModelService for RequestRecordingModel {
     }
 }
 
-#[test]
-fn empty_native_window_has_a_terminal_only_home_grant() {
+#[tokio::test]
+async fn empty_native_window_has_a_terminal_only_home_grant() {
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
     let server = server()
         .with_local_environment_host(None, DirGrantPolicy::UserConfig(config))
         .unwrap();
-    let terminals = server.terminal_service_for(None).unwrap();
+    let terminals = server.terminal_service_for(None).await.unwrap();
     assert!(Arc::ptr_eq(
         &terminals,
-        &server.terminal_service_for(None).unwrap()
+        &server.terminal_service_for(None).await.unwrap()
     ));
     assert!(!terminals.profiles().is_empty());
-    assert!(server.terminal_service_for(Some("missing-folder")).is_err());
+    assert!(
+        server
+            .terminal_service_for(Some("missing-folder"))
+            .await
+            .is_err()
+    );
     assert!(server.file_system_service_for(None).is_err());
     {
         let runtime = server.environment_runtime.read().unwrap();
@@ -213,9 +218,10 @@ fn empty_native_window_has_a_terminal_only_home_grant() {
     let directory = tempfile::tempdir().unwrap();
     server
         .switch_local_dir_root(directory.path().into())
+        .await
         .unwrap();
     assert!(
-        server.terminal_service_for(None).is_err(),
+        server.terminal_service_for(None).await.is_err(),
         "a restricted project must not fall back to home"
     );
     assert!(
@@ -224,14 +230,14 @@ fn empty_native_window_has_a_terminal_only_home_grant() {
     );
 }
 
-#[test]
-fn empty_web_window_does_not_acquire_native_terminal_authority() {
+#[tokio::test]
+async fn empty_web_window_does_not_acquire_native_terminal_authority() {
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
     let server = server()
         .with_local_environment_host(None, DirGrantPolicy::WebSession(config))
         .unwrap();
-    assert!(server.terminal_service_for(None).is_err());
+    assert!(server.terminal_service_for(None).await.is_err());
     assert!(server.configured_terminal_services().is_empty());
 }
 
@@ -253,8 +259,8 @@ fn directory_cleanup_does_not_retain_the_disposed_environment_runtime() {
     directory.close().unwrap();
 }
 
-#[test]
-fn clearing_directories_keeps_home_instructions_in_model_requests() {
+#[tokio::test]
+async fn clearing_directories_keeps_home_instructions_in_model_requests() {
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("instructions")).unwrap();
     std::fs::write(
@@ -274,7 +280,7 @@ fn clearing_directories_keeps_home_instructions_in_model_requests() {
         .with_home(home)
         .with_local_environment_host(None, host_policy())
         .unwrap();
-    server.activate_local_dirs(Vec::new()).unwrap();
+    server.activate_local_dirs(Vec::new()).await.unwrap();
     let thread = server
         .start_thread(StartThreadRequest {
             access: ash_protocol::SessionAccess::Workspace,
@@ -286,6 +292,7 @@ fn clearing_directories_keeps_home_instructions_in_model_requests() {
             command_id: CommandId::new("create-home-thread").unwrap(),
             title: "home".into(),
         })
+        .await
         .unwrap();
     let turn = server
         .threads
@@ -310,10 +317,12 @@ fn clearing_directories_keeps_home_instructions_in_model_requests() {
                 }],
             },
         )
+        .await
         .unwrap();
     server
         .turn_executor_backend()
         .start(&thread.thread_id, &turn.turn_id)
+        .await
         .unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -335,8 +344,8 @@ fn clearing_directories_keeps_home_instructions_in_model_requests() {
 
 struct PermissionBoundSemanticEmbedding;
 
-#[test]
-fn managed_thread_turn_uses_instructions_after_workspace_rebinding() {
+#[tokio::test]
+async fn managed_thread_turn_uses_instructions_after_workspace_rebinding() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(directory.path().join("ASH.md"), "Initial directory rules.").unwrap();
@@ -361,6 +370,7 @@ fn managed_thread_turn_uses_instructions_after_workspace_rebinding() {
                 Permissions::new([Permission::ReadFiles, Permission::LoadInstructions]),
             ),
         )])
+        .await
         .unwrap();
     std::fs::write(
         directory.path().join("ASH.md"),
@@ -378,6 +388,7 @@ fn managed_thread_turn_uses_instructions_after_workspace_rebinding() {
             command_id: CommandId::new("rebound-instructions-thread").unwrap(),
             title: "Instructions after rebinding".into(),
         })
+        .await
         .unwrap();
     let turn = server
         .threads
@@ -402,10 +413,12 @@ fn managed_thread_turn_uses_instructions_after_workspace_rebinding() {
                 }],
             },
         )
+        .await
         .unwrap();
     server
         .turn_backend
         .start(&thread.thread_id, &turn.turn_id)
+        .await
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     let request = loop {
@@ -502,8 +515,8 @@ fn unavailable_hybrid_tool_search_remains_gated_and_reports_status() {
     );
 }
 
-#[test]
-fn tool_catalog_follows_each_window_on_a_shared_host() {
+#[tokio::test]
+async fn tool_catalog_follows_each_window_on_a_shared_host() {
     use serde_json::Value;
     use serde_json::json;
 
@@ -511,7 +524,10 @@ fn tool_catalog_follows_each_window_on_a_shared_host() {
     let server = server()
         .with_local_environment_host(None, host_policy())
         .unwrap();
-    server.switch_local_dir_root(dir.path.clone()).unwrap();
+    server
+        .switch_local_dir_root(dir.path.clone())
+        .await
+        .unwrap();
     let connect = |capabilities| {
         let mut connection = server.product_host_connection();
         let response: Value = serde_json::from_str(
@@ -639,8 +655,8 @@ fn tool_catalog_follows_each_window_on_a_shared_host() {
     }
 }
 
-#[test]
-fn tool_catalog_notifications_follow_successful_installation_only() {
+#[tokio::test]
+async fn tool_catalog_notifications_follow_successful_installation_only() {
     let directory = TestDir::new("catalog-change", "file.txt");
     let server = server()
         .with_local_environment_host(None, host_policy())
@@ -675,7 +691,10 @@ fn tool_catalog_notifications_follow_successful_installation_only() {
 
     host.tools.replace_host_available(true).unwrap();
     assert!(
-        queue.drain().is_empty(),
+        queue
+            .drain()
+            .iter()
+            .all(|event| event["method"] != "agent/tools/changed"),
         "unchanged catalogs must not emit invalidations"
     );
     assert!(
@@ -684,7 +703,10 @@ fn tool_catalog_notifications_follow_successful_installation_only() {
             .is_err()
     );
     assert!(
-        queue.drain().is_empty(),
+        queue
+            .drain()
+            .iter()
+            .all(|event| event["method"] != "agent/tools/changed"),
         "rejected replacements must not invalidate the catalog"
     );
 
@@ -705,8 +727,8 @@ fn tool_catalog_notifications_follow_successful_installation_only() {
     );
 }
 
-#[test]
-fn env_runtime_replaces_directory_services_and_retains_connection_terminals() {
+#[tokio::test]
+async fn env_runtime_replaces_directory_services_and_retains_connection_terminals() {
     let first = TestDir::new("first", "first.txt");
     let second = TestDir::new("second", "second.txt");
     let server = server()
@@ -753,7 +775,7 @@ fn env_runtime_replaces_directory_services_and_retains_connection_terminals() {
     let Ok(first_search) = server.content_search_service_for(None) else {
         panic!("first search service should be installed");
     };
-    let Ok(first_terminals) = server.terminal_service() else {
+    let Ok(first_terminals) = server.terminal_service().await else {
         panic!("first terminal service should be installed");
     };
     let Ok(first_git) = server.git_runtime_service() else {
@@ -785,7 +807,7 @@ fn env_runtime_replaces_directory_services_and_retains_connection_terminals() {
     let Ok(second_search) = server.content_search_service_for(None) else {
         panic!("second search service should be installed");
     };
-    let Ok(second_terminals) = server.terminal_service() else {
+    let Ok(second_terminals) = server.terminal_service().await else {
         panic!("second terminal service should be installed");
     };
     let Ok(second_git) = server.git_runtime_service() else {
@@ -801,8 +823,8 @@ fn env_runtime_replaces_directory_services_and_retains_connection_terminals() {
     assert!(!Arc::ptr_eq(&first_git, &second_git));
 }
 
-#[test]
-fn local_env_host_rejects_an_unconfigured_state_mode() {
+#[tokio::test]
+async fn local_env_host_rejects_an_unconfigured_state_mode() {
     let mut server = server();
     server.environment_state = EnvironmentStateMode::Unconfigured;
 
@@ -817,8 +839,8 @@ fn local_env_host_rejects_an_unconfigured_state_mode() {
     );
 }
 
-#[test]
-fn env_dirs_set_routes_services_by_stable_folder_id() {
+#[tokio::test]
+async fn env_dirs_set_routes_services_by_stable_folder_id() {
     let first = TestDir::new("multi-root-first", "first.txt");
     let second = TestDir::new("multi-root-second", "second.txt");
     let server = server()
@@ -875,17 +897,17 @@ fn env_dirs_set_routes_services_by_stable_folder_id() {
         b"multi-root-second"
     );
     assert!(server.file_system_service_for(Some("missing")).is_err());
-    let Ok(first_terminal) = server.terminal_service_for(Some("z-first")) else {
+    let Ok(first_terminal) = server.terminal_service_for(Some("z-first")).await else {
         panic!("first folder terminal service should be available");
     };
-    let Ok(second_terminal) = server.terminal_service_for(Some("a-second")) else {
+    let Ok(second_terminal) = server.terminal_service_for(Some("a-second")).await else {
         panic!("second folder terminal service should be available");
     };
     assert!(!Arc::ptr_eq(&first_terminal, &second_terminal));
     // The caller's first root owns default services even when its ID sorts last.
     assert!(Arc::ptr_eq(
         &first_terminal,
-        &server.terminal_service_for(None).unwrap()
+        &server.terminal_service_for(None).await.unwrap()
     ));
     assert!(Arc::ptr_eq(
         &server.debug_adapter_service_for(Some("z-first")).unwrap(),
@@ -893,8 +915,8 @@ fn env_dirs_set_routes_services_by_stable_folder_id() {
     ));
 }
 
-#[test]
-fn non_selected_directory_grant_revocation_invalidates_cached_services() {
+#[tokio::test]
+async fn non_selected_directory_grant_revocation_invalidates_cached_services() {
     let first = TestDir::new("grant-selected", "first.txt");
     let second = TestDir::new("grant-secondary", "second.txt");
     let server = server()
@@ -910,6 +932,7 @@ fn non_selected_directory_grant_revocation_invalidates_cached_services() {
             ("first".into(), first.authorization()),
             ("second".into(), secondary.clone()),
         ])
+        .await
         .unwrap();
     let files = server.file_system_service_for(Some("second")).unwrap();
     let selected = server.file_system_service_for(Some("first")).unwrap();
@@ -931,15 +954,15 @@ fn non_selected_directory_grant_revocation_invalidates_cached_services() {
             .write_file(Path::new("denied.txt"), b"no", 1024)
             .is_err()
     );
-    assert!(server.terminal_service_for(Some("second")).is_err());
+    assert!(server.terminal_service_for(Some("second")).await.is_err());
     assert!(Arc::ptr_eq(
         &selected,
         &server.file_system_service_for(Some("first")).unwrap()
     ));
 }
 
-#[test]
-fn directory_revocation_does_not_require_restarting_a_watch_on_a_removed_root() {
+#[tokio::test]
+async fn directory_revocation_does_not_require_restarting_a_watch_on_a_removed_root() {
     let first = TestDir::new("revocation-primary", "first.txt");
     let second = TestDir::new("revocation-removed", "second.txt");
     let server = server()
@@ -960,6 +983,7 @@ fn directory_revocation_does_not_require_restarting_a_watch_on_a_removed_root() 
             ("first".into(), first.authorization()),
             ("second".into(), secondary.clone()),
         ])
+        .await
         .unwrap();
     let selected = server.file_system_service_for(Some("first")).unwrap();
     // Windows pins the opened root against deletion; revocation must still release its
@@ -981,8 +1005,8 @@ fn directory_revocation_does_not_require_restarting_a_watch_on_a_removed_root() 
     ));
 }
 
-#[test]
-fn env_dirs_set_preserves_retained_terminals_when_other_roots_change() {
+#[tokio::test]
+async fn env_dirs_set_preserves_retained_terminals_when_other_roots_change() {
     let first = TestDir::new("roots-retain-first", "first.txt");
     let second = TestDir::new("roots-retain-second", "second.txt");
     let third = TestDir::new("roots-retain-third", "third.txt");
@@ -994,8 +1018,9 @@ fn env_dirs_set_preserves_retained_terminals_when_other_roots_change() {
             ("first".into(), first.authorization()),
             ("second".into(), second.authorization()),
         ])
+        .await
         .unwrap();
-    let terminals = server.terminal_service_for(Some("second")).unwrap();
+    let terminals = server.terminal_service_for(Some("second")).await.unwrap();
     let files = server.file_system_service_for(Some("second")).unwrap();
     server
         .activate_local_dirs(vec![
@@ -1003,28 +1028,30 @@ fn env_dirs_set_preserves_retained_terminals_when_other_roots_change() {
             ("second".into(), second.authorization()),
             ("third".into(), third.authorization()),
         ])
+        .await
         .unwrap();
     assert!(Arc::ptr_eq(
         &terminals,
-        &server.terminal_service_for(Some("second")).unwrap()
+        &server.terminal_service_for(Some("second")).await.unwrap()
     ));
     server
         .activate_local_dirs(vec![("second".into(), second.authorization())])
+        .await
         .unwrap();
     assert!(Arc::ptr_eq(
         &terminals,
-        &server.terminal_service_for(Some("second")).unwrap()
+        &server.terminal_service_for(Some("second")).await.unwrap()
     ));
     assert!(Arc::ptr_eq(
         &files,
         &server.file_system_service_for(Some("second")).unwrap()
     ));
-    assert!(server.terminal_service_for(Some("first")).is_err());
+    assert!(server.terminal_service_for(Some("first")).await.is_err());
     assert!(server.file_system_service_for(Some("third")).is_err());
 }
 
-#[test]
-fn env_dirs_set_keeps_retained_directory_routes_available_during_primary_switch() {
+#[tokio::test]
+async fn env_dirs_set_keeps_retained_directory_routes_available_during_primary_switch() {
     let first = TestDir::new("routes-first", "first.txt");
     let second = TestDir::new("routes-second", "second.txt");
     let server = server()
@@ -1035,10 +1062,11 @@ fn env_dirs_set_keeps_retained_directory_routes_available_during_primary_switch(
             ("first".into(), first.authorization()),
             ("second".into(), second.authorization()),
         ])
+        .await
         .unwrap();
     let files = server.file_system_service_for(Some("second")).unwrap();
     let search = server.content_search_service_for(Some("second")).unwrap();
-    let terminals = server.terminal_service_for(Some("second")).unwrap();
+    let terminals = server.terminal_service_for(Some("second")).await.unwrap();
     let debug = server.debug_adapter_service_for(Some("second")).unwrap();
     let finished = AtomicBool::new(false);
     let (ready, started) = std::sync::mpsc::sync_channel(0);
@@ -1046,9 +1074,8 @@ fn env_dirs_set_keeps_retained_directory_routes_available_during_primary_switch(
         let reader = scope.spawn(|| -> Result<usize, String> {
             let mut samples = 0;
             loop {
-                let resolved = server
-                    .resolve_file_path(&second.path.join("second.txt"))
-                    .map_err(|error| format!("retained path route: {error:?}"))?;
+                let resolved = ash_async_utils::block_on(server
+                    .resolve_file_path(&second.path.join("second.txt"))).map_err(|error| format!("retained path route: {error:?}"))?;
                 assert_eq!(resolved.root, second.path);
                 assert!(matches!(resolved.target, FsDirectoryTarget::Environment { dir_id } if dir_id == "second"));
                 let next_files = server
@@ -1057,9 +1084,8 @@ fn env_dirs_set_keeps_retained_directory_routes_available_during_primary_switch(
                 let next_search = server
                     .content_search_service_for(Some("second"))
                     .map_err(|error| format!("retained search route: {error:?}"))?;
-                let next_terminals = server
-                    .terminal_service_for(Some("second"))
-                    .map_err(|error| format!("retained terminal route: {error:?}"))?;
+                let next_terminals = ash_async_utils::block_on(server
+                    .terminal_service_for(Some("second"))).map_err(|error| format!("retained terminal route: {error:?}"))?;
                 let next_debug = server
                     .debug_adapter_service_for(Some("second"))
                     .map_err(|error| format!("retained debug route: {error:?}"))?;
@@ -1079,14 +1105,14 @@ fn env_dirs_set_keeps_retained_directory_routes_available_during_primary_switch(
         started.recv_timeout(Duration::from_secs(10)).unwrap();
         let switched = server.activate_local_dirs(vec![("second".into(), second.authorization())]);
         finished.store(true, Ordering::Release);
-        switched.unwrap();
+        ash_async_utils::block_on(switched).unwrap();
         assert!(reader.join().unwrap().unwrap() > 0);
     });
-    assert!(server.terminal_service_for(Some("first")).is_err());
+    assert!(server.terminal_service_for(Some("first")).await.is_err());
 }
 
-#[test]
-fn env_dirs_set_preparation_failure_keeps_the_old_execution_root_and_services() {
+#[tokio::test]
+async fn env_dirs_set_preparation_failure_keeps_the_old_execution_root_and_services() {
     let first = TestDir::new("roots-fail-first", "first.txt");
     let second = TestDir::new("roots-fail-second", "second.txt");
     let missing = TestDir::new("roots-fail-missing", "third.txt");
@@ -1098,16 +1124,17 @@ fn env_dirs_set_preparation_failure_keeps_the_old_execution_root_and_services() 
             ("first".into(), first.authorization()),
             ("second".into(), second.authorization()),
         ])
+        .await
         .unwrap();
-    let first_terminals = server.terminal_service_for(Some("first")).unwrap();
-    let second_terminals = server.terminal_service_for(Some("second")).unwrap();
+    let first_terminals = server.terminal_service_for(Some("first")).await.unwrap();
+    let second_terminals = server.terminal_service_for(Some("second")).await.unwrap();
     let missing_grant = missing.authorization();
     missing_grant.revoke();
     let update = server.activate_local_dirs(vec![
         ("second".into(), second.authorization()),
         ("missing".into(), missing_grant),
     ]);
-    assert!(update.is_err());
+    assert!(update.await.is_err());
     let runtime = server.environment_runtime.read().unwrap();
     assert_eq!(runtime.primary_dir_id.as_deref(), Some("first"));
     assert_eq!(
@@ -1123,16 +1150,16 @@ fn env_dirs_set_preparation_failure_keeps_the_old_execution_root_and_services() 
     drop(runtime);
     assert!(Arc::ptr_eq(
         &first_terminals,
-        &server.terminal_service_for(Some("first")).unwrap()
+        &server.terminal_service_for(Some("first")).await.unwrap()
     ));
     assert!(Arc::ptr_eq(
         &second_terminals,
-        &server.terminal_service_for(Some("second")).unwrap()
+        &server.terminal_service_for(Some("second")).await.unwrap()
     ));
 }
 
-#[test]
-fn dirs_are_session_scoped_and_removable() {
+#[tokio::test]
+async fn dirs_are_session_scoped_and_removable() {
     let primary = TestDir::new("add-dir-primary", "primary.txt");
     let session_dir = TestDir::new("add-dir-extra", "extra.txt");
     let server = server()
@@ -1158,6 +1185,7 @@ fn dirs_are_session_scoped_and_removable() {
             command_id: CommandId::new("create-add-dir-session").unwrap(),
             title: "first".into(),
         })
+        .await
         .unwrap();
     let second = server
         .start_thread(StartThreadRequest {
@@ -1170,6 +1198,7 @@ fn dirs_are_session_scoped_and_removable() {
             command_id: CommandId::new("create-other-add-dir-session").unwrap(),
             title: "second".into(),
         })
+        .await
         .unwrap();
 
     let (path, mutation, directories) = server
@@ -1178,6 +1207,7 @@ fn dirs_are_session_scoped_and_removable() {
             session_dir.path.clone(),
             host_directory_capabilities(),
         )
+        .await
         .unwrap();
 
     assert_eq!(path, session_dir.root().canonical_path());
@@ -1191,6 +1221,7 @@ fn dirs_are_session_scoped_and_removable() {
     assert_eq!(
         server
             .list_session_dirs(&second.session_id)
+            .await
             .unwrap()
             .dirs
             .len(),
@@ -1198,13 +1229,14 @@ fn dirs_are_session_scoped_and_removable() {
     );
     let (mutation, directories) = server
         .remove_session_dir(&first.session_id, &session_dir.path.canonicalize().unwrap())
+        .await
         .unwrap();
     assert_eq!(mutation, Mutation::RemovedDir);
     assert!(directories.dirs.is_empty());
 }
 
-#[test]
-fn cwd_directory_can_be_added_explicitly() {
+#[tokio::test]
+async fn cwd_directory_can_be_added_explicitly() {
     let primary = TestDir::new("add-dir-duplicate-primary", "primary.txt");
     let server = server()
         .with_local_environment_host(None, host_policy())
@@ -1229,6 +1261,7 @@ fn cwd_directory_can_be_added_explicitly() {
             command_id: CommandId::new("create-primary-add-dir-session").unwrap(),
             title: "session".into(),
         })
+        .await
         .unwrap();
 
     let (path, mutation, snapshot) = server
@@ -1237,6 +1270,7 @@ fn cwd_directory_can_be_added_explicitly() {
             primary.path.clone(),
             host_directory_capabilities(),
         )
+        .await
         .unwrap();
 
     assert_eq!(path, primary.root().canonical_path());
@@ -1244,8 +1278,8 @@ fn cwd_directory_can_be_added_explicitly() {
     assert_eq!(snapshot.dirs[0].path, primary.root().canonical_path());
 }
 
-#[test]
-fn dir_mutation_requires_a_directory_grants_host_connection() {
+#[tokio::test]
+async fn dir_mutation_requires_a_directory_grants_host_connection() {
     let primary = TestDir::new("add-dir-capability-primary", "primary.txt");
     let session_dir = TestDir::new("add-dir-capability-extra", "extra.txt");
     let server = server()
@@ -1271,6 +1305,7 @@ fn dir_mutation_requires_a_directory_grants_host_connection() {
             command_id: CommandId::new("create-capability-add-dir-session").unwrap(),
             title: "session".into(),
         })
+        .await
         .unwrap();
     let mut connection = server.connection();
     server.handle_json(
@@ -1307,8 +1342,8 @@ fn dir_mutation_requires_a_directory_grants_host_connection() {
     assert_eq!(response["error"]["message"], "PermissionRequired");
 }
 
-#[test]
-fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
+#[tokio::test]
+async fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
     let workspace = TestDir::new("git-workspace", "fixture.txt");
     let session_dir = TestDir::new("git-session", "fixture.txt");
     for (dir, branch) in [(&workspace, "workspace"), (&session_dir, "session")] {
@@ -1369,6 +1404,7 @@ fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
             command_id: CommandId::new("git-discovery-session").unwrap(),
             title: "fixture".into(),
         })
+        .await
         .unwrap();
     let added = call(
         &mut connection,
@@ -1471,8 +1507,8 @@ fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
     server.close_connection(connection);
 }
 
-#[test]
-fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscoped_terminal() {
+#[tokio::test]
+async fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscoped_terminal() {
     let dir = TestDir::new("projectless-session-terminal", "fixture.txt");
     let server = server()
         .with_local_environment_host(None, host_policy())
@@ -1504,6 +1540,7 @@ fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscoped_term
             command_id: CommandId::new("projectless-terminal-session").unwrap(),
             title: "fixture".into(),
         })
+        .await
         .unwrap();
     let mut connection = server.product_host_connection();
     server.handle_json(&mut connection, &serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
@@ -1623,8 +1660,8 @@ fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscoped_term
     server.close_connection(connection);
 }
 
-#[test]
-fn project_hook_enablement_requires_write_access_and_the_displayed_file_revision() {
+#[tokio::test]
+async fn project_hook_enablement_requires_write_access_and_the_displayed_file_revision() {
     let profile = tempfile::tempdir().unwrap();
     let primary = TestDir::new("hook-primary", "primary.txt");
     let project = TestDir::new("hook-project", "project.txt");
@@ -1653,6 +1690,7 @@ fn project_hook_enablement_requires_write_access_and_the_displayed_file_revision
             command_id: CommandId::new("project-hook-scope").unwrap(),
             title: "Project hooks".into(),
         })
+        .await
         .unwrap();
     let root = project.root();
     let dir_id = root.id();
@@ -1677,6 +1715,7 @@ fn project_hook_enablement_requires_write_access_and_the_displayed_file_revision
             project.path.clone(),
             ash_file_access::Permissions::new(discover),
         )
+        .await
         .unwrap();
     let mut connection = server.product_host_connection();
     let mut request_id = 0;
@@ -1740,6 +1779,7 @@ fn project_hook_enablement_requires_write_access_and_the_displayed_file_revision
             readonly.revision,
             ash_file_access::Permissions::new(discover.into_iter().chain([Permission::WriteFiles])),
         )
+        .await
         .unwrap();
     let snapshot = find_project(call("hook/list", list_params.clone()));
     let stale = snapshot["enablementTarget"]["revision"]
@@ -1824,8 +1864,8 @@ fn project_hook_enablement_requires_write_access_and_the_displayed_file_revision
     assert_eq!(std::fs::read_to_string(path).unwrap(), individual);
 }
 
-#[test]
-fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
+#[tokio::test]
+async fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
     let primary = TestDir::new("add-dir-permission-primary", "primary.txt");
     let session_dir = TestDir::new("add-dir-permission-extra", "extra.txt");
     let server = server()
@@ -1851,6 +1891,7 @@ fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
             command_id: CommandId::new("create-permission-add-dir-session").unwrap(),
             title: "session".into(),
         })
+        .await
         .unwrap();
     let mut connection = server.product_host_connection();
     server.handle_json(
@@ -2090,8 +2131,8 @@ fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
     assert_eq!(stale["error"]["message"], "RevisionConflict");
 }
 
-#[test]
-fn restricted_dir_installs_only_non_executable_services() {
+#[tokio::test]
+async fn restricted_dir_installs_only_non_executable_services() {
     let dir = TestDir::new("restricted", "readable.txt");
     let provider = Arc::new(GrantRevocationProvider::new());
     let provider_trait: Arc<dyn CloudCodebaseProvider> = provider;
@@ -2113,7 +2154,7 @@ fn restricted_dir_installs_only_non_executable_services() {
     );
 
     assert_eq!(
-        server.switch_local_dir_root(dir.path.clone()),
+        server.switch_local_dir_root(dir.path.clone()).await,
         Ok(dir.root().canonical_path().to_path_buf())
     );
     assert!(server.file_system_service_for(None).is_ok());
@@ -2121,7 +2162,7 @@ fn restricted_dir_installs_only_non_executable_services() {
     assert!(server.cloud_codebase_service().is_err());
     assert!(server.git_runtime_service().is_ok());
     assert!(server.content_search_service_for(None).is_ok());
-    assert!(server.terminal_service().is_err());
+    assert!(server.terminal_service().await.is_err());
     server
         .local_environment_host
         .as_ref()
@@ -2142,8 +2183,8 @@ fn restricted_dir_installs_only_non_executable_services() {
     );
 }
 
-#[test]
-fn sandbox_capabilities_report_each_configured_backend_and_network_policy() {
+#[tokio::test]
+async fn sandbox_capabilities_report_each_configured_backend_and_network_policy() {
     let dir = TestDir::new("sandbox-diagnostics", "readable.txt");
     let server = server()
         .with_local_environment_host(None, host_policy())
@@ -2264,7 +2305,7 @@ fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profil
             ),
         ] {
             // Hold the actual runtime gate so the save/recomposition gap is deterministic.
-            let gate = server.environment_runtime_gate.lock().unwrap();
+            let gate = server.environment_runtime_gate.lock_blocking();
             let before = store.committed_snapshot();
             let saved: serde_json::Value = serde_json::from_str(
                 &server.handle_json(
@@ -2373,8 +2414,8 @@ fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profil
     }
 }
 
-#[test]
-fn sandbox_policy_installation_updates_shell_descriptions_and_invalidates_diagnostics() {
+#[tokio::test]
+async fn sandbox_policy_installation_updates_shell_descriptions_and_invalidates_diagnostics() {
     let directory = TestDir::new("policy-invalidation", "file.txt");
     let server = server()
         .with_local_environment_host(None, host_policy())
@@ -2429,13 +2470,16 @@ fn sandbox_policy_installation_updates_shell_descriptions_and_invalidates_diagno
         .reconcile_environment_config(&config)
         .unwrap();
     assert!(
-        queue.drain().is_empty(),
+        queue
+            .drain()
+            .iter()
+            .all(|event| event["method"] != "agent/tools/changed"),
         "unchanged policy must not repeatedly invalidate diagnostics"
     );
 }
 
-#[test]
-fn sandbox_managed_ceilings_reach_installed_executor_for_defaults_and_profiles() {
+#[tokio::test]
+async fn sandbox_managed_ceilings_reach_installed_executor_for_defaults_and_profiles() {
     use ash_sandboxing::FileSystemAccess;
     use ash_sandboxing::NetworkAccess;
 
@@ -2561,14 +2605,14 @@ fn initialize_browser_capability_versions_accept_supported_hosts_and_reject_inva
     }
 }
 
-#[test]
-fn browser_tools_follow_capable_connection_lifecycle_with_explicit_permissions() {
+#[tokio::test]
+async fn browser_tools_follow_capable_connection_lifecycle_with_explicit_permissions() {
     let dir = TestDir::new("browser-capability", "readable.txt");
     let server = server()
         .with_local_environment_host(None, host_policy())
         .unwrap();
     assert_eq!(
-        server.switch_local_dir_root(dir.path.clone()),
+        server.switch_local_dir_root(dir.path.clone()).await,
         Ok(dir.root().canonical_path().to_path_buf())
     );
     let tools = &server.local_environment_host.as_ref().unwrap().tools;
@@ -2648,8 +2692,8 @@ fn browser_tools_follow_capable_connection_lifecycle_with_explicit_permissions()
     );
 }
 
-#[test]
-fn dir_activation_loads_dir_skill_source() {
+#[tokio::test]
+async fn dir_activation_loads_dir_skill_source() {
     let dir = TestDir::new("dir-skills", "readable.txt");
     let skill_root = dir.path.join(".ash/skills/review-dir");
     std::fs::create_dir_all(&skill_root).unwrap();
@@ -2668,7 +2712,10 @@ fn dir_activation_loads_dir_skill_source() {
         .with_local_environment_host(None, DirGrantPolicy::InspectOnly)
         .unwrap();
 
-    server.switch_local_dir_root(dir.path.clone()).unwrap();
+    server
+        .switch_local_dir_root(dir.path.clone())
+        .await
+        .unwrap();
 
     assert!(
         server
@@ -2708,8 +2755,8 @@ fn dir_activation_loads_dir_skill_source() {
     );
 }
 
-#[test]
-fn user_config_permissions_are_resolved_for_each_client_requested_dir() {
+#[tokio::test]
+async fn user_config_permissions_are_resolved_for_each_client_requested_dir() {
     let dir = TestDir::new("config-permissions", "readable.txt");
     let root = Dir::open_local(&dir.path).unwrap();
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
@@ -2718,11 +2765,11 @@ fn user_config_permissions_are_resolved_for_each_client_requested_dir() {
         .unwrap();
 
     assert_eq!(
-        server.switch_local_dir_root(dir.path.clone()),
+        server.switch_local_dir_root(dir.path.clone()).await,
         Ok(root.canonical_path().to_path_buf())
     );
     assert!(server.file_system_service_for(None).is_ok());
-    assert!(server.terminal_service().is_err());
+    assert!(server.terminal_service().await.is_err());
 
     config
         .apply(ConfigCommandRequest {
@@ -2737,16 +2784,16 @@ fn user_config_permissions_are_resolved_for_each_client_requested_dir() {
         .unwrap();
 
     assert_eq!(
-        server.switch_local_dir_root(dir.path.clone()),
+        server.switch_local_dir_root(dir.path.clone()).await,
         Ok(root.canonical_path().to_path_buf())
     );
     assert!(server.git_runtime_service().is_ok());
     assert!(server.content_search_service_for(None).is_ok());
-    assert!(server.terminal_service().is_ok());
+    assert!(server.terminal_service().await.is_ok());
 }
 
-#[test]
-fn user_config_permissions_reactivate_an_active_restricted_dir() {
+#[tokio::test]
+async fn user_config_permissions_reactivate_an_active_restricted_dir() {
     let dir = TestDir::new("config-promotion", "readable.txt");
     let root = dir.root();
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
@@ -2754,8 +2801,11 @@ fn user_config_permissions_reactivate_an_active_restricted_dir() {
         .with_config_store(Arc::clone(&config))
         .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
         .unwrap();
-    server.switch_local_dir_root(dir.path.clone()).unwrap();
-    assert!(server.terminal_service().is_err());
+    server
+        .switch_local_dir_root(dir.path.clone())
+        .await
+        .unwrap();
+    assert!(server.terminal_service().await.is_err());
     assert!(server.content_search_service_for(None).is_ok());
 
     let trusted = config
@@ -2772,16 +2822,17 @@ fn user_config_permissions_reactivate_an_active_restricted_dir() {
     assert!(
         server
             .reconcile_active_directory_grant(&config.read_snapshot().unwrap().values)
+            .await
             .is_ok()
     );
 
-    assert!(server.terminal_service().is_ok());
+    assert!(server.terminal_service().await.is_ok());
     assert!(server.content_search_service_for(None).is_ok());
     assert_eq!(trusted.revision.get(), 1);
 }
 
-#[test]
-fn user_config_revocation_removes_executable_services_but_keeps_file_access() {
+#[tokio::test]
+async fn user_config_revocation_removes_executable_services_but_keeps_file_access() {
     let dir = TestDir::new("config-revocation", "readable.txt");
     let root = dir.root();
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
@@ -2810,8 +2861,11 @@ fn user_config_revocation_removes_executable_services_but_keeps_file_access() {
             .iter()
             .any(|tool| tool.name.as_str() == "list_threads")
     );
-    server.switch_local_dir_root(dir.path.clone()).unwrap();
-    assert!(server.terminal_service().is_ok());
+    server
+        .switch_local_dir_root(dir.path.clone())
+        .await
+        .unwrap();
+    assert!(server.terminal_service().await.is_ok());
     let thread = server
         .start_thread(StartThreadRequest {
             access: ash_protocol::SessionAccess::Workspace,
@@ -2823,6 +2877,7 @@ fn user_config_revocation_removes_executable_services_but_keeps_file_access() {
             command_id: CommandId::new("create-revocation-thread").unwrap(),
             title: "revocation".into(),
         })
+        .await
         .unwrap();
     let turn = server
         .threads
@@ -2847,6 +2902,7 @@ fn user_config_revocation_removes_executable_services_but_keeps_file_access() {
                 }],
             },
         )
+        .await
         .unwrap();
 
     let previous_files = server.file_system_service_for(None).unwrap();
@@ -2885,11 +2941,12 @@ fn user_config_revocation_removes_executable_services_but_keeps_file_access() {
     assert!(server.codebase_service().is_ok());
     assert!(server.git_runtime_service().is_ok());
     assert!(server.content_search_service_for(None).is_err());
-    assert!(server.terminal_service().is_err());
+    assert!(server.terminal_service().await.is_err());
     assert_eq!(
         server
             .threads
             .read_thread(&thread.thread_id)
+            .await
             .unwrap()
             .turns
             .iter()
@@ -2911,8 +2968,8 @@ fn user_config_revocation_removes_executable_services_but_keeps_file_access() {
     );
 }
 
-#[test]
-fn user_config_revocation_removes_local_semantic_model_access() {
+#[tokio::test]
+async fn user_config_revocation_removes_local_semantic_model_access() {
     let dir = TestDir::new("semantic-revocation", "source.rs");
     let root = dir.root();
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
@@ -2935,7 +2992,10 @@ fn user_config_revocation_removes_local_semantic_model_access() {
         .with_codebase_models(models)
         .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
         .unwrap();
-    server.switch_local_dir_root(dir.path.clone()).unwrap();
+    server
+        .switch_local_dir_root(dir.path.clone())
+        .await
+        .unwrap();
     assert!(server.codebase_semantic_service().is_some());
 
     config
@@ -2959,8 +3019,8 @@ fn user_config_revocation_removes_local_semantic_model_access() {
     assert!(server.codebase_service().is_ok());
 }
 
-#[test]
-fn user_config_revocation_deletes_cloud_grant_and_removes_cloud_runtime() {
+#[tokio::test]
+async fn user_config_revocation_deletes_cloud_grant_and_removes_cloud_runtime() {
     let dir = TestDir::new("cloud-revocation", "source.rs");
     let root = dir.root();
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
@@ -2982,11 +3042,14 @@ fn user_config_revocation_deletes_cloud_grant_and_removes_cloud_runtime() {
         .with_cloud_codebase_providers(providers)
         .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
         .unwrap();
-    server.switch_local_dir_root(dir.path.clone()).unwrap();
+    server
+        .switch_local_dir_root(dir.path.clone())
+        .await
+        .unwrap();
     let Ok(codebase) = server.codebase_service() else {
         panic!("local Codebase should be installed under explicit permissions");
     };
-    codebase.rebuild().unwrap();
+    codebase.rebuild().await.unwrap();
     let Ok(controller) = server.cloud_codebase_service() else {
         panic!("cloud codebase controller should be installed under explicit permissions");
     };
@@ -3004,7 +3067,7 @@ fn user_config_revocation_deletes_cloud_grant_and_removes_cloud_runtime() {
         max_egress_bytes: NonZeroU64::new(1024 * 1024).unwrap(),
     };
     assert_eq!(
-        controller.authorize(grant).unwrap().state,
+        controller.authorize(grant).await.unwrap().state,
         CloudCodebaseState::Granted
     );
 
@@ -3029,8 +3092,8 @@ fn user_config_revocation_deletes_cloud_grant_and_removes_cloud_runtime() {
     assert_eq!(provider.deletions.load(Ordering::SeqCst), 1);
 }
 
-#[test]
-fn restricted_activation_retries_a_persisted_pending_cloud_deletion() {
+#[tokio::test]
+async fn restricted_activation_retries_a_persisted_pending_cloud_deletion() {
     let dir = TestDir::new("pending-cloud-deletion", "source.rs");
     let storage = tempfile::tempdir().unwrap();
     let provider = Arc::new(GrantRevocationProvider::new());
@@ -3043,17 +3106,21 @@ fn restricted_activation_retries_a_persisted_pending_cloud_deletion() {
         .unwrap();
     first_server
         .switch_local_dir_root(dir.path.clone())
+        .await
         .unwrap();
     let Ok(codebase) = first_server.codebase_service() else {
         panic!("local Codebase should be installed");
     };
-    codebase.rebuild().unwrap();
+    codebase.rebuild().await.unwrap();
     let Ok(controller) = first_server.cloud_codebase_service() else {
         panic!("cloud controller should be installed");
     };
-    controller.authorize(cloud_grant(&controller)).unwrap();
+    controller
+        .authorize(cloud_grant(&controller))
+        .await
+        .unwrap();
     provider.fail_deletions.store(true, Ordering::SeqCst);
-    assert!(controller.revoke().is_err());
+    assert!(controller.revoke().await.is_err());
     drop(controller);
     drop(first_server);
 
@@ -3067,14 +3134,15 @@ fn restricted_activation_retries_a_persisted_pending_cloud_deletion() {
         .unwrap();
     restricted_server
         .switch_local_dir_root(dir.path.clone())
+        .await
         .unwrap();
 
     assert!(restricted_server.cloud_codebase_service().is_err());
     assert_eq!(provider.deletions.load(Ordering::SeqCst), 2);
 }
 
-#[test]
-fn active_turn_blocks_directory_root_switch_without_changing_authority() {
+#[tokio::test]
+async fn active_turn_blocks_directory_root_switch_without_changing_authority() {
     let first = TestDir::new("busy-first", "first.txt");
     let second = TestDir::new("busy-second", "second.txt");
     let server = server()
@@ -3100,6 +3168,7 @@ fn active_turn_blocks_directory_root_switch_without_changing_authority() {
             command_id: CommandId::new("create-thread").unwrap(),
             title: "thread".into(),
         })
+        .await
         .unwrap();
     server
         .threads
@@ -3124,10 +3193,11 @@ fn active_turn_blocks_directory_root_switch_without_changing_authority() {
                 }],
             },
         )
+        .await
         .unwrap();
 
     assert_eq!(
-        server.switch_local_dir_root(second.path.clone()),
+        server.switch_local_dir_root(second.path.clone()).await,
         Err(EnvironmentRuntimeError::Busy)
     );
     let Ok(file_system) = server.file_system_service_for(None) else {
@@ -3144,8 +3214,8 @@ fn active_turn_blocks_directory_root_switch_without_changing_authority() {
     );
 }
 
-#[test]
-fn active_turn_accepts_session_access_changes_and_revokes_old_snapshots() {
+#[tokio::test]
+async fn active_turn_accepts_session_access_changes_and_revokes_old_snapshots() {
     let primary = TestDir::new("active-turn-add-dir-primary", "primary.txt");
     let session_dir = TestDir::new("active-turn-add-dir-extra", "extra.txt");
     let server = server()
@@ -3171,6 +3241,7 @@ fn active_turn_accepts_session_access_changes_and_revokes_old_snapshots() {
             command_id: CommandId::new("create-active-add-dir-thread").unwrap(),
             title: "thread".into(),
         })
+        .await
         .unwrap();
     server
         .threads
@@ -3195,6 +3266,7 @@ fn active_turn_accepts_session_access_changes_and_revokes_old_snapshots() {
                 }],
             },
         )
+        .await
         .unwrap();
 
     let (path, mutation, _) = server
@@ -3203,6 +3275,7 @@ fn active_turn_accepts_session_access_changes_and_revokes_old_snapshots() {
             session_dir.path.clone(),
             host_directory_capabilities(),
         )
+        .await
         .unwrap();
     assert_eq!(path, session_dir.root().canonical_path());
     assert_eq!(mutation, Mutation::AddedDir);
@@ -3223,6 +3296,7 @@ fn active_turn_accepts_session_access_changes_and_revokes_old_snapshots() {
 
     let (mutation, directories) = server
         .remove_session_dir(&thread.session_id, &session_dir.path)
+        .await
         .unwrap();
     assert_eq!(mutation, Mutation::RemovedDir);
     assert!(directories.dirs.is_empty());
@@ -3235,8 +3309,8 @@ fn active_turn_accepts_session_access_changes_and_revokes_old_snapshots() {
     assert!(empty_snapshot.authorizations().is_empty());
 }
 
-#[test]
-fn session_directory_move_changes_future_context_only_for_that_session() {
+#[tokio::test]
+async fn session_directory_move_changes_future_context_only_for_that_session() {
     let primary = TestDir::new("session-cwd-primary", "primary.txt");
     let target = TestDir::new("session-cwd-target", "target.txt");
     let nested = target.path.join("nested");
@@ -3244,7 +3318,10 @@ fn session_directory_move_changes_future_context_only_for_that_session() {
     let server = server()
         .with_local_environment_host(None, host_policy())
         .unwrap();
-    server.switch_local_dir_root(primary.path.clone()).unwrap();
+    server
+        .switch_local_dir_root(primary.path.clone())
+        .await
+        .unwrap();
     let first = server
         .start_thread(StartThreadRequest {
             access: ash_protocol::SessionAccess::Workspace,
@@ -3256,6 +3333,7 @@ fn session_directory_move_changes_future_context_only_for_that_session() {
             command_id: CommandId::new("create-first-cwd-thread").unwrap(),
             title: "first".into(),
         })
+        .await
         .unwrap();
     let second = server
         .start_thread(StartThreadRequest {
@@ -3268,14 +3346,17 @@ fn session_directory_move_changes_future_context_only_for_that_session() {
             command_id: CommandId::new("create-second-cwd-thread").unwrap(),
             title: "second".into(),
         })
+        .await
         .unwrap();
     let (cwd, _) = server
         .move_session_dir(&first.session_id, target.path.clone(), Permissions::new([]))
+        .await
         .unwrap();
     assert_eq!(cwd, target.root().canonical_path());
 
     let (cwd, _) = server
         .move_session_dir(&first.session_id, "nested".into(), Permissions::new([]))
+        .await
         .unwrap();
     assert_eq!(cwd, nested);
 
@@ -3307,12 +3388,15 @@ fn session_directory_move_changes_future_context_only_for_that_session() {
     assert!(context(&first).contains(&format!("<cwd>{}</cwd>", cwd.display())));
     assert!(context(&second).contains(&format!("<cwd>{}</cwd>", primary.path.display())));
 
-    server.remove_session_dir(&first.session_id, &cwd).unwrap();
+    server
+        .remove_session_dir(&first.session_id, &cwd)
+        .await
+        .unwrap();
     assert!(!context(&first).contains(&format!("<cwd>{}</cwd>", cwd.display())));
 }
 
-#[test]
-fn filesystem_copy_requires_source_browse_and_destination_write_across_roots() {
+#[tokio::test]
+async fn filesystem_copy_requires_source_browse_and_destination_write_across_roots() {
     let source = TestDir::new("copy-source", "original.txt");
     let destination = TestDir::new("copy-destination", "original.txt");
     let server = server()
@@ -3339,20 +3423,25 @@ fn filesystem_copy_requires_source_browse_and_destination_write_across_roots() {
                 ),
             ),
         ])
+        .await
         .unwrap();
-    let copy = |from, to, name| {
-        server.fs_processor().fs_copy(&serde_json::json!({
+    let copy =
+        async |from, to, name| {
+            server.fs_processor().fs_copy(&serde_json::json!({
             "sourceDirId": from, "targetDirId": to, "source": "original.txt", "target": name,
-        }))
-    };
-    copy("source", "destination", "copied.txt").unwrap();
+        })).await
+        };
+    copy("source", "destination", "copied.txt").await.unwrap();
     assert_eq!(
         std::fs::read(destination.path.join("copied.txt")).unwrap(),
         b"copy-source",
     );
     for dir_id in ["source", "destination"] {
         assert_eq!(
-            copy(dir_id, dir_id, "denied.txt").unwrap_err().message,
+            copy(dir_id, dir_id, "denied.txt")
+                .await
+                .unwrap_err()
+                .message,
             AppServerErrorName::FileSystemOperationFailed,
         );
     }
@@ -3360,13 +3449,16 @@ fn filesystem_copy_requires_source_browse_and_destination_write_across_roots() {
     assert!(!destination.path.join("denied.txt").exists());
 }
 
-#[test]
-fn session_files_copy_within_the_selected_directory_and_reject_ambiguous_targets() {
+#[tokio::test]
+async fn session_files_copy_within_the_selected_directory_and_reject_ambiguous_targets() {
     let primary = TestDir::new("session-file-copy", "original.txt");
     let server = server()
         .with_local_environment_host(None, host_policy())
         .unwrap();
-    server.switch_local_dir_root(primary.path.clone()).unwrap();
+    server
+        .switch_local_dir_root(primary.path.clone())
+        .await
+        .unwrap();
     let thread = server
         .start_thread(StartThreadRequest {
             access: ash_protocol::SessionAccess::Workspace,
@@ -3378,6 +3470,7 @@ fn session_files_copy_within_the_selected_directory_and_reject_ambiguous_targets
             command_id: CommandId::new("session-file-copy-thread").unwrap(),
             title: "Files".into(),
         })
+        .await
         .unwrap();
     let selector =
         serde_json::json!({"sessionId":thread.session_id,"path":primary.root().canonical_path()});
@@ -3387,10 +3480,14 @@ fn session_files_copy_within_the_selected_directory_and_reject_ambiguous_targets
             primary.path.clone(),
             host_directory_capabilities(),
         )
+        .await
         .unwrap();
-    let copied = server.fs_processor().fs_copy(&serde_json::json!({
-        "sessionDirectory":selector,"source":"original.txt","target":"copied.txt"
-    }));
+    let copied = server
+        .fs_processor()
+        .fs_copy(&serde_json::json!({
+            "sessionDirectory":selector,"source":"original.txt","target":"copied.txt"
+        }))
+        .await;
     assert!(copied.is_ok(), "{copied:?}");
     assert_eq!(
         std::fs::read(primary.path.join("copied.txt")).unwrap(),
@@ -3402,7 +3499,12 @@ fn session_files_copy_within_the_selected_directory_and_reject_ambiguous_targets
         serde_json::json!({"sessionDirectory":selector,"targetDirId":"workspace","source":"original.txt","target":"invalid.txt"}),
     ] {
         assert_eq!(
-            server.fs_processor().fs_copy(&params).unwrap_err().code,
+            server
+                .fs_processor()
+                .fs_copy(&params)
+                .await
+                .unwrap_err()
+                .code,
             -32602
         );
     }
@@ -3415,6 +3517,7 @@ fn session_files_copy_within_the_selected_directory_and_reject_ambiguous_targets
             server
                 .fs_processor()
                 .fs_paste_system_files(&params)
+                .await
                 .unwrap_err()
                 .code,
             -32602
@@ -3576,8 +3679,8 @@ impl TestDir {
     }
 }
 
-#[test]
-fn directory_search_and_backend_configuration_do_not_require_agent_execution() {
+#[tokio::test]
+async fn directory_search_and_backend_configuration_do_not_require_agent_execution() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("source.rs"), "search_without_agent\n").unwrap();
     let server = server()
@@ -3629,8 +3732,8 @@ fn directory_search_and_backend_configuration_do_not_require_agent_execution() {
     assert!(Arc::ptr_eq(&grep, &server.grep_index_context().unwrap().0));
 }
 
-#[test]
-fn disabling_grep_index_preserves_directory_execution_policy_on_noop_and_replay() {
+#[tokio::test]
+async fn disabling_grep_index_preserves_directory_execution_policy_on_noop_and_replay() {
     let profile = tempfile::tempdir().unwrap();
     let dir = TestDir::new("grep-policy", "source.rs");
     let config_path = profile.path().join("config.toml");
@@ -3764,8 +3867,8 @@ impl AppServer {
 }
 
 #[cfg(unix)]
-#[test]
-fn failed_semantic_rebuild_preserves_tools_watcher_and_indexing_job() {
+#[tokio::test]
+async fn failed_semantic_rebuild_preserves_tools_watcher_and_indexing_job() {
     let profile = tempfile::tempdir().unwrap();
     let dir = TestDir::new("semantic-rebuild", "source.rs");
     let models = crate::CodebaseModels::new(
@@ -3845,8 +3948,8 @@ fn failed_semantic_rebuild_preserves_tools_watcher_and_indexing_job() {
     ));
 }
 
-#[test]
-fn semantic_rebuild_releases_directory_gate_before_joining_retired_watcher() {
+#[tokio::test]
+async fn semantic_rebuild_releases_directory_gate_before_joining_retired_watcher() {
     struct BlockedChanges {
         entered: std::sync::mpsc::Sender<()>,
         release: Mutex<std::sync::mpsc::Receiver<()>>,
@@ -3871,6 +3974,7 @@ fn semantic_rebuild_releases_directory_gate_before_joining_retired_watcher() {
     );
     server
         .activate_local_dirs(vec![("folder".into(), dir.authorization())])
+        .await
         .unwrap();
     let (entered, entered_rx) = std::sync::mpsc::channel();
     let (release, release_rx) = std::sync::mpsc::channel();
@@ -3907,7 +4011,9 @@ fn semantic_rebuild_releases_directory_gate_before_joining_retired_watcher() {
     let authorization = dir.authorization();
     let binding = std::thread::spawn(move || {
         bound
-            .send(binding_server.activate_local_dirs(vec![("folder".into(), authorization)]))
+            .send(ash_async_utils::block_on(
+                binding_server.activate_local_dirs(vec![("folder".into(), authorization)]),
+            ))
             .unwrap();
     });
     let result = bound_rx.recv_timeout(Duration::from_secs(5));
@@ -4008,8 +4114,8 @@ fn directory_grants_protocol_requires_the_canonical_product_host_capability() {
     }
 }
 
-#[test]
-fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_revisions() {
+#[tokio::test]
+async fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_revisions() {
     let dir = TestDir::new("canonical-directory-grants", "readable.txt");
     let root = dir.root();
     let profile = tempfile::tempdir().unwrap();
@@ -4201,8 +4307,8 @@ fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_revisi
     assert!(!persisted.contains("dirPermissions"));
 }
 
-#[test]
-fn precise_language_and_watcher_grants_are_enforced_by_the_backend() {
+#[tokio::test]
+async fn precise_language_and_watcher_grants_are_enforced_by_the_backend() {
     let directory = TestDir::new("precise-runtime-grants", "main.rs");
     let config = Arc::new(ConfigStore::open(directory.path.join("config.sqlite3")).unwrap());
     let grant = |id: &str, permissions| {
@@ -4234,8 +4340,9 @@ fn precise_language_and_watcher_grants_are_enforced_by_the_backend() {
         .unwrap();
     server
         .switch_local_dir_root(directory.path.clone())
+        .await
         .unwrap();
-    assert!(server.language_dir_root_for(None, None).is_err());
+    assert!(server.language_dir_root_for(None, None).await.is_err());
     server
         .environment_runtime_control()
         .unwrap()
@@ -4263,16 +4370,18 @@ fn precise_language_and_watcher_grants_are_enforced_by_the_backend() {
     );
     server
         .reconcile_active_directory_grant(&config.read_snapshot().unwrap().values)
+        .await
         .unwrap();
-    assert!(server.language_dir_root_for(None, None).is_ok());
+    assert!(server.language_dir_root_for(None, None).await.is_ok());
     grant(
         "revoke-language",
         Permissions::new([Permission::ReadFiles, Permission::ExecuteCommands]),
     );
     server
         .reconcile_active_directory_grant(&config.read_snapshot().unwrap().values)
+        .await
         .unwrap();
-    assert!(server.language_dir_root_for(None, None).is_err());
+    assert!(server.language_dir_root_for(None, None).await.is_err());
     let runtime = server.environment_runtime.read().unwrap();
     assert!(runtime.workspace.codebase.is_none());
     assert!(runtime.workspace.symbol_index.is_none());
@@ -4327,8 +4436,8 @@ impl core_api::ModelService for PermissionRequestModel {
     }
 }
 
-#[test]
-fn permission_requests_follow_core_interaction_enforce_subset_and_expire_on_completion() {
+#[tokio::test]
+async fn permission_requests_follow_core_interaction_enforce_subset_and_expire_on_completion() {
     let main = tempfile::tempdir().unwrap();
     let extra = tempfile::tempdir().unwrap();
     std::fs::write(extra.path().join("file"), "approved read").unwrap();
@@ -4345,6 +4454,7 @@ fn permission_requests_follow_core_interaction_enforce_subset_and_expire_on_comp
         .unwrap();
     server
         .switch_local_dir_root(main.path().to_path_buf())
+        .await
         .unwrap();
     let thread = server
         .start_thread(StartThreadRequest {
@@ -4357,6 +4467,7 @@ fn permission_requests_follow_core_interaction_enforce_subset_and_expire_on_comp
             command_id: CommandId::new("permission-create-thread").unwrap(),
             title: "permissions".into(),
         })
+        .await
         .unwrap();
     let executor = server.turn_executor_snapshot();
     let turn = server
@@ -4383,13 +4494,14 @@ fn permission_requests_follow_core_interaction_enforce_subset_and_expire_on_comp
             None,
             crate::client_host::TextDocumentMode::FileSystem,
         )
+        .await
         .unwrap()
         .turn_id;
-    executor.start(&thread.thread_id, &turn).unwrap();
-    let wait = |status| {
+    executor.start(&thread.thread_id, &turn).await.unwrap();
+    let wait = async |status| {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            let snapshot = server.threads.read_thread(&thread.thread_id).unwrap();
+            let snapshot = server.threads.read_thread(&thread.thread_id).await.unwrap();
             if snapshot.turns.last().unwrap().status == status {
                 break snapshot;
             }
@@ -4401,7 +4513,7 @@ fn permission_requests_follow_core_interaction_enforce_subset_and_expire_on_comp
             std::thread::yield_now();
         }
     };
-    let waiting = wait(ash_protocol::TurnStatus::WaitingForUserInput);
+    let waiting = wait(ash_protocol::TurnStatus::WaitingForUserInput).await;
     let interaction = waiting
         .turns
         .last()
@@ -4432,7 +4544,7 @@ fn permission_requests_follow_core_interaction_enforce_subset_and_expire_on_comp
             },
         )
     };
-    assert!(respond("permission-invalid", invalid).is_err());
+    assert!(respond("permission-invalid", invalid).await.is_err());
     respond(
         "permission-subset",
         ash_protocol::PermissionResponse {
@@ -4444,8 +4556,9 @@ fn permission_requests_follow_core_interaction_enforce_subset_and_expire_on_comp
             network_hosts: Vec::new(),
         },
     )
+    .await
     .unwrap();
-    let completed = wait(ash_protocol::TurnStatus::Completed);
+    let completed = wait(ash_protocol::TurnStatus::Completed).await;
     let results = serde_json::to_string(&completed.items).unwrap();
     assert!(results.contains("approved read"), "{results}");
     assert!(
@@ -4518,8 +4631,8 @@ impl core_api::ModelService for ReusableApprovalModel {
 }
 
 #[cfg(unix)]
-#[test]
-fn reusable_approvals_follow_core_and_bind_the_exact_action() {
+#[tokio::test]
+async fn reusable_approvals_follow_core_and_bind_the_exact_action() {
     for decision in [
         ash_protocol::ActionApprovalDecision::ApproveForSession,
         ash_protocol::ActionApprovalDecision::ApproveAndSaveRule,
@@ -4551,6 +4664,7 @@ fn reusable_approvals_follow_core_and_bind_the_exact_action() {
                     ]),
                 ),
             )])
+            .await
             .unwrap();
         let environment = Arc::new(
             exec_server::LocalEnvironment::open(
@@ -4580,6 +4694,7 @@ fn reusable_approvals_follow_core_and_bind_the_exact_action() {
                 command_id: CommandId::new("reusable-thread").unwrap(),
                 title: "approvals".into(),
             })
+            .await
             .unwrap();
         let executor = server.turn_executor_snapshot();
         let turn = server
@@ -4606,12 +4721,13 @@ fn reusable_approvals_follow_core_and_bind_the_exact_action() {
                 None,
                 crate::client_host::TextDocumentMode::FileSystem,
             )
+            .await
             .unwrap()
             .turn_id;
-        let wait = |status| {
+        let wait = async |status| {
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {
-                let snapshot = server.threads.read_thread(&thread.thread_id).unwrap();
+                let snapshot = server.threads.read_thread(&thread.thread_id).await.unwrap();
                 if snapshot.turns.last().unwrap().status == status {
                     break snapshot;
                 }
@@ -4627,8 +4743,8 @@ fn reusable_approvals_follow_core_and_bind_the_exact_action() {
                 std::thread::yield_now();
             }
         };
-        executor.start(&thread.thread_id, &turn).unwrap();
-        let waiting = wait(ash_protocol::TurnStatus::WaitingForApproval);
+        executor.start(&thread.thread_id, &turn).await.unwrap();
+        let waiting = wait(ash_protocol::TurnStatus::WaitingForApproval).await;
         let interaction = waiting
             .turns
             .last()
@@ -4655,9 +4771,10 @@ fn reusable_approvals_follow_core_and_bind_the_exact_action() {
                     },
                 },
             )
+            .await
             .unwrap();
-        executor.resume(&thread.thread_id, &turn).unwrap();
-        let waiting = wait(ash_protocol::TurnStatus::WaitingForApproval);
+        executor.resume(&thread.thread_id, &turn).await.unwrap();
+        let waiting = wait(ash_protocol::TurnStatus::WaitingForApproval).await;
         let interaction = waiting
             .turns
             .last()
@@ -4702,9 +4819,10 @@ fn reusable_approvals_follow_core_and_bind_the_exact_action() {
                     },
                 },
             )
+            .await
             .unwrap();
-        executor.resume(&thread.thread_id, &turn).unwrap();
-        let complete = wait(ash_protocol::TurnStatus::Completed);
+        executor.resume(&thread.thread_id, &turn).await.unwrap();
+        let complete = wait(ash_protocol::TurnStatus::Completed).await;
         assert_eq!(complete.started_tool_calls.len(), 2);
     }
 }
@@ -4747,8 +4865,8 @@ impl core_api::ModelService for RemoteNetworkModel {
 }
 
 #[cfg(unix)]
-#[test]
-fn remote_network_connections_require_the_exact_core_approval_before_upstream_io() {
+#[tokio::test]
+async fn remote_network_connections_require_the_exact_core_approval_before_upstream_io() {
     use std::io::Read;
     use std::io::Write;
     for allow in [false, true] {
@@ -4826,6 +4944,7 @@ fn remote_network_connections_require_the_exact_core_approval_before_upstream_io
                     ]),
                 ),
             )])
+            .await
             .unwrap();
         let environment = Arc::new(
             exec_server::LocalEnvironment::open(
@@ -4861,6 +4980,7 @@ fn remote_network_connections_require_the_exact_core_approval_before_upstream_io
                 command_id: CommandId::new("remote-network-thread").unwrap(),
                 title: "network".into(),
             })
+            .await
             .unwrap();
         let executor = server.turn_executor_snapshot();
         let turn = server
@@ -4887,12 +5007,13 @@ fn remote_network_connections_require_the_exact_core_approval_before_upstream_io
                 None,
                 crate::client_host::TextDocumentMode::FileSystem,
             )
+            .await
             .unwrap()
             .turn_id;
-        let wait = |status| {
+        let wait = async |status| {
             let deadline = Instant::now() + Duration::from_secs(15);
             loop {
-                let snapshot = server.threads.read_thread(&thread.thread_id).unwrap();
+                let snapshot = server.threads.read_thread(&thread.thread_id).await.unwrap();
                 if snapshot.turns.last().unwrap().status == status {
                     break snapshot;
                 }
@@ -4908,7 +5029,7 @@ fn remote_network_connections_require_the_exact_core_approval_before_upstream_io
                 std::thread::yield_now();
             }
         };
-        let respond = |command: &str, request_id: ash_protocol::RequestId, decision| {
+        let respond = async |command: &str, request_id: ash_protocol::RequestId, decision| {
             server
                 .threads
                 .resolve_turn_interaction(
@@ -4923,10 +5044,11 @@ fn remote_network_connections_require_the_exact_core_approval_before_upstream_io
                         },
                     },
                 )
+                .await
                 .unwrap()
         };
-        executor.start(&thread.thread_id, &turn).unwrap();
-        let initial = wait(ash_protocol::TurnStatus::WaitingForApproval);
+        executor.start(&thread.thread_id, &turn).await.unwrap();
+        let initial = wait(ash_protocol::TurnStatus::WaitingForApproval).await;
         respond(
             "approve-process",
             initial
@@ -4939,9 +5061,10 @@ fn remote_network_connections_require_the_exact_core_approval_before_upstream_io
                 .request_id
                 .clone(),
             ash_protocol::ActionApprovalDecision::ApproveOnce,
-        );
-        executor.resume(&thread.thread_id, &turn).unwrap();
-        let pending = wait(ash_protocol::TurnStatus::WaitingForApproval);
+        )
+        .await;
+        executor.resume(&thread.thread_id, &turn).await.unwrap();
+        let pending = wait(ash_protocol::TurnStatus::WaitingForApproval).await;
         let interaction = pending
             .turns
             .last()
@@ -4971,8 +5094,9 @@ fn remote_network_connections_require_the_exact_core_approval_before_upstream_io
             } else {
                 ash_protocol::ActionApprovalDecision::Decline
             },
-        );
-        let completed = wait(ash_protocol::TurnStatus::Completed);
+        )
+        .await;
+        let completed = wait(ash_protocol::TurnStatus::Completed).await;
         let output = serde_json::to_string(&completed.items).unwrap();
         assert_eq!(contacted.load(Ordering::SeqCst), usize::from(allow));
         assert_eq!(output.contains("remote-approved"), allow);
@@ -4981,8 +5105,8 @@ fn remote_network_connections_require_the_exact_core_approval_before_upstream_io
     }
 }
 
-#[test]
-fn capability_scoped_directory_startup_keeps_repository_watching_and_indexing_optional() {
+#[tokio::test]
+async fn capability_scoped_directory_startup_keeps_repository_watching_and_indexing_optional() {
     let primary = TestDir::new("command-only-primary", "main.rs");
     let secondary = TestDir::new("inspect-only-secondary", "other.rs");
     let server = server()
@@ -5015,6 +5139,7 @@ fn capability_scoped_directory_startup_keeps_repository_watching_and_indexing_op
                 ),
             ),
         ])
+        .await
         .unwrap();
     {
         let runtime = server.environment_runtime.read().unwrap();
@@ -5026,6 +5151,7 @@ fn capability_scoped_directory_startup_keeps_repository_watching_and_indexing_op
     }
     server
         .activate_local_dirs(vec![("primary".into(), command_grant())])
+        .await
         .unwrap();
     assert!(
         server
@@ -5051,7 +5177,7 @@ fn capability_scoped_directory_startup_keeps_repository_watching_and_indexing_op
     assert!(runtime.workspace.symbol_index.is_none());
 }
 
-fn start_directory_approval(server: &AppServer) -> ash_protocol::ThreadId {
+async fn start_directory_approval(server: &AppServer) -> ash_protocol::ThreadId {
     let thread = server
         .start_thread(StartThreadRequest {
             access: ash_protocol::SessionAccess::Workspace,
@@ -5063,6 +5189,7 @@ fn start_directory_approval(server: &AppServer) -> ash_protocol::ThreadId {
             command_id: CommandId::new("directory-reopen-thread").unwrap(),
             title: "pending directory".into(),
         })
+        .await
         .unwrap();
     let turn = server
         .threads
@@ -5087,6 +5214,7 @@ fn start_directory_approval(server: &AppServer) -> ash_protocol::ThreadId {
                 }],
             },
         )
+        .await
         .unwrap();
     server
         .threads
@@ -5118,15 +5246,16 @@ fn start_directory_approval(server: &AppServer) -> ash_protocol::ThreadId {
                 deadline: None,
             },
         )
+        .await
         .unwrap();
     thread.thread_id
 }
 
-#[test]
-fn env_dirs_set_leaves_settled_thread_history_unloaded() {
+#[tokio::test]
+async fn env_dirs_set_leaves_settled_thread_history_unloaded() {
     let folder = TestDir::new("directory-cold-history", "file.txt");
     let store = Arc::new(InMemoryThreadStore::default());
-    let make_server = || {
+    let make_server = async || {
         AppServer::new(
             Arc::new(ThreadController::with_store(store.clone())),
             Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
@@ -5136,16 +5265,21 @@ fn env_dirs_set_leaves_settled_thread_history_unloaded() {
         .with_local_environment_host(None, host_policy())
         .unwrap()
     };
-    let writer = make_server();
-    let thread_id = start_directory_approval(&writer);
-    let server = make_server();
-    let bind_folder = |server: &AppServer| {
-        server.activate_local_dirs(vec![("folder".into(), folder.authorization())])
+    let writer = make_server().await;
+    let thread_id = start_directory_approval(&writer).await;
+    let server = make_server().await;
+    let bind_folder = async |server: &AppServer| {
+        server
+            .activate_local_dirs(vec![("folder".into(), folder.authorization())])
+            .await
     };
 
     assert!(server.threads.list_loaded_threads().unwrap().is_empty());
-    assert_eq!(bind_folder(&server), Err(EnvironmentRuntimeError::Busy));
-    let active = server.threads.read_thread(&thread_id).unwrap();
+    assert_eq!(
+        bind_folder(&server).await,
+        Err(EnvironmentRuntimeError::Busy)
+    );
+    let active = server.threads.read_thread(&thread_id).await.unwrap();
     server
         .threads
         .interrupt_turn(
@@ -5156,15 +5290,16 @@ fn env_dirs_set_leaves_settled_thread_history_unloaded() {
                 turn_id: active.turns.last().unwrap().turn_id.clone(),
             },
         )
+        .await
         .unwrap();
 
-    let reopened = make_server();
-    assert!(bind_folder(&reopened).is_ok());
+    let reopened = make_server().await;
+    assert!(bind_folder(&reopened).await.is_ok());
     assert!(reopened.threads.list_loaded_threads().unwrap().is_empty());
 }
 
-#[test]
-fn env_dirs_set_is_idempotent_while_approval_pending() {
+#[tokio::test]
+async fn env_dirs_set_is_idempotent_while_approval_pending() {
     let first = TestDir::new("directory-reopen", "first.txt");
     let other = TestDir::new("directory-change", "other.txt");
     let server = server()
@@ -5202,8 +5337,8 @@ fn env_dirs_set_is_idempotent_while_approval_pending() {
         .git
         .clone()
         .unwrap();
-    let thread_id = start_directory_approval(&server);
-    let before = server.threads.read_thread(&thread_id).unwrap();
+    let thread_id = start_directory_approval(&server).await;
+    let before = server.threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(
         before.turns.last().unwrap().status,
         TurnStatus::WaitingForApproval
@@ -5257,11 +5392,11 @@ fn env_dirs_set_is_idempotent_while_approval_pending() {
         )],
     ] {
         assert_eq!(
-            server.activate_local_dirs(changed),
+            server.activate_local_dirs(changed).await,
             Err(EnvironmentRuntimeError::Busy)
         );
     }
-    let after = server.threads.read_thread(&thread_id).unwrap();
+    let after = server.threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(after.sequence, before.sequence);
     assert_eq!(
         after.turns.last().unwrap().pending_interaction,
@@ -5277,8 +5412,8 @@ fn env_dirs_set_is_idempotent_while_approval_pending() {
     ));
 }
 
-#[test]
-fn env_dirs_set_retains_existing_aliases_without_switching_pending_primary() {
+#[tokio::test]
+async fn env_dirs_set_retains_existing_aliases_without_switching_pending_primary() {
     let first = TestDir::new("directory-alias-first", "first.txt");
     let second = TestDir::new("directory-alias-second", "second.txt");
     let server = server()
@@ -5289,21 +5424,23 @@ fn env_dirs_set_retains_existing_aliases_without_switching_pending_primary() {
             ("workbench".into(), first.authorization()),
             ("second".into(), second.authorization()),
         ])
+        .await
         .unwrap();
     let initial = server
         .activate_local_dirs(vec![
             ("sessions".into(), first.authorization()),
             ("second".into(), second.authorization()),
         ])
+        .await
         .unwrap();
     let workbench_files = server.file_system_service_for(Some("workbench")).unwrap();
     let sessions_files = server.file_system_service_for(Some("sessions")).unwrap();
-    let thread_id = start_directory_approval(&server);
+    let thread_id = start_directory_approval(&server).await;
     let repeated = server.activate_local_dirs(vec![
         ("sessions".into(), first.authorization()),
         ("second".into(), second.authorization()),
     ]);
-    assert_eq!(repeated, Ok(initial));
+    assert_eq!(repeated.await, Ok(initial));
     assert!(Arc::ptr_eq(
         &workbench_files,
         &server.file_system_service_for(Some("workbench")).unwrap()
@@ -5318,12 +5455,14 @@ fn env_dirs_set_retains_existing_aliases_without_switching_pending_primary() {
                 ("second".into(), second.authorization()),
                 ("sessions".into(), first.authorization())
             ])
+            .await
             .is_ok()
     );
     assert_eq!(
         server
             .threads
             .read_thread(&thread_id)
+            .await
             .unwrap()
             .turns
             .last()
@@ -5333,14 +5472,14 @@ fn env_dirs_set_retains_existing_aliases_without_switching_pending_primary() {
     );
 }
 
-#[test]
-fn filesystem_resource_routes_are_independent_of_selection_and_never_grant_access() {
+#[tokio::test]
+async fn filesystem_resource_routes_are_independent_of_selection_and_never_grant_access() {
     let first = TestDir::new("route-first", "original.txt");
     let second = TestDir::new("route-second", "original.txt");
     let read_only = TestDir::new("route-read-only", "original.txt");
     let outside = TestDir::new("route-outside", "original.txt");
     let server = server();
-    let start = |name: &str| {
+    let start = async |name: &str| {
         server
             .threads
             .start_thread(
@@ -5356,10 +5495,11 @@ fn filesystem_resource_routes_are_independent_of_selection_and_never_grant_acces
                     agent: None,
                 },
             )
+            .await
             .unwrap()
     };
-    let a = start("route-a");
-    let b = start("route-b");
+    let a = start("route-a").await;
+    let b = start("route-b").await;
     let mut connection = server.product_host_connection();
     let request_id = AtomicUsize::new(1);
     let rpc = |connection: &mut ConnectionState,
@@ -5415,7 +5555,12 @@ fn filesystem_resource_routes_are_independent_of_selection_and_never_grant_acces
     let managed = folder_id(&a.session_id, &first.path);
     let foreign = folder_id(&a.session_id, &second.path);
     let restricted = folder_id(&a.session_id, &read_only.path);
-    assert!(server.language_dir_root_for(Some(&managed), None).is_err());
+    assert!(
+        server
+            .language_dir_root_for(Some(&managed), None)
+            .await
+            .is_err()
+    );
     let workspace_grant = Grant::for_environment(
         outside.root(),
         GrantSource::ExplicitUser,
@@ -5437,13 +5582,14 @@ fn filesystem_resource_routes_are_independent_of_selection_and_never_grant_acces
     assert_eq!(
         server
             .language_dir_root_for(Some(&managed), None)
+            .await
             .unwrap()
             .canonical_path(),
         first.path
     );
     for id in [&foreign, &restricted] {
         assert!(
-            server.language_dir_root_for(Some(id), None).is_err(),
+            server.language_dir_root_for(Some(id), None).await.is_err(),
             "{id}"
         );
     }
@@ -5517,12 +5663,18 @@ fn filesystem_resource_routes_are_independent_of_selection_and_never_grant_acces
             .is_some()
     );
     access.unbind_thread_dir(&a.thread_id);
-    assert!(server.language_dir_root_for(Some(&managed), None).is_err());
+    assert!(
+        server
+            .language_dir_root_for(Some(&managed), None)
+            .await
+            .is_err()
+    );
     workspace_grant.revoke();
     let other_managed = folder_id(&b.session_id, &second.path);
     assert!(
         server
             .language_dir_root_for(Some(&other_managed), None)
+            .await
             .is_err()
     );
     assert!(
@@ -5550,8 +5702,8 @@ fn filesystem_resource_routes_are_independent_of_selection_and_never_grant_acces
     assert!(!first.path.join("after-revoke.txt").exists());
 }
 
-#[test]
-fn environment_directory_read_exposes_only_current_effective_grants_without_management() {
+#[tokio::test]
+async fn environment_directory_read_exposes_only_current_effective_grants_without_management() {
     use ash_file_access::Permission;
     use ash_file_access::Permissions;
     let dir = TestDir::new("effective-directory", "file.txt");
@@ -5565,6 +5717,7 @@ fn environment_directory_read_exposes_only_current_effective_grants_without_mana
     );
     server
         .activate_local_dirs(vec![("workspace".into(), grant)])
+        .await
         .unwrap();
     let mut connection = server.connection();
     let next_request = AtomicUsize::new(1);
@@ -5618,7 +5771,7 @@ fn environment_directory_read_exposes_only_current_effective_grants_without_mana
         )["error"]["data"]["kind"],
         "PermissionRequired",
     );
-    server.activate_local_dirs(Vec::new()).unwrap();
+    server.activate_local_dirs(Vec::new()).await.unwrap();
     assert_eq!(
         rpc(
             &mut connection,
@@ -5629,8 +5782,8 @@ fn environment_directory_read_exposes_only_current_effective_grants_without_mana
     );
 }
 
-#[test]
-fn browser_workspace_configuration_lease_survives_root_removal_without_directory_access() {
+#[tokio::test]
+async fn browser_workspace_configuration_lease_survives_root_removal_without_directory_access() {
     let first = TestDir::new("web-config", "current.ash-workspace");
     let second = TestDir::new("web-secondary", "other.txt");
     std::fs::write(first.path.join("secret.txt"), "private").unwrap();
@@ -5639,6 +5792,7 @@ fn browser_workspace_configuration_lease_survives_root_removal_without_directory
         .unwrap();
     server
         .activate_local_dirs(vec![(first.root().id().to_string(), first.authorization())])
+        .await
         .unwrap();
     let configuration = first.path.join("current.ash-workspace");
     let uri = url::Url::from_file_path(&configuration)
@@ -5652,9 +5806,10 @@ fn browser_workspace_configuration_lease_survives_root_removal_without_directory
                 (second.root(), "Second".into()),
             ],
         )
+        .await
         .unwrap();
     assert_eq!(state.folders.len(), 2);
-    let route = server.resolve_file_path(&configuration).unwrap();
+    let route = server.resolve_file_path(&configuration).await.unwrap();
     let FsDirectoryTarget::Environment { dir_id } = route.target else {
         panic!("configuration must have an environment proof")
     };
@@ -5667,10 +5822,12 @@ fn browser_workspace_configuration_lease_survives_root_removal_without_directory
     );
     server
         .bind_web_workspace(Some(uri), vec![(second.root(), "Second".into())])
+        .await
         .unwrap();
     assert!(
         server
             .resolve_file_path(&first.path.join("secret.txt"))
+            .await
             .is_err()
     );
     assert!(files.read_directory(Path::new(".")).is_err());
@@ -5682,7 +5839,7 @@ fn browser_workspace_configuration_lease_survives_root_removal_without_directory
         serde_json::json!({"sourceDirId":second_id,"targetDirId":dir_id,"source":"other.txt","target":"copied.txt"}),
     ] {
         assert_eq!(
-            processor.fs_copy(&params).unwrap_err().message,
+            processor.fs_copy(&params).await.unwrap_err().message,
             AppServerErrorName::FileSystemOperationFailed,
         );
     }
@@ -5693,6 +5850,7 @@ fn browser_workspace_configuration_lease_survives_root_removal_without_directory
             .fs_paste_system_files(
                 &serde_json::json!({"dirId":dir_id,"path":".","moveRequested":false})
             )
+            .await
             .unwrap_err()
             .message,
         AppServerErrorName::FileSystemOperationFailed,
@@ -5704,7 +5862,7 @@ fn browser_workspace_configuration_lease_survives_root_removal_without_directory
                 &serde_json::json!({"dirId":dir_id,"path":"current.ash-workspace","operationId":"save","dataBase64":"ZWRpdA=="}),
                 &ash_async_utils::CancellationSource::new().token(),
             )
-            .unwrap_err()
+            .await.unwrap_err()
             .message,
         AppServerErrorName::FileSystemElevationUnavailable,
     );
@@ -5714,6 +5872,7 @@ fn browser_workspace_configuration_lease_survives_root_removal_without_directory
     assert_eq!(std::fs::read(&configuration).unwrap(), b"updated");
     server
         .bind_web_workspace(None, vec![(second.root(), "Second".into())])
+        .await
         .unwrap();
     assert!(
         files
@@ -5722,8 +5881,8 @@ fn browser_workspace_configuration_lease_survives_root_removal_without_directory
     );
 }
 
-#[test]
-fn browser_workspace_failed_configuration_keeps_current_grants() {
+#[tokio::test]
+async fn browser_workspace_failed_configuration_keeps_current_grants() {
     let first = TestDir::new("web-transaction", "current.txt");
     let second = TestDir::new("web-next", "next.txt");
     let server = server()
@@ -5732,6 +5891,7 @@ fn browser_workspace_failed_configuration_keeps_current_grants() {
     let id = first.root().id().to_string();
     server
         .activate_local_dirs(vec![(id.clone(), first.authorization())])
+        .await
         .unwrap();
     let files = server.file_system_service_for(Some(&id)).unwrap();
     let missing = url::Url::from_file_path(first.path.join("missing.ash-workspace"))
@@ -5740,6 +5900,7 @@ fn browser_workspace_failed_configuration_keeps_current_grants() {
     assert!(
         server
             .bind_web_workspace(Some(missing), vec![(second.root(), String::new())])
+            .await
             .is_err()
     );
     assert_eq!(
@@ -5749,13 +5910,14 @@ fn browser_workspace_failed_configuration_keeps_current_grants() {
     assert!(
         server
             .resolve_file_path(&second.path.join("next.txt"))
+            .await
             .is_err()
     );
 }
 
 #[cfg(unix)]
-#[test]
-fn browser_workspace_configuration_rejects_symlink_escape_and_revokes_on_server_drop() {
+#[tokio::test]
+async fn browser_workspace_configuration_rejects_symlink_escape_and_revokes_on_server_drop() {
     let first = TestDir::new("web-exact", "current.ash-workspace");
     std::fs::write(first.path.join("secret.txt"), "private").unwrap();
     let server = server()
@@ -5763,6 +5925,7 @@ fn browser_workspace_configuration_rejects_symlink_escape_and_revokes_on_server_
         .unwrap();
     server
         .activate_local_dirs(vec![(first.root().id().to_string(), first.authorization())])
+        .await
         .unwrap();
     let configuration = first.path.join("current.ash-workspace");
     let uri = url::Url::from_file_path(&configuration)
@@ -5770,6 +5933,7 @@ fn browser_workspace_configuration_rejects_symlink_escape_and_revokes_on_server_
         .to_string();
     server
         .bind_web_workspace(Some(uri), vec![(first.root(), String::new())])
+        .await
         .unwrap();
     let files = server
         .file_system_service_for(Some("web-workspace-configuration"))
@@ -5791,8 +5955,8 @@ fn browser_workspace_configuration_rejects_symlink_escape_and_revokes_on_server_
     );
 }
 
-#[test]
-fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows_rollback() {
+#[tokio::test]
+async fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows_rollback() {
     let dir = TestDir::new("web-user-revocation", "team.ash-workspace");
     let root = dir.root();
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
@@ -5811,8 +5975,11 @@ fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows_rollb
         .with_config_store(Arc::clone(&config))
         .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
         .unwrap();
-    server.switch_local_dir_root(dir.path.clone()).unwrap();
-    server.browser_workspace_id(&dir.path).unwrap();
+    server
+        .switch_local_dir_root(dir.path.clone())
+        .await
+        .unwrap();
+    server.browser_workspace_id(&dir.path).await.unwrap();
     let configuration = url::Url::from_file_path(dir.path.join("team.ash-workspace"))
         .unwrap()
         .to_string();
@@ -5821,6 +5988,7 @@ fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows_rollb
             Some(configuration.clone()),
             vec![(root.clone(), String::new())],
         )
+        .await
         .unwrap();
     let previous = server
         .file_system_service_for(Some("web-workspace-configuration"))
@@ -5829,6 +5997,7 @@ fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows_rollb
     // Removing a displayed root preserves only the independent, exact metadata proof.
     server
         .bind_web_workspace(Some(configuration), Vec::new())
+        .await
         .unwrap();
     previous
         .write_file(Path::new("team.ash-workspace"), b"before revocation", 1024)
@@ -5878,7 +6047,7 @@ fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows_rollb
         .unwrap();
     // An old pending transaction cannot reintroduce its pre-revocation write capability,
     // or lose the ExplicitUser provenance when the current owner falls back to inspection.
-    server.restore_web_workspace(&mut rollback).unwrap();
+    server.restore_web_workspace(&mut rollback).await.unwrap();
     let restored_root = server
         .file_system_service_for(Some(root.id().as_str()))
         .unwrap();
@@ -5923,12 +6092,13 @@ fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows_rollb
     assert!(
         server
             .resolve_file_path(&dir.path.join("team.ash-workspace"))
+            .await
             .is_err()
     );
 }
 
-#[test]
-fn web_workspace_rebind_activates_services_after_config_grant_promotion() {
+#[tokio::test]
+async fn web_workspace_rebind_activates_services_after_config_grant_promotion() {
     for promoted_index in [0, 1] {
         let first = TestDir::new("trust-promotion-first", "first.txt");
         let second = TestDir::new("trust-promotion-second", "second.txt");
@@ -5961,11 +6131,13 @@ fn web_workspace_rebind_activates_services_after_config_grant_promotion() {
                     .map(|root| (root.clone(), String::new()))
                     .collect(),
             )
+            .await
             .unwrap();
         let ids = roots.each_ref().map(|root| root.id().to_string());
         assert!(
             server
                 .terminal_service_for(Some(&ids[promoted_index]))
+                .await
                 .is_err()
         );
         config
@@ -6029,6 +6201,7 @@ fn web_workspace_rebind_activates_services_after_config_grant_promotion() {
         }
         let terminals = server
             .terminal_service_for(Some(&ids[promoted_index]))
+            .await
             .unwrap();
         let repeated = rpc(&mut connection, "env/dirs/set", bindings);
         assert!(repeated.get("error").is_none(), "{repeated}");
@@ -6036,13 +6209,14 @@ fn web_workspace_rebind_activates_services_after_config_grant_promotion() {
             &terminals,
             &server
                 .terminal_service_for(Some(&ids[promoted_index]))
+                .await
                 .unwrap()
         ));
     }
 }
 
-#[test]
-fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
+#[tokio::test]
+async fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
     for restricted_index in [0, 1] {
         let first = TestDir::new("readonly-route-first", "original.txt");
         let second = TestDir::new("readonly-route-second", "original.txt");
@@ -6060,6 +6234,7 @@ fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
                     .map(|root| (root.clone(), String::new()))
                     .collect(),
             )
+            .await
             .unwrap();
         let ids = roots.each_ref().map(|root| root.id().to_string());
         let mut bindings = {
@@ -6077,7 +6252,7 @@ fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
                 Permissions::new([Permission::BrowseFiles]),
             ),
         ));
-        server.activate_local_dirs(bindings).unwrap();
+        server.activate_local_dirs(bindings).await.unwrap();
         let old_files = ids
             .each_ref()
             .map(|id| server.file_system_service_for(Some(id)).unwrap());
@@ -6181,8 +6356,8 @@ fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
     }
 }
 
-#[test]
-fn web_session_native_proofs_follow_readonly_policy_and_never_regain_removed_permissions() {
+#[tokio::test]
+async fn web_session_native_proofs_follow_readonly_policy_and_never_regain_removed_permissions() {
     let dir = TestDir::new("native-web-policy", "team.ash-workspace");
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
     let server = server()
@@ -6194,6 +6369,7 @@ fn web_session_native_proofs_follow_readonly_policy_and_never_regain_removed_per
         .to_string();
     server
         .bind_web_workspace(Some(uri), vec![(dir.root(), String::new())])
+        .await
         .unwrap();
     let old_files = server.file_system_service_for(None).unwrap();
     let old_exact = server
@@ -6288,7 +6464,7 @@ fn web_session_native_proofs_follow_readonly_policy_and_never_regain_removed_per
             .write_file(Path::new("saved.txt"), b"unset", 1024)
             .is_err()
     );
-    server.restore_web_workspace(&mut rollback).unwrap();
+    server.restore_web_workspace(&mut rollback).await.unwrap();
     assert!(
         server
             .file_system_service_for(None)
@@ -6345,8 +6521,8 @@ fn web_session_native_proofs_follow_readonly_policy_and_never_regain_removed_per
     assert!(readonly.read_file(Path::new("saved.txt"), 1024).is_err());
 }
 
-#[test]
-fn web_session_native_approval_respects_existing_empty_and_readonly_user_grants() {
+#[tokio::test]
+async fn web_session_native_approval_respects_existing_empty_and_readonly_user_grants() {
     let dir = TestDir::new("native-web-existing", "readable.txt");
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
     let readonly = config
@@ -6366,6 +6542,7 @@ fn web_session_native_approval_respects_existing_empty_and_readonly_user_grants(
         .unwrap();
     server
         .bind_web_workspace(None, vec![(dir.root(), String::new())])
+        .await
         .unwrap();
     let files = server.file_system_service_for(None).unwrap();
     assert!(files.read_file(Path::new("readable.txt"), 1024).is_ok());
@@ -6398,8 +6575,8 @@ fn web_session_native_approval_respects_existing_empty_and_readonly_user_grants(
     );
 }
 
-#[test]
-fn desktop_host_configuration_authority_keeps_its_existing_scope() {
+#[tokio::test]
+async fn desktop_host_configuration_authority_keeps_its_existing_scope() {
     let dir = TestDir::new("desktop-host-authority", "readable.txt");
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
     config
@@ -6440,8 +6617,8 @@ fn desktop_host_configuration_authority_keeps_its_existing_scope() {
         .unwrap();
 }
 
-#[test]
-fn web_session_exact_watcher_observed_withdrawal_cannot_revive_after_forget() {
+#[tokio::test]
+async fn web_session_exact_watcher_observed_withdrawal_cannot_revive_after_forget() {
     for retain_write in [true, false] {
         let first = TestDir::new("native-watcher-withdrawal", "team.ash-workspace");
         let second = TestDir::new("native-watcher-other", "other.txt");
@@ -6462,9 +6639,11 @@ fn web_session_exact_watcher_observed_withdrawal_cannot_revive_after_forget() {
                     (second.root(), String::new()),
                 ],
             )
+            .await
             .unwrap();
         server
             .bind_web_workspace(Some(uri), vec![(second.root(), String::new())])
+            .await
             .unwrap();
         let exact = server
             .file_system_service_for(Some("web-workspace-configuration"))
@@ -6530,7 +6709,7 @@ fn web_session_exact_watcher_observed_withdrawal_cannot_revive_after_forget() {
                 .file_system_service_for(Some("web-workspace-configuration"))
                 .is_err()
         );
-        assert!(server.resolve_file_path(&path).is_err());
+        assert!(server.resolve_file_path(&path).await.is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"after restriction");
         server.close_web_workspace();
     }
@@ -6590,8 +6769,8 @@ fn retired_develop_input_is_not_a_workflow() {
     assert_eq!(input, original);
 }
 
-#[test]
-fn fs_watcher_outage_keeps_workspace_usable_and_rescans_recovered_roots() {
+#[tokio::test]
+async fn fs_watcher_outage_keeps_workspace_usable_and_rescans_recovered_roots() {
     let primary = TestDir::new("watch-primary", "one.rs");
     let secondary = TestDir::new("watch-secondary", "two.rs");
     let server = server()
@@ -6609,9 +6788,10 @@ fn fs_watcher_outage_keeps_workspace_usable_and_rescans_recovered_roots() {
             ("primary".into(), primary.authorization()),
             ("secondary".into(), secondary.authorization()),
         ])
+        .await
         .unwrap();
-    assert!(server.terminal_service_for(Some("primary")).is_ok());
-    assert!(server.terminal_service_for(Some("secondary")).is_ok());
+    assert!(server.terminal_service_for(Some("primary")).await.is_ok());
+    assert!(server.terminal_service_for(Some("secondary")).await.is_ok());
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     let mut roots = std::collections::BTreeSet::new();
     while roots.len() < 2 {

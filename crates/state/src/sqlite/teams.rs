@@ -1,4 +1,4 @@
-use crate::{SqliteDurability, open_sqlite_database};
+use crate::SqliteDurability;
 use ash_protocol::{AgentId, CommandId, SessionId, TeamId, TeamRunId, ThreadId};
 use ash_sqlite::Migration;
 use ash_sqlite::Migrator;
@@ -6,10 +6,10 @@ use ash_teams::{
     Team, TeamCommandRequest, TeamError, TeamMember, TeamMessage, TeamRun, TeamRunRequest,
     TeamStatus, TeamStore,
 };
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Serialize, de::DeserializeOwned};
+use sqlx::Connection;
+use sqlx::Row;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MIGRATOR: Migrator<'_> = Migrator::new(
@@ -25,58 +25,62 @@ const MIGRATOR: Migrator<'_> = Migrator::new(
 
 pub struct SqliteTeamStore {
     path: PathBuf,
-    connection: Mutex<Connection>,
+    connection: ash_sqlite::Database,
 }
 
 impl SqliteTeamStore {
-    pub fn open(path: impl Into<PathBuf>) -> Result<Self, TeamError> {
+    pub async fn open(path: impl Into<PathBuf>) -> Result<Self, TeamError> {
         let path = path.into();
-        let mut connection =
-            open_sqlite_database(&path, SqliteDurability::Durable).map_err(TeamError::Storage)?;
-        MIGRATOR.run(&mut connection).map_err(TeamError::Storage)?;
+        let db = ash_sqlite::Database::open(&path, SqliteDurability::Durable)
+            .await
+            .map_err(TeamError::Storage)?;
+        let mut connection = db.lock().await;
+        MIGRATOR
+            .run_async(&mut connection)
+            .await
+            .map_err(TeamError::Storage)?;
+        drop(connection);
         Ok(Self {
             path,
-            connection: Mutex::new(connection),
+            connection: db,
         })
     }
 
     pub fn path(&self) -> &Path {
         &self.path
     }
-
-    fn connection(&self) -> Result<std::sync::MutexGuard<'_, Connection>, TeamError> {
-        self.connection
-            .lock()
-            .map_err(|_| TeamError::Storage("Team SQLite lock poisoned".into()))
-    }
 }
 
+#[async_trait::async_trait]
 impl TeamStore for SqliteTeamStore {
-    fn list(&self) -> Result<Vec<Team>, TeamError> {
-        let connection = self.connection()?;
-        let mut statement = connection
-            .prepare("SELECT record_json FROM teams ORDER BY team_id")
-            .map_err(storage)?;
-        let rows = statement
-            .query_map([], |row| row.get::<_, String>(0))
+    async fn list(&self) -> Result<Vec<Team>, TeamError> {
+        let mut connection = self.connection.lock().await;
+
+        let rows = sqlx::query("SELECT record_json FROM teams ORDER BY team_id")
+            .fetch_all(&mut *connection)
+            .await
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+            })
             .map_err(storage)?;
         rows.map(|row| decode(&row.map_err(storage)?)).collect()
     }
 
-    fn read(&self, id: &TeamId) -> Result<Team, TeamError> {
-        let connection = self.connection()?;
-        read_team(&connection, id)
+    async fn read(&self, id: &TeamId) -> Result<Team, TeamError> {
+        let mut connection = self.connection.lock().await;
+        read_team(&mut connection, id).await
     }
 
-    fn read_command(
+    async fn read_command(
         &self,
         id: &CommandId,
     ) -> Result<Option<(TeamCommandRequest, Team)>, TeamError> {
-        let connection = self.connection()?;
-        read_receipt(&connection, "team_commands", id)
+        let mut connection = self.connection.lock().await;
+        read_receipt(&mut connection, "team_commands", id).await
     }
 
-    fn apply(
+    async fn apply(
         &self,
         request: &TeamCommandRequest,
         result: &Team,
@@ -87,28 +91,29 @@ impl TeamStore for SqliteTeamStore {
                 "Team command result does not match its request".into(),
             ));
         }
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage)?;
         if let Some((prior, team)) = read_receipt::<TeamCommandRequest, Team>(
-            &transaction,
+            &mut transaction,
             "team_commands",
             &request.command_id,
-        )? {
+        )
+        .await?
+        {
             return if prior == *request {
                 Ok((team, true))
             } else {
                 Err(TeamError::CommandConflict)
             };
         }
-        let actual = transaction
-            .query_row(
-                "SELECT revision FROM teams WHERE team_id = ?1",
-                [request.team_id.as_str()],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()
+        let actual = sqlx::query("SELECT revision FROM teams WHERE team_id = ?1")
+            .bind(request.team_id.as_str())
+            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<i64, _>(0))
+            .fetch_optional(&mut *transaction)
+            .await
             .map_err(storage)?
             .unwrap_or(0);
         let actual =
@@ -120,62 +125,76 @@ impl TeamStore for SqliteTeamStore {
         let created_at =
             i64::try_from(now_ms()?).map_err(|error| TeamError::Storage(error.to_string()))?;
         for member in result.members.values() {
-            transaction
-                .execute(
-                    "INSERT OR IGNORE INTO agents (agent_id, created_at_unix_ms) VALUES (?1, ?2)",
-                    params![member.agent_id.as_str(), created_at],
-                )
-                .map_err(storage)?;
+            sqlx::query(
+                "INSERT OR IGNORE INTO agents (agent_id, created_at_unix_ms) VALUES (?1, ?2)",
+            )
+            .bind(member.agent_id.as_str())
+            .bind(&created_at)
+            .execute(&mut *transaction)
+            .await
+            .map_err(storage)?;
         }
         if actual == 0 {
-            transaction
-                .execute(
-                    "INSERT INTO teams (team_id, revision, record_json) VALUES (?1, ?2, ?3)",
-                    params![
-                        request.team_id.as_str(),
-                        i64::try_from(result.revision)
-                            .map_err(|error| TeamError::Storage(error.to_string()))?,
-                        encode(result)?
-                    ],
+            sqlx::query("INSERT INTO teams (team_id, revision, record_json) VALUES (?1, ?2, ?3)")
+                .bind(request.team_id.as_str())
+                .bind(
+                    i64::try_from(result.revision)
+                        .map_err(|error| TeamError::Storage(error.to_string()))?,
                 )
+                .bind(encode(result)?)
+                .execute(&mut *transaction)
+                .await
                 .map_err(storage)?;
         } else {
-            transaction.execute("UPDATE teams SET revision = ?1, record_json = ?2 WHERE team_id = ?3 AND revision = ?4", params![i64::try_from(result.revision).map_err(|error| TeamError::Storage(error.to_string()))?, encode(result)?, request.team_id.as_str(), i64::try_from(actual).map_err(|error| TeamError::Storage(error.to_string()))?]).map_err(storage)?;
+            sqlx::query(
+                    "UPDATE teams SET revision = ?1, record_json = ?2 WHERE team_id = ?3 AND revision = ?4",
+                ).bind(i64::try_from(result.revision).map_err(|error| TeamError::Storage(error.to_string()))?).bind(encode(result)?).bind(request.team_id.as_str()).bind(i64::try_from(actual).map_err(|error| TeamError::Storage(error.to_string()))?).execute(&mut *transaction).await.map_err(storage)?;
         }
-        transaction.execute("INSERT INTO team_commands (command_id, request_json, result_json) VALUES (?1, ?2, ?3)", params![request.command_id.as_str(), encode(request)?, encode(result)?]).map_err(storage)?;
-        transaction.commit().map_err(storage)?;
+        sqlx::query(
+            "INSERT INTO team_commands (command_id, request_json, result_json) VALUES (?1, ?2, ?3)",
+        )
+        .bind(request.command_id.as_str())
+        .bind(encode(request)?)
+        .bind(encode(result)?)
+        .execute(&mut *transaction)
+        .await
+        .map_err(storage)?;
+        transaction.commit().await.map_err(storage)?;
         Ok((result.clone(), false))
     }
 
-    fn read_run_command(
+    async fn read_run_command(
         &self,
         id: &CommandId,
     ) -> Result<Option<(TeamRunRequest, TeamRun)>, TeamError> {
-        let connection = self.connection()?;
-        read_receipt(&connection, "team_run_commands", id)
+        let mut connection = self.connection.lock().await;
+        read_receipt(&mut connection, "team_run_commands", id).await
     }
 
-    fn start_run(
+    async fn start_run(
         &self,
         request: &TeamRunRequest,
         run: &TeamRun,
     ) -> Result<(TeamRun, bool), TeamError> {
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage)?;
         if let Some((prior, result)) = read_receipt::<TeamRunRequest, TeamRun>(
-            &transaction,
+            &mut transaction,
             "team_run_commands",
             &request.command_id,
-        )? {
+        )
+        .await?
+        {
             return if prior == *request {
                 Ok((result, true))
             } else {
                 Err(TeamError::CommandConflict)
             };
         }
-        let team = read_team(&transaction, &request.team_id)?;
+        let team = read_team(&mut transaction, &request.team_id).await?;
         if team.revision != request.expected_team_revision || team.status != TeamStatus::Active {
             return Err(TeamError::RevisionConflict);
         }
@@ -192,99 +211,100 @@ impl TeamStore for SqliteTeamStore {
                 "Team task snapshot does not match its request".into(),
             ));
         }
-        let run_exists = transaction
-            .query_row(
-                "SELECT 1 FROM team_runs WHERE run_id = ?1",
-                [run.run_id.as_str()],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()
+        let run_exists = sqlx::query("SELECT 1 FROM team_runs WHERE run_id = ?1")
+            .bind(run.run_id.as_str())
+            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<i64, _>(0))
+            .fetch_optional(&mut *transaction)
+            .await
             .map_err(storage)?
             .is_some();
-        let thread_claimed = transaction
-            .query_row(
-                "SELECT 1 FROM team_run_threads WHERE thread_id = ?1",
-                [run.coordinator_thread_id.as_str()],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()
+        let thread_claimed = sqlx::query("SELECT 1 FROM team_run_threads WHERE thread_id = ?1")
+            .bind(run.coordinator_thread_id.as_str())
+            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<i64, _>(0))
+            .fetch_optional(&mut *transaction)
+            .await
             .map_err(storage)?
             .is_some();
         if run_exists || thread_claimed {
             return Err(TeamError::CommandConflict);
         }
         require_thread_binding(
-            &transaction,
+            &mut transaction,
             &run.coordinator_thread_id,
             &run.session_id,
             &run.coordinator_id,
-        )?;
-        transaction.execute("INSERT INTO team_runs (run_id, team_id, session_id, record_json) VALUES (?1, ?2, ?3, ?4)", params![run.run_id.as_str(), run.team_id.as_str(), run.session_id.as_str(), encode(run)?]).map_err(storage)?;
-        transaction
-            .execute(
-                "INSERT INTO team_run_threads (thread_id, run_id, agent_id) VALUES (?1, ?2, ?3)",
-                params![
-                    run.coordinator_thread_id.as_str(),
-                    run.run_id.as_str(),
-                    run.coordinator_id.as_str()
-                ],
-            )
-            .map_err(storage)?;
-        transaction.execute("INSERT INTO team_run_commands (command_id, request_json, result_json) VALUES (?1, ?2, ?3)", params![request.command_id.as_str(), encode(request)?, encode(run)?]).map_err(storage)?;
-        transaction.commit().map_err(storage)?;
+        )
+        .await?;
+        sqlx::query(
+                "INSERT INTO team_runs (run_id, team_id, session_id, record_json) VALUES (?1, ?2, ?3, ?4)",
+            ).bind(run.run_id.as_str()).bind(run.team_id.as_str()).bind(run.session_id.as_str()).bind(encode(run)?).execute(&mut *transaction).await.map_err(storage)?;
+        sqlx::query(
+            "INSERT INTO team_run_threads (thread_id, run_id, agent_id) VALUES (?1, ?2, ?3)",
+        )
+        .bind(run.coordinator_thread_id.as_str())
+        .bind(run.run_id.as_str())
+        .bind(run.coordinator_id.as_str())
+        .execute(&mut *transaction)
+        .await
+        .map_err(storage)?;
+        sqlx::query(
+                "INSERT INTO team_run_commands (command_id, request_json, result_json) VALUES (?1, ?2, ?3)",
+            ).bind(request.command_id.as_str()).bind(encode(request)?).bind(encode(run)?).execute(&mut *transaction).await.map_err(storage)?;
+        transaction.commit().await.map_err(storage)?;
         Ok((run.clone(), false))
     }
 
-    fn read_run(&self, id: &TeamRunId) -> Result<TeamRun, TeamError> {
-        let connection = self.connection()?;
-        connection
-            .query_row(
-                "SELECT record_json FROM team_runs WHERE run_id = ?1",
-                [id.as_str()],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
+    async fn read_run(&self, id: &TeamRunId) -> Result<TeamRun, TeamError> {
+        let mut connection = self.connection.lock().await;
+        sqlx::query("SELECT record_json FROM team_runs WHERE run_id = ?1")
+            .bind(id.as_str())
+            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+            .fetch_optional(&mut *connection)
+            .await
             .map_err(storage)?
             .map(|record| decode(&record))
             .transpose()?
             .ok_or_else(|| TeamError::NotFound(id.to_string()))
     }
 
-    fn list_runs(&self, id: &TeamId) -> Result<Vec<TeamRun>, TeamError> {
-        let connection = self.connection()?;
-        read_team(&connection, id)?;
-        let mut statement = connection
-            .prepare("SELECT record_json FROM team_runs WHERE team_id = ?1 ORDER BY rowid DESC")
-            .map_err(storage)?;
-        let rows = statement
-            .query_map([id.as_str()], |row| row.get::<_, String>(0))
-            .map_err(storage)?;
+    async fn list_runs(&self, id: &TeamId) -> Result<Vec<TeamRun>, TeamError> {
+        let mut connection = self.connection.lock().await;
+        read_team(&mut connection, id).await?;
+
+        let rows =
+            sqlx::query("SELECT record_json FROM team_runs WHERE team_id = ?1 ORDER BY rowid DESC")
+                .bind(id.as_str())
+                .fetch_all(&mut *connection)
+                .await
+                .map(|rows| {
+                    rows.into_iter()
+                        .map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+                })
+                .map_err(storage)?;
         rows.map(|row| decode(&row.map_err(storage)?)).collect()
     }
 
-    fn team_for_thread(
+    async fn team_for_thread(
         &self,
         session_id: &SessionId,
         thread_id: &ThreadId,
     ) -> Result<Option<TeamId>, TeamError> {
-        let connection = self.connection()?;
-        let id: Option<String> = connection.query_row(
-            "SELECT team_runs.team_id FROM team_run_threads JOIN team_runs ON team_runs.run_id = team_run_threads.run_id WHERE team_run_threads.thread_id = ?1 AND team_runs.session_id = ?2",
-            params![thread_id.as_str(), session_id.as_str()],
-            |row| row.get(0),
-        ).optional().map_err(storage)?;
+        let mut connection = self.connection.lock().await;
+        let id: Option<String> = sqlx::query(
+                "SELECT team_runs.team_id FROM team_run_threads JOIN team_runs ON team_runs.run_id = team_run_threads.run_id WHERE team_run_threads.thread_id = ?1 AND team_runs.session_id = ?2",
+            ).bind(thread_id.as_str()).bind(session_id.as_str()).try_map(|row:sqlx::sqlite::SqliteRow| row.try_get(0)).fetch_optional(&mut *connection).await.map_err(storage)?;
         id.map(|id| TeamId::new(id).map_err(|error| TeamError::Storage(error.to_string())))
             .transpose()
     }
 
-    fn member_for_spawn(
+    async fn member_for_spawn(
         &self,
         run_id: &TeamRunId,
         session_id: &SessionId,
         parent_thread_id: &ThreadId,
         agent_id: &AgentId,
     ) -> Result<TeamMember, TeamError> {
-        let run = self.read_run(run_id)?;
+        let run = self.read_run(run_id).await?;
         if &run.session_id != session_id {
             return Err(TeamError::MemberUnauthorized);
         }
@@ -292,59 +312,62 @@ impl TeamStore for SqliteTeamStore {
             .members
             .get(agent_id)
             .ok_or(TeamError::MemberUnauthorized)?;
-        let connection = self.connection()?;
-        let participant = connection
-            .query_row(
-                "SELECT 1 FROM team_run_threads WHERE run_id = ?1 AND thread_id = ?2",
-                params![run_id.as_str(), parent_thread_id.as_str()],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()
-            .map_err(storage)?
-            .is_some();
+        let mut connection = self.connection.lock().await;
+        let participant =
+            sqlx::query("SELECT 1 FROM team_run_threads WHERE run_id = ?1 AND thread_id = ?2")
+                .bind(run_id.as_str())
+                .bind(parent_thread_id.as_str())
+                .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<i64, _>(0))
+                .fetch_optional(&mut *connection)
+                .await
+                .map_err(storage)?
+                .is_some();
         if !participant {
             return Err(TeamError::MemberUnauthorized);
         }
         Ok(member.clone())
     }
 
-    fn bind_thread(
+    async fn bind_thread(
         &self,
         run_id: &TeamRunId,
         thread_id: &ThreadId,
         agent_id: &AgentId,
     ) -> Result<(), TeamError> {
-        let run = self.read_run(run_id)?;
+        let run = self.read_run(run_id).await?;
         if !run.members.contains_key(agent_id) {
             return Err(TeamError::MemberUnauthorized);
         }
-        let connection = self.connection()?;
-        require_thread_binding(&connection, thread_id, &run.session_id, agent_id)?;
-        connection.execute("INSERT INTO team_run_threads (thread_id, run_id, agent_id) VALUES (?1, ?2, ?3) ON CONFLICT(thread_id) DO NOTHING", params![thread_id.as_str(), run_id.as_str(), agent_id.as_str()]).map_err(storage)?;
-        let actual: (String, String) = connection
-            .query_row(
-                "SELECT run_id, agent_id FROM team_run_threads WHERE thread_id = ?1",
-                [thread_id.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .map_err(storage)?;
+        let mut connection = self.connection.lock().await;
+        require_thread_binding(&mut connection, thread_id, &run.session_id, agent_id).await?;
+        sqlx::query(
+                "INSERT INTO team_run_threads (thread_id, run_id, agent_id) VALUES (?1, ?2, ?3) ON CONFLICT(thread_id) DO NOTHING",
+            ).bind(thread_id.as_str()).bind(run_id.as_str()).bind(agent_id.as_str()).execute(&mut *connection).await.map_err(storage)?;
+        let actual: (String, String) =
+            sqlx::query("SELECT run_id, agent_id FROM team_run_threads WHERE thread_id = ?1")
+                .bind(thread_id.as_str())
+                .try_map(|row: sqlx::sqlite::SqliteRow| Ok((row.try_get(0)?, row.try_get(1)?)))
+                .fetch_one(&mut *connection)
+                .await
+                .map_err(storage)?;
         if actual != (run_id.to_string(), agent_id.to_string()) {
             return Err(TeamError::MemberUnauthorized);
         }
         Ok(())
     }
 
-    fn post_message(&self, message: &TeamMessage) -> Result<TeamMessage, TeamError> {
+    async fn post_message(&self, message: &TeamMessage) -> Result<TeamMessage, TeamError> {
         if message.text.trim().is_empty() {
             return Err(TeamError::InvalidInput(
                 "Team message must not be empty".into(),
             ));
         }
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage)?;
-        let team = read_team(&transaction, &message.team_id)?;
+        let team = read_team(&mut transaction, &message.team_id).await?;
         if !team.members.contains_key(&message.sender_id)
             || message
                 .receiver_id
@@ -354,13 +377,11 @@ impl TeamStore for SqliteTeamStore {
             return Err(TeamError::MemberUnauthorized);
         }
         if let Some(run_id) = &message.run_id {
-            let run = transaction
-                .query_row(
-                    "SELECT record_json FROM team_runs WHERE run_id = ?1",
-                    [run_id.as_str()],
-                    |row| row.get::<_, String>(0),
-                )
-                .optional()
+            let run = sqlx::query("SELECT record_json FROM team_runs WHERE run_id = ?1")
+                .bind(run_id.as_str())
+                .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+                .fetch_optional(&mut *transaction)
+                .await
                 .map_err(storage)?
                 .ok_or_else(|| TeamError::NotFound(run_id.to_string()))?;
             let run: TeamRun = decode(&run)?;
@@ -369,14 +390,16 @@ impl TeamStore for SqliteTeamStore {
             }
         }
         let record = encode(message)?;
-        transaction.execute("INSERT INTO team_messages (message_id, team_id, record_json) VALUES (?1, ?2, ?3) ON CONFLICT(message_id) DO NOTHING", params![message.message_id.as_str(), message.team_id.as_str(), record]).map_err(storage)?;
-        let existing: String = transaction
-            .query_row(
-                "SELECT record_json FROM team_messages WHERE message_id = ?1",
-                [message.message_id.as_str()],
-                |row| row.get(0),
-            )
-            .map_err(storage)?;
+        sqlx::query(
+                "INSERT INTO team_messages (message_id, team_id, record_json) VALUES (?1, ?2, ?3) ON CONFLICT(message_id) DO NOTHING",
+            ).bind(message.message_id.as_str()).bind(message.team_id.as_str()).bind(&record).execute(&mut *transaction).await.map_err(storage)?;
+        let existing: String =
+            sqlx::query("SELECT record_json FROM team_messages WHERE message_id = ?1")
+                .bind(message.message_id.as_str())
+                .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+                .fetch_one(&mut *transaction)
+                .await
+                .map_err(storage)?;
         let existing: TeamMessage = decode(&existing)?;
         if existing.message_id != message.message_id
             || existing.team_id != message.team_id
@@ -387,26 +410,31 @@ impl TeamStore for SqliteTeamStore {
         {
             return Err(TeamError::CommandConflict);
         }
-        transaction.commit().map_err(storage)?;
+        transaction.commit().await.map_err(storage)?;
         Ok(existing)
     }
 
-    fn list_messages(
+    async fn list_messages(
         &self,
         team_id: &TeamId,
         reader_id: &AgentId,
     ) -> Result<Vec<TeamMessage>, TeamError> {
-        let connection = self.connection()?;
-        let team = read_team(&connection, team_id)?;
+        let mut connection = self.connection.lock().await;
+        let team = read_team(&mut connection, team_id).await?;
         if !team.members.contains_key(reader_id) {
             return Err(TeamError::MemberUnauthorized);
         }
-        let mut statement = connection
-            .prepare("SELECT record_json FROM team_messages WHERE team_id = ?1 ORDER BY rowid")
-            .map_err(storage)?;
-        let rows = statement
-            .query_map([team_id.as_str()], |row| row.get::<_, String>(0))
-            .map_err(storage)?;
+
+        let rows =
+            sqlx::query("SELECT record_json FROM team_messages WHERE team_id = ?1 ORDER BY rowid")
+                .bind(team_id.as_str())
+                .fetch_all(&mut *connection)
+                .await
+                .map(|rows| {
+                    rows.into_iter()
+                        .map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+                })
+                .map_err(storage)?;
         rows.map(|row| decode(&row.map_err(storage)?))
             .filter(|message: &Result<TeamMessage, TeamError>| match message {
                 Err(_) => true,
@@ -422,14 +450,15 @@ impl TeamStore for SqliteTeamStore {
     }
 }
 
-fn read_team(connection: &Connection, id: &TeamId) -> Result<Team, TeamError> {
-    let record = connection
-        .query_row(
-            "SELECT record_json FROM teams WHERE team_id = ?1",
-            [id.as_str()],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
+async fn read_team(
+    connection: &mut sqlx::SqliteConnection,
+    id: &TeamId,
+) -> Result<Team, TeamError> {
+    let record = sqlx::query("SELECT record_json FROM teams WHERE team_id = ?1")
+        .bind(id.as_str())
+        .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+        .fetch_optional(&mut *connection)
+        .await
         .map_err(storage)?
         .ok_or_else(|| TeamError::NotFound(id.to_string()))?;
     let team: Team = decode(&record)?;
@@ -437,8 +466,8 @@ fn read_team(connection: &Connection, id: &TeamId) -> Result<Team, TeamError> {
     Ok(team)
 }
 
-fn read_receipt<Request: DeserializeOwned, ResultValue: DeserializeOwned>(
-    connection: &Connection,
+async fn read_receipt<Request: DeserializeOwned, ResultValue: DeserializeOwned>(
+    connection: &mut sqlx::SqliteConnection,
     table: &str,
     id: &CommandId,
 ) -> Result<Option<(Request, ResultValue)>, TeamError> {
@@ -451,23 +480,35 @@ fn read_receipt<Request: DeserializeOwned, ResultValue: DeserializeOwned>(
         }
         _ => unreachable!(),
     };
-    connection
-        .query_row(sql, [id.as_str()], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(id.as_str())
+        .try_map(|row: sqlx::sqlite::SqliteRow| {
+            Ok((row.try_get::<String, _>(0)?, row.try_get::<String, _>(1)?))
         })
-        .optional()
+        .fetch_optional(&mut *connection)
+        .await
         .map_err(storage)?
         .map(|(request, result)| Ok((decode(&request)?, decode(&result)?)))
         .transpose()
 }
 
-fn require_thread_binding(
-    connection: &Connection,
+async fn require_thread_binding(
+    connection: &mut sqlx::SqliteConnection,
     thread_id: &ThreadId,
     session_id: &SessionId,
     agent_id: &AgentId,
 ) -> Result<(), TeamError> {
-    let exists = connection.query_row("SELECT 1 FROM agent_threads WHERE thread_id = ?1 AND session_id = ?2 AND agent_id = ?3", params![thread_id.as_str(), session_id.as_str(), agent_id.as_str()], |row| row.get::<_, i64>(0)).optional().map_err(storage)?.is_some();
+    let exists = sqlx::query(
+        "SELECT 1 FROM agent_threads WHERE thread_id = ?1 AND session_id = ?2 AND agent_id = ?3",
+    )
+    .bind(thread_id.as_str())
+    .bind(session_id.as_str())
+    .bind(agent_id.as_str())
+    .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<i64, _>(0))
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(storage)?
+    .is_some();
     if exists {
         Ok(())
     } else {
@@ -481,7 +522,7 @@ fn encode<T: Serialize>(value: &T) -> Result<String, TeamError> {
 fn decode<T: DeserializeOwned>(value: &str) -> Result<T, TeamError> {
     serde_json::from_str(value).map_err(|error| TeamError::Storage(error.to_string()))
 }
-fn storage(error: rusqlite::Error) -> TeamError {
+fn storage(error: sqlx::Error) -> TeamError {
     TeamError::Storage(error.to_string())
 }
 fn now_ms() -> Result<u64, TeamError> {

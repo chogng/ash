@@ -3,18 +3,16 @@ use ash_debug_contract::DebugWorkspaceResult;
 use ash_debug_contract::DebugWorkspaceSnapshot;
 use ash_debug_contract::DebugWorkspaceState;
 use ash_debug_contract::DebugWorkspaceStatus;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::TransactionBehavior;
-use rusqlite::params;
+use ash_sqlite::Database;
+use ash_sqlite::SqliteDurability;
 use sha2::Digest;
+use sqlx::Connection;
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::Mutex;
 
-const MIGRATOR: ash_state::SqliteMigrator<'_> = ash_state::SqliteMigrator::new(
+const MIGRATOR: ash_sqlite::Migrator<'_> = ash_sqlite::Migrator::new(
     "debug-workspaces",
-    &[ash_state::SqliteMigration::sql(
+    &[ash_sqlite::Migration::sql(
         1,
         include_str!("../migrations/0001_debug_workspaces.sql"),
     )],
@@ -32,22 +30,17 @@ pub enum DebugWorkspaceError {
 /// SQLite serializes compare-and-swap and migration receipts with the document,
 /// so neither a second process nor interrupted legacy cleanup can lose edits.
 pub struct DebugWorkspaceStore {
-    connection: Mutex<Connection>,
+    connection: Database,
 }
 
 impl DebugWorkspaceStore {
-    pub fn open(path: &Path) -> Result<Self, DebugWorkspaceError> {
-        let mut connection =
-            ash_state::open_sqlite_database(path, ash_state::SqliteDurability::Durable)
-                .map_err(DebugWorkspaceError::Storage)?;
-        MIGRATOR
-            .run(&mut connection)
-            .map_err(DebugWorkspaceError::Storage)?;
-        Ok(Self {
-            connection: Mutex::new(connection),
-        })
+    pub async fn open(path: &Path) -> Result<Self, DebugWorkspaceError> {
+        let connection = Database::open(path, SqliteDurability::Durable)
+            .await
+            .map_err(storage)?;
+        connection.migrate(&MIGRATOR).await.map_err(storage)?;
+        Ok(Self { connection })
     }
-
     /// Import only into an absent target or an equal target. A receipt allows
     /// cleanup to resume even if definitions changed after the original import.
     pub fn read(
@@ -55,45 +48,55 @@ impl DebugWorkspaceStore {
         workspace_id: &str,
         legacy: Option<DebugWorkspaceState>,
     ) -> Result<DebugWorkspaceResult, DebugWorkspaceError> {
-        validate_key(workspace_id)?;
-        if let Some(state) = &legacy {
-            validate(state)?;
-        }
-        let mut connection = self.connection.lock().map_err(storage)?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(storage)?;
-        let record = load(&transaction, workspace_id)?;
-        let mut snapshot = record
-            .as_ref()
-            .map(|(snapshot, _)| snapshot.clone())
-            .unwrap_or_else(empty);
-        let mut status = DebugWorkspaceStatus::Current;
-        if let Some(legacy) = legacy {
-            let document = serde_json::to_string(&legacy).map_err(storage)?;
-            let receipt = format!("{:x}", sha2::Sha256::digest(document.as_bytes()));
-            if record
-                .as_ref()
-                .is_some_and(|(_, prior)| prior.as_ref() == Some(&receipt))
-            {
-                // Already durable; never reimport an old Memento over new edits.
-            } else if record.is_none() || snapshot.state == legacy {
-                snapshot = DebugWorkspaceSnapshot {
-                    revision: snapshot.revision.max(1),
-                    state: legacy,
-                };
-                transaction.execute(
-                    "INSERT INTO debug_workspaces VALUES (?1, ?2, ?3, ?4)
-                     ON CONFLICT(workspace_id) DO UPDATE SET memento_receipt = excluded.memento_receipt",
-                    params![workspace_id, snapshot.revision, document, receipt],
-                ).map_err(storage)?;
-                status = DebugWorkspaceStatus::Applied;
-            } else {
-                status = DebugWorkspaceStatus::Conflict;
+        ash_async_utils::block_on(async {
+            validate_key(workspace_id)?;
+            if let Some(state) = &legacy {
+                validate(state)?;
             }
-        }
-        transaction.commit().map_err(storage)?;
-        Ok(DebugWorkspaceResult { status, snapshot })
+            let mut connection = self.connection.lock().await;
+            let mut transaction = connection
+                .begin_with("BEGIN IMMEDIATE")
+                .await
+                .map_err(storage)?;
+            let record = load(&mut transaction, workspace_id).await?;
+            let mut snapshot = record
+                .as_ref()
+                .map(|(snapshot, _)| snapshot.clone())
+                .unwrap_or_else(empty);
+            let mut status = DebugWorkspaceStatus::Current;
+            if let Some(legacy) = legacy {
+                let document = serde_json::to_string(&legacy).map_err(storage)?;
+                let receipt = format!("{:x}", sha2::Sha256::digest(document.as_bytes()));
+                if record
+                    .as_ref()
+                    .is_some_and(|(_, prior)| prior.as_ref() == Some(&receipt))
+                {
+                    // Already durable; never reimport an old Memento over new edits.
+                } else if record.is_none() || snapshot.state == legacy {
+                    snapshot = DebugWorkspaceSnapshot {
+                        revision: snapshot.revision.max(1),
+                        state: legacy,
+                    };
+                    sqlx::query(
+                        "INSERT INTO debug_workspaces VALUES (?1, ?2, ?3, ?4)
+                         ON CONFLICT(workspace_id) DO UPDATE SET memento_receipt =
+                         excluded.memento_receipt",
+                    )
+                    .bind(workspace_id)
+                    .bind(snapshot.revision)
+                    .bind(document)
+                    .bind(receipt)
+                    .execute(&mut *transaction)
+                    .await
+                    .map_err(storage)?;
+                    status = DebugWorkspaceStatus::Applied;
+                } else {
+                    status = DebugWorkspaceStatus::Conflict;
+                }
+            }
+            transaction.commit().await.map_err(storage)?;
+            Ok(DebugWorkspaceResult { status, snapshot })
+        })
     }
 
     pub fn write(
@@ -102,47 +105,57 @@ impl DebugWorkspaceStore {
         revision: u32,
         edits: Vec<DebugWorkspaceEdit>,
     ) -> Result<DebugWorkspaceResult, DebugWorkspaceError> {
-        validate_key(workspace_id)?;
-        if edits.len() > 16384 {
-            return Err(DebugWorkspaceError::Invalid);
-        }
-        let mut connection = self.connection.lock().map_err(storage)?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(storage)?;
-        let current = load(&transaction, workspace_id)?
-            .map(|(value, _)| value)
-            .unwrap_or_else(empty);
-        let result = if current.revision != revision {
-            DebugWorkspaceResult {
-                status: DebugWorkspaceStatus::Conflict,
-                snapshot: current,
+        ash_async_utils::block_on(async {
+            validate_key(workspace_id)?;
+            if edits.len() > 16384 {
+                return Err(DebugWorkspaceError::Invalid);
             }
-        } else {
-            let mut state = current.state;
-            for edit in edits {
-                apply(&mut state, edit)?;
-            }
-            validate(&state)?;
-            let document = serde_json::to_string(&state).map_err(storage)?;
-            let next = revision
-                .checked_add(1)
-                .ok_or(DebugWorkspaceError::Invalid)?;
-            transaction.execute(
-                "INSERT INTO debug_workspaces(workspace_id, revision, document) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(workspace_id) DO UPDATE SET revision = excluded.revision, document = excluded.document",
-                params![workspace_id, next, document],
-            ).map_err(storage)?;
-            DebugWorkspaceResult {
-                status: DebugWorkspaceStatus::Applied,
-                snapshot: DebugWorkspaceSnapshot {
-                    revision: next,
-                    state,
-                },
-            }
-        };
-        transaction.commit().map_err(storage)?;
-        Ok(result)
+            let mut connection = self.connection.lock().await;
+            let mut transaction = connection
+                .begin_with("BEGIN IMMEDIATE")
+                .await
+                .map_err(storage)?;
+            let current = load(&mut transaction, workspace_id)
+                .await?
+                .map(|(value, _)| value)
+                .unwrap_or_else(empty);
+            let result = if current.revision != revision {
+                DebugWorkspaceResult {
+                    status: DebugWorkspaceStatus::Conflict,
+                    snapshot: current,
+                }
+            } else {
+                let mut state = current.state;
+                for edit in edits {
+                    apply(&mut state, edit)?;
+                }
+                validate(&state)?;
+                let document = serde_json::to_string(&state).map_err(storage)?;
+                let next = revision
+                    .checked_add(1)
+                    .ok_or(DebugWorkspaceError::Invalid)?;
+                sqlx::query(
+                    "INSERT INTO debug_workspaces(workspace_id, revision, document) VALUES
+                     (?1, ?2, ?3)                  ON CONFLICT(workspace_id) DO UPDATE SET
+                     revision = excluded.revision, document = excluded.document",
+                )
+                .bind(workspace_id)
+                .bind(next)
+                .bind(document)
+                .execute(&mut *transaction)
+                .await
+                .map_err(storage)?;
+                DebugWorkspaceResult {
+                    status: DebugWorkspaceStatus::Applied,
+                    snapshot: DebugWorkspaceSnapshot {
+                        revision: next,
+                        state,
+                    },
+                }
+            };
+            transaction.commit().await.map_err(storage)?;
+            Ok(result)
+        })
     }
 }
 
@@ -153,14 +166,18 @@ fn empty() -> DebugWorkspaceSnapshot {
     }
 }
 
-fn load(
-    connection: &Connection,
+async fn load(
+    connection: &mut sqlx::SqliteConnection,
     key: &str,
 ) -> Result<Option<(DebugWorkspaceSnapshot, Option<String>)>, DebugWorkspaceError> {
-    let record = connection.query_row(
-        "SELECT revision, document, memento_receipt FROM debug_workspaces WHERE workspace_id = ?1", [key],
-        |row| Ok((row.get::<_, u32>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?)),
-    ).optional().map_err(storage)?;
+    let record = sqlx::query_as::<_, (u32, String, Option<String>)>(
+        "SELECT revision, document, memento_receipt FROM debug_workspaces WHERE workspace_id
+         = ?1",
+    )
+    .bind(key)
+    .fetch_optional(connection)
+    .await
+    .map_err(storage)?;
     record
         .map(|(revision, document, receipt)| {
             let state: DebugWorkspaceState = serde_json::from_str(&document).map_err(storage)?;

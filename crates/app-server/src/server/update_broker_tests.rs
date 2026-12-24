@@ -301,62 +301,64 @@ fn profile_extension_packages_broker_deduplicates_one_manager_commit_seen_by_mul
     assert_eq!(notifications[2]["params"]["generation"], 4);
 }
 
-#[test]
-fn language_download_progress_notifications_precede_background_ready_during_a_request() {
+#[tokio::test]
+async fn language_download_progress_notifications_precede_background_ready_during_a_request() {
     let broker = UpdateBroker::default();
     let queue = NotificationQueue::default();
     broker.register(1, false, &queue);
-    let request = queue.defer_causal_notifications(None);
     let causal = serde_json::json!({"method":"config/changed", "params":{"revision":1}});
-    queue.push(causal.clone());
+    queue
+        .defer_causal_notifications(None, async {
+            queue.push(causal.clone());
 
-    let download = |done| LanguageServerProgressNotification {
-        dir_id: None,
-        server: "rust-analyzer".into(),
-        token: "ash.language-server.download".into(),
-        title: None,
-        message: None,
-        percentage: None,
-        done,
-    };
-    broker.publish_language_server_progress(Some(1), download(false));
-    let downloading = queue.drain();
-    assert_eq!(
-        downloading.len(),
-        1,
-        "download must be visible before the request returns"
-    );
-    assert_eq!(downloading[0]["method"], "language/serverProgress");
-    assert_eq!(downloading[0]["params"]["done"], false);
+            let download = |done| LanguageServerProgressNotification {
+                dir_id: None,
+                server: "rust-analyzer".into(),
+                token: "ash.language-server.download".into(),
+                title: None,
+                message: None,
+                percentage: None,
+                done,
+            };
+            broker.publish_language_server_progress(Some(1), download(false));
+            let downloading = queue.drain();
+            assert_eq!(
+                downloading.len(),
+                1,
+                "download must be visible before the request returns"
+            );
+            assert_eq!(downloading[0]["method"], "language/serverProgress");
+            assert_eq!(downloading[0]["params"]["done"], false);
 
-    broker.publish_language_server_progress(Some(1), download(true));
-    std::thread::scope(|scope| {
-        scope
-            .spawn(|| {
-                for state in [
-                    LanguageServerStateDto::Starting,
-                    LanguageServerStateDto::Ready,
-                ] {
-                    broker.publish_language_server_state(
-                        Some(1),
-                        LanguageServerStateNotification {
-                            dir_id: None,
-                            server: "rust-analyzer".into(),
-                            state,
-                        },
-                    );
-                }
-            })
-            .join()
-            .unwrap();
-    });
-    let notifications = queue.drain();
-    assert_eq!(notifications.len(), 3);
-    assert_eq!(notifications[0]["method"], "language/serverProgress");
-    assert_eq!(notifications[0]["params"]["done"], true);
-    assert_eq!(notifications[1]["params"]["state"]["type"], "starting");
-    assert_eq!(notifications[2]["params"]["state"]["type"], "ready");
-    drop(request);
+            broker.publish_language_server_progress(Some(1), download(true));
+            std::thread::scope(|scope| {
+                scope
+                    .spawn(|| {
+                        for state in [
+                            LanguageServerStateDto::Starting,
+                            LanguageServerStateDto::Ready,
+                        ] {
+                            broker.publish_language_server_state(
+                                Some(1),
+                                LanguageServerStateNotification {
+                                    dir_id: None,
+                                    server: "rust-analyzer".into(),
+                                    state,
+                                },
+                            );
+                        }
+                    })
+                    .join()
+                    .unwrap();
+            });
+            let notifications = queue.drain();
+            assert_eq!(notifications.len(), 3);
+            assert_eq!(notifications[0]["method"], "language/serverProgress");
+            assert_eq!(notifications[0]["params"]["done"], true);
+            assert_eq!(notifications[1]["params"]["state"]["type"], "starting");
+            assert_eq!(notifications[2]["params"]["state"]["type"], "ready");
+        })
+        .await;
     assert_eq!(queue.drain(), [causal]);
 }
 
@@ -1497,21 +1499,29 @@ fn idle_route_needs_all_subscription_owners_to_release_it() {
     assert!(!broker.can_release_route(5));
 }
 
-#[test]
-fn idle_deadline_wait_wakes_on_new_request_and_stops_per_owner() {
+#[tokio::test]
+async fn idle_deadline_wait_wakes_on_new_request_and_stops_per_owner() {
     let (broker, _, session, thread) = subscription_lifecycle_fixture();
-    let stopped = std::sync::atomic::AtomicBool::new(false);
-    let other = std::sync::atomic::AtomicBool::new(false);
-    std::thread::scope(|scope| {
-        let first = scope.spawn(|| broker.wait_for_interaction_deadline(&stopped));
-        let second = scope.spawn(|| broker.wait_for_interaction_deadline(&other));
-        broker.stop_deadline_wait(&stopped);
-        assert!(!first.join().unwrap());
-        let mut request = approval_request(&session, &thread);
-        request.interaction.deadline = Some(ash_protocol::InteractionDeadline {
-            expires_at_unix_ms: unix_time_millis() + 25,
-        });
-        broker.offer_agent_request(request, 1);
-        assert!(second.join().unwrap());
-    });
+    let stopped = ash_async_utils::CancellationSource::new();
+    let other = ash_async_utils::CancellationSource::new();
+    let first_token = stopped.token();
+    let second_token = other.token();
+    let (first, second, ()) = tokio::join!(
+        broker.wait_for_interaction_deadline(&first_token),
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            broker.wait_for_interaction_deadline(&second_token)
+        ),
+        async {
+            tokio::task::yield_now().await;
+            stopped.cancel();
+            let mut request = approval_request(&session, &thread);
+            request.interaction.deadline = Some(ash_protocol::InteractionDeadline {
+                expires_at_unix_ms: unix_time_millis() + 25,
+            });
+            broker.offer_agent_request(request, 1);
+        }
+    );
+    assert!(!first);
+    assert!(second.unwrap());
 }

@@ -76,29 +76,22 @@ impl ModelCatalogSource for OllamaCatalogSource {
         let client = self.client.clone();
         let cancellation = CancellationSource::new();
         let token = cancellation.token();
-        let task = tokio::task::spawn_blocking(move || {
-            client
-                .list_models(&token)?
-                .into_iter()
-                .try_fold(Vec::new(), |mut models, model| {
-                    let info = client.show_model(&model.name, &token)?;
-                    if info.supports("completion") != Some(false) {
-                        models.push((model, info));
-                    }
-                    Ok::<_, OllamaError>(models)
-                })
-        });
         Box::pin(async move {
             let cancel_on_drop = cancellation.cancel_on_drop();
-            let models = task
+            let mut models = Vec::new();
+            for model in client
+                .list_models_async(&token)
                 .await
-                .map_err(|_| {
-                    CatalogSourceError::new(
-                        CatalogSourceErrorKind::Transient,
-                        "Ollama catalog worker stopped",
-                    )
-                })?
-                .map_err(catalog_error)?;
+                .map_err(catalog_error)?
+            {
+                let info = client
+                    .show_model_async(&model.name, &token)
+                    .await
+                    .map_err(catalog_error)?;
+                if info.supports("completion") != Some(false) {
+                    models.push((model, info));
+                }
+            }
             cancel_on_drop.disarm();
             let models = models
                 .into_iter()

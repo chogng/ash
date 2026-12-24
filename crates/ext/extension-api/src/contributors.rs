@@ -149,11 +149,11 @@ impl<'a> TurnInputContext<'a> {
 /// Implementations own domain loading and policy. Core owns precedence, budgeting, and final model
 /// request assembly after validating the returned fragment metadata.
 pub trait TurnInputContributor: Send + Sync {
-    fn contribute(
-        &self,
-        input: TurnInputContext<'_>,
-    ) -> Result<Vec<PromptFragment>, ExtensionError>;
+    fn contribute<'a>(&'a self, input: TurnInputContext<'a>) -> TurnInputFuture<'a>;
 }
+pub type TurnInputFuture<'a> = std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<Vec<PromptFragment>, ExtensionError>> + Send + 'a>,
+>;
 
 /// Contributes authority-free, read-only model tools from a shared agent extension.
 ///

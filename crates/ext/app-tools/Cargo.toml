@@ -13,7 +13,7 @@ core-api.workspace = true
 ash-core.workspace = true
 ash-action-policy.workspace = true
 ash-app-server-protocol = { workspace = true, features = ["json-schema"] }
-ash-async-utils.workspace = true
+ash-async-utils = { workspace = true, features = ["wait"] }
 ash-protocol.workspace = true
 schemars.workspace = true
 serde.workspace = true

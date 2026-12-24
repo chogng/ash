@@ -35,6 +35,7 @@ fn in_flight_snapshots_partition_time_without_mutating_the_path() {
             sampling: ms(10),
             compaction: ms(2),
             auto_review: ms(2),
+            auto_review_overhead: None,
             user_wait: ms(5),
             tool_selection: ms(2),
             tools: ms(4),
@@ -117,4 +118,54 @@ fn closing_a_nested_wait_keeps_the_dependency_even_after_its_worker_exits() {
     assert_eq!(snapshot.durations.elapsed(), snapshot.cutoff - start);
     drop(wait);
     assert!(path.finish(None).is_none());
+}
+
+#[test]
+fn review_overhead_excludes_the_union_of_children_and_human_waits() {
+    let path = CriticalPath::new(Instant::now());
+    let outer = path.start_review();
+    let first = outer.execution().start_attempt();
+    let inner = path.start_review();
+    let second = inner.execution().start_attempt();
+    let wait = path.measure(Work::UserWait);
+    drop(first);
+    drop(wait);
+    assert_eq!(
+        path.snapshot().unwrap().durations.auto_review_overhead,
+        None
+    );
+    drop(second);
+    drop(inner);
+    drop(outer);
+    let totals = path.snapshot().unwrap().durations;
+    assert!(totals.user_wait > Duration::ZERO);
+    let overhead = totals.auto_review_overhead.unwrap();
+    assert!(overhead > Duration::ZERO);
+    assert!(overhead < totals.auto_review);
+    let cached = path.start_review();
+    cached.execution().observe();
+    drop(cached);
+    let done = path.finish(None).unwrap().durations;
+    assert_eq!(
+        done.auto_review - totals.auto_review,
+        done.auto_review_overhead.unwrap() - overhead
+    );
+}
+
+#[test]
+fn late_children_cannot_reopen_reviews_or_repair_unknown_execution() {
+    let path = CriticalPath::new(Instant::now());
+    let review = path.start_review();
+    let observer = review.execution();
+    let unfinished = observer.start_attempt();
+    drop(review);
+    drop(unfinished);
+    drop(observer.start_attempt());
+    let next = path.start_review();
+    next.execution().observe();
+    drop(next);
+    assert_eq!(
+        path.finish(None).unwrap().durations.auto_review_overhead,
+        None
+    );
 }

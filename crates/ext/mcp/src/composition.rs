@@ -93,27 +93,25 @@ impl McpInvocationAuthority {
             .as_ref()
     }
 
-    fn with_connector_authorization<T>(
-        &self,
-        operation: impl FnOnce() -> T,
-    ) -> Result<T, CoreError> {
-        match &self.connector_fence {
-            Some(fence) => fence
-                .authority
-                .with_authorized_invocation(
-                    &fence.connector_id,
-                    fence.connection_generation,
-                    &fence.definition_digest,
-                    operation,
-                )
-                .ok_or_else(|| {
-                    CoreError::Policy(format!(
-                        "Connector was disconnected before MCP dispatch: {}",
-                        fence.connector_id
-                    ))
-                }),
-            None => Ok(operation()),
-        }
+    fn connector_lease(&self) -> Result<Option<connectors::ConnectorInvocationLease>, CoreError> {
+        self.connector_fence
+            .as_ref()
+            .map(|fence| {
+                fence
+                    .authority
+                    .acquire_runtime_invocation(
+                        &fence.connector_id,
+                        fence.connection_generation,
+                        &fence.definition_digest,
+                    )
+                    .ok_or_else(|| {
+                        CoreError::Policy(format!(
+                            "Connector was disconnected before MCP dispatch: {}",
+                            fence.connector_id
+                        ))
+                    })
+            })
+            .transpose()
     }
 }
 
@@ -921,14 +919,14 @@ impl ToolService for McpToolService {
                     .ok_or_else(|| CoreError::Policy("MCP authority was retired".into()))
             })
             .transpose()?;
-        let resource = authority
-            .with_connector_authorization(|| {
-                self.owner.read_resource(
-                    prepared.binding().clone(),
-                    uri.to_owned(),
-                    cancellation.clone(),
-                )
-            })?
+        let _connector = authority.connector_lease()?;
+        let resource = self
+            .owner
+            .read_resource(
+                prepared.binding().clone(),
+                uri.to_owned(),
+                cancellation.clone(),
+            )
             .map_err(|error| CoreError::Execution(error.to_string()))?;
         self.review_request(call)?;
         Ok(resource)
@@ -986,7 +984,14 @@ impl ToolService for McpToolService {
         authorization: &ToolAuthorization,
         cancellation: &CancellationToken,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_with_optional_interactions(call, authorization, cancellation, None, None, None)
+        ash_async_utils::block_on(self.execute_with_optional_interactions(
+            call,
+            authorization,
+            cancellation,
+            None,
+            None,
+            None,
+        ))
     }
 
     fn execute_streaming_with_facts_and_interactions(
@@ -996,16 +1001,35 @@ impl ToolService for McpToolService {
         cancellation: &CancellationToken,
         facts: &ash_core::ToolExecutionFacts,
         interactions: Arc<dyn ash_core::ToolInteractionService>,
-        _: &mut dyn ash_core::ToolOutputSink,
+        sink: &mut dyn ash_core::ToolOutputSink,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_with_optional_interactions(
+        ash_async_utils::block_on(self.execute_async(
+            call,
+            authorization,
+            cancellation,
+            facts,
+            interactions,
+            sink,
+        ))
+    }
+
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        authorization: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        facts: &'a ash_core::ToolExecutionFacts,
+        interactions: Arc<dyn ash_core::ToolInteractionService>,
+        _: &'a mut dyn ash_core::ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(self.execute_with_optional_interactions(
             call,
             authorization,
             cancellation,
             Some(interactions),
             facts.execution_identity(),
             None,
-        )
+        ))
     }
 }
 
@@ -1028,22 +1052,24 @@ impl PluginTool {
                 "File tool does not match staged access".into(),
             ));
         }
-        self.service
-            .upgrade()
-            .ok_or_else(|| CoreError::Policy("File tool retired".into()))?
-            .execute_with_optional_interactions(
-                call,
-                authorization,
-                cancellation,
-                None,
-                None,
-                Some((input, output)),
-            )
+        ash_async_utils::block_on(
+            self.service
+                .upgrade()
+                .ok_or_else(|| CoreError::Policy("File tool retired".into()))?
+                .execute_with_optional_interactions(
+                    call,
+                    authorization,
+                    cancellation,
+                    None,
+                    None,
+                    Some((input, output)),
+                ),
+        )
     }
 }
 
 impl McpToolService {
-    fn execute_with_optional_interactions(
+    async fn execute_with_optional_interactions(
         &self,
         call: &ToolCall,
         authorization: &ToolAuthorization,
@@ -1135,10 +1161,24 @@ impl McpToolService {
             })?),
             None => None,
         };
-        let invocation = authority.with_connector_authorization(|| {
-            self.owner
-                .call(prepared, cancellation.clone(), interactions, hook_scope)
-        })?;
+        let leases = crate::runtime::CallLeases {
+            _connector: authority.connector_lease()?,
+            _runtime: _runtime_lease,
+        };
+        let (invocation, _leases) = match self
+            .owner
+            .call_async(
+                prepared,
+                cancellation.clone(),
+                interactions,
+                hook_scope,
+                leases,
+            )
+            .await
+        {
+            Ok(reply) => reply,
+            Err(error) => return mcp_invocation_output(Err(error)),
+        };
         // Bound generations intentionally survive ordinary config updates, but OAuth retirement
         // must suppress results from that identity even when the peer completed concurrently.
         if let Some((grants, (session, thread), handle)) = document

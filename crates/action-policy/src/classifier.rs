@@ -21,6 +21,15 @@ pub trait ActionClassifier: Send + Sync {
         request: &ActionReviewRequest,
         cancellation: &CancellationToken,
     ) -> Result<ClassifierAssessment, Self::Error>;
+
+    /// Classifiers that wait for another service can suspend the policy decision.
+    fn classify_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> impl Future<Output = Result<ClassifierAssessment, Self::Error>> + Send + 'a {
+        async move { self.classify(request, cancellation) }
+    }
 }
 
 /// Explains why advisory output is incompatible with the action it reviewed.

@@ -28,7 +28,7 @@ pub(super) trait TeamRequestProcessorContext: Send + Sync {
         &self,
         selection: &ash_protocol::AgentRoleSelection,
     ) -> Result<Option<ash_protocol::AgentConfiguration>, core_api::CoreError>;
-    fn start_agent_turn_request(
+    async fn start_agent_turn_request(
         &self,
         mutation: super::operations::ThreadMutation,
         thread_id: ash_protocol::ThreadId,
@@ -67,7 +67,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
 }
 
 impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C> {
-    pub(super) fn team_list(
+    pub(super) async fn team_list(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -76,6 +76,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
         let teams = self
             .team_coordinator(connection)?
             .list()
+            .await
             .map_err(team_error)?
             .iter()
             .map(team_dto)
@@ -83,7 +84,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
         result(&TeamListResult { teams })
     }
 
-    pub(super) fn team_read(
+    pub(super) async fn team_read(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -92,13 +93,14 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
         let team = self
             .team_coordinator(connection)?
             .read(&params.team_id)
+            .await
             .map_err(team_error)?;
         result(&TeamReadResult {
             team: team_dto(&team),
         })
     }
 
-    pub(super) fn team_command(
+    pub(super) async fn team_command(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -155,14 +157,14 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
             AgentRoleSelection::Exact { source: AgentRoleSource::User, name } if !self.context.user_role_exists(name))) {
             return Err(RpcError::new(-32000, AppServerErrorName::ResourceNotFound));
         }
-        let (team, replayed) = teams.apply(&request).map_err(team_error)?;
+        let (team, replayed) = teams.apply(&request).await.map_err(team_error)?;
         result(&TeamCommandResult {
             team: team_dto(&team),
             replayed,
         })
     }
 
-    pub(super) fn team_run_start(
+    pub(super) async fn team_run_start(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -171,6 +173,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
         let teams = self.team_coordinator(connection)?;
         if let Some((prior, run)) = teams
             .read_run_command(&params.command_id)
+            .await
             .map_err(team_error)?
         {
             if prior.run_id != params.run_id
@@ -183,18 +186,18 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
             self.context
                 .bind_session_runtime(&run.session_id)
                 .map_err(core_error)?;
-            self.ensure_team_turn(connection, &run)?;
+            self.ensure_team_turn(connection, &run).await?;
             return result(&TeamRunStartResult {
                 run: run_dto(&run),
                 replayed: true,
             });
         }
-        match teams.read_run(&params.run_id) {
+        match teams.read_run(&params.run_id).await {
             Ok(_) => return Err(team_error(TeamError::CommandConflict)),
             Err(TeamError::NotFound(_)) => {}
             Err(error) => return Err(team_error(error)),
         }
-        let team = teams.read(&params.team_id).map_err(team_error)?;
+        let team = teams.read(&params.team_id).await.map_err(team_error)?;
         if team.status != TeamStatus::Active
             || team.revision != params.expected_team_revision
             || params.objective.trim().is_empty()
@@ -212,6 +215,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
             .context
             .agent_runtime()
             .read_started_thread(&thread_command_id)
+            .await
             .map_err(core_error)?;
         let thread = match existing {
             Some(thread) => {
@@ -241,6 +245,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
                             }
                         }),
                     })
+                    .await
                     .map_err(core_error)?
             }
         };
@@ -253,19 +258,19 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
             coordinator_thread_id: thread.thread_id.clone(),
             objective: params.objective,
         };
-        let (run, replayed) = teams.start_run(&request).map_err(team_error)?;
+        let (run, replayed) = teams.start_run(&request).await.map_err(team_error)?;
         self.context
             .bind_session_runtime(&run.session_id)
             .map_err(core_error)?;
         self.updates.publish_session_changed(&run.session_id);
-        self.ensure_team_turn(connection, &run)?;
+        self.ensure_team_turn(connection, &run).await?;
         result(&TeamRunStartResult {
             run: run_dto(&run),
             replayed,
         })
     }
 
-    pub(super) fn team_run_attach(
+    pub(super) async fn team_run_attach(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -283,6 +288,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
         let (run, replayed) = self
             .team_coordinator(connection)?
             .start_run(&request)
+            .await
             .map_err(team_error)?;
         self.context
             .bind_session_runtime(&run.session_id)
@@ -293,7 +299,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
         })
     }
 
-    fn ensure_team_turn(
+    async fn ensure_team_turn(
         &self,
         connection: &ConnectionState,
         run: &TeamRun,
@@ -302,6 +308,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
             .context
             .agent_runtime()
             .read_thread(&run.coordinator_thread_id)
+            .await
             .map_err(core_error)?;
         // The run is committed before its first Turn; replay resumes this step after a crash.
         if !thread.turns.is_empty() {
@@ -310,29 +317,31 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
         let prompt = team_task_prompt(run, &run.objective).map_err(team_error)?;
         let turn_command = CommandId::new(format!("team-run:{}:turn", run.run_id))
             .map_err(|error| team_error(TeamError::InvalidInput(error.to_string())))?;
-        self.context.start_agent_turn_request(
-            ThreadMutation {
-                window: connection.window(),
-                ide_window_id: None,
-                connection_id: Some(connection.connection_id),
-                command_id: turn_command,
-                session_id: run.session_id.clone(),
-                expected_sequence: thread.sequence,
-            },
-            run.coordinator_thread_id.clone(),
-            ash_protocol::ApprovalMode::default(),
-            ash_protocol::TaskExecution::Swarm,
-            TurnToolModeSelection::ConfiguredDefault,
-            vec![ash_protocol::UserInput::Text { text: prompt }],
-            ash_protocol::TurnKind::Coding,
-            TurnInstructionSelection::TaskCommand,
-            TurnModelSelection::Current,
-            None,
-        )?;
+        self.context
+            .start_agent_turn_request(
+                ThreadMutation {
+                    window: connection.window(),
+                    ide_window_id: None,
+                    connection_id: Some(connection.connection_id),
+                    command_id: turn_command,
+                    session_id: run.session_id.clone(),
+                    expected_sequence: thread.sequence,
+                },
+                run.coordinator_thread_id.clone(),
+                ash_protocol::ApprovalMode::default(),
+                ash_protocol::TaskExecution::Swarm,
+                TurnToolModeSelection::ConfiguredDefault,
+                vec![ash_protocol::UserInput::Text { text: prompt }],
+                ash_protocol::TurnKind::Coding,
+                TurnInstructionSelection::TaskCommand,
+                TurnModelSelection::Current,
+                None,
+            )
+            .await?;
         Ok(())
     }
 
-    pub(super) fn team_run_read(
+    pub(super) async fn team_run_read(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -341,11 +350,12 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
         let run = self
             .team_coordinator(connection)?
             .read_run(&params.run_id)
+            .await
             .map_err(team_error)?;
         result(&TeamRunReadResult { run: run_dto(&run) })
     }
 
-    pub(super) fn team_run_list(
+    pub(super) async fn team_run_list(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -354,6 +364,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
         let runs = self
             .team_coordinator(connection)?
             .list_runs(&params.team_id)
+            .await
             .map_err(team_error)?
             .iter()
             .map(run_dto)
@@ -361,7 +372,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
         result(&TeamRunListResult { runs })
     }
 
-    pub(super) fn team_message_post(
+    pub(super) async fn team_message_post(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -383,13 +394,14 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
         let message = self
             .team_coordinator(connection)?
             .post_message(&message)
+            .await
             .map_err(team_error)?;
         result(&TeamMessagePostResult {
             message: message_dto(&message),
         })
     }
 
-    pub(super) fn team_message_list(
+    pub(super) async fn team_message_list(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -398,6 +410,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
         let messages = self
             .team_coordinator(connection)?
             .list_messages(&params.team_id, &params.reader_id)
+            .await
             .map_err(team_error)?
             .iter()
             .map(message_dto)

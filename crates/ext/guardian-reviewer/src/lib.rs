@@ -8,6 +8,7 @@ mod model_contract;
 mod review_model;
 
 pub use classifier::{AutoReviewError, LlmActionClassifier};
+pub use review_model::ReviewFuture;
 pub use review_model::{ReviewModel, ReviewModelError, ReviewModelRequest};
 
 mod pool;

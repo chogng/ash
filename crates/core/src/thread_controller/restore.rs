@@ -18,11 +18,11 @@ use ash_protocol::WorkspaceCheckpoint;
 use std::sync::Arc;
 
 impl ThreadController {
-    pub fn thread_history_state(
+    pub async fn thread_history_state(
         &self,
         thread_id: &ThreadId,
     ) -> Result<ash_protocol::ThreadHistoryState, CoreError> {
-        let snapshot = self.read_thread(thread_id)?;
+        let snapshot = self.read_thread(thread_id).await?;
         let idle = history_is_idle(&snapshot)
             && !matches!(
                 history_workspace(&snapshot),
@@ -35,7 +35,7 @@ impl ThreadController {
         })
     }
 
-    pub fn move_thread_history(
+    pub async fn move_thread_history(
         &self,
         request: core_api::MoveThreadHistoryRequest,
     ) -> Result<ThreadSnapshot, CoreError> {
@@ -44,7 +44,7 @@ impl ThreadController {
         use ash_protocol::HistoryDirection;
         use ash_protocol::ThreadCommand;
         use ash_protocol::ThreadHistoryCheckpoint;
-        self.mutate_thread(&request.thread_id, |snapshot| {
+        self.mutate_thread(&request.thread_id, async |snapshot| {
             let command = ThreadCommand::MoveHistory {
                 direction: request.direction,
                 expected_sequence: request.expected_sequence,
@@ -65,7 +65,7 @@ impl ThreadController {
             if matches!(current_workspace, WorkspaceCheckpoint::Unavailable { .. }) {
                 return Err(CoreError::InvalidInput("current history file checkpoint is unavailable".into()));
             }
-            let previous_prefix = HistoryPrefix { events: self.store.load(&request.thread_id)? };
+            let previous_prefix = HistoryPrefix { events: self.store.load(&request.thread_id).await? };
             let previous = ThreadHistoryCheckpoint {
                 prefix: previous_prefix.reference().map_err(CoreError::Journal)?,
                 workspace: current_workspace,
@@ -74,7 +74,7 @@ impl ThreadController {
             let target = match request.direction {
                 HistoryDirection::Undo => {
                     let point = undo_checkpoint(snapshot).ok_or_else(|| CoreError::InvalidInput("no earlier request checkpoint is available".into()))?;
-                    let events = self.source_history(snapshot, &point.source_thread_id)?;
+                    let events = self.source_history(snapshot, &point.source_thread_id).await?;
                     let turn_start = events.iter()
                         .find(|event| matches!(&event.event, ThreadEvent::TurnAccepted { turn_id, .. } if turn_id == &point.turn_id))
                         .ok_or_else(|| CoreError::Journal("request checkpoint has no Turn acceptance".into()))?
@@ -103,7 +103,7 @@ impl ThreadController {
                     receipt: ThreadCommandReceipt { command_id: request.command_id.clone(), command },
                 },
                 prefixes,
-            )?;
+            ).await?;
             let source = self.checkpoint_sources.read()
                 .map_err(|_| CoreError::Journal("checkpoint source lock poisoned".into()))?
                 .get(&request.thread_id).and_then(std::sync::Weak::upgrade);
@@ -111,27 +111,29 @@ impl ThreadController {
                 None
             } else {
                 let source = source.ok_or_else(|| CoreError::Journal("Thread file checkpoint owner is unavailable".into()))?;
-                Some(source.restore(&request, &previous.workspace, &target.workspace)?)
+                Some(source.restore(&request, &previous.workspace, &target.workspace).await?)
             };
-            self.commit_batch(&batch)?;
+            self.commit_batch(&batch).await?;
             *snapshot = next;
             if let Some(restoration) = &mut restoration { restoration.commit(); }
             Ok(snapshot.clone())
-        })
+        }).await
     }
 
-    pub(crate) fn read_history_prefix(
+    pub(crate) async fn read_history_prefix(
         &self,
         reference: &ash_protocol::HistoryPrefixRef,
     ) -> Result<Arc<ThreadSnapshot>, CoreError> {
-        crate::history::HistoryReader::new(self.store.as_ref(), &[]).resolve(reference)
+        crate::history::HistoryReader::new(self.store.as_ref(), &[])
+            .resolve(reference)
+            .await
     }
 
-    pub fn message_checkpoints(
+    pub async fn message_checkpoints(
         &self,
         thread_id: &ThreadId,
     ) -> Result<Vec<MessageCheckpoint>, CoreError> {
-        let snapshot = self.read_thread(thread_id)?;
+        let snapshot = self.read_thread(thread_id).await?;
         Ok(snapshot
             .items
             .iter()
@@ -139,33 +141,33 @@ impl ThreadController {
             .collect())
     }
 
-    pub fn read_thread_at_sequence(
+    pub async fn read_thread_at_sequence(
         &self,
         thread_id: &ThreadId,
         sequence: u64,
     ) -> Result<ThreadSnapshot, CoreError> {
-        self.load_snapshot_at_sequence(thread_id, sequence)
+        self.load_snapshot_at_sequence(thread_id, sequence).await
     }
 
-    pub fn restore_message(
+    pub async fn restore_message(
         &self,
         binder: &dyn ThreadWorktreeBinder,
         request: RestoreMessageRequest,
     ) -> Result<ThreadSnapshot, CoreError> {
         validate_thread_title(&request.command_id, &request.title)?;
         let thread_id = command_thread_id("restore", &request.command_id)?;
-        if let Some(binding) = self.store.read_thread_binding(&thread_id)? {
+        if let Some(binding) = self.store.read_thread_binding(&thread_id).await? {
             if matches!(&binding.origin, ThreadOrigin::Message { parent_thread_id, item_id, boundary, .. }
                 if parent_thread_id == &request.source_thread_id && item_id == &request.item_id && boundary == &request.boundary)
             {
-                let existing = self.read_thread(&thread_id)?;
+                let existing = self.read_thread(&thread_id).await?;
                 if existing.title == request.title {
                     return Ok(existing);
                 }
             }
             return Err(CoreError::CommandConflict);
         }
-        let source = self.read_thread(&request.source_thread_id)?;
+        let source = self.read_thread(&request.source_thread_id).await?;
         let point = source
             .message_checkpoints
             .get(&request.item_id)
@@ -185,7 +187,9 @@ impl ThreadController {
             })?,
             MessageBoundary::After => point.after_sequence,
         };
-        let events = self.source_history(&source, &point.source_thread_id)?;
+        let events = self
+            .source_history(&source, &point.source_thread_id)
+            .await?;
         let prefix = HistoryPrefix {
             events: events
                 .into_iter()
@@ -200,13 +204,15 @@ impl ThreadController {
             boundary: request.boundary,
             workspace: point.workspace.clone(),
         };
-        binder.provision(&ThreadWorktreeBindingRequest {
-            session_id: source.session_id.clone(),
-            thread_id: thread_id.clone(),
-            origin: origin.clone(),
-            branch_name: None,
-            worktree_start: None,
-        })?;
+        binder
+            .provision(&ThreadWorktreeBindingRequest {
+                session_id: source.session_id.clone(),
+                thread_id: thread_id.clone(),
+                origin: origin.clone(),
+                branch_name: None,
+                worktree_start: None,
+            })
+            .await?;
         self.create_thread_with_history(
             CreateThreadRequest {
                 agent_id: source.agent_id.clone(),
@@ -224,15 +230,20 @@ impl ThreadController {
             }],
             vec![prefix],
         )
+        .await
     }
 
-    pub(super) fn source_history(
+    pub(super) async fn source_history(
         &self,
         snapshot: &ThreadSnapshot,
         source_thread_id: &ThreadId,
     ) -> Result<Vec<StoredEvent>, CoreError> {
         if source_thread_id == &snapshot.thread_id {
-            return self.store.load(source_thread_id).map_err(CoreError::from);
+            return self
+                .store
+                .load(source_thread_id)
+                .await
+                .map_err(CoreError::from);
         }
         let reference = snapshot
             .history_sources
@@ -242,6 +253,7 @@ impl ThreadController {
             })?;
         self.store
             .load_history_prefix(reference)
+            .await
             .map(|prefix| prefix.events)
             .map_err(CoreError::from)
     }

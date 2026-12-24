@@ -30,8 +30,8 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
-#[test]
-fn runtime_wait_resumes_model_once_and_cancelled_wait_never_resumes_it() {
+#[tokio::test]
+async fn runtime_wait_resumes_model_once_and_cancelled_wait_never_resumes_it() {
     for duration_ms in [0, 60_000] {
         let threads = Arc::new(ThreadController::with_store(Arc::new(
             InMemoryThreadStore::default(),
@@ -57,6 +57,7 @@ fn runtime_wait_resumes_model_once_and_cancelled_wait_never_resumes_it() {
                     title: "wait".into(),
                 },
             )
+            .await
             .unwrap();
         let turn = threads
             .start_turn(
@@ -80,18 +81,22 @@ fn runtime_wait_resumes_model_once_and_cancelled_wait_never_resumes_it() {
                     }],
                 },
             )
+            .await
             .unwrap();
         let model = Arc::new(WaitModel {
             duration_ms,
             calls: AtomicUsize::new(0),
         });
         let executor = TurnExecutor::new(threads.clone(), model.clone(), port.tools, port.policy);
-        executor.start(&parent.thread_id, &turn.turn_id).unwrap();
+        executor
+            .start(&parent.thread_id, &turn.turn_id)
+            .await
+            .unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         let token = CancellationSource::new().token();
         loop {
             let changed = threads.thread_changed(&parent.thread_id).unwrap();
-            let snapshot = threads.read_thread(&parent.thread_id).unwrap();
+            let snapshot = threads.read_thread(&parent.thread_id).await.unwrap();
             assert_ne!(
                 snapshot.turns[0].status,
                 TurnStatus::Failed,
@@ -121,10 +126,11 @@ fn runtime_wait_resumes_model_once_and_cancelled_wait_never_resumes_it() {
                             turn_id: turn.turn_id.clone(),
                         },
                     )
+                    .await
                     .unwrap();
                 assert_eq!(model.calls.load(Ordering::SeqCst), 1);
                 assert_eq!(
-                    threads.read_thread(&parent.thread_id).unwrap().turns[0].status,
+                    threads.read_thread(&parent.thread_id).await.unwrap().turns[0].status,
                     TurnStatus::Interrupted
                 );
                 break;
@@ -134,7 +140,9 @@ fn runtime_wait_resumes_model_once_and_cancelled_wait_never_resumes_it() {
                 "wait Turn did not reach expected state: {:?}",
                 snapshot.turns[0].status
             );
-            pollster::block_on(ash_async_utils::wait_until(changed, deadline, &token)).unwrap();
+            ash_async_utils::wait_until(changed, deadline, &token)
+                .await
+                .unwrap();
         }
     }
 }

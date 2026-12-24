@@ -203,19 +203,10 @@ fn capture_repository(
 ) -> Result<RepositoryEnvironment, AgentEnvironmentError> {
     // InspectRepository does not authorize executing repository-configured programs.
     // Keep process identity, query hardening, and resource limits in the shared Git owner.
-    let summary = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .ok()
-        .and_then(|runtime| {
-            runtime
-                .block_on(
-                    crate::git_service::current_client()
-                        .with_shared_reads(git)
-                        .environment_summary_in(dir_root, scope),
-                )
-                .ok()
-        });
+    let summary = super::request_dispatch::runtime().ok().and_then(|runtime| {
+        let client = crate::git_service::current_client().with_shared_reads(git);
+        crate::git_service::run(runtime, client.environment_summary_in(dir_root, scope)).ok()
+    });
     let Some(summary) = summary else {
         return Ok(RepositoryEnvironment::NotDetected);
     };

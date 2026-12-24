@@ -9,9 +9,12 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+async-trait.workspace = true
 agent-message-board = { workspace = true }
 agent-message-board-client = { workspace = true }
 ash-async-utils = { workspace = true }
+async-lock.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
 ash-config = { workspace = true }
 ash-core = { workspace = true }
 ash-extension-api = { workspace = true }
@@ -21,10 +24,10 @@ chrono = { workspace = true }
 log = { workspace = true }
 
 [dev-dependencies]
+tokio = {workspace = true, features = ["macros","rt"]}
 ash-prompts = { workspace = true }
 ash-tools = { workspace = true }
 core-api = { workspace = true }
-pollster = { workspace = true }
 serde_json = { workspace = true }
 
 [lints]

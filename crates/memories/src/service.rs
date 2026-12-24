@@ -100,11 +100,11 @@ impl Memories {
         Self { store }
     }
 
-    pub fn policy(&self, scope: &MemoryScope) -> Result<crate::MemoryPolicy, MemoryError> {
-        self.store.policy(scope).map_err(MemoryError::from)
+    pub async fn policy(&self, scope: &MemoryScope) -> Result<crate::MemoryPolicy, MemoryError> {
+        self.store.policy(scope).await.map_err(MemoryError::from)
     }
 
-    pub fn update_policy(
+    pub async fn update_policy(
         &self,
         request: crate::UpdateMemoryPolicyRequest,
     ) -> Result<crate::MemoryPolicyMutationResult, MemoryError> {
@@ -114,12 +114,13 @@ impl Memories {
                 request,
                 fingerprint,
             })
+            .await
             .map_err(MemoryError::from)
     }
 
     /// Adds a user-authored Memory using the caller's cancellation token.
     /// Cancellation is accepted until the store acquires the write transaction and checks it.
-    pub fn add_user_memory(
+    pub async fn add_user_memory(
         &self,
         request: AddMemoryRequest,
         cancellation: &CancellationToken,
@@ -152,12 +153,13 @@ impl Memories {
                 },
                 cancellation,
             )
+            .await
             .map_err(MemoryError::from)
     }
 
     /// Updates a Memory as a user using the caller's cancellation token.
     /// Cancellation is accepted until the store acquires the write transaction and checks it.
-    pub fn update_user_memory(
+    pub async fn update_user_memory(
         &self,
         request: UpdateMemoryRequest,
         cancellation: &CancellationToken,
@@ -189,13 +191,14 @@ impl Memories {
                 },
                 cancellation,
             )
+            .await
             .map_err(MemoryError::from)
     }
 
     /// Saves a model-authored fact under a stable scope/title identity, with current write consent.
     /// Updating requires the observed revision and can never overwrite a user-owned Memory.
     /// Cancellation is accepted until the store acquires the write transaction and checks it.
-    pub fn save_model_memory(
+    pub async fn save_model_memory(
         &self,
         request: SaveModelMemoryRequest,
         cancellation: &CancellationToken,
@@ -239,6 +242,7 @@ impl Memories {
                     },
                     cancellation,
                 )
+                .await
                 .map_err(MemoryError::from);
         }
         self.store
@@ -257,10 +261,14 @@ impl Memories {
                 },
                 cancellation,
             )
+            .await
             .map_err(MemoryError::from)
     }
 
-    pub fn delete(&self, request: DeleteMemoryRequest) -> Result<MemoryDeleteResult, MemoryError> {
+    pub async fn delete(
+        &self,
+        request: DeleteMemoryRequest,
+    ) -> Result<MemoryDeleteResult, MemoryError> {
         let fingerprint = fingerprint(&request)?;
         self.store
             .delete(&MemoryDeleteCommit {
@@ -270,16 +278,18 @@ impl Memories {
                 scope: request.scope,
                 expected_revision: request.expected_revision,
             })
+            .await
             .map_err(MemoryError::from)
     }
 
-    pub fn read(&self, request: ReadMemoryRequest) -> Result<Memory, MemoryError> {
+    pub async fn read(&self, request: ReadMemoryRequest) -> Result<Memory, MemoryError> {
         self.store
             .read(&request.scope, &request.memory_id)
+            .await
             .map_err(MemoryError::from)
     }
 
-    pub fn list(&self, request: ListMemoriesRequest) -> Result<MemoryListPage, MemoryError> {
+    pub async fn list(&self, request: ListMemoriesRequest) -> Result<MemoryListPage, MemoryError> {
         validate_limit(request.limit)?;
         let cursor = decode_cursor(request.cursor.as_deref(), &request.scope, None)?;
         let page = self
@@ -290,6 +300,7 @@ impl Memories {
                 after: cursor.map(|cursor| cursor.after),
                 limit: request.limit as usize,
             })
+            .await
             .map_err(MemoryError::from)?;
         let next_cursor = next_cursor(
             page.catalog_revision,
@@ -305,7 +316,10 @@ impl Memories {
         })
     }
 
-    pub fn search(&self, request: SearchMemoriesRequest) -> Result<MemorySearchPage, MemoryError> {
+    pub async fn search(
+        &self,
+        request: SearchMemoriesRequest,
+    ) -> Result<MemorySearchPage, MemoryError> {
         validate_limit(request.limit)?;
         let query = request.query.trim();
         if query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
@@ -329,6 +343,7 @@ impl Memories {
                 normalized_query,
                 limit: request.limit as usize,
             })
+            .await
             .map_err(MemoryError::from)?;
         let next_cursor = next_cursor(
             page.catalog_revision,

@@ -59,7 +59,7 @@ impl<'ctx, C: CodebaseRetrievalRequestProcessorContext + ?Sized>
 impl<'ctx, C: CodebaseRetrievalRequestProcessorContext + ?Sized>
     CodebaseRetrievalRequestProcessor<'ctx, C>
 {
-    pub(super) fn code_retrieve(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn code_retrieve(&self, params: &Value) -> Result<Value, RpcError> {
         let params: CodebaseRetrievalParams = decode(params)?;
         let result_limit = NonZeroUsize::new(params.max_results)
             .filter(|value| value.get() <= MAX_PROTOCOL_RESULTS)
@@ -72,14 +72,12 @@ impl<'ctx, C: CodebaseRetrievalRequestProcessorContext + ?Sized>
             .map_err(codebase_runtime_error)?;
         let retrieval = runtime.retrieval();
         let semantic = self.context.codebase_semantic_service();
-        let cloud = self
-            .context
-            .cloud_codebase_service()
-            .ok()
-            .and_then(|cloud| match cloud.status() {
-                Ok(status) if status.deployment_mode == CodebaseDeploymentMode::LocalOnly => None,
-                Ok(_) | Err(_) => Some(cloud),
-            });
+        let cloud = match self.context.cloud_codebase_service() {
+            Ok(cloud) if !matches!(cloud.status().await,Ok(status) if status.deployment_mode == CodebaseDeploymentMode::LocalOnly) => {
+                Some(cloud)
+            }
+            _ => None,
+        };
         let service = match (semantic, cloud) {
             (_, Some(cloud)) => retrieval
                 .with_enhancement(cloud)
@@ -95,7 +93,10 @@ impl<'ctx, C: CodebaseRetrievalRequestProcessorContext + ?Sized>
                 .map_err(codebase_retrieval_error)?,
             Err(_) => service,
         };
-        let retrieval = service.retrieve(&query).map_err(codebase_retrieval_error)?;
+        let retrieval = service
+            .retrieve(&query)
+            .await
+            .map_err(codebase_retrieval_error)?;
         result(&CodebaseRetrievalResult {
             status: self.context.project_codebase_status(&runtime),
             hits: retrieval.hits.into_iter().map(project_hit).collect(),

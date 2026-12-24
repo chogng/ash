@@ -22,7 +22,7 @@ struct MemoryScopes {
 }
 
 impl AppServer {
-    pub(super) fn validate_memory_origin(
+    pub(super) async fn validate_memory_origin(
         &self,
         origin: &memories::MemoryTurnSource,
         scope: &MemoryScope,
@@ -47,6 +47,7 @@ impl AppServer {
             || self
                 .threads
                 .read_session_catalog(&origin.session_id)
+                .await
                 .map_err(|_| invalid())?
                 .is_none_or(|session| session.access != access)
         {
@@ -55,6 +56,7 @@ impl AppServer {
         let thread = self
             .threads
             .read_thread(&origin.thread_id)
+            .await
             .map_err(|_| invalid())?;
         if thread.session_id != origin.session_id
             || !thread.items.iter().any(|item| {
@@ -67,7 +69,7 @@ impl AppServer {
         Ok(())
     }
 
-    pub(super) fn memory_scope_labels(
+    pub(super) async fn memory_scope_labels(
         &self,
         thread_id: Option<&ThreadId>,
     ) -> Result<Vec<(MemoryScope, String)>, String> {
@@ -77,10 +79,12 @@ impl AppServer {
         let thread = self
             .threads
             .read_thread(thread_id)
+            .await
             .map_err(|error| error.to_string())?;
         let access = self
             .threads
             .read_session_catalog(&thread.session_id)
+            .await
             .map_err(|error| error.to_string())?
             .ok_or("Session unavailable")?
             .access;
@@ -113,15 +117,15 @@ impl AppServer {
                 entry.dir().requested_path().display().to_string(),
             );
         }
-        scopes
+        let mut labels = Vec::new();
+        for scope in scopes
             .into_iter()
             .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .map(|scope| {
-                let label = match &scope {
-                    MemoryScope::Profile => "Personal memories".into(),
-                    MemoryScope::Project { project_id }
-                    | MemoryScope::ChatProject { project_id } => format!(
+        {
+            let label = match &scope {
+                MemoryScope::Profile => "Personal memories".into(),
+                MemoryScope::Project { project_id } | MemoryScope::ChatProject { project_id } => {
+                    format!(
                         "Project: {}",
                         self.projects
                             .as_ref()
@@ -129,26 +133,28 @@ impl AppServer {
                             .read(project_id)
                             .map_err(|error| error.to_string())?
                             .name
-                    ),
-                    MemoryScope::Team { team_id } => format!(
-                        "Team: {}",
-                        self.teams
-                            .as_ref()
-                            .ok_or("Teams unavailable")?
-                            .read(team_id)
-                            .map_err(|error| error.to_string())?
-                            .name
-                    ),
-                    MemoryScope::Dir { dir_id } => format!(
-                        "Directory: {}",
-                        directory_labels
-                            .get(dir_id)
-                            .ok_or("Directory authorization changed; refresh memory scopes")?
-                    ),
-                };
-                Ok((scope, label))
-            })
-            .collect()
+                    )
+                }
+                MemoryScope::Team { team_id } => format!(
+                    "Team: {}",
+                    self.teams
+                        .as_ref()
+                        .ok_or("Teams unavailable")?
+                        .read(team_id)
+                        .await
+                        .map_err(|error| error.to_string())?
+                        .name
+                ),
+                MemoryScope::Dir { dir_id } => format!(
+                    "Directory: {}",
+                    directory_labels
+                        .get(dir_id)
+                        .ok_or("Directory authorization changed; refresh memory scopes")?
+                ),
+            };
+            labels.push((scope, label));
+        }
+        Ok(labels)
     }
 
     pub(super) fn with_context_extensions(mut self) -> Result<Self, String> {
@@ -202,7 +208,7 @@ impl MemoryScopeProvider for MemoryScopes {
         session_id: &SessionId,
         thread_id: &ThreadId,
     ) -> Result<Vec<MemoryScope>, MemoryError> {
-        let access = self.route(session_id)?.access();
+        let access = ash_async_utils::block_on(self.route(session_id))?.access();
         if !self.memory_enabled(access)? {
             return Ok(Vec::new());
         }
@@ -214,7 +220,7 @@ impl MemoryScopeProvider for MemoryScopes {
         session_id: &SessionId,
         thread_id: &ThreadId,
     ) -> Result<Vec<MemoryScope>, MemoryError> {
-        let route = self.route(session_id)?;
+        let route = ash_async_utils::block_on(self.route(session_id))?;
         if !self.memory_enabled(route.access())? {
             return Ok(Vec::new());
         }
@@ -227,12 +233,13 @@ impl MemoryScopeProvider for MemoryScopes {
 }
 
 impl MemoryScopes {
-    fn route(
+    async fn route(
         &self,
         session_id: &SessionId,
     ) -> Result<super::session_execution_router::SessionExecutionRoute, MemoryError> {
         self.context_router
             .resolve(session_id)
+            .await
             .map_err(|error| MemoryError::Storage(error.to_string()))
     }
 
@@ -313,9 +320,9 @@ impl MemoryScopes {
             return Ok(scopes);
         }
         if let Some(teams) = &self.teams {
-            if let Some(team_id) = teams
-                .team_for_thread(session_id, thread_id)
-                .map_err(|error| MemoryError::Storage(error.to_string()))?
+            if let Some(team_id) =
+                ash_async_utils::block_on(teams.team_for_thread(session_id, thread_id))
+                    .map_err(|error| MemoryError::Storage(error.to_string()))?
             {
                 scopes.push(MemoryScope::Team { team_id });
             }

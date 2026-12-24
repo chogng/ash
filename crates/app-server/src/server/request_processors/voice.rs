@@ -49,6 +49,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 use tokio::sync::mpsc;
+use tokio_util::context::RuntimeExt as _;
 use voice_agent::AgentCommand;
 use voice_agent::AgentEvent;
 use voice_agent::VoiceAgent;
@@ -105,9 +106,9 @@ struct Session {
     cancellation: CancellationSource,
     commands: Mutex<Option<mpsc::Sender<AgentCommand>>>,
     rejected: Mutex<Vec<String>>,
-    control: Mutex<()>,
+    control: tokio::sync::Mutex<()>,
     input: Mutex<InputPolicy>,
-    closing: Mutex<()>,
+    closing: tokio::sync::Mutex<()>,
     worker: Mutex<Option<tokio::task::JoinHandle<()>>>,
     startup_finished: AtomicBool,
     notifications: super::notification_queue::NotificationQueue,
@@ -285,9 +286,9 @@ impl Voices {
             cancellation: cancellation.child_source(),
             commands: Mutex::new(None),
             rejected: Mutex::new(Vec::new()),
-            control: Mutex::new(()),
+            control: tokio::sync::Mutex::new(()),
             input: Mutex::new(InputPolicy::default()),
-            closing: Mutex::new(()),
+            closing: tokio::sync::Mutex::new(()),
             worker: Mutex::new(None),
             startup_finished: AtomicBool::new(false),
             notifications,
@@ -338,7 +339,7 @@ pub(super) struct VoiceRequestProcessor<'a> {
     config: &'a Option<super::Arc<super::ConfigStore>>,
     dictation: &'a realtime_voice::DictationManager,
     home: &'a Option<super::Arc<ash_home::AshHome>>,
-    microphone_gate: &'a super::Mutex<()>,
+    microphone_gate: &'a tokio::sync::Mutex<()>,
     provider_runtime: &'a Option<super::Arc<ash_model_provider::ModelProviderRuntime>>,
     request_cancellations: &'a super::RequestCancellationRegistry,
     request_scheduler: &'a super::RequestScheduler,
@@ -353,7 +354,7 @@ impl<'a> VoiceRequestProcessor<'a> {
         config: &'a Option<super::Arc<super::ConfigStore>>,
         dictation: &'a realtime_voice::DictationManager,
         home: &'a Option<super::Arc<ash_home::AshHome>>,
-        microphone_gate: &'a super::Mutex<()>,
+        microphone_gate: &'a tokio::sync::Mutex<()>,
         provider_runtime: &'a Option<super::Arc<ash_model_provider::ModelProviderRuntime>>,
         request_cancellations: &'a super::RequestCancellationRegistry,
         request_scheduler: &'a super::RequestScheduler,
@@ -387,7 +388,7 @@ impl<'a> VoiceRequestProcessor<'a> {
         });
     }
 
-    pub(super) fn voice_start(
+    pub(super) async fn voice_start(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -402,7 +403,8 @@ impl<'a> VoiceRequestProcessor<'a> {
                 .calls
                 .executor()
                 .map_err(failed)?
-                .block_on(lookup(params.session_id.clone(), cancellation.clone()))
+                .wrap(lookup(params.session_id.clone(), cancellation.clone()))
+                .await
                 .map_err(|error| {
                     if cancellation.is_cancelled() {
                         cancelled()
@@ -417,6 +419,7 @@ impl<'a> VoiceRequestProcessor<'a> {
         let snapshot = source
             .threads
             .read_thread(&params.thread_id)
+            .await
             .map_err(super::core_error)?;
         if snapshot.session_id != params.session_id
             || matches!(
@@ -470,11 +473,9 @@ impl<'a> VoiceRequestProcessor<'a> {
         if !start {
             return result(&session.status());
         }
-        let started = (|| -> Result<(), RpcError> {
+        let started: Result<(), RpcError> = async {
             let _microphone = self
-                .microphone_gate
-                .lock()
-                .map_err(|_| failed("Microphone state unavailable"))?;
+                .microphone_gate.lock().await;
             if self.dictation.is_active() || self.calls.has_active_audio() {
                 return Err(failed("The microphone is already in use"));
             }
@@ -493,7 +494,7 @@ impl<'a> VoiceRequestProcessor<'a> {
                     },
                     home.root(),
                     connection.outbound_notifications.clone(),
-                )
+                ).await
                 .map_err(|error| failed(format!("Starting the voice Call failed: {error}")))?;
             if session.cancellation.token().is_cancelled() {
                 return Err(cancelled());
@@ -598,7 +599,7 @@ impl<'a> VoiceRequestProcessor<'a> {
                 MediaExecutable::LiveKit,
             )
             .map_err(failed)?;
-            let agent = self.calls.executor().map_err(failed)?.block_on(async {
+            let agent = self.calls.executor().map_err(failed)?.wrap(async {
                 let open = async {
                     let mut model = runtime.connect_voice(&config, &selection, &instructions, &connector, ash_model_provider::VoiceSessionLimits::default(), &token).await.map_err(|error| error.to_string())?;
                     let room = match MediaRoom::connect(&media, &joined.server_url, &joined.participant_token, AudioPublication::Agent).await {
@@ -611,7 +612,7 @@ impl<'a> VoiceRequestProcessor<'a> {
                     _ = token.cancelled() => Err("Voice startup cancelled".into()),
                     result = tokio::time::timeout(Duration::from_secs(30), open) => result.map_err(|_| "Voice connection timed out".to_owned()).and_then(|result| result),
                 }
-            }).map_err(failed)?;
+            }).await.map_err(failed)?;
             if token.is_cancelled() {
                 return Err(cancelled());
             }
@@ -648,20 +649,20 @@ impl<'a> VoiceRequestProcessor<'a> {
             *session.worker.lock().unwrap() = Some(worker);
             let listening =
                 !session.spec.muted && session.spec.input_mode == VoiceInputMode::OpenMic;
-            set_input(&self.calls, &session, listening, None).map_err(failed)?;
+            set_input(&self.calls, &session, listening, None).await.map_err(failed)?;
             session.state.lock().unwrap().listening = listening;
             if token.is_cancelled() {
                 return Err(cancelled());
             }
             session.publish(VoiceConnectionState::Connected, None);
             Ok(())
-        })();
+        }.await;
         session.startup_finished.store(true, Ordering::Release);
         if let Err(error) = started {
             let was_cancelled =
                 cancellation.is_cancelled() || session.cancellation.token().is_cancelled();
             session.cancel();
-            let _ = close_room(&self.calls, &session);
+            let _ = close_room(&self.calls, &session).await;
             session.publish(
                 if was_cancelled {
                     VoiceConnectionState::Ended
@@ -675,7 +676,7 @@ impl<'a> VoiceRequestProcessor<'a> {
         result(&session.status())
     }
 
-    pub(super) fn voice_operation(
+    pub(super) async fn voice_operation(
         &self,
         connection: &ConnectionState,
         method: ClientMethod,
@@ -768,10 +769,7 @@ impl<'a> VoiceRequestProcessor<'a> {
                 let session = self
                     .voices
                     .get(connection.connection_id, &params.resource_id)?;
-                let _control = session
-                    .control
-                    .lock()
-                    .map_err(|_| failed("Voice control unavailable"))?;
+                let _control = session.control.lock().await;
                 let status = session.status();
                 if status.media_epoch != params.media_epoch
                     || status.state != VoiceConnectionState::Connected
@@ -830,7 +828,8 @@ impl<'a> VoiceRequestProcessor<'a> {
                 }
                 let listening =
                     !muted && (mode == VoiceInputMode::OpenMic || policy.hold.is_some());
-                if let Err(error) = set_input(&self.calls, &session, listening, policy.hold.clone())
+                if let Err(error) =
+                    set_input(&self.calls, &session, listening, policy.hold.clone()).await
                 {
                     session.cancel();
                     session.publish(VoiceConnectionState::Failed, Some(error.clone()));
@@ -857,10 +856,7 @@ impl<'a> VoiceRequestProcessor<'a> {
                 let session = self
                     .voices
                     .get(connection.connection_id, &params.resource_id)?;
-                let _control = session
-                    .control
-                    .lock()
-                    .map_err(|_| failed("Voice control unavailable"))?;
+                let _control = session.control.lock().await;
                 if session.status().media_epoch != params.media_epoch
                     || !Arc::ptr_eq(
                         &session,
@@ -873,7 +869,7 @@ impl<'a> VoiceRequestProcessor<'a> {
                 }
                 session.cancel();
                 session.publish(VoiceConnectionState::Stopping, None);
-                let closing = close_room(&self.calls, &session);
+                let closing = close_room(&self.calls, &session).await;
                 let deadline = Instant::now() + Duration::from_secs(35);
                 while !session.startup_finished.load(Ordering::Acquire)
                     || session
@@ -886,7 +882,11 @@ impl<'a> VoiceRequestProcessor<'a> {
                     if Instant::now() >= deadline {
                         return Err(failed("Voice cleanup is still pending"));
                     }
-                    std::thread::sleep(Duration::from_millis(20));
+                    self.calls
+                        .executor()
+                        .map_err(failed)?
+                        .wrap(async { tokio::time::sleep(Duration::from_millis(20)).await })
+                        .await;
                 }
                 closing.map_err(failed)?;
                 session.publish(VoiceConnectionState::Ended, None);
@@ -900,6 +900,7 @@ impl<'a> VoiceRequestProcessor<'a> {
                         &serde_json::to_value(next).map_err(|_| invalid())?,
                         &CancellationSource::new().token(),
                     )
+                    .await
                 } else {
                     result(&session.status())
                 }
@@ -1001,29 +1002,29 @@ impl VoiceHost {
                     match event {
                         AgentEvent::InputExpired { id } => {
                             let session = self.session.clone(); let calls = self.calls.clone();
-                            let ended = tokio::task::spawn_blocking(move || {
-                                let _control = session.control.lock().map_err(|_| "Voice control unavailable".to_owned())?;
+                            let ended = async move {
+                                let _control = session.control.lock().await;
                                 let expired = session.input.lock().unwrap().hold.as_ref().is_some_and(|(held, deadline)| *held == id && Instant::now() >= *deadline);
                                 if expired && session.status().state == VoiceConnectionState::Connected {
-                                    set_input(&calls, &session, false, None)?;
+                                    set_input(&calls, &session, false, None).await?;
                                     session.input.lock().unwrap().hold = None;
                                     session.state.lock().unwrap().listening = false;
                                     session.publish(VoiceConnectionState::Connected, None);
                                 }
                                 Ok::<_, String>(())
-                            }).await;
-                            if let Err(error) = ended.map_err(|error| error.to_string()).and_then(|result| result) { break Err(error); }
+                            }.await;
+                            if let Err(error) = ended { break Err(error); }
                         }
                         AgentEvent::InputTranscript { text, start_ms, end_ms } | AgentEvent::OutputTranscript { text, start_ms, end_ms } => {
                             // Speaker is taken from the original event, never inferred from mixed audio text.
                             let speaker = speaker.expect("transcript event has an explicit speaker");
                             let threads = self.threads.clone(); let updates = self.updates.clone(); let thread = self.session.spec.thread_id.clone(); let session = self.session.clone();
-                            let recorded = tokio::task::spawn_blocking(move || {
+                            let recorded = async {
                                 if session.cancellation.token().is_cancelled() { return Ok(()); }
-                                let receipt = threads.record_voice_transcript(&thread, ash_core::RecordVoiceTranscriptRequest { voice_session_id: session.spec.resource_id.clone(), media_epoch: session.status().media_epoch, speaker, text, start_ms, end_ms }).map_err(|error| error.to_string())?;
+                                let receipt = threads.record_voice_transcript(&thread, ash_core::RecordVoiceTranscriptRequest { voice_session_id: session.spec.resource_id.clone(), media_epoch: session.status().media_epoch, speaker, text, start_ms, end_ms }).await.map_err(|error| error.to_string())?;
                                 updates.publish(ash_protocol::ThreadUpdateEnvelope { session_id: session.spec.session_id.clone(), thread_id: thread.clone(), durable_sequence: receipt.sequence, recorded_at_unix_ms: None, stream_cursor: None, update: ash_protocol::ThreadUpdate::Committed { event: ash_protocol::ThreadEvent::VoiceTranscriptRecorded { thread_id: thread, transcript: receipt.transcript } } });
                                 Ok::<_, String>(())
-                            }).await.map_err(|error| error.to_string()).and_then(|result| result);
+                            }.await;
                             if let Err(error) = recorded { break Err(error); }
                         }
                         AgentEvent::DelegationProposed { id, transcript, eligible_members } => {
@@ -1055,15 +1056,15 @@ impl VoiceHost {
                             continue;
                         }
                         let threads = self.threads.clone(); let thread = self.session.spec.thread_id.clone(); let command_id = proposal.command_id.clone(); let transcript = proposal.transcript.clone();
-                        let progress = tokio::task::spawn_blocking(move || threads.read_voice_task_progress(&thread, &command_id, &transcript)).await;
+                        let progress = threads.read_voice_task_progress(&thread, &command_id, &transcript).await;
                         let labels = &self.session.spec.task_labels;
                         let (progress, text) = match progress {
-                            Ok(Ok(Some((turn_id, status, summary)))) => (ProposalProgress::Core(turn_id, status), match status { TurnStatus::Created | TurnStatus::Running => labels.running.clone(), TurnStatus::WaitingForApproval | TurnStatus::WaitingForUserInput | TurnStatus::WaitingForCapability => labels.waiting.clone(), TurnStatus::Completed => summary.filter(|text| !text.is_empty()).unwrap_or_else(|| labels.completed.clone()), TurnStatus::Failed => labels.failed.clone(), TurnStatus::Cancelling | TurnStatus::Interrupted => labels.stopped.clone() }),
-                            Ok(Ok(None)) => {
+                            Ok(Some((turn_id, status, summary))) => (ProposalProgress::Core(turn_id, status), match status { TurnStatus::Created | TurnStatus::Running => labels.running.clone(), TurnStatus::WaitingForApproval | TurnStatus::WaitingForUserInput | TurnStatus::WaitingForCapability => labels.waiting.clone(), TurnStatus::Completed => summary.filter(|text| !text.is_empty()).unwrap_or_else(|| labels.completed.clone()), TurnStatus::Failed => labels.failed.clone(), TurnStatus::Cancelling | TurnStatus::Interrupted => labels.stopped.clone() }),
+                            Ok(None) => {
                                 let Some(queue) = self.queue.clone() else { continue };
                                 let command_id = proposal.command_id.clone();
-                                let queued = tokio::task::spawn_blocking(move || queue.get(&command_id)).await;
-                                let queued = match queued { Ok(Ok(Some(queued))) => queued, Ok(Ok(None)) => continue, _ => break 'conversation Err("Voice task queue is unavailable".into()) };
+                                let queued = queue.get(&command_id).await;
+                                let queued = match queued { Ok(Some(queued)) => queued, Ok(None) => continue, _ => break 'conversation Err("Voice task queue is unavailable".into()) };
                                 if queued.request.session_id != self.session.spec.session_id || queued.request.thread_id != self.session.spec.thread_id || !queued.request.input.iter().any(|input| matches!(input, ash_protocol::UserInput::Context { content, .. } if content == &proposal.transcript)) { break 'conversation Err("Voice task queue source changed".into()); }
                                 let text = match queued.status { queue::QueueStatus::Pending | queue::QueueStatus::Paused | queue::QueueStatus::Delivering => labels.queued.clone(), queue::QueueStatus::Rejected => labels.failed.clone(), queue::QueueStatus::Cancelled => labels.stopped.clone(), queue::QueueStatus::Started => continue };
                                 (ProposalProgress::Queued(queued.status), text)
@@ -1081,7 +1082,7 @@ impl VoiceHost {
         self.session.cancel();
         let calls = self.calls.clone();
         let session = self.session.clone();
-        let cleanup = tokio::task::spawn_blocking(move || close_room(&calls, &session)).await;
+        let cleanup = close_room(&calls, &session).await;
         if !running.is_finished() {
             let _ = tokio::time::timeout(Duration::from_secs(15), &mut running).await;
         }
@@ -1103,7 +1104,7 @@ impl VoiceHost {
         } else {
             outcome.err()
         }
-        .or_else(|| cleanup.ok().and_then(Result::err))
+        .or_else(|| cleanup.err())
         .or(final_usage_error);
         self.session.publish(
             if error.is_some() {
@@ -1116,11 +1117,8 @@ impl VoiceHost {
     }
 }
 
-fn close_room(calls: &super::call_runtime::Calls, session: &Session) -> Result<(), String> {
-    let _closing = session
-        .closing
-        .lock()
-        .map_err(|_| "Voice cleanup unavailable")?;
+async fn close_room(calls: &super::call_runtime::Calls, session: &Session) -> Result<(), String> {
+    let _closing = session.closing.lock().await;
     let call_id = session.call_id();
     let existing = calls
         .sessions
@@ -1129,17 +1127,21 @@ fn close_room(calls: &super::call_runtime::Calls, session: &Session) -> Result<(
         .get(&(session.owner, call_id.clone()))
         .map(|call| call.client.clone());
     if let Some(client) = existing {
-        if let Ok(snapshot) = client.read() {
-            let _ = client.end(
-                &format!("end-{}", session.spec.operation_id),
-                snapshot.revision,
-            );
-        }
-        calls.stop_and_wait(session.owner, &call_id)?;
+        let operation = format!("end-{}", session.spec.operation_id);
+        // Remote room cleanup is best effort. Always retire local capture.
+        let _ = calls
+            .executor()?
+            .spawn_blocking(move || {
+                if let Ok(snapshot) = client.read() {
+                    let _ = client.end(&operation, snapshot.revision);
+                }
+            })
+            .await;
+        calls.stop_and_wait(session.owner, &call_id).await?;
     }
     Ok(())
 }
-fn set_input(
+async fn set_input(
     calls: &super::call_runtime::Calls,
     session: &Session,
     enabled: bool,
@@ -1151,11 +1153,13 @@ fn set_input(
     // Stop the physical source before acknowledging mute. On enable, update the model
     // gate before opening capture, so no recording can race ahead of its input policy.
     if !enabled {
-        calls.control(
-            session.owner,
-            &session.call_id(),
-            Some(call::CallControl::Mute),
-        )?;
+        calls
+            .control(
+                session.owner,
+                &session.call_id(),
+                Some(call::CallControl::Mute),
+            )
+            .await?;
     }
     let commands = session
         .commands
@@ -1164,41 +1168,48 @@ fn set_input(
         .clone()
         .ok_or("Voice input unavailable")?;
     let deadline = lease.as_ref().map(|(_, deadline)| *deadline);
-    calls.executor()?.block_on(async {
-        let (reply, completed) = tokio::sync::oneshot::channel();
-        tokio::time::timeout(Duration::from_secs(5), async {
-            commands
-                .send(AgentCommand::Input {
-                    enabled,
-                    lease,
-                    reply,
-                })
-                .await
-                .map_err(|_| "Voice input worker ended".to_owned())?;
-            completed
-                .await
-                .map_err(|_| "Voice input worker ended".to_owned())?
+    calls
+        .executor()?
+        .wrap(async {
+            let (reply, completed) = tokio::sync::oneshot::channel();
+            tokio::time::timeout(Duration::from_secs(5), async {
+                commands
+                    .send(AgentCommand::Input {
+                        enabled,
+                        lease,
+                        reply,
+                    })
+                    .await
+                    .map_err(|_| "Voice input worker ended".to_owned())?;
+                completed
+                    .await
+                    .map_err(|_| "Voice input worker ended".to_owned())?
+            })
+            .await
+            .map_err(|_| "Voice input control timed out".to_owned())?
         })
-        .await
-        .map_err(|_| "Voice input control timed out".to_owned())?
-    })?;
+        .await?;
     if enabled
         && (session.cancellation.token().is_cancelled()
             || deadline.is_some_and(|deadline| Instant::now() >= deadline))
     {
-        calls.control(
-            session.owner,
-            &session.call_id(),
-            Some(call::CallControl::Mute),
-        )?;
+        calls
+            .control(
+                session.owner,
+                &session.call_id(),
+                Some(call::CallControl::Mute),
+            )
+            .await?;
         return Err("Voice input authorization expired before capture could start".into());
     }
     if enabled && !session.status().listening {
-        let capture = calls.control(
-            session.owner,
-            &session.call_id(),
-            Some(call::CallControl::Unmute),
-        )?;
+        let capture = calls
+            .control(
+                session.owner,
+                &session.call_id(),
+                Some(call::CallControl::Unmute),
+            )
+            .await?;
         if !capture.microphone_allowed
             || capture.muted
             || capture.connection != call::CallConnection::Connected

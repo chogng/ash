@@ -48,6 +48,10 @@ pub struct ClientTelemetryEvent {
 /// preserve the supplied value boundary: they must not reconstruct or append
 /// model IDs, URLs, headers, credentials, prompts, or response bodies.
 pub trait ClientTelemetry: Send + Sync {
+    fn finish_async(&self, event: ClientTelemetryEvent) {
+        self.start(event.operation).finish(event)
+    }
+
     fn start(&self, operation: ClientOperation) -> Box<dyn ClientTelemetrySpan + '_>;
 }
 
@@ -78,6 +82,29 @@ impl TelemetryOperationClient {
 }
 
 impl OperationClient for TelemetryOperationClient {
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ClientRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut dyn OperationStreamSink>,
+    ) -> crate::OperationFuture<'a> {
+        Box::pin(async move {
+            let started = Instant::now();
+            let result = self.inner.execute_async(request, cancellation, sink).await;
+            let outcome = match &result {
+                Ok(_) => ClientTelemetryOutcome::Succeeded,
+                Err(ClientError::Cancelled(_)) => ClientTelemetryOutcome::Cancelled,
+                Err(_) => ClientTelemetryOutcome::Failed,
+            };
+            self.telemetry.finish_async(ClientTelemetryEvent {
+                operation: self.operation,
+                outcome,
+                elapsed: started.elapsed(),
+            });
+            result
+        })
+    }
+
     fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
         self.record(|| self.inner.execute(request))
     }

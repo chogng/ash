@@ -9,17 +9,20 @@ use github::IssueSyncQuery;
 use github::Repository;
 use github::Result;
 
-pub(super) async fn read(
+pub(super) async fn read<F>(
     repository: &Repository,
     query: IssueSyncQuery,
     page: u32,
-    fetch: impl AsyncFn(&str, Option<&str>) -> Result<HttpResponse>,
-) -> Result<IssueSyncPage> {
+    fetch: impl Fn(String, Option<String>) -> F,
+) -> Result<IssueSyncPage>
+where
+    F: Future<Output = Result<HttpResponse>> + Send,
+{
     if !(1..=100).contains(&page) {
         return Err(Error::InvalidInput("Invalid issue sync page".into()));
     }
     let (endpoint, validator) = endpoint(repository, &query, page)?;
-    let response = fetch(&endpoint, validator).await?;
+    let response = fetch(endpoint, validator.map(str::to_owned)).await?;
     decode(response, &query, validator.is_some())
 }
 

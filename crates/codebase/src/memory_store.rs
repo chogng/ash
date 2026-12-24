@@ -36,8 +36,9 @@ struct State {
     source_bytes_limit_hit: bool,
 }
 
+#[async_trait::async_trait]
 impl CodebaseIndexStore for InMemoryCodebaseIndexStore {
-    fn replace_sources(
+    async fn replace_sources(
         &self,
         root_id: &IndexRootId,
         scan: DirScan,
@@ -59,7 +60,7 @@ impl CodebaseIndexStore for InMemoryCodebaseIndexStore {
         Ok(snapshot(root_id, &state))
     }
 
-    fn publish_updates(
+    async fn publish_updates(
         &self,
         root_id: &IndexRootId,
         updates: Vec<FileUpdate>,
@@ -73,7 +74,7 @@ impl CodebaseIndexStore for InMemoryCodebaseIndexStore {
         Ok(snapshot(root_id, &state))
     }
 
-    fn reconcile_sources(
+    async fn reconcile_sources(
         &self,
         root_id: &IndexRootId,
         reconciliation: SourceReconciliation,
@@ -96,12 +97,12 @@ impl CodebaseIndexStore for InMemoryCodebaseIndexStore {
         Ok(snapshot(root_id, &state))
     }
 
-    fn snapshot(&self, root_id: &IndexRootId) -> Result<CodebaseSnapshot, CodebaseError> {
+    async fn snapshot(&self, root_id: &IndexRootId) -> Result<CodebaseSnapshot, CodebaseError> {
         let state = self.state.read().unwrap_or_else(|error| error.into_inner());
         Ok(snapshot(root_id, &state))
     }
 
-    fn source_manifest(
+    async fn source_manifest(
         &self,
         root_id: &IndexRootId,
     ) -> Result<CodebaseSourceManifest, CodebaseError> {
@@ -109,7 +110,7 @@ impl CodebaseIndexStore for InMemoryCodebaseIndexStore {
         Ok(source_manifest(root_id, &state))
     }
 
-    fn manifest(&self, root_id: &IndexRootId) -> Result<CodebaseManifest, CodebaseError> {
+    async fn manifest(&self, root_id: &IndexRootId) -> Result<CodebaseManifest, CodebaseError> {
         let state = self.state.read().unwrap_or_else(|error| error.into_inner());
         let CodebaseSourceManifest { snapshot, sources } = source_manifest(root_id, &state);
         let chunks = state
@@ -136,7 +137,7 @@ impl CodebaseIndexStore for InMemoryCodebaseIndexStore {
         })
     }
 
-    fn source_revisions(
+    async fn source_revisions(
         &self,
         paths: &BTreeSet<PathBuf>,
     ) -> Result<BTreeMap<PathBuf, SourceRevision>, CodebaseError> {
@@ -150,7 +151,7 @@ impl CodebaseIndexStore for InMemoryCodebaseIndexStore {
             .collect())
     }
 
-    fn source(&self, relative_path: &Path) -> Result<Option<StoredSource>, CodebaseError> {
+    async fn source(&self, relative_path: &Path) -> Result<Option<StoredSource>, CodebaseError> {
         let state = self.state.read().unwrap_or_else(|error| error.into_inner());
         Ok(state.files.get(relative_path).map(|file| StoredSource {
             revision: file.source_revision.clone(),
@@ -158,7 +159,7 @@ impl CodebaseIndexStore for InMemoryCodebaseIndexStore {
         }))
     }
 
-    fn has_descendants(&self, relative_path: &Path) -> Result<bool, CodebaseError> {
+    async fn has_descendants(&self, relative_path: &Path) -> Result<bool, CodebaseError> {
         let state = self.state.read().unwrap_or_else(|error| error.into_inner());
         Ok(state
             .files
@@ -166,7 +167,7 @@ impl CodebaseIndexStore for InMemoryCodebaseIndexStore {
             .any(|path| path.starts_with(relative_path)))
     }
 
-    fn chunks_at_lines(
+    async fn chunks_at_lines(
         &self,
         root_id: &IndexRootId,
         lines: &[(PathBuf, usize)],
@@ -206,7 +207,7 @@ impl CodebaseIndexStore for InMemoryCodebaseIndexStore {
         Ok(hits.into_values().collect())
     }
 
-    fn search(
+    async fn search(
         &self,
         root_id: &IndexRootId,
         expression: &str,

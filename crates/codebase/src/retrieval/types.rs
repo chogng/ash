@@ -14,10 +14,11 @@ const DEFAULT_MAX_TOTAL_BYTES: usize = 128 * 1024;
 ///
 /// Implementations may perform work outside this crate, but they can only return exact chunks
 /// created by the Directory-owned Codebase.
+#[async_trait::async_trait]
 pub trait CodebaseEnhancement: Send + Sync {
     fn root_id(&self) -> &IndexRootId;
 
-    fn query(
+    async fn query(
         &self,
         text: &str,
         result_limit: NonZeroUsize,

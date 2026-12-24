@@ -72,13 +72,14 @@ impl CapabilityToolContributor for ImageExtension {
 mod tests;
 
 /// Resolves only images already attached to the authorized Thread; no ambient filesystem access.
+#[async_trait::async_trait]
 pub trait ImageReferenceSource: Send + Sync {
-    fn list(
+    async fn list(
         &self,
         session: &protocol::SessionId,
         thread: &protocol::ThreadId,
     ) -> Result<Vec<String>, String>;
-    fn read(
+    async fn read(
         &self,
         session: &protocol::SessionId,
         thread: &protocol::ThreadId,
@@ -86,41 +87,44 @@ pub trait ImageReferenceSource: Send + Sync {
     ) -> Result<String, String>;
 }
 impl extension_api::TurnInputContributor for ImageExtension {
-    fn contribute(
-        &self,
-        input: extension_api::TurnInputContext<'_>,
-    ) -> Result<Vec<extension_api::PromptFragment>, ExtensionError> {
-        let Some(thread_id) = input.thread_id() else {
-            return Ok(Vec::new());
-        };
-        let session = input
-            .session_id()
-            .ok_or_else(|| ExtensionError::new("image references require a Session"))?;
-        let references = self
-            .references
-            .list(session, thread_id)
-            .map_err(ExtensionError::new)?;
-        if references.len() > 20
-            || references.iter().any(|reference| {
-                reference.len() > 256
-                    || !reference.starts_with("attachment:")
-                    || reference.chars().any(char::is_control)
-            })
-        {
-            return Err(ExtensionError::new("invalid image reference catalog"));
-        }
-        if references.is_empty() {
-            return Ok(Vec::new());
-        }
-        Ok(vec![extension_api::PromptFragment::new(
-            extension_api::PromptFragmentSource::new("image-generation", "input-images", "v1"),
-            extension_api::PromptFragmentLayer::Product,
-            extension_api::PromptFragmentRetention::BestEffort,
-            format!(
-                "Available attached images for imagegen reference_images: {}",
-                references.join(", ")
-            ),
-        )])
+    fn contribute<'a>(
+        &'a self,
+        input: extension_api::TurnInputContext<'a>,
+    ) -> extension_api::TurnInputFuture<'a> {
+        Box::pin(async move {
+            let Some(thread_id) = input.thread_id() else {
+                return Ok(Vec::new());
+            };
+            let session = input
+                .session_id()
+                .ok_or_else(|| ExtensionError::new("image references require a Session"))?;
+            let references = self
+                .references
+                .list(session, thread_id)
+                .await
+                .map_err(ExtensionError::new)?;
+            if references.len() > 20
+                || references.iter().any(|reference| {
+                    reference.len() > 256
+                        || !reference.starts_with("attachment:")
+                        || reference.chars().any(char::is_control)
+                })
+            {
+                return Err(ExtensionError::new("invalid image reference catalog"));
+            }
+            if references.is_empty() {
+                return Ok(Vec::new());
+            }
+            Ok(vec![extension_api::PromptFragment::new(
+                extension_api::PromptFragmentSource::new("image-generation", "input-images", "v1"),
+                extension_api::PromptFragmentLayer::Product,
+                extension_api::PromptFragmentRetention::BestEffort,
+                format!(
+                    "Available attached images for imagegen reference_images: {}",
+                    references.join(", ")
+                ),
+            )])
+        })
     }
 }
 

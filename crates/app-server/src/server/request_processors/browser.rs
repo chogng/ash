@@ -14,6 +14,7 @@ use ash_http_client::OutboundNetworkPolicy;
 use serde_json::Value;
 use std::sync::Arc;
 use std::sync::OnceLock;
+use tokio_util::context::RuntimeExt as _;
 
 #[derive(Debug)]
 struct BrowserTcpAuthorization(ash_http_client::NetworkPermit);
@@ -91,7 +92,7 @@ impl<'a> BrowserRequestProcessor<'a> {
         self.scheduler.cancel_waiting_requests();
         result(&())
     }
-    pub(super) fn tcp(
+    pub(super) async fn tcp(
         &self,
         connection: &ConnectionState,
         method: ash_app_server_protocol::protocol::registry::ClientMethod,
@@ -127,11 +128,12 @@ impl<'a> BrowserRequestProcessor<'a> {
                     .map_err(|_| RpcError::new(-32000, AppServerErrorName::ResourceNotOwner))?;
                 super::request_dispatch::runtime()
                     .map_err(failed)?
-                    .block_on(connection.tcp_streams.open(
+                    .wrap(connection.tcp_streams.open(
                         params.stream.stream_id,
                         &destination,
                         Arc::new(BrowserTcpAuthorization(permit)),
                     ))
+                    .await
                     .map_err(failed)?;
                 result(&())
             }

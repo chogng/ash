@@ -42,6 +42,7 @@ pub use auth::ConnectorDisconnectResult;
 pub use auth::project_runtime_credential;
 pub use authority::ConnectorAuthority;
 pub use authority::ConnectorAuthoritySubscription;
+pub use authority::ConnectorInvocationLease;
 pub use catalog::ConnectorCatalog;
 pub use catalog::ConnectorCatalogError;
 pub use command::ConnectorAuthorityCommand;

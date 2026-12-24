@@ -132,6 +132,23 @@ impl Drop for DiagnosticClient {
 }
 
 impl OperationClient for DiagnosticClient {
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ClientRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut dyn OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            let mut pending = PendingAttempt {
+                client: self,
+                request: Some(request),
+            };
+            let result = self.client.execute_async(request, cancellation, sink).await;
+            pending.request = None;
+            self.observe(request, result)
+        })
+    }
+
     fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
         self.observe(request, self.client.execute(request))
     }
@@ -163,5 +180,21 @@ impl OperationClient for DiagnosticClient {
             self.client
                 .execute_streaming_with_cancellation(request, cancellation, sink),
         )
+    }
+}
+
+/// Dropping a pending transport still counts the attempt in the operation report.
+struct PendingAttempt<'a> {
+    client: &'a DiagnosticClient,
+    request: Option<&'a ClientRequest>,
+}
+impl Drop for PendingAttempt<'_> {
+    fn drop(&mut self) {
+        if let Some(request) = self.request {
+            let _ = self.client.observe(
+                request,
+                Err(ClientError::Cancelled("request dropped".into())),
+            );
+        }
     }
 }

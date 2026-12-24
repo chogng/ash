@@ -11,9 +11,11 @@ name = "ash_extension_api"
 path = "src/lib.rs"
 
 [dependencies]
+async-trait.workspace = true
+ash-utils-critical-path.workspace = true
 ash-action-policy = { workspace = true }
 ash-context-fragments = { workspace = true }
-async-utils = { package = "ash-async-utils", path = "../../async-utils" }
+async-utils = { package = "ash-async-utils", path = "../../async-utils", features = ["wait"] }
 extension-items = { workspace = true }
 ash-protocol = { workspace = true }
 ash-tools = { workspace = true }

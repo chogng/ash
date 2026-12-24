@@ -150,10 +150,10 @@ impl HookService for DenyBeforeToolHooks {
     }
 }
 
-#[test]
-fn before_tool_hook_denial_becomes_model_visible_tool_feedback() {
+#[tokio::test]
+async fn before_tool_hook_denial_becomes_model_visible_tool_feedback() {
     let policy = Arc::new(ExecAllowPolicy::new());
-    let mut fixture = fixture_with(Arc::new(ReviewTool::default()), policy.clone());
+    let mut fixture = fixture_with(Arc::new(ReviewTool::default()), policy.clone()).await;
     fixture.scheduler = ToolScheduler::new(fixture.threads.clone(), fixture.tools.clone(), policy)
         .with_hooks(Arc::new(DenyBeforeToolHooks));
 
@@ -164,6 +164,7 @@ fn before_tool_hook_denial_becomes_model_visible_tool_feedback() {
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
 
     assert!(fixture.tools.authorizations.lock().unwrap().is_empty());
@@ -171,6 +172,7 @@ fn before_tool_hook_denial_becomes_model_visible_tool_feedback() {
         fixture
             .threads
             .read_thread(&fixture.thread_id)
+            .await
             .unwrap()
             .items
             .iter()
@@ -186,15 +188,15 @@ fn before_tool_hook_denial_becomes_model_visible_tool_feedback() {
     );
 }
 
-#[test]
-fn tool_preparation_policy_rejection_becomes_model_visible_tool_feedback() {
+#[tokio::test]
+async fn tool_preparation_policy_rejection_becomes_model_visible_tool_feedback() {
     let tools = Arc::new(ReviewTool {
         preparation_error: Some(CoreError::Policy(
             "requested path is outside the authorized directories".into(),
         )),
         ..ReviewTool::default()
     });
-    let fixture = fixture_with(tools, Arc::new(ExecAllowPolicy::new()));
+    let fixture = fixture_with(tools, Arc::new(ExecAllowPolicy::new())).await;
 
     assert_eq!(
         fixture
@@ -204,6 +206,7 @@ fn tool_preparation_policy_rejection_becomes_model_visible_tool_feedback() {
                 &fixture.turn_id,
                 &CancellationSource::new().token(),
             )
+            .await
             .unwrap(),
         ToolSchedulingProgress::Complete
     );
@@ -213,6 +216,7 @@ fn tool_preparation_policy_rejection_becomes_model_visible_tool_feedback() {
         fixture
             .threads
             .read_thread(&fixture.thread_id)
+            .await
             .unwrap()
             .items
             .iter()
@@ -229,18 +233,21 @@ fn tool_preparation_policy_rejection_becomes_model_visible_tool_feedback() {
     );
 }
 
-#[test]
-fn approve_once_resumes_the_exact_tool_call() {
-    let fixture = fixture();
+#[tokio::test]
+async fn approve_once_resumes_the_exact_tool_call() {
+    let fixture = fixture().await;
     assert!(matches!(
-        fixture.scheduler.run_pending(
-            &fixture.thread_id,
-            &fixture.turn_id,
-            &CancellationSource::new().token()
-        ),
+        fixture
+            .scheduler
+            .run_pending(
+                &fixture.thread_id,
+                &fixture.turn_id,
+                &CancellationSource::new().token()
+            )
+            .await,
         Ok(ToolSchedulingProgress::WaitingForApproval)
     ));
-    resolve(&fixture, ActionApprovalDecision::ApproveOnce);
+    resolve(&fixture, ActionApprovalDecision::ApproveOnce).await;
 
     fixture
         .scheduler
@@ -249,6 +256,7 @@ fn approve_once_resumes_the_exact_tool_call() {
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
 
     let authorizations = fixture.tools.authorizations.lock().unwrap();
@@ -261,6 +269,7 @@ fn approve_once_resumes_the_exact_tool_call() {
         fixture
             .threads
             .read_thread(&fixture.thread_id)
+            .await
             .unwrap()
             .items
             .iter()
@@ -276,15 +285,16 @@ fn approve_once_resumes_the_exact_tool_call() {
     );
 }
 
-#[test]
-fn approved_dynamic_tool_waits_for_its_owner_then_commits_the_response() {
+#[tokio::test]
+async fn approved_dynamic_tool_waits_for_its_owner_then_commits_the_response() {
     let fixture = fixture_with(
         Arc::new(ReviewTool {
             dynamic_interaction: true,
             ..ReviewTool::default()
         }),
         Arc::new(AskPolicy),
-    );
+    )
+    .await;
     assert_eq!(
         fixture
             .scheduler
@@ -293,10 +303,11 @@ fn approved_dynamic_tool_waits_for_its_owner_then_commits_the_response() {
                 &fixture.turn_id,
                 &CancellationSource::new().token(),
             )
+            .await
             .unwrap(),
         ToolSchedulingProgress::WaitingForApproval
     );
-    resolve(&fixture, ActionApprovalDecision::ApproveOnce);
+    resolve(&fixture, ActionApprovalDecision::ApproveOnce).await;
     assert_eq!(
         fixture
             .scheduler
@@ -305,11 +316,16 @@ fn approved_dynamic_tool_waits_for_its_owner_then_commits_the_response() {
                 &fixture.turn_id,
                 &CancellationSource::new().token(),
             )
+            .await
             .unwrap(),
         ToolSchedulingProgress::WaitingForCapability
     );
 
-    let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
     let interaction = snapshot
         .turns
         .last()
@@ -342,6 +358,7 @@ fn approved_dynamic_tool_waits_for_its_owner_then_commits_the_response() {
                 },
             },
         )
+        .await
         .unwrap();
     assert_eq!(
         fixture
@@ -351,6 +368,7 @@ fn approved_dynamic_tool_waits_for_its_owner_then_commits_the_response() {
                 &fixture.turn_id,
                 &CancellationSource::new().token(),
             )
+            .await
             .unwrap(),
         ToolSchedulingProgress::Complete
     );
@@ -359,6 +377,7 @@ fn approved_dynamic_tool_waits_for_its_owner_then_commits_the_response() {
         fixture
             .threads
             .read_thread(&fixture.thread_id)
+            .await
             .unwrap()
             .items
             .iter()
@@ -370,20 +389,24 @@ fn approved_dynamic_tool_waits_for_its_owner_then_commits_the_response() {
     );
 }
 
-#[test]
-fn permission_bypass_executes_with_exact_durable_authority_without_an_interaction() {
+#[tokio::test]
+async fn permission_bypass_executes_with_exact_durable_authority_without_an_interaction() {
     let fixture = fixture_with_approval_mode(
         Arc::new(ReviewTool::default()),
         Arc::new(AskPolicy),
         ash_protocol::ApprovalMode::BypassPermissions,
-    );
+    )
+    .await;
 
     assert!(matches!(
-        fixture.scheduler.run_pending(
-            &fixture.thread_id,
-            &fixture.turn_id,
-            &CancellationSource::new().token()
-        ),
+        fixture
+            .scheduler
+            .run_pending(
+                &fixture.thread_id,
+                &fixture.turn_id,
+                &CancellationSource::new().token()
+            )
+            .await,
         Ok(ToolSchedulingProgress::Complete)
     ));
 
@@ -393,7 +416,11 @@ fn permission_bypass_executes_with_exact_durable_authority_without_an_interactio
         [ToolAuthorization::PermissionBypassed(grant)]
             if grant.tool_call_id() == &fixture.call_id
     ));
-    let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
     assert!(snapshot.turns.last().unwrap().pending_interaction.is_none());
     assert_eq!(
         snapshot
@@ -405,8 +432,8 @@ fn permission_bypass_executes_with_exact_durable_authority_without_an_interactio
     );
 }
 
-#[test]
-fn scheduler_invokes_automatic_review_only_for_interactive_auto_review() {
+#[tokio::test]
+async fn scheduler_invokes_automatic_review_only_for_interactive_auto_review() {
     use ash_protocol::ApprovalMode;
     use std::sync::atomic::Ordering;
 
@@ -420,7 +447,7 @@ fn scheduler_invokes_automatic_review_only_for_interactive_auto_review() {
             reviews: Default::default(),
         });
         let fixture =
-            fixture_with_approval_mode(Arc::new(ReviewTool::default()), policy.clone(), mode);
+            fixture_with_approval_mode(Arc::new(ReviewTool::default()), policy.clone(), mode).await;
         let watches = Arc::new(ash_turn_milestones::MilestoneWatches::new(|_| {}));
         let turn = Arc::new(watches.start(
             &fixture.thread_id,
@@ -435,17 +462,22 @@ fn scheduler_invokes_automatic_review_only_for_interactive_auto_review() {
                 &fixture.turn_id,
                 &CancellationSource::new().token(),
             )
+            .await
             .unwrap();
         let timing = turn.path().snapshot().unwrap().durations;
         assert_eq!(
             timing.auto_review > std::time::Duration::ZERO,
             mode == ApprovalMode::Auto
         );
-        assert_eq!(
-            timing.tools > std::time::Duration::ZERO,
-            mode == ApprovalMode::BypassPermissions
-        );
-        let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+        assert_eq!(timing.auto_review_overhead, Some(timing.auto_review));
+        // A direct call starts before policy evaluation, including calls
+        // that suspend for approval before entering the tool service.
+        assert!(timing.tools > std::time::Duration::ZERO);
+        let snapshot = fixture
+            .threads
+            .read_thread(&fixture.thread_id)
+            .await
+            .unwrap();
         assert_eq!(
             policy.reviews.load(Ordering::SeqCst),
             usize::from(mode == ApprovalMode::Auto)
@@ -476,8 +508,8 @@ fn scheduler_invokes_automatic_review_only_for_interactive_auto_review() {
     }
 }
 
-#[test]
-fn scheduler_preserves_deterministic_decisions_without_automatic_review() {
+#[tokio::test]
+async fn scheduler_preserves_deterministic_decisions_without_automatic_review() {
     let policy = Arc::new(ReviewingPolicy {
         base: Arc::new(ExecAllowPolicy::new()),
         reviews: Default::default(),
@@ -486,7 +518,8 @@ fn scheduler_preserves_deterministic_decisions_without_automatic_review() {
         Arc::new(ReviewTool::default()),
         policy.clone(),
         ash_protocol::ApprovalMode::Auto,
-    );
+    )
+    .await;
     fixture
         .scheduler
         .run_pending(
@@ -494,6 +527,7 @@ fn scheduler_preserves_deterministic_decisions_without_automatic_review() {
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
     assert_eq!(policy.reviews.load(std::sync::atomic::Ordering::SeqCst), 0);
     assert!(matches!(
@@ -502,13 +536,14 @@ fn scheduler_preserves_deterministic_decisions_without_automatic_review() {
     ));
 }
 
-#[test]
-fn auto_review_rechecks_user_input_added_during_review() {
+#[tokio::test]
+async fn auto_review_rechecks_user_input_added_during_review() {
     let mut fixture = fixture_with_approval_mode(
         Arc::new(ReviewTool::default()),
         Arc::new(AskPolicy),
         ash_protocol::ApprovalMode::Auto,
-    );
+    )
+    .await;
     let observed = Arc::new(Mutex::new(Vec::new()));
     let policy = Arc::new(ContextAwarePolicy {
         engine: ActionPolicyEngine::with_no_exec_rules(
@@ -526,11 +561,14 @@ fn auto_review_rechecks_user_input_added_during_review() {
     fixture.scheduler = ToolScheduler::new(fixture.threads.clone(), fixture.tools.clone(), policy);
 
     assert_eq!(
-        fixture.scheduler.run_pending(
-            &fixture.thread_id,
-            &fixture.turn_id,
-            &CancellationSource::new().token(),
-        ),
+        fixture
+            .scheduler
+            .run_pending(
+                &fixture.thread_id,
+                &fixture.turn_id,
+                &CancellationSource::new().token(),
+            )
+            .await,
         Ok(ToolSchedulingProgress::Complete)
     );
     assert_eq!(
@@ -542,19 +580,21 @@ fn auto_review_rechecks_user_input_added_during_review() {
         !fixture
             .threads
             .read_thread(&fixture.thread_id)
+            .await
             .unwrap()
             .tool_execution_starts
             .contains_key(&fixture.call_id)
     );
 }
 
-#[test]
-fn auto_review_rechecks_client_goal_changed_during_review() {
+#[tokio::test]
+async fn auto_review_rechecks_client_goal_changed_during_review() {
     let mut fixture = fixture_with_approval_mode(
         Arc::new(ReviewTool::default()),
         Arc::new(AskPolicy),
         ash_protocol::ApprovalMode::Auto,
-    );
+    )
+    .await;
     let observed = Arc::new(Mutex::new(Vec::new()));
     let policy = Arc::new(ContextAwarePolicy {
         engine: ActionPolicyEngine::with_no_exec_rules(
@@ -572,11 +612,14 @@ fn auto_review_rechecks_client_goal_changed_during_review() {
     fixture.scheduler = ToolScheduler::new(fixture.threads.clone(), fixture.tools.clone(), policy);
 
     assert_eq!(
-        fixture.scheduler.run_pending(
-            &fixture.thread_id,
-            &fixture.turn_id,
-            &CancellationSource::new().token(),
-        ),
+        fixture
+            .scheduler
+            .run_pending(
+                &fixture.thread_id,
+                &fixture.turn_id,
+                &CancellationSource::new().token(),
+            )
+            .await,
         Ok(ToolSchedulingProgress::Complete)
     );
     assert_eq!(
@@ -588,19 +631,21 @@ fn auto_review_rechecks_client_goal_changed_during_review() {
         !fixture
             .threads
             .read_thread(&fixture.thread_id)
+            .await
             .unwrap()
             .tool_execution_starts
             .contains_key(&fixture.call_id)
     );
 }
 
-#[test]
-fn auto_review_rechecks_user_input_added_before_execution_start() {
+#[tokio::test]
+async fn auto_review_rechecks_user_input_added_before_execution_start() {
     let mut fixture = fixture_with_approval_mode(
         Arc::new(ReviewTool::default()),
         Arc::new(AskPolicy),
         ash_protocol::ApprovalMode::Auto,
-    );
+    )
+    .await;
     let observed = Arc::new(Mutex::new(Vec::new()));
     let policy = Arc::new(ContextAwarePolicy {
         engine: ActionPolicyEngine::with_no_exec_rules(
@@ -624,11 +669,14 @@ fn auto_review_rechecks_user_input_added_before_execution_start() {
         }));
 
     assert_eq!(
-        fixture.scheduler.run_pending(
-            &fixture.thread_id,
-            &fixture.turn_id,
-            &CancellationSource::new().token(),
-        ),
+        fixture
+            .scheduler
+            .run_pending(
+                &fixture.thread_id,
+                &fixture.turn_id,
+                &CancellationSource::new().token(),
+            )
+            .await,
         Ok(ToolSchedulingProgress::Complete)
     );
     assert_eq!(
@@ -640,19 +688,21 @@ fn auto_review_rechecks_user_input_added_before_execution_start() {
         !fixture
             .threads
             .read_thread(&fixture.thread_id)
+            .await
             .unwrap()
             .tool_execution_starts
             .contains_key(&fixture.call_id)
     );
 }
 
-#[test]
-fn auto_review_stops_when_context_keeps_changing() {
+#[tokio::test]
+async fn auto_review_stops_when_context_keeps_changing() {
     let mut fixture = fixture_with_approval_mode(
         Arc::new(ReviewTool::default()),
         Arc::new(AskPolicy),
         ash_protocol::ApprovalMode::Auto,
-    );
+    )
+    .await;
     let policy = Arc::new(AlwaysChangingReviewPolicy {
         threads: fixture.threads.clone(),
         thread_id: fixture.thread_id.clone(),
@@ -666,16 +716,23 @@ fn auto_review_stops_when_context_keeps_changing() {
     );
 
     assert_eq!(
-        fixture.scheduler.run_pending(
-            &fixture.thread_id,
-            &fixture.turn_id,
-            &CancellationSource::new().token(),
-        ),
+        fixture
+            .scheduler
+            .run_pending(
+                &fixture.thread_id,
+                &fixture.turn_id,
+                &CancellationSource::new().token(),
+            )
+            .await,
         Ok(ToolSchedulingProgress::Complete)
     );
     assert_eq!(policy.reviews.load(std::sync::atomic::Ordering::SeqCst), 3);
     assert!(fixture.tools.authorizations.lock().unwrap().is_empty());
-    let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
     assert!(
         !snapshot
             .tool_execution_starts
@@ -712,11 +769,12 @@ impl ActionPolicyService for AlwaysChangingReviewPolicy {
         &self,
         _: &ActionReviewRequest,
         _: &CancellationToken,
+        _: Option<ash_utils_critical_path::ReviewExecution>,
     ) -> Result<Option<ExecutionDecision>, CoreError> {
         let review = self
             .reviews
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.threads.steer_turn(
+        ash_async_utils::block_on(self.threads.steer_turn(
             &self.thread_id,
             SteerTurnRequest {
                 command_id: CommandId::new(format!("review-change-{review}")).unwrap(),
@@ -726,7 +784,7 @@ impl ActionPolicyService for AlwaysChangingReviewPolicy {
                     text: "reconsider".into(),
                 }],
             },
-        )?;
+        ))?;
         Ok(Some(ExecutionDecision::Block(
             ash_action_policy::BlockReason::ReviewerDenied {
                 assessment_id: AssessmentId::new(format!("review-{review}")),
@@ -757,6 +815,7 @@ impl ActionPolicyService for ContextAwarePolicy {
         &self,
         request: &ActionReviewRequest,
         cancellation: &CancellationToken,
+        _: Option<ash_utils_critical_path::ReviewExecution>,
     ) -> Result<Option<ExecutionDecision>, CoreError> {
         self.engine
             .review_after_authoritative_ask_user(request, cancellation)
@@ -797,18 +856,21 @@ impl ActionClassifier for ContextAwareClassifier {
             match self.edit_during_review {
                 ReviewEdit::None => {}
                 ReviewEdit::Steer => {
-                    steer_during_review(&self.threads, &self.thread_id, &self.turn_id);
+                    ash_async_utils::block_on(steer_during_review(
+                        &self.threads,
+                        &self.thread_id,
+                        &self.turn_id,
+                    ));
                 }
                 ReviewEdit::ClientGoal => {
-                    self.threads
-                        .set_goal(
-                            &self.thread_id,
-                            crate::SetGoalRequest {
-                                objective: Some("Do not publish".into()),
-                                ..crate::SetGoalRequest::default()
-                            },
-                        )
-                        .unwrap();
+                    ash_async_utils::block_on(self.threads.set_goal(
+                        &self.thread_id,
+                        crate::SetGoalRequest {
+                            objective: Some("Do not publish".into()),
+                            ..crate::SetGoalRequest::default()
+                        },
+                    ))
+                    .unwrap();
                 }
             }
         }
@@ -861,7 +923,11 @@ impl HookService for SteerBeforeToolHook {
     ) -> Result<BeforeToolHookDecision, CoreError> {
         let mut called = self.called.lock().unwrap();
         if !*called {
-            steer_during_review(&self.threads, &self.thread_id, &self.turn_id);
+            ash_async_utils::block_on(steer_during_review(
+                &self.threads,
+                &self.thread_id,
+                &self.turn_id,
+            ));
             *called = true;
         }
         Ok(BeforeToolHookDecision::Continue)
@@ -880,7 +946,7 @@ impl HookService for SteerBeforeToolHook {
     }
 }
 
-fn steer_during_review(threads: &ThreadController, thread_id: &ThreadId, turn_id: &TurnId) {
+async fn steer_during_review(threads: &ThreadController, thread_id: &ThreadId, turn_id: &TurnId) {
     threads
         .steer_turn(
             thread_id,
@@ -893,6 +959,7 @@ fn steer_during_review(threads: &ThreadController, thread_id: &ThreadId, turn_id
                 }],
             },
         )
+        .await
         .unwrap();
 }
 
@@ -918,7 +985,11 @@ impl ActionPolicyService for ReviewingPolicy {
         &self,
         _: &ActionReviewRequest,
         _: &CancellationToken,
+        execution: Option<ash_utils_critical_path::ReviewExecution>,
     ) -> Result<Option<ExecutionDecision>, CoreError> {
+        if let Some(execution) = execution {
+            execution.observe();
+        }
         self.reviews
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(Some(ExecutionDecision::Block(
@@ -930,12 +1001,13 @@ impl ActionPolicyService for ReviewingPolicy {
     }
 }
 
-#[test]
-fn exec_policy_grant_is_exactly_bound_and_recorded_before_execution() {
+#[tokio::test]
+async fn exec_policy_grant_is_exactly_bound_and_recorded_before_execution() {
     let fixture = fixture_with(
         Arc::new(ReviewTool::default()),
         Arc::new(ExecAllowPolicy::new()),
-    );
+    )
+    .await;
 
     assert_eq!(
         fixture
@@ -945,6 +1017,7 @@ fn exec_policy_grant_is_exactly_bound_and_recorded_before_execution() {
                 &fixture.turn_id,
                 &CancellationSource::new().token(),
             )
+            .await
             .unwrap(),
         ToolSchedulingProgress::Complete
     );
@@ -960,6 +1033,7 @@ fn exec_policy_grant_is_exactly_bound_and_recorded_before_execution() {
         fixture
             .threads
             .read_thread(&fixture.thread_id)
+            .await
             .unwrap()
             .tool_execution_starts
             .get(&fixture.call_id)
@@ -973,9 +1047,9 @@ fn exec_policy_grant_is_exactly_bound_and_recorded_before_execution() {
     );
 }
 
-#[test]
-fn decline_records_a_tool_failure_without_execution() {
-    let mut fixture = fixture();
+#[tokio::test]
+async fn decline_records_a_tool_failure_without_execution() {
+    let mut fixture = fixture().await;
     let hooks = Arc::new(PermissionHooks::default());
     fixture.scheduler = ToolScheduler::new(
         fixture.threads.clone(),
@@ -990,8 +1064,9 @@ fn decline_records_a_tool_failure_without_execution() {
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
-    resolve(&fixture, ActionApprovalDecision::Decline);
+    resolve(&fixture, ActionApprovalDecision::Decline).await;
 
     fixture
         .scheduler
@@ -1000,6 +1075,7 @@ fn decline_records_a_tool_failure_without_execution() {
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
 
     assert!(fixture.tools.authorizations.lock().unwrap().is_empty());
@@ -1007,6 +1083,7 @@ fn decline_records_a_tool_failure_without_execution() {
         fixture
             .threads
             .read_thread(&fixture.thread_id)
+            .await
             .unwrap()
             .items
             .iter()
@@ -1030,8 +1107,8 @@ fn decline_records_a_tool_failure_without_execution() {
     );
 }
 
-#[test]
-fn reviewer_approval_executes_with_bound_authority_and_user_context() {
+#[tokio::test]
+async fn reviewer_approval_executes_with_bound_authority_and_user_context() {
     let observed = Arc::new(Mutex::new(None));
     let tools = Arc::new(ReviewTool {
         requires_escalation: true,
@@ -1053,21 +1130,24 @@ fn reviewer_approval_executes_with_bound_authority_and_user_context() {
     let mut fixture = fixture_with(
         tools,
         Arc::new(crate::approval_request::tests::EnginePolicy(engine)),
-    );
+    )
+    .await;
     struct EnvironmentEvidence;
     impl core_api::ReviewEnvironmentService for EnvironmentEvidence {
-        fn evidence(
-            &self,
-            thread: &ThreadId,
-            _: &ActionReviewRequest,
-        ) -> Result<Vec<ReviewEvidence>, CoreError> {
-            assert!(!thread.as_str().is_empty());
-            Ok(vec![ReviewEvidence::new(
-                ReviewEvidenceKind::EnvironmentFact,
-                ReviewEvidenceTrust::UntrustedContent,
-                "environment:package.json",
-                "Background only: script.py uses Python",
-            )])
+        fn evidence<'a>(
+            &'a self,
+            thread: &'a ThreadId,
+            _: &'a ActionReviewRequest,
+        ) -> core_api::PolicyFuture<'a, Vec<ReviewEvidence>> {
+            Box::pin(async move {
+                assert!(!thread.as_str().is_empty());
+                Ok(vec![ReviewEvidence::new(
+                    ReviewEvidenceKind::EnvironmentFact,
+                    ReviewEvidenceTrust::UntrustedContent,
+                    "environment:package.json",
+                    "Background only: script.py uses Python",
+                )])
+            })
         }
     }
     fixture.scheduler = fixture
@@ -1082,14 +1162,18 @@ fn reviewer_approval_executes_with_bound_authority_and_user_context() {
                 ..crate::SetGoalRequest::default()
             },
         )
+        .await
         .unwrap();
 
     assert!(matches!(
-        fixture.scheduler.run_pending(
-            &fixture.thread_id,
-            &fixture.turn_id,
-            &CancellationSource::new().token()
-        ),
+        fixture
+            .scheduler
+            .run_pending(
+                &fixture.thread_id,
+                &fixture.turn_id,
+                &CancellationSource::new().token()
+            )
+            .await,
         Ok(ToolSchedulingProgress::Complete)
     ));
 
@@ -1130,21 +1214,23 @@ fn reviewer_approval_executes_with_bound_authority_and_user_context() {
     assert_eq!(context.evidence()[3].source(), "environment:package.json");
 }
 
-#[test]
-fn changed_review_environment_requires_a_new_assessment_before_execution() {
+#[tokio::test]
+async fn changed_review_environment_requires_a_new_assessment_before_execution() {
     struct ChangingEnvironment(Arc<Mutex<u32>>);
     impl core_api::ReviewEnvironmentService for ChangingEnvironment {
-        fn evidence(
-            &self,
-            _: &ThreadId,
-            _: &ActionReviewRequest,
-        ) -> Result<Vec<ReviewEvidence>, CoreError> {
-            Ok(vec![ReviewEvidence::new(
-                ReviewEvidenceKind::EnvironmentTarget,
-                ReviewEvidenceTrust::TrustedUser,
-                format!("revision-{}", *self.0.lock().unwrap()),
-                "Background only: staging.example.com",
-            )])
+        fn evidence<'a>(
+            &'a self,
+            _: &'a ThreadId,
+            _: &'a ActionReviewRequest,
+        ) -> core_api::PolicyFuture<'a, Vec<ReviewEvidence>> {
+            Box::pin(async move {
+                Ok(vec![ReviewEvidence::new(
+                    ReviewEvidenceKind::EnvironmentTarget,
+                    ReviewEvidenceTrust::TrustedUser,
+                    format!("revision-{}", *self.0.lock().unwrap()),
+                    "Background only: staging.example.com",
+                )])
+            })
         }
     }
     struct UpdatingClassifier {
@@ -1206,7 +1292,8 @@ fn changed_review_environment_requires_a_new_assessment_before_execution() {
     let mut fixture = fixture_with(
         tools,
         Arc::new(crate::approval_request::tests::EnginePolicy(policy)),
-    );
+    )
+    .await;
     fixture.scheduler = fixture
         .scheduler
         .with_review_environment(Some(Arc::new(ChangingEnvironment(version))));
@@ -1217,6 +1304,7 @@ fn changed_review_environment_requires_a_new_assessment_before_execution() {
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
     assert_eq!(
         observed.lock().unwrap().as_slice(),
@@ -1227,14 +1315,15 @@ fn changed_review_environment_requires_a_new_assessment_before_execution() {
         !fixture
             .threads
             .read_thread(&fixture.thread_id)
+            .await
             .unwrap()
             .tool_execution_starts
             .contains_key(&fixture.call_id)
     );
 }
 
-#[test]
-fn safe_sandbox_denial_is_reviewed_and_retried_once() {
+#[tokio::test]
+async fn safe_sandbox_denial_is_reviewed_and_retried_once() {
     let observed = Arc::new(Mutex::new(Vec::new()));
     let tools = Arc::new(ReviewTool {
         outputs: Mutex::new(VecDeque::from([
@@ -1260,17 +1349,20 @@ fn safe_sandbox_denial_is_reviewed_and_retried_once() {
     let mut fixture = fixture_with(
         tools,
         Arc::new(crate::approval_request::tests::EnginePolicy(engine)),
-    );
+    )
+    .await;
 
     struct RefreshEvidence(Arc<Mutex<Vec<ActionReviewPhase>>>);
     impl core_api::ReviewEnvironmentService for RefreshEvidence {
-        fn evidence(
-            &self,
-            _: &ThreadId,
-            request: &ActionReviewRequest,
-        ) -> Result<Vec<ReviewEvidence>, CoreError> {
-            self.0.lock().unwrap().push(request.phase().clone());
-            Ok(Vec::new())
+        fn evidence<'a>(
+            &'a self,
+            _: &'a ThreadId,
+            request: &'a ActionReviewRequest,
+        ) -> core_api::PolicyFuture<'a, Vec<ReviewEvidence>> {
+            Box::pin(async move {
+                self.0.lock().unwrap().push(request.phase().clone());
+                Ok(Vec::new())
+            })
         }
     }
     let reads = Arc::new(Mutex::new(Vec::new()));
@@ -1284,6 +1376,7 @@ fn safe_sandbox_denial_is_reviewed_and_retried_once() {
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
 
     assert!(matches!(
@@ -1307,7 +1400,11 @@ fn safe_sandbox_denial_is_reviewed_and_retried_once() {
             if denial.reason() == "network access denied"
                 && denial.output() == "connect: operation not permitted"
     ));
-    let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
     assert!(snapshot.escalated_tool_calls.contains(&fixture.call_id));
     assert!(snapshot.items.iter().any(|item| matches!(
         item,
@@ -1320,6 +1417,7 @@ fn safe_sandbox_denial_is_reviewed_and_retried_once() {
     )));
     let recovered = ThreadController::with_store(fixture.store.clone())
         .recover_thread(&fixture.thread_id)
+        .await
         .unwrap();
     assert!(recovered.escalated_tool_calls.contains(&fixture.call_id));
     assert_eq!(
@@ -1336,8 +1434,8 @@ fn safe_sandbox_denial_is_reviewed_and_retried_once() {
     );
 }
 
-#[test]
-fn sandbox_denial_review_reads_user_input_added_during_the_first_attempt() {
+#[tokio::test]
+async fn sandbox_denial_review_reads_user_input_added_during_the_first_attempt() {
     let tools = Arc::new(ReviewTool {
         outputs: Mutex::new(VecDeque::from([
             safe_sandbox_denial(),
@@ -1345,7 +1443,7 @@ fn sandbox_denial_review_reads_user_input_added_during_the_first_attempt() {
         ])),
         ..ReviewTool::default()
     });
-    let mut fixture = fixture_with(tools, Arc::new(ExecAllowPolicy::new()));
+    let mut fixture = fixture_with(tools, Arc::new(ExecAllowPolicy::new())).await;
     let observed = Arc::new(Mutex::new(Vec::new()));
     let policy = Arc::new(crate::approval_request::tests::EnginePolicy(
         ActionPolicyEngine::with_no_exec_rules(
@@ -1369,11 +1467,14 @@ fn sandbox_denial_review_reads_user_input_added_during_the_first_attempt() {
         }));
 
     assert_eq!(
-        fixture.scheduler.run_pending(
-            &fixture.thread_id,
-            &fixture.turn_id,
-            &CancellationSource::new().token(),
-        ),
+        fixture
+            .scheduler
+            .run_pending(
+                &fixture.thread_id,
+                &fixture.turn_id,
+                &CancellationSource::new().token(),
+            )
+            .await,
         Ok(ToolSchedulingProgress::Complete)
     );
     assert_eq!(observed.lock().unwrap().as_slice(), ["Do not publish"]);
@@ -1385,14 +1486,15 @@ fn sandbox_denial_review_reads_user_input_added_during_the_first_attempt() {
         !fixture
             .threads
             .read_thread(&fixture.thread_id)
+            .await
             .unwrap()
             .escalated_tool_calls
             .contains(&fixture.call_id)
     );
 }
 
-#[test]
-fn sandbox_denial_review_rejects_user_input_added_during_secondary_review() {
+#[tokio::test]
+async fn sandbox_denial_review_rejects_user_input_added_during_secondary_review() {
     let tools = Arc::new(ReviewTool {
         outputs: Mutex::new(VecDeque::from([
             safe_sandbox_denial(),
@@ -1400,7 +1502,7 @@ fn sandbox_denial_review_rejects_user_input_added_during_secondary_review() {
         ])),
         ..ReviewTool::default()
     });
-    let mut fixture = fixture_with(tools, Arc::new(ExecAllowPolicy::new()));
+    let mut fixture = fixture_with(tools, Arc::new(ExecAllowPolicy::new())).await;
     let observed = Arc::new(Mutex::new(Vec::new()));
     let policy = Arc::new(crate::approval_request::tests::EnginePolicy(
         ActionPolicyEngine::with_no_exec_rules(
@@ -1418,11 +1520,14 @@ fn sandbox_denial_review_rejects_user_input_added_during_secondary_review() {
     fixture.scheduler = ToolScheduler::new(fixture.threads.clone(), fixture.tools.clone(), policy);
 
     assert_eq!(
-        fixture.scheduler.run_pending(
-            &fixture.thread_id,
-            &fixture.turn_id,
-            &CancellationSource::new().token(),
-        ),
+        fixture
+            .scheduler
+            .run_pending(
+                &fixture.thread_id,
+                &fixture.turn_id,
+                &CancellationSource::new().token(),
+            )
+            .await,
         Ok(ToolSchedulingProgress::Complete)
     );
     assert_eq!(observed.lock().unwrap().as_slice(), ["run"]);
@@ -1430,7 +1535,11 @@ fn sandbox_denial_review_rejects_user_input_added_during_secondary_review() {
         fixture.tools.authorizations.lock().unwrap().as_slice(),
         [ToolAuthorization::Sandboxed(_)]
     ));
-    let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
     assert!(!snapshot.escalated_tool_calls.contains(&fixture.call_id));
     assert!(snapshot.items.iter().any(|item| matches!(
         item,
@@ -1440,8 +1549,8 @@ fn sandbox_denial_review_rejects_user_input_added_during_secondary_review() {
     )));
 }
 
-#[test]
-fn safe_sandbox_denial_waits_for_one_time_approval_and_resumes_after_recovery() {
+#[tokio::test]
+async fn safe_sandbox_denial_waits_for_one_time_approval_and_resumes_after_recovery() {
     let tools = Arc::new(ReviewTool {
         outputs: Mutex::new(VecDeque::from([
             safe_sandbox_denial(),
@@ -1456,21 +1565,28 @@ fn safe_sandbox_denial_waits_for_one_time_approval_and_resumes_after_recovery() 
     );
     let policy: Arc<dyn ActionPolicyService> =
         Arc::new(crate::approval_request::tests::EnginePolicy(engine));
-    let fixture = fixture_with(tools, Arc::clone(&policy));
+    let fixture = fixture_with(tools, Arc::clone(&policy)).await;
 
     assert!(matches!(
-        fixture.scheduler.run_pending(
-            &fixture.thread_id,
-            &fixture.turn_id,
-            &CancellationSource::new().token()
-        ),
+        fixture
+            .scheduler
+            .run_pending(
+                &fixture.thread_id,
+                &fixture.turn_id,
+                &CancellationSource::new().token()
+            )
+            .await,
         Ok(ToolSchedulingProgress::WaitingForApproval)
     ));
     assert!(matches!(
         fixture.tools.authorizations.lock().unwrap().as_slice(),
         [ToolAuthorization::Sandboxed(_)]
     ));
-    let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
     let interaction = snapshot
         .turns
         .last()
@@ -1483,15 +1599,16 @@ fn safe_sandbox_denial_waits_for_one_time_approval_and_resumes_after_recovery() 
     assert_eq!(denial.reason(), "network access denied");
     assert_eq!(denial.replay_safety(), crate::ToolReplaySafety::SafeToRetry);
 
-    resolve(&fixture, ActionApprovalDecision::ApproveOnce);
+    resolve(&fixture, ActionApprovalDecision::ApproveOnce).await;
     let recovered = Arc::new(ThreadController::with_store(fixture.store.clone()));
-    recovered.recover_thread(&fixture.thread_id).unwrap();
+    recovered.recover_thread(&fixture.thread_id).await.unwrap();
     ToolScheduler::new(recovered.clone(), fixture.tools.clone(), policy)
         .run_pending(
             &fixture.thread_id,
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
 
     let authorizations = fixture.tools.authorizations.lock().unwrap();
@@ -1500,7 +1617,7 @@ fn safe_sandbox_denial_waits_for_one_time_approval_and_resumes_after_recovery() 
         [ToolAuthorization::Sandboxed(_), ToolAuthorization::ApprovedOnce(grant)]
             if grant.tool_call_id() == &fixture.call_id
     ));
-    let snapshot = recovered.read_thread(&fixture.thread_id).unwrap();
+    let snapshot = recovered.read_thread(&fixture.thread_id).await.unwrap();
     assert!(snapshot.escalated_tool_calls.contains(&fixture.call_id));
     assert!(snapshot.items.iter().any(|item| matches!(
         item,
@@ -1513,8 +1630,8 @@ fn safe_sandbox_denial_waits_for_one_time_approval_and_resumes_after_recovery() 
     )));
 }
 
-#[test]
-fn declining_sandbox_escalation_does_not_retry_the_tool() {
+#[tokio::test]
+async fn declining_sandbox_escalation_does_not_retry_the_tool() {
     let tools = Arc::new(ReviewTool {
         outputs: Mutex::new(VecDeque::from([safe_sandbox_denial()])),
         ..ReviewTool::default()
@@ -1527,17 +1644,21 @@ fn declining_sandbox_escalation_does_not_retry_the_tool() {
     let fixture = fixture_with(
         tools,
         Arc::new(crate::approval_request::tests::EnginePolicy(engine)),
-    );
+    )
+    .await;
 
     assert!(matches!(
-        fixture.scheduler.run_pending(
-            &fixture.thread_id,
-            &fixture.turn_id,
-            &CancellationSource::new().token()
-        ),
+        fixture
+            .scheduler
+            .run_pending(
+                &fixture.thread_id,
+                &fixture.turn_id,
+                &CancellationSource::new().token()
+            )
+            .await,
         Ok(ToolSchedulingProgress::WaitingForApproval)
     ));
-    resolve(&fixture, ActionApprovalDecision::Decline);
+    resolve(&fixture, ActionApprovalDecision::Decline).await;
     fixture
         .scheduler
         .run_pending(
@@ -1545,13 +1666,18 @@ fn declining_sandbox_escalation_does_not_retry_the_tool() {
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
 
     assert!(matches!(
         fixture.tools.authorizations.lock().unwrap().as_slice(),
         [ToolAuthorization::Sandboxed(_)]
     ));
-    let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
     assert!(!snapshot.escalated_tool_calls.contains(&fixture.call_id));
     assert!(snapshot.items.iter().any(|item| matches!(
         item,
@@ -1564,8 +1690,8 @@ fn declining_sandbox_escalation_does_not_retry_the_tool() {
     )));
 }
 
-#[test]
-fn interrupted_approved_sandbox_escalation_is_not_retried() {
+#[tokio::test]
+async fn interrupted_approved_sandbox_escalation_is_not_retried() {
     let tools = Arc::new(ReviewTool {
         outputs: Mutex::new(VecDeque::from([safe_sandbox_denial()])),
         ..ReviewTool::default()
@@ -1578,7 +1704,8 @@ fn interrupted_approved_sandbox_escalation_is_not_retried() {
     let fixture = fixture_with(
         tools,
         Arc::new(crate::approval_request::tests::EnginePolicy(engine)),
-    );
+    )
+    .await;
     fixture
         .scheduler
         .run_pending(
@@ -1586,8 +1713,13 @@ fn interrupted_approved_sandbox_escalation_is_not_retried() {
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
-    let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
     let interaction = snapshot
         .turns
         .last()
@@ -1597,8 +1729,8 @@ fn interrupted_approved_sandbox_escalation_is_not_retried() {
         AgentRequest::Approval { request } => request.sandbox_denial.clone().unwrap(),
         _ => panic!("sandbox escalation must request approval"),
     };
-    resolve(&fixture, ActionApprovalDecision::ApproveOnce);
-    let reviewed = review_request(&durable_call(&fixture), false);
+    resolve(&fixture, ActionApprovalDecision::ApproveOnce).await;
+    let reviewed = review_request(&durable_call(&fixture).await, false);
     fixture
         .threads
         .record_tool_execution_escalated(
@@ -1615,6 +1747,7 @@ fn interrupted_approved_sandbox_escalation_is_not_retried() {
                 expected_review_sequence: None,
             },
         )
+        .await
         .unwrap();
 
     fixture
@@ -1624,6 +1757,7 @@ fn interrupted_approved_sandbox_escalation_is_not_retried() {
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
 
     assert!(matches!(
@@ -1634,6 +1768,7 @@ fn interrupted_approved_sandbox_escalation_is_not_retried() {
         fixture
             .threads
             .read_thread(&fixture.thread_id)
+            .await
             .unwrap()
             .items
             .iter()
@@ -1662,8 +1797,8 @@ fn safe_sandbox_denial() -> ToolExecutionOutput {
     ))
 }
 
-#[test]
-fn sandbox_denial_with_possible_side_effects_is_not_retried() {
+#[tokio::test]
+async fn sandbox_denial_with_possible_side_effects_is_not_retried() {
     let observed = Arc::new(Mutex::new(Vec::new()));
     let tools = Arc::new(ReviewTool {
         outputs: Mutex::new(VecDeque::from([ToolExecutionOutput::SandboxDenied(
@@ -1688,7 +1823,8 @@ fn sandbox_denial_with_possible_side_effects_is_not_retried() {
     let fixture = fixture_with(
         tools,
         Arc::new(crate::approval_request::tests::EnginePolicy(engine)),
-    );
+    )
+    .await;
 
     fixture
         .scheduler
@@ -1697,6 +1833,7 @@ fn sandbox_denial_with_possible_side_effects_is_not_retried() {
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
 
     assert!(matches!(
@@ -1704,7 +1841,11 @@ fn sandbox_denial_with_possible_side_effects_is_not_retried() {
         [ToolAuthorization::Sandboxed(_)]
     ));
     assert!(observed.lock().unwrap().is_empty());
-    let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
     assert!(!snapshot.escalated_tool_calls.contains(&fixture.call_id));
     assert!(snapshot.items.iter().any(|item| matches!(
         item,
@@ -1719,8 +1860,8 @@ fn sandbox_denial_with_possible_side_effects_is_not_retried() {
     )));
 }
 
-#[test]
-fn reviewer_revision_returns_structured_safer_path_feedback() {
+#[tokio::test]
+async fn reviewer_revision_returns_structured_safer_path_feedback() {
     let tools = Arc::new(ReviewTool {
         requires_escalation: true,
         ..ReviewTool::default()
@@ -1733,7 +1874,8 @@ fn reviewer_revision_returns_structured_safer_path_feedback() {
     let fixture = fixture_with(
         tools,
         Arc::new(crate::approval_request::tests::EnginePolicy(engine)),
-    );
+    )
+    .await;
 
     fixture
         .scheduler
@@ -1742,6 +1884,7 @@ fn reviewer_revision_returns_structured_safer_path_feedback() {
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
 
     assert!(fixture.tools.authorizations.lock().unwrap().is_empty());
@@ -1749,6 +1892,7 @@ fn reviewer_revision_returns_structured_safer_path_feedback() {
         fixture
             .threads
             .read_thread(&fixture.thread_id)
+            .await
             .unwrap()
             .items
             .iter()
@@ -1765,10 +1909,10 @@ fn reviewer_revision_returns_structured_safer_path_feedback() {
     );
 }
 
-#[test]
-fn started_call_without_a_result_is_not_retried() {
-    let fixture = fixture();
-    let call = durable_call(&fixture);
+#[tokio::test]
+async fn started_call_without_a_result_is_not_retried() {
+    let fixture = fixture().await;
+    let call = durable_call(&fixture).await;
     let reviewed = review_request(&call, false);
     fixture
         .threads
@@ -1783,6 +1927,7 @@ fn started_call_without_a_result_is_not_retried() {
                 expected_review_sequence: None,
             },
         )
+        .await
         .unwrap();
 
     fixture
@@ -1792,6 +1937,7 @@ fn started_call_without_a_result_is_not_retried() {
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
 
     assert!(fixture.tools.authorizations.lock().unwrap().is_empty());
@@ -1799,6 +1945,7 @@ fn started_call_without_a_result_is_not_retried() {
         fixture
             .threads
             .read_thread(&fixture.thread_id)
+            .await
             .unwrap()
             .items
             .iter()
@@ -1814,8 +1961,12 @@ fn started_call_without_a_result_is_not_retried() {
     );
 }
 
-fn durable_call(fixture: &Fixture) -> ToolCall {
-    let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+async fn durable_call(fixture: &Fixture) -> ToolCall {
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
     snapshot
         .items
         .iter()
@@ -1835,9 +1986,9 @@ fn durable_call(fixture: &Fixture) -> ToolCall {
         .unwrap()
 }
 
-#[test]
-fn resolved_approval_survives_recovery_as_a_resumable_continuation() {
-    let fixture = fixture();
+#[tokio::test]
+async fn resolved_approval_survives_recovery_as_a_resumable_continuation() {
+    let fixture = fixture().await;
     fixture
         .scheduler
         .run_pending(
@@ -1845,11 +1996,12 @@ fn resolved_approval_survives_recovery_as_a_resumable_continuation() {
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
-    resolve(&fixture, ActionApprovalDecision::ApproveOnce);
+    resolve(&fixture, ActionApprovalDecision::ApproveOnce).await;
 
     let recovered = Arc::new(ThreadController::with_store(fixture.store.clone()));
-    let snapshot = recovered.recover_thread(&fixture.thread_id).unwrap();
+    let snapshot = recovered.recover_thread(&fixture.thread_id).await.unwrap();
     assert_eq!(snapshot.turns.last().unwrap().status, TurnStatus::Running);
 
     ToolScheduler::new(
@@ -1862,6 +2014,7 @@ fn resolved_approval_survives_recovery_as_a_resumable_continuation() {
         &fixture.turn_id,
         &CancellationSource::new().token(),
     )
+    .await
     .unwrap();
     assert!(matches!(
         fixture.tools.authorizations.lock().unwrap().as_slice(),
@@ -1869,11 +2022,11 @@ fn resolved_approval_survives_recovery_as_a_resumable_continuation() {
     ));
 }
 
-#[test]
-fn recovered_tool_continuation_fails_closed_after_policy_revision_changes() {
-    let fixture = fixture();
+#[tokio::test]
+async fn recovered_tool_continuation_fails_closed_after_policy_revision_changes() {
+    let fixture = fixture().await;
     let recovered = Arc::new(ThreadController::with_store(fixture.store.clone()));
-    recovered.recover_thread(&fixture.thread_id).unwrap();
+    recovered.recover_thread(&fixture.thread_id).await.unwrap();
 
     let result = ToolScheduler::new(
         recovered.clone(),
@@ -1884,7 +2037,8 @@ fn recovered_tool_continuation_fails_closed_after_policy_revision_changes() {
         &fixture.thread_id,
         &fixture.turn_id,
         &CancellationSource::new().token(),
-    );
+    )
+    .await;
     let error = match result {
         Ok(_) => panic!("recovered continuation must reject a changed policy revision"),
         Err(error) => error,
@@ -1897,6 +2051,7 @@ fn recovered_tool_continuation_fails_closed_after_policy_revision_changes() {
     assert!(
         recovered
             .read_thread(&fixture.thread_id)
+            .await
             .unwrap()
             .turns
             .last()
@@ -1916,8 +2071,8 @@ struct Fixture {
     call_id: ToolCallId,
 }
 
-#[test]
-fn tool_execution_start_is_published_before_a_silent_tool_executes() {
+#[tokio::test]
+async fn tool_execution_start_is_published_before_a_silent_tool_executes() {
     struct ObserveStart {
         tools: Arc<ReviewTool>,
         seen: std::sync::atomic::AtomicBool,
@@ -1938,7 +2093,8 @@ fn tool_execution_start_is_published_before_a_silent_tool_executes() {
     let mut fixture = fixture_with(
         Arc::new(ReviewTool::default()),
         Arc::new(ExecAllowPolicy::new()),
-    );
+    )
+    .await;
     let updates = Arc::new(ObserveStart {
         tools: fixture.tools.clone(),
         seen: Default::default(),
@@ -1951,13 +2107,14 @@ fn tool_execution_start_is_published_before_a_silent_tool_executes() {
             &fixture.turn_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
     assert!(updates.seen.load(std::sync::atomic::Ordering::SeqCst));
     assert_eq!(fixture.tools.authorizations.lock().unwrap().len(), 1);
 }
 
-#[test]
-fn analysis_sandbox_denial_never_reviews_or_retries_outside_the_sandbox() {
+#[tokio::test]
+async fn analysis_sandbox_denial_never_reviews_or_retries_outside_the_sandbox() {
     let policy = Arc::new(ReviewingPolicy {
         base: Arc::new(AskPolicy),
         reviews: Default::default(),
@@ -1971,7 +2128,8 @@ fn analysis_sandbox_denial_never_reviews_or_retries_outside_the_sandbox() {
         policy.clone(),
         ash_protocol::TaskExecution::Plan,
         ash_protocol::ApprovalMode::BypassPermissions,
-    );
+    )
+    .await;
     assert_eq!(
         fixture
             .scheduler
@@ -1980,19 +2138,24 @@ fn analysis_sandbox_denial_never_reviews_or_retries_outside_the_sandbox() {
                 &fixture.turn_id,
                 &CancellationSource::new().token()
             )
+            .await
             .unwrap(),
         ToolSchedulingProgress::Complete
     );
     assert_eq!(fixture.tools.authorizations.lock().unwrap().len(), 1);
     assert_eq!(policy.reviews.load(std::sync::atomic::Ordering::SeqCst), 0);
-    let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
     assert!(snapshot.escalated_tool_calls.is_empty());
     assert!(snapshot.turns.last().unwrap().pending_interaction.is_none());
     assert!(snapshot.items.iter().any(|item| matches!(item, ThreadItem::ToolResult { text, is_error: true, .. } if text.contains("cannot expand"))));
 }
 
-#[test]
-fn read_only_commands_block_mutation_before_review_or_execution_in_every_permission_mode() {
+#[tokio::test]
+async fn read_only_commands_block_mutation_before_review_or_execution_in_every_permission_mode() {
     for mode in [
         ash_protocol::TaskExecution::Plan,
         ash_protocol::TaskExecution::Ask,
@@ -2018,7 +2181,8 @@ fn read_only_commands_block_mutation_before_review_or_execution_in_every_permiss
                     policy.clone(),
                     mode,
                     approval,
-                );
+                )
+                .await;
                 assert_eq!(
                     fixture
                         .scheduler
@@ -2027,12 +2191,17 @@ fn read_only_commands_block_mutation_before_review_or_execution_in_every_permiss
                             &fixture.turn_id,
                             &CancellationSource::new().token()
                         )
+                        .await
                         .unwrap(),
                     ToolSchedulingProgress::Complete
                 );
                 assert!(fixture.tools.authorizations.lock().unwrap().is_empty());
                 assert_eq!(policy.reviews.load(std::sync::atomic::Ordering::SeqCst), 0);
-                let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+                let snapshot = fixture
+                    .threads
+                    .read_thread(&fixture.thread_id)
+                    .await
+                    .unwrap();
                 assert!(snapshot.tool_execution_starts.is_empty());
                 assert!(snapshot.turns.last().unwrap().pending_interaction.is_none());
                 assert!(snapshot.items.iter().any(|item| matches!(item, ThreadItem::ToolResult { text, is_error: true, .. } if text.contains("Plan and Ask"))));
@@ -2041,8 +2210,8 @@ fn read_only_commands_block_mutation_before_review_or_execution_in_every_permiss
     }
 }
 
-#[test]
-fn analysis_investigation_process_keeps_read_only_sandbox_after_permission_bypass() {
+#[tokio::test]
+async fn analysis_investigation_process_keeps_read_only_sandbox_after_permission_bypass() {
     let fixture = fixture_with_modes(
         Arc::new(ReviewTool {
             action_kind: ActionKind::LocalProcess(ash_protocol::ProcessInvocationKind::Shell),
@@ -2051,7 +2220,8 @@ fn analysis_investigation_process_keeps_read_only_sandbox_after_permission_bypas
         Arc::new(AskPolicy),
         ash_protocol::TaskExecution::Plan,
         ash_protocol::ApprovalMode::BypassPermissions,
-    );
+    )
+    .await;
     assert_eq!(
         fixture
             .scheduler
@@ -2060,6 +2230,7 @@ fn analysis_investigation_process_keeps_read_only_sandbox_after_permission_bypas
                 &fixture.turn_id,
                 &CancellationSource::new().token()
             )
+            .await
             .unwrap(),
         ToolSchedulingProgress::Complete
     );
@@ -2067,7 +2238,11 @@ fn analysis_investigation_process_keeps_read_only_sandbox_after_permission_bypas
         matches!(fixture.tools.authorizations.lock().unwrap().as_slice(),
         [ToolAuthorization::Sandboxed(policy)] if *policy == SandboxPolicy::new(FileSystemAccess::ReadOnly, NetworkAccess::Denied))
     );
-    let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
     assert_eq!(
         snapshot.tool_execution_starts[&fixture.call_id].authority,
         ToolExecutionAuthority::Sandboxed
@@ -2078,15 +2253,15 @@ fn analysis_investigation_process_keeps_read_only_sandbox_after_permission_bypas
     );
 }
 
-fn fixture() -> Fixture {
-    fixture_with(Arc::new(ReviewTool::default()), Arc::new(AskPolicy))
+async fn fixture() -> Fixture {
+    fixture_with(Arc::new(ReviewTool::default()), Arc::new(AskPolicy)).await
 }
 
-fn fixture_with(tools: Arc<ReviewTool>, policy: Arc<dyn ActionPolicyService>) -> Fixture {
-    fixture_with_approval_mode(tools, policy, ash_protocol::ApprovalMode::Manual)
+async fn fixture_with(tools: Arc<ReviewTool>, policy: Arc<dyn ActionPolicyService>) -> Fixture {
+    fixture_with_approval_mode(tools, policy, ash_protocol::ApprovalMode::Manual).await
 }
 
-fn fixture_with_approval_mode(
+async fn fixture_with_approval_mode(
     tools: Arc<ReviewTool>,
     policy: Arc<dyn ActionPolicyService>,
     approval_mode: ash_protocol::ApprovalMode,
@@ -2097,9 +2272,10 @@ fn fixture_with_approval_mode(
         ash_protocol::TaskExecution::Agent,
         approval_mode,
     )
+    .await
 }
 
-fn fixture_with_modes(
+async fn fixture_with_modes(
     tools: Arc<ReviewTool>,
     policy: Arc<dyn ActionPolicyService>,
     mode: ash_protocol::TaskExecution,
@@ -2119,6 +2295,7 @@ fn fixture_with_modes(
             thread_id: thread_id.clone(),
             title: "scheduler".into(),
         })
+        .await
         .unwrap();
     let turn_id = threads
         .start_turn(
@@ -2142,6 +2319,7 @@ fn fixture_with_modes(
                 input: vec![UserInput::Text { text: "run".into() }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let call_id = ToolCallId::new("call-1").unwrap();
@@ -2156,6 +2334,7 @@ fn fixture_with_modes(
         .unwrap();
     threads
         .record_model_tool_call(&thread_id, &turn_id, &call, binding)
+        .await
         .unwrap();
     let scheduler = ToolScheduler::new(threads.clone(), tools.clone(), policy);
     Fixture {
@@ -2169,8 +2348,12 @@ fn fixture_with_modes(
     }
 }
 
-fn resolve(fixture: &Fixture, decision: ActionApprovalDecision) {
-    let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
+async fn resolve(fixture: &Fixture, decision: ActionApprovalDecision) {
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
     let interaction = snapshot
         .turns
         .iter()
@@ -2191,11 +2374,13 @@ fn resolve(fixture: &Fixture, decision: ActionApprovalDecision) {
                 },
             },
         )
+        .await
         .unwrap();
     assert_eq!(
         fixture
             .threads
             .read_thread(&fixture.thread_id)
+            .await
             .unwrap()
             .turns
             .last()
@@ -2578,4 +2763,36 @@ fn review_request_for_kind(
         },
         ActionPolicyRevision::new("policy-v1"),
     )
+}
+
+#[tokio::test]
+async fn cancellation_while_queued_for_admission_never_registers_a_tool_start() {
+    let fixture = fixture().await;
+    let gate = fixture.scheduler.gate.clone();
+    let cancellation = CancellationSource::new();
+    ash_async_utils::block_on(async {
+        let _writer = gate.admit(ToolAdmission::Exclusive, None).await;
+        let mut queued = std::pin::pin!(fixture.scheduler.dispatch_one(
+            fixture.thread_id.clone(),
+            fixture.turn_id,
+            fixture.call_id,
+            ToolAdmission::Parallel,
+            cancellation.token(),
+            ToolTiming::Disabled,
+        ));
+        std::future::poll_fn(|context| {
+            assert!(queued.as_mut().poll(context).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+        cancellation.cancel();
+        assert!(matches!(queued.await, Err(CoreError::Cancelled(_))));
+    });
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
+    assert!(snapshot.started_tool_calls.is_empty());
+    assert!(snapshot.turns[0].pending_interaction.is_none());
 }

@@ -7,9 +7,10 @@ use ash_action_policy::ExecutionDecision;
 use ash_action_policy::PermissionBypassGrant;
 use ash_action_policy::ReviewFailurePolicy;
 use ash_async_utils::CancellationToken;
+use ash_async_utils::FutureCancellationExt;
 use ash_protocol::ApprovalMode;
 use ash_utils_critical_path::CriticalPath;
-use ash_utils_critical_path::Work;
+use ash_utils_critical_path::ReviewExecution;
 use std::sync::Arc;
 /// Composes the policies used by one Turn execution environment.
 ///
@@ -128,6 +129,61 @@ impl ActionPolicyService for TurnActionPolicy {
             .validate_execution(request, authority, cancellation)
     }
 
+    fn record_approval_async<'a>(
+        &'a self,
+        context: &'a core_api::ActionPolicyContext<'_>,
+        request: &'a ActionReviewRequest,
+        decision: ash_protocol::ActionApprovalDecision,
+    ) -> core_api::PolicyFuture<'a, core_api::ApprovalRecordEffect> {
+        self.base.record_approval_async(context, request, decision)
+    }
+
+    fn validate_execution_async<'a>(
+        &'a self,
+        context: &'a core_api::ActionPolicyContext<'_>,
+        request: &'a ActionReviewRequest,
+        authority: ash_protocol::ToolExecutionAuthority,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ()> {
+        // The isolated control grant belongs to Core. Recheck its full contract before
+        // recording the start. Nested tools still validate with their own policy.
+        if request.provenance().source() == &ash_protocol::ActionSource::BuiltInTool
+            && request.provenance().source_id() == "code-mode"
+        {
+            return Box::pin(async move {
+                match (
+                    authority,
+                    self.decide_async(Some(context), request, cancellation)
+                        .await?,
+                ) {
+                    (
+                        ash_protocol::ToolExecutionAuthority::UnsandboxedGrant { grant_id: actual },
+                        ExecutionDecision::RunUnsandboxed { grant_id },
+                    ) if grant_id.as_str() == actual => Ok(()),
+                    _ => Err(CoreError::Policy(
+                        "Code Mode control grant changed before execution".into(),
+                    )),
+                }
+            });
+        }
+        self.base
+            .validate_execution_async(context, request, authority, cancellation)
+    }
+
+    fn decide_async<'a>(
+        &'a self,
+        context: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        if request.provenance().source_id() == "code-mode" {
+            return Box::pin(async move {
+                core_api::run_sync_callback(|| self.decide(request, cancellation))
+            });
+        }
+        self.base.decide_async(context, request, cancellation)
+    }
+
     fn validate_execution_in_context(
         &self,
         context: &core_api::ActionPolicyContext<'_>,
@@ -199,23 +255,36 @@ impl ActionPolicyService for TurnActionPolicy {
         &self,
         request: &ActionReviewRequest,
         cancellation: &CancellationToken,
+        execution: Option<ReviewExecution>,
     ) -> Result<Option<ExecutionDecision>, CoreError> {
-        let ash_extension_api::ApprovalReviewer::Configured { registry, .. } = &self.reviewer
-        else {
-            return Ok(None);
-        };
-        let engine = ActionPolicyEngine::with_no_exec_rules(
-            request.action_policy_revision().clone(),
-            RegistryReviewer(registry.clone()),
-            ReviewFailurePolicy::AskUser,
-        );
-        let reviewed = engine
-            .review_after_authoritative_ask_user(request, cancellation)
-            .map_err(|error| CoreError::Policy(error.to_string()))?;
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        Ok(Some(reviewed))
+        ash_async_utils::block_on(self.review_approval_async(request, cancellation, execution))
+    }
+
+    fn review_approval_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+        execution: Option<ReviewExecution>,
+    ) -> core_api::PolicyFuture<'a, Option<ExecutionDecision>> {
+        Box::pin(async move {
+            let ash_extension_api::ApprovalReviewer::Configured { registry, .. } = &self.reviewer
+            else {
+                return Ok(None);
+            };
+            let engine = ActionPolicyEngine::with_no_exec_rules(
+                request.action_policy_revision().clone(),
+                RegistryReviewer(registry.clone(), execution),
+                ReviewFailurePolicy::AskUser,
+            );
+            let reviewed = engine
+                .review_after_authoritative_ask_user_async(request, cancellation)
+                .await
+                .map_err(|error| CoreError::Policy(error.to_string()))?;
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            Ok(Some(reviewed))
+        })
     }
 }
 
@@ -230,7 +299,7 @@ pub fn decide_turn_action(
     request: &ActionReviewRequest,
     cancellation: &CancellationToken,
 ) -> Result<ExecutionDecision, CoreError> {
-    decide_turn_action_in_context(
+    ash_async_utils::block_on(decide_turn_action_in_context(
         policy,
         frozen_revision,
         approval_mode,
@@ -238,10 +307,22 @@ pub fn decide_turn_action(
         cancellation,
         None,
         None,
-    )
+    ))
 }
 
-pub(crate) fn decide_turn_action_in_context(
+// Pre-execution assessments are read-only and may be dropped on cancellation.
+// Once execution is registered, the handler must instead settle its own outcome.
+pub(crate) async fn wait_for_policy<T>(
+    operation: core_api::PolicyFuture<'_, T>,
+    cancellation: &CancellationToken,
+) -> Result<T, CoreError> {
+    operation
+        .with_cancellation(cancellation.clone())
+        .await
+        .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?
+}
+
+pub(crate) async fn decide_turn_action_in_context(
     policy: &dyn ActionPolicyService,
     frozen_revision: &str,
     approval_mode: ApprovalMode,
@@ -257,10 +338,11 @@ pub(crate) fn decide_turn_action_in_context(
         )));
     }
     policy.check_approval_mode(approval_mode)?;
-    let decision = match context {
-        Some(context) => policy.decide_in_context(context, request, cancellation)?,
-        None => policy.decide(request, cancellation)?,
-    };
+    let decision = wait_for_policy(
+        policy.decide_async(context, request, cancellation),
+        cancellation,
+    )
+    .await?;
     if !matches!(&decision, ExecutionDecision::AskUser(approval) if !approval.requires_explicit_confirmation())
     {
         return Ok(decision);
@@ -276,10 +358,17 @@ pub(crate) fn decide_turn_action_in_context(
         )),
         ApprovalMode::Auto if request.requires_manual_confirmation() => Ok(decision),
         ApprovalMode::Auto => {
-            let _review = path.map(|path| path.measure(Work::AutoReview));
-            Ok(policy
-                .review_approval(request, cancellation)?
-                .unwrap_or(decision))
+            let review = path.map(CriticalPath::start_review);
+            Ok(wait_for_policy(
+                policy.review_approval_async(
+                    request,
+                    cancellation,
+                    review.as_ref().map(|review| review.execution()),
+                ),
+                cancellation,
+            )
+            .await?
+            .unwrap_or(decision))
         }
     }
 }
@@ -302,7 +391,10 @@ impl ActionPolicyService for UnavailableActionPolicyService {
     }
 }
 
-struct RegistryReviewer(Arc<ash_extension_api::ExtensionRegistry>);
+struct RegistryReviewer(
+    Arc<ash_extension_api::ExtensionRegistry>,
+    Option<ReviewExecution>,
+);
 impl ash_action_policy::ActionClassifier for RegistryReviewer {
     type Error = ash_extension_api::ExtensionError;
     fn classify(
@@ -310,6 +402,16 @@ impl ash_action_policy::ActionClassifier for RegistryReviewer {
         request: &ActionReviewRequest,
         cancellation: &CancellationToken,
     ) -> Result<ash_protocol::ClassifierAssessment, Self::Error> {
-        self.0.review(request, cancellation)
+        self.0.review(request, cancellation, self.1.clone())
+    }
+
+    async fn classify_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> Result<ash_protocol::ClassifierAssessment, Self::Error> {
+        self.0
+            .review_async(request, cancellation, self.1.clone())
+            .await
     }
 }

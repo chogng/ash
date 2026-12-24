@@ -69,6 +69,29 @@ impl Attachments {
         let bytes = self
             .store
             .read(&reference.content_digest, reference.encoded_bytes)?;
+        Self::decode_audio(reference, bytes)
+    }
+    pub async fn materialize_audio_data_url_async(
+        &self,
+        reference: &AudioAttachmentRef,
+    ) -> Result<String, AttachmentError> {
+        if reference.duration_ms == 0 || reference.duration_ms > ::audio::MAX_AUDIO_DURATION_MS {
+            return Err(AttachmentError::Corrupt);
+        }
+        let bytes = self
+            .store
+            .read_async(&reference.content_digest, reference.encoded_bytes)
+            .await?;
+        let reference = reference.clone();
+        crate::service::process_media(move || {
+            Self::decode_audio(&reference, bytes).map(|a| a.data_url())
+        })
+        .await
+    }
+    fn decode_audio(
+        reference: &AudioAttachmentRef,
+        bytes: std::sync::Arc<[u8]>,
+    ) -> Result<EncodedAudio, AttachmentError> {
         let audio = ::audio::load_bytes(bytes, format_for_media_type(reference.media_type))
             .map_err(|_| AttachmentError::Corrupt)?;
         if audio.duration_ms() != reference.duration_ms {

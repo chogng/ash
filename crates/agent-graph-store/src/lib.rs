@@ -115,25 +115,29 @@ impl std::error::Error for AgentGraphStoreError {}
 /// mutation may reassign a Thread's Agent or parent. Agent records survive Thread deletion.
 /// Lists are ordered by Thread ID; descendant lists use breadth-first depth then Thread ID and
 /// traverse only AgentSpawn edges, excluding fork, rewind and replacement relationships.
+#[async_trait::async_trait]
 pub trait AgentGraphStore: Send + Sync {
-    fn read_agent(&self, agent_id: &AgentId) -> Result<Option<AgentRecord>, AgentGraphStoreError>;
+    async fn read_agent(
+        &self,
+        agent_id: &AgentId,
+    ) -> Result<Option<AgentRecord>, AgentGraphStoreError>;
 
-    fn read_thread_binding(
+    async fn read_thread_binding(
         &self,
         thread_id: &ThreadId,
     ) -> Result<Option<ThreadBinding>, AgentGraphStoreError>;
 
-    fn list_agent_threads(
+    async fn list_agent_threads(
         &self,
         agent_id: &AgentId,
     ) -> Result<Vec<ThreadBinding>, AgentGraphStoreError>;
 
-    fn list_spawn_children(
+    async fn list_spawn_children(
         &self,
         parent_thread_id: &ThreadId,
     ) -> Result<Vec<ThreadId>, AgentGraphStoreError>;
 
-    fn list_spawn_descendants(
+    async fn list_spawn_descendants(
         &self,
         root_thread_id: &ThreadId,
     ) -> Result<Vec<ThreadId>, AgentGraphStoreError>;

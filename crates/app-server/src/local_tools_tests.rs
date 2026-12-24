@@ -512,8 +512,8 @@ fn local_registry_accepts_shell_processes_but_rejects_ripgrep_dir_escape_argumen
     );
 }
 
-#[test]
-fn shell_executor_runs_in_a_session_dir() {
+#[tokio::test]
+async fn shell_executor_runs_in_a_session_dir() {
     let cwd_dir = TestDir::new();
     let session_dir = TestDir::new();
     let access = Arc::new(crate::dir_grants::DirGrants::default());
@@ -547,6 +547,7 @@ fn shell_executor_runs_in_a_session_dir() {
     }));
     let prepared = reviewer
         .prepare_shell(&call, Some(&session_id), None)
+        .await
         .unwrap();
     let (request, authorizations) =
         crate::tool_composition::executor::prepared_shell_parts(prepared);
@@ -565,6 +566,7 @@ fn shell_executor_runs_in_a_session_dir() {
             Some(&session_id),
             None,
         )
+        .await
         .expect("ripgrep should use the selected directory boundary");
 
     let executor = ShellCommandTool::new(
@@ -747,8 +749,8 @@ fn local_policy_runs_agent_coordination_without_an_external_approval() {
     }
 }
 
-#[test]
-fn apply_patch_reviewer_materializes_paths_before_policy() {
+#[tokio::test]
+async fn apply_patch_reviewer_materializes_paths_before_policy() {
     let dir = TestDir::new();
     let reviewer = LocalExecutorReviewer {
         session_environments: Arc::default(),
@@ -768,7 +770,10 @@ fn apply_patch_reviewer_materializes_paths_before_policy() {
             "patch": "*** Begin Patch\n*** Add File: added.txt\n+hello\n*** End Patch"
         }),
     };
-    let (review, _, _) = reviewer.prepare_apply_patch(&patch, None, None).unwrap();
+    let (review, _, _) = reviewer
+        .prepare_apply_patch(&patch, None, None)
+        .await
+        .unwrap();
     assert!(matches!(
         LocalShellPolicy::default()
             .decide(&review, &CancellationSource::new().token())
@@ -783,11 +788,16 @@ fn apply_patch_reviewer_materializes_paths_before_policy() {
             "patch": "*** Begin Patch\n*** Add File: ../outside.txt\n+bad\n*** End Patch"
         }),
     };
-    assert!(reviewer.prepare_apply_patch(&escaping, None, None).is_err());
+    assert!(
+        reviewer
+            .prepare_apply_patch(&escaping, None, None)
+            .await
+            .is_err()
+    );
 }
 
-#[test]
-fn apply_patch_reviewer_selects_the_session_dir() {
+#[tokio::test]
+async fn apply_patch_reviewer_selects_the_session_dir() {
     let cwd_dir = TestDir::new();
     let session_dir = TestDir::new();
     let access = Arc::new(crate::dir_grants::DirGrants::default());
@@ -832,6 +842,7 @@ fn apply_patch_reviewer_selects_the_session_dir() {
 
     let (_, rewritten, dir) = reviewer
         .prepare_apply_patch(&call, Some(&session_id), None)
+        .await
         .unwrap();
 
     assert_eq!(dir.dir(), &session_dir.root());
@@ -912,8 +923,8 @@ fn local_tool_source_exposes_one_canonical_coding_tool_surface() {
     assert_eq!(visible, expected);
 }
 
-#[test]
-fn local_tool_source_uses_the_selected_repository_for_commands_and_sessions() {
+#[tokio::test]
+async fn local_tool_source_uses_the_selected_repository_for_commands_and_sessions() {
     let default_dir = TestDir::new();
     let selected_dir = TestDir::new();
     let session_id = SessionId::new("command-session").unwrap();
@@ -950,6 +961,7 @@ fn local_tool_source_uses_the_selected_repository_for_commands_and_sessions() {
             thread_id: thread_id.clone(),
             title: "command workflow".into(),
         })
+        .await
         .unwrap();
     let turn_id = threads
         .start_turn(
@@ -973,6 +985,7 @@ fn local_tool_source_uses_the_selected_repository_for_commands_and_sessions() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
     let model = Arc::new(CommandWorkflowModel {
@@ -985,10 +998,10 @@ fn local_tool_source_uses_the_selected_repository_for_commands_and_sessions() {
         combined.tools,
         combined.policy,
     );
-    executor.start(&thread_id, &turn_id).unwrap();
+    executor.start(&thread_id, &turn_id).await.unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     loop {
-        let snapshot = threads.read_thread(&thread_id).unwrap();
+        let snapshot = threads.read_thread(&thread_id).await.unwrap();
         if snapshot.turns[0].status == ash_protocol::TurnStatus::Completed {
             break;
         }

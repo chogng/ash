@@ -54,6 +54,7 @@ const LIST_SCHEMA: &str =
     r#"{"type":"object","properties":{},"required":[],"additionalProperties":false}"#;
 const CANVAS_OPEN_SCHEMA: &str = r#"{"type":"object","properties":{"extension_id":{"type":"string","minLength":1,"maxLength":1024},"canvas_id":{"type":"string","pattern":"^[A-Za-z0-9._-]+$","minLength":1,"maxLength":128},"instance_id":{"type":"string","pattern":"^[A-Za-z0-9._-]+$","minLength":1,"maxLength":128}},"required":["extension_id","canvas_id","instance_id"],"additionalProperties":false}"#;
 
+#[derive(Clone)]
 pub(crate) struct BrowserToolService {
     browser: Arc<crate::browser_host::BrowserHost>,
     definitions: Vec<ToolDefinition>,
@@ -346,6 +347,25 @@ impl ToolService for BrowserToolService {
         self.review(call, &request)
     }
 
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ash_protocol::ToolCall,
+        authorization: &'a ash_core::ToolAuthorization,
+        cancellation: &'a ash_async_utils::CancellationToken,
+        facts: &'a ash_core::ToolExecutionFacts,
+        interactions: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        sink: &'a mut dyn ash_core::ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        crate::tool_composition::execute_legacy(
+            self.clone(),
+            call,
+            authorization,
+            cancellation,
+            facts,
+            interactions,
+            sink,
+        )
+    }
     fn execute(
         &self,
         _: &ToolCall,

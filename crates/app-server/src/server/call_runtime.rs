@@ -29,6 +29,7 @@ use std::sync::Weak;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
+use tokio_util::context::RuntimeExt as _;
 use voice_host::AudioConfig;
 use voice_host::AudioHost;
 use voice_host::Direction;
@@ -65,7 +66,7 @@ impl Drop for PolicyWatcher {
 
 #[derive(Default)]
 pub(super) struct Calls {
-    executor: OnceLock<tokio::runtime::Runtime>,
+    executor: OnceLock<Result<tokio::runtime::Runtime, Failure>>,
     pub sessions: Mutex<BTreeMap<(u64, String), Session>>,
     local: Mutex<Weak<LocalDeployment>>,
     network_policy: OutboundNetworkPolicy,
@@ -90,20 +91,19 @@ impl Calls {
     }
 
     pub(super) fn executor(&self) -> Result<&tokio::runtime::Runtime, Failure> {
-        if self.executor.get().is_none() {
-            let runtime = tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .build()
-                .map_err(|_| "Could not start call runtime")?;
-            let _ = self.executor.set(runtime);
-        }
         self.executor
-            .get()
-            .ok_or_else(|| "Call runtime unavailable".into())
+            .get_or_init(|| {
+                tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(2)
+                    .enable_all()
+                    .build()
+                    .map_err(|_| "Could not start call runtime".to_string())
+            })
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
-    pub fn start(
+    pub async fn start(
         &self,
         owner: u64,
         params: CallStartParams,
@@ -248,7 +248,7 @@ impl Calls {
             .check_url(&joined.server_url)
             .map_err(|error| error.to_string())?;
         let policy = self.network_policy.clone();
-        let opened = self.executor()?.block_on(async {
+        let opened = self.executor()?.wrap(async {
             let connect = async {
                 tokio::time::timeout(Duration::from_secs(20), async {
                     let room = MediaRoom::connect(
@@ -284,7 +284,7 @@ impl Calls {
                 () = policy.wait_until_denied(&url) => Err("Call target blocked by network policy".into()),
                 () = policy.wait_until_denied(&joined.server_url) => Err("Media target blocked by network policy".into()),
             }
-        });
+        }).await;
         let opened = opened.and_then(|connected| {
             self.network_policy
                 .check_url(&url)
@@ -379,7 +379,7 @@ impl Calls {
         Ok(opened)
     }
 
-    pub fn control(
+    pub async fn control(
         &self,
         owner: u64,
         resource: &str,
@@ -392,29 +392,31 @@ impl Calls {
                 .ok_or("Call not found")?;
             (session.commands.clone(), session.state.clone())
         };
-        self.executor()?.block_on(async {
-            let (reply, received) = oneshot::channel();
-            let stopping = control.is_none();
-            if commands.send((control, reply)).await.is_err() {
-                if !stopping {
-                    return Err("Call has ended".into());
+        self.executor()?
+            .wrap(async {
+                let (reply, received) = oneshot::channel();
+                let stopping = control.is_none();
+                if commands.send((control, reply)).await.is_err() {
+                    if !stopping {
+                        return Err("Call has ended".into());
+                    }
+                    return state
+                        .lock()
+                        .map(|state| state.clone())
+                        .map_err(|_| "Call state unavailable".into());
                 }
-                return state
-                    .lock()
-                    .map(|state| state.clone())
-                    .map_err(|_| "Call state unavailable".into());
-            }
-            tokio::time::timeout(Duration::from_secs(30), received)
-                .await
-                .map_err(|_| "Call control timed out")?
-                .map_err(|_| "Call stopped before control completed")?
-        })
+                tokio::time::timeout(Duration::from_secs(30), received)
+                    .await
+                    .map_err(|_| "Call control timed out")?
+                    .map_err(|_| "Call stopped before control completed")?
+            })
+            .await
     }
 
     /// A control receipt precedes device/room disposal. Voice replacement must wait
     /// for this specific Call worker before acquiring the microphone for its next epoch.
-    pub(super) fn stop_and_wait(&self, owner: u64, resource: &str) -> Result<(), Failure> {
-        self.control(owner, resource, None)?;
+    pub(super) async fn stop_and_wait(&self, owner: u64, resource: &str) -> Result<(), Failure> {
+        self.control(owner, resource, None).await?;
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
         loop {
             let finished = self
@@ -429,12 +431,14 @@ impl Calls {
             if std::time::Instant::now() >= deadline {
                 return Err("Call device cleanup is still pending".into());
             }
-            std::thread::sleep(Duration::from_millis(20));
+            self.executor()?
+                .wrap(async { tokio::time::sleep(Duration::from_millis(20)).await })
+                .await;
         }
     }
 
     /// Retires local capture on disconnect without depending on remote room authority.
-    pub fn close(&self, owner: u64) {
+    pub async fn close(&self, owner: u64) {
         let workers: Vec<_> = match self.sessions.lock() {
             Ok(sessions) => sessions
                 .iter()
@@ -454,31 +458,33 @@ impl Calls {
         }
         // Keep records visible to microphone arbitration until their workers have disposed
         // the devices. Never hold the registry lock while waiting for media cleanup.
-        let runtime = self.executor.get().expect("Call workers have an executor");
-        runtime.block_on(futures::future::join_all(workers.iter().map(
-            |(key, commands, worker)| async move {
-                let stop = async {
-                    let (reply, _) = oneshot::channel();
-                    // Other senders (including the policy watcher) can outlive the UI.
-                    // Explicit leave preempts pending room/device operations in the pump.
-                    let _ = commands.send((None, reply)).await;
-                    while !worker.is_finished() {
-                        tokio::time::sleep(Duration::from_millis(20)).await;
+        let runtime = self.executor().expect("Call workers have an executor");
+        runtime
+            .wrap(futures::future::join_all(workers.iter().map(
+                |(key, commands, worker)| async move {
+                    let stop = async {
+                        let (reply, _) = oneshot::channel();
+                        // Other senders (including the policy watcher) can outlive the UI.
+                        // Explicit leave preempts pending room/device operations in the pump.
+                        let _ = commands.send((None, reply)).await;
+                        while !worker.is_finished() {
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                        }
+                    };
+                    if tokio::time::timeout(Duration::from_secs(30), stop)
+                        .await
+                        .is_err()
+                    {
+                        log::error!("Call {} cleanup timed out; cancelling its worker", key.1);
+                        worker.abort();
+                        // Aborting is only a request. Wait for adapter drops to retire capture.
+                        while !worker.is_finished() {
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                        }
                     }
-                };
-                if tokio::time::timeout(Duration::from_secs(30), stop)
-                    .await
-                    .is_err()
-                {
-                    log::error!("Call {} cleanup timed out; cancelling its worker", key.1);
-                    worker.abort();
-                    // Aborting is only a request. Wait for adapter drops to retire capture.
-                    while !worker.is_finished() {
-                        tokio::time::sleep(Duration::from_millis(20)).await;
-                    }
-                }
-            },
-        )));
+                },
+            )))
+            .await;
         if let Ok(mut sessions) = self.sessions.lock() {
             for (key, _, _) in workers {
                 sessions.remove(&key);
@@ -492,7 +498,7 @@ impl Drop for Calls {
         if let Ok(sessions) = self.sessions.get_mut() {
             sessions.clear();
         }
-        if let Some(runtime) = self.executor.take() {
+        if let Some(Ok(runtime)) = self.executor.take() {
             // The final VoiceHost reference can be released by a worker of this
             // runtime. Tokio must not block that worker while dropping its executor.
             if tokio::runtime::Handle::try_current().is_ok() {

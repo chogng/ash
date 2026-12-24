@@ -18,6 +18,22 @@ pub struct DataChannels {
 }
 
 impl DataChannels {
+    /// Drives the callback on the invocation thread while the input loop handles cancellation.
+    pub fn register_async<Req, Res, F>(
+        &mut self,
+        id: impl Into<String>,
+        callback: impl Fn(Req, CancellationToken) -> F + Send + Sync + 'static,
+    ) -> Result<(), ExtensionError>
+    where
+        Req: DeserializeOwned,
+        Res: Serialize,
+        F: Future<Output = Result<Res, ExtensionError>>,
+    {
+        self.register(id, move |request, token| {
+            async_io::block_on(callback(request, token))
+        })
+    }
+
     pub fn register<Req, Res>(
         &mut self,
         id: impl Into<String>,

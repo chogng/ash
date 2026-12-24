@@ -5,7 +5,10 @@ use core_api::ThreadWorktreeBindingRequest;
 pub struct NoThreadWorktreeBinder;
 
 impl ThreadWorktreeBinder for NoThreadWorktreeBinder {
-    fn provision(&self, _: &ThreadWorktreeBindingRequest) -> Result<(), CoreError> {
-        Ok(())
+    fn provision<'a>(
+        &'a self,
+        _: &'a ThreadWorktreeBindingRequest,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<(), CoreError>> + Send + 'a>> {
+        Box::pin(async move { Ok(()) })
     }
 }

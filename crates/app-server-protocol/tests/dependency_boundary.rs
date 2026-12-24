@@ -42,6 +42,7 @@ fn default_protocol_build_does_not_compile_service_implementations() {
         "arboard",
         "image",
         "rusqlite",
+        "sqlx",
         "libsqlite3-sys",
     ] {
         assert!(

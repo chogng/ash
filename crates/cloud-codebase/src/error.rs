@@ -46,7 +46,7 @@ pub enum CloudCodebaseError {
     #[error("local codebase operation failed: {0}")]
     LocalIndex(#[from] ash_codebase::CodebaseError),
     #[error("cloud codebase storage failed: {0}")]
-    Storage(#[from] rusqlite::Error),
+    Storage(#[from] sqlx::Error),
     #[error("cloud codebase database runtime failed: {0}")]
     DatabaseRuntime(String),
     #[error("cloud codebase state serialization failed: {0}")]

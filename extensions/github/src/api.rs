@@ -189,10 +189,7 @@ impl GitHub {
             return Err(Error::AuthenticationRequired);
         }
         self.cancellation.check().map_err(|_| Error::Cancelled)?;
-        let token = self
-            .credentials
-            .token(&self.authorization)
-            .map_err(Error::from)?;
+        let token = self.current_token().await.map_err(Error::from)?;
         let token =
             std::str::from_utf8(token.expose()).map_err(|_| Error::AuthenticationRequired)?;
         let base = if host.eq_ignore_ascii_case("github.com") {
@@ -219,7 +216,7 @@ impl GitHub {
         // A write response still describes the completed change after logout. Reads
         // must discard private data obtained under a grant that is no longer current.
         if operation == Operation::Read {
-            self.validate_authorization().map_err(Error::from)?;
+            self.validate_authorization().await.map_err(Error::from)?;
             self.cancellation.check().map_err(|_| Error::Cancelled)?;
         }
         // This refusal is specific to managed settings. Do not forward the error
@@ -284,21 +281,39 @@ async fn execute(
     let source = token.child_source();
     let _cancel_on_drop = source.cancel_on_drop();
     let cancellation = source.token();
-    let mut attempt = tokio::task::spawn_blocking(move || {
-        http.execute_with_cancellation(&request, &cancellation)
-    });
-    let response = match tokio::time::timeout(Duration::from_secs(30), &mut attempt).await {
-        Ok(result) => result.map_err(|_| {
-            failure(
-                operation,
-                Error::Unavailable("GitHub HTTP worker failed".into()),
-            )
-        })?,
-        Err(_) => {
-            source.cancel_with(CancellationReason::DeadlineExceeded);
-            // Cancellation completes the original attempt before the request ends.
-            let _ = attempt.await;
-            return Err(failure(operation, Error::TimedOut));
+    let attempt = async {
+        if let Some(client) = http.async_client() {
+            client.send_async(&request, &cancellation, None).await
+        } else {
+            let token = cancellation.clone();
+            blocking::unblock(move || http.execute_with_cancellation(&request, &token)).await
+        }
+    };
+    let mut attempt = std::pin::pin!(attempt);
+    let response = match ash_async_utils::wait_until(
+        attempt.as_mut(),
+        std::time::Instant::now() + Duration::from_secs(30),
+        token,
+    )
+    .await
+    {
+        Ok(ash_async_utils::WaitOutcome::Ready(result)) => result,
+        outcome => {
+            let error = if outcome.is_err() {
+                source.cancel();
+                Error::Cancelled
+            } else {
+                source.cancel_with(CancellationReason::DeadlineExceeded);
+                Error::TimedOut
+            };
+            // A dispatched write can finish successfully while cancellation is in flight.
+            // Preserve the server response so the caller can avoid a duplicate submission.
+            let result = attempt.await;
+            if operation == Operation::Write && matches!(error, Error::Cancelled) {
+                result
+            } else {
+                return Err(failure(operation, error));
+            }
         }
     };
     response.map_err(|error| {

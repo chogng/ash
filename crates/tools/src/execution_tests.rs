@@ -13,28 +13,7 @@ use serde_json::json;
 
 #[test]
 fn invocation_keeps_the_frozen_binding_and_environment() {
-    let definition = definition();
-    let binding = ToolBinding::new(
-        ToolRegistryGeneration::new(7),
-        ToolBindingId::new("binding_1").expect("valid binding"),
-        ToolName::new("search").expect("valid name"),
-        definition.digest(),
-        ToolRuntimeKey::new("builtin:search").expect("valid runtime"),
-    );
-    let invocation = ToolInvocation::new(
-        ToolOperationId::new("operation_1").expect("valid operation"),
-        ToolCallId::new("call_1").expect("valid call"),
-        TurnId::new("turn_1").expect("valid turn"),
-        binding,
-        ToolPayload::FunctionArguments(json!({"query": "ash"})),
-        ToolExecutionContext::new(
-            EnvironmentId::new("env_1").expect("valid environment"),
-            CancellationSource::new().token(),
-            ToolRuntimeAuthority::Unrestricted,
-        )
-        .with_execution_dir("/host/selected"),
-    );
-
+    let invocation = invocation(&CancellationSource::new());
     assert_eq!(
         invocation.binding().runtime_key().as_str(),
         "builtin:search"
@@ -86,4 +65,27 @@ fn definition() -> ToolDefinition {
         ToolLoading::Eager,
     )
     .expect("valid definition")
+}
+fn invocation(source: &CancellationSource) -> ToolInvocation {
+    let definition = definition();
+    let binding = ToolBinding::new(
+        ToolRegistryGeneration::new(7),
+        ToolBindingId::new("binding_1").expect("valid binding"),
+        ToolName::new("search").expect("valid name"),
+        definition.digest(),
+        ToolRuntimeKey::new("builtin:search").expect("valid runtime"),
+    );
+    ToolInvocation::new(
+        ToolOperationId::new("operation_1").expect("valid operation"),
+        ToolCallId::new("call_1").expect("valid call"),
+        TurnId::new("turn_1").expect("valid turn"),
+        binding,
+        ToolPayload::FunctionArguments(json!({"query": "ash"})),
+        ToolExecutionContext::new(
+            EnvironmentId::new("env_1").expect("valid environment"),
+            source.token(),
+            ToolRuntimeAuthority::Unrestricted,
+        )
+        .with_execution_dir("/host/selected"),
+    )
 }

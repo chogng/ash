@@ -34,23 +34,23 @@ pub struct ThreadRolloutTrace {
 }
 
 /// Captures the durable Thread histories grouped by one `session_id` without mutating the store.
-pub fn capture_session_trace(
+pub async fn capture_session_trace(
     thread_store: &(impl ThreadHistoryReader + ?Sized),
     session_id: &SessionId,
 ) -> Result<RolloutTrace, RolloutTraceError> {
     let mut threads = Vec::new();
     for record in thread_store
         .session_catalog(session_id)
+        .await
         .map_err(RolloutTraceError::ThreadList)?
     {
         let thread_id = record.thread.thread_id;
-        let events =
-            thread_store
-                .load(&thread_id)
-                .map_err(|source| RolloutTraceError::ThreadStore {
-                    thread_id: thread_id.clone(),
-                    source,
-                })?;
+        let events = thread_store.load(&thread_id).await.map_err(|source| {
+            RolloutTraceError::ThreadStore {
+                thread_id: thread_id.clone(),
+                source,
+            }
+        })?;
         let belongs_to_session = events.first().is_some_and(|event| {
             matches!(
                 &event.event,
@@ -69,7 +69,7 @@ pub fn capture_session_trace(
         return Err(RolloutTraceError::SessionNotFound(session_id.clone()));
     }
 
-    let history_prefixes = retained_prefixes(thread_store, &threads)?;
+    let history_prefixes = retained_prefixes(thread_store, &threads).await?;
     let mut trace = RolloutTrace {
         format_version: ROLLOUT_TRACE_FORMAT_VERSION,
         session_id: session_id.clone(),
@@ -85,7 +85,7 @@ pub fn capture_session_trace(
     Ok(trace)
 }
 
-pub(crate) fn retained_prefixes(
+pub(crate) async fn retained_prefixes(
     thread_store: &(impl ThreadHistoryReader + ?Sized),
     threads: &[ThreadRolloutTrace],
 ) -> Result<Vec<ash_history::HistoryPrefix>, RolloutTraceError> {
@@ -104,6 +104,7 @@ pub(crate) fn retained_prefixes(
         }
         let prefix = thread_store
             .load_history_prefix(&reference)
+            .await
             .map_err(|source| RolloutTraceError::ThreadStore {
                 thread_id: reference.source_thread_id.clone(),
                 source,

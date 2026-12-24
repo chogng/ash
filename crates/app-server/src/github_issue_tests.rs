@@ -33,7 +33,7 @@ impl GitHubCredentialProvider for Credentials {
     }
 }
 
-fn issue_server(root: &std::path::Path, origin: &str) -> AppServer {
+async fn issue_server(root: &std::path::Path, origin: &str) -> AppServer {
     for arguments in [
         vec!["init", "--quiet"],
         vec!["remote", "add", "origin", origin],
@@ -56,7 +56,9 @@ fn issue_server(root: &std::path::Path, origin: &str) -> AppServer {
         crate::server::issue_operations::IssueRequestProcessor::open(
             root,
             Some(Arc::new(
-                ash_state::SqliteIssueCache::open(&root.join("state.sqlite3")).unwrap(),
+                ash_state::SqliteIssueCache::open(&root.join("state.sqlite3"))
+                    .await
+                    .unwrap(),
             )),
         )
         .unwrap(),
@@ -66,96 +68,105 @@ fn issue_server(root: &std::path::Path, origin: &str) -> AppServer {
 
 #[test]
 fn issue_rpc_reads_only_the_current_accounts_cache_and_rejects_revoked_credentials() {
-    let directory = tempfile::tempdir().unwrap();
-    let first = GitHubAuthorization {
-        host: "github.com".into(),
-        account_id: "42".into(),
-        grant_id: "grant-a".into(),
-    };
-    let second = GitHubAuthorization {
-        account_id: "43".into(),
-        grant_id: "grant-b".into(),
-        ..first.clone()
-    };
-    let credentials = Arc::new(Credentials(Mutex::new(Some(first.clone()))));
-    let server = issue_server(directory.path(), "https://github.com/team/repo.git")
-        .with_github_http(credentials.clone(), Arc::new(ReporterHttp::new()))
-        .unwrap();
-    let repository =
-        github::Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
-    let now = SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
-    for (authorization, number) in [(&first, 1), (&second, 2)] {
-        ash_state::SqliteIssueCache::open(&directory.path().join("state.sqlite3"))
-            .unwrap()
-            .write(
-                &ash_state::IssueCacheKey {
-                    authorization,
-                    repository: &repository,
-                    state: "open",
-                    query: "",
-                    page: 1,
-                },
-                &github::IssuePage {
-                    issues: vec![github::Issue {
-                        labels: vec![],
-                        assignees: vec![],
-                        user: None,
-                        milestone: None,
-                        parent_issue_url: None,
-                        closed_at: None,
-                        number,
-                        title: format!("Private issue {number}"),
-                        body: None,
-                        html_url: format!("https://github.com/team/repo/issues/{number}"),
-                        created_at: String::new(),
-                        updated_at: "now".into(),
-                        state: "open".into(),
-                        state_reason: Some("reopened".into()),
-                        pull_request: None,
-                    }],
-                    next_page: None,
-                    notice: String::new(),
-                },
-                now,
-            )
+    ash_async_utils::block_on(async {
+        let directory = tempfile::tempdir().unwrap();
+        let first = GitHubAuthorization {
+            host: "github.com".into(),
+            account_id: "42".into(),
+            grant_id: "grant-a".into(),
+        };
+        let second = GitHubAuthorization {
+            account_id: "43".into(),
+            grant_id: "grant-b".into(),
+            ..first.clone()
+        };
+        let credentials = Arc::new(Credentials(Mutex::new(Some(first.clone()))));
+        let server = issue_server(directory.path(), "https://github.com/team/repo.git")
+            .await
+            .with_github_http(credentials.clone(), Arc::new(ReporterHttp::new()))
             .unwrap();
-    }
-    let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let mut request = serde_json::json!({"jsonrpc":"2.0","id":2,"method":"issue/list","params":{"operationId":"issue-operation","state":"open","page":1,"query":"","mode":"cached"}});
-    let initial = call(&server, &mut connection, request.clone());
-    assert_eq!(initial["result"]["issues"][0]["number"], 1);
-    assert_eq!(initial["result"]["cached"], true);
-    assert_eq!(initial["result"]["issues"][0]["stateReason"], "reopened");
-    *credentials.0.lock().unwrap() = Some(second);
-    request["id"] = serde_json::json!(3);
-    request["params"]["operationId"] = serde_json::json!("issue-operation-3");
-    let selected = call(&server, &mut connection, request.clone());
-    assert_eq!(selected["result"]["issues"][0]["number"], 2);
-    *credentials.0.lock().unwrap() = None;
-    request["id"] = serde_json::json!(4);
-    request["params"]["operationId"] = serde_json::json!("issue-operation-4");
-    let revoked = call(&server, &mut connection, request);
-    assert_eq!(revoked["error"]["message"], "AccountAuthenticationRequired");
-    assert!(revoked.get("result").is_none());
-    assert!(!format!("{initial}{selected}{revoked}").contains("fixture-only-token"));
+        let repository =
+            github::Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
+        let now = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        {
+            for (authorization, number) in [(&first, 1), (&second, 2)] {
+                ash_state::SqliteIssueCache::open(&directory.path().join("state.sqlite3"))
+                    .await
+                    .unwrap()
+                    .write(
+                        &ash_state::IssueCacheKey {
+                            authorization,
+                            repository: &repository,
+                            state: "open",
+                            query: "",
+                            page: 1,
+                        },
+                        &github::IssuePage {
+                            issues: vec![github::Issue {
+                                labels: vec![],
+                                assignees: vec![],
+                                user: None,
+                                milestone: None,
+                                parent_issue_url: None,
+                                closed_at: None,
+                                number,
+                                title: format!("Private issue {number}"),
+                                body: None,
+                                html_url: format!("https://github.com/team/repo/issues/{number}"),
+                                created_at: String::new(),
+                                updated_at: "now".into(),
+                                state: "open".into(),
+                                state_reason: Some("reopened".into()),
+                                pull_request: None,
+                            }],
+                            next_page: None,
+                            notice: String::new(),
+                        },
+                        now,
+                    )
+                    .await
+                    .unwrap();
+            }
+        };
+        let mut connection = server.connection();
+        initialize(&server, &mut connection);
+        let mut request = serde_json::json!({"jsonrpc":"2.0","id":2,"method":"issue/list","params":{"operationId":"issue-operation","state":"open","page":1,"query":"","mode":"cached"}});
+        let initial = call(&server, &mut connection, request.clone());
+        assert_eq!(initial["result"]["issues"][0]["number"], 1);
+        assert_eq!(initial["result"]["cached"], true);
+        assert_eq!(initial["result"]["issues"][0]["stateReason"], "reopened");
+        *credentials.0.lock().unwrap() = Some(second);
+        request["id"] = serde_json::json!(3);
+        request["params"]["operationId"] = serde_json::json!("issue-operation-3");
+        let selected = call(&server, &mut connection, request.clone());
+        assert_eq!(selected["result"]["issues"][0]["number"], 2);
+        *credentials.0.lock().unwrap() = None;
+        request["id"] = serde_json::json!(4);
+        request["params"]["operationId"] = serde_json::json!("issue-operation-4");
+        let revoked = call(&server, &mut connection, request);
+        assert_eq!(revoked["error"]["message"], "AccountAuthenticationRequired");
+        assert!(revoked.get("result").is_none());
+        assert!(!format!("{initial}{selected}{revoked}").contains("fixture-only-token"));
+    });
 }
 
 #[test]
 fn issue_rpc_without_github_configuration_reports_account_unavailable_before_cache_access() {
-    let directory = tempfile::tempdir().unwrap();
-    let server = issue_server(directory.path(), "https://github.com/team/repo.git");
-    let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let reply = call(
-        &server,
-        &mut connection,
-        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"issue/list","params":{"operationId":"issue-operation","state":"open","page":1,"query":"","mode":"cached"}}),
-    );
-    assert_eq!(reply["error"]["message"], "AccountUnavailable");
+    ash_async_utils::block_on(async {
+        let directory = tempfile::tempdir().unwrap();
+        let server = issue_server(directory.path(), "https://github.com/team/repo.git").await;
+        let mut connection = server.connection();
+        initialize(&server, &mut connection);
+        let reply = call(
+            &server,
+            &mut connection,
+            serde_json::json!({"jsonrpc":"2.0","id":2,"method":"issue/list","params":{"operationId":"issue-operation","state":"open","page":1,"query":"","mode":"cached"}}),
+        );
+        assert_eq!(reply["error"]["message"], "AccountUnavailable");
+    });
 }
 
 struct ExpiredCredentials;
@@ -182,37 +193,40 @@ impl GitHubCredentialProvider for ExpiredCredentials {
 
 #[test]
 fn issue_rpc_preserves_authentication_failure_during_repository_io() {
-    let directory = tempfile::tempdir().unwrap();
-    let server = issue_server(directory.path(), "https://github.com/team/repo.git")
-        .with_github_http(Arc::new(ExpiredCredentials), Arc::new(ReporterHttp::new()))
-        .unwrap();
-    let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    for (id, method, params) in [
-        (
-            2,
-            "issue/list",
-            serde_json::json!({"operationId":"issue-list-operation","state":"open","page":1,"query":"","mode":"refresh"}),
-        ),
-        (
-            3,
-            "issue/read",
-            serde_json::json!({"operationId":"issue-read-operation","repository":{"host":"github.com","owner":"team","name":"repo"},"number":7}),
-        ),
-    ] {
-        let response = call(
-            &server,
-            &mut connection,
-            serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
-        );
-        assert_eq!(
-            response["error"]["data"]["kind"],
-            "AccountAuthenticationRequired"
-        );
-        assert_eq!(response["error"]["code"], -32030);
-        assert!(response.get("result").is_none());
-        assert!(!response.to_string().contains("fixture-only-token"));
-    }
+    ash_async_utils::block_on(async {
+        let directory = tempfile::tempdir().unwrap();
+        let server = issue_server(directory.path(), "https://github.com/team/repo.git")
+            .await
+            .with_github_http(Arc::new(ExpiredCredentials), Arc::new(ReporterHttp::new()))
+            .unwrap();
+        let mut connection = server.connection();
+        initialize(&server, &mut connection);
+        for (id, method, params) in [
+            (
+                2,
+                "issue/list",
+                serde_json::json!({"operationId":"issue-list-operation","state":"open","page":1,"query":"","mode":"refresh"}),
+            ),
+            (
+                3,
+                "issue/read",
+                serde_json::json!({"operationId":"issue-read-operation","repository":{"host":"github.com","owner":"team","name":"repo"},"number":7}),
+            ),
+        ] {
+            let response = call(
+                &server,
+                &mut connection,
+                serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+            );
+            assert_eq!(
+                response["error"]["data"]["kind"],
+                "AccountAuthenticationRequired"
+            );
+            assert_eq!(response["error"]["code"], -32030);
+            assert!(response.get("result").is_none());
+            assert!(!response.to_string().contains("fixture-only-token"));
+        }
+    });
 }
 
 struct ReporterHttp {
@@ -272,8 +286,8 @@ fn repository_credentials() -> Arc<Credentials> {
     }))))
 }
 
-#[test]
-fn github_symphony_uses_the_shared_executor_without_directory_issue_services() {
+#[tokio::test]
+async fn github_symphony_uses_the_shared_executor_without_directory_issue_services() {
     let directory = tempfile::tempdir().unwrap();
     let store = ash_symphony::Store::open(&directory.path().join("schedule.db")).unwrap();
     store
@@ -307,6 +321,7 @@ fn github_symphony_uses_the_shared_executor_without_directory_issue_services() {
     let issues = server
         .symphony_tracker_processor()
         .poll_symphony(&workflow, &Default::default(), &cancellation.token())
+        .await
         .unwrap();
     let input = ash_symphony::SyncInput {
         checkpoint: Some(issues.checkpoint),
@@ -325,6 +340,7 @@ fn github_symphony_uses_the_shared_executor_without_directory_issue_services() {
     let changed = server
         .symphony_tracker_processor()
         .poll_symphony(&workflow, &input, &cancellation.token())
+        .await
         .unwrap();
     assert_eq!(changed.issues[0].state, "closed");
     assert_eq!(changed.issues[0].closed_at_ms(), Some(1_767_484_800_000));
@@ -335,14 +351,15 @@ fn github_symphony_uses_the_shared_executor_without_directory_issue_services() {
     let issue = server
         .symphony_tracker_processor()
         .refresh_symphony(&workflow, "team/repo#7", &cancellation.token())
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(issue, issues[0]);
     assert_eq!(http.requests.lock().unwrap().len(), 3);
 }
 
-#[test]
-fn github_symphony_reads_public_issues_and_reports_failures_without_credentials() {
+#[tokio::test]
+async fn github_symphony_reads_public_issues_and_reports_failures_without_credentials() {
     use serde_json::json;
     let directory = tempfile::tempdir().unwrap();
     let store = ash_symphony::Store::open(&directory.path().join("schedule.db")).unwrap();
@@ -358,18 +375,26 @@ fn github_symphony_reads_public_issues_and_reports_failures_without_credentials(
         .unwrap();
     let tracker = server.symphony_tracker_processor();
     let cancellation = ash_async_utils::CancellationSource::new();
-    let poll = || tracker.poll_symphony(&workflow, &Default::default(), &cancellation.token());
-    let refresh = || tracker.refresh_symphony(&workflow, "team/repo#7", &cancellation.token());
+    let poll = async || {
+        tracker
+            .poll_symphony(&workflow, &Default::default(), &cancellation.token())
+            .await
+    };
+    let refresh = async || {
+        tracker
+            .refresh_symphony(&workflow, "team/repo#7", &cancellation.token())
+            .await
+    };
     let issue = json!({"node_id":"I7","number":7,"title":"Bug","html_url":"https://github.com/team/repo/issues/7",
         "updated_at":"now","state":"open","labels":[{"name":"bug","color":"123456","node_id":"L1"}]});
     http.reply(200, json!([issue]));
     http.reply(200, issue);
-    let issues = poll().unwrap().issues;
+    let issues = poll().await.unwrap().issues;
     assert_eq!(issues.len(), 1);
     assert_eq!(issues[0].labels, ["bug"]);
-    assert_eq!(refresh().unwrap().as_ref(), issues.first());
+    assert_eq!(refresh().await.unwrap().as_ref(), issues.first());
     http.reply(404, json!({}));
-    assert_eq!(refresh().unwrap_err(), "symphony.pullNotFound");
+    assert_eq!(refresh().await.unwrap_err(), "symphony.pullNotFound");
     for (status, expected) in [
         (401, "symphony.pullAuthentication"),
         (403, "symphony.pullDenied"),
@@ -381,7 +406,7 @@ fn github_symphony_reads_public_issues_and_reports_failures_without_credentials(
         (200, "symphony.pullResponse"),
     ] {
         http.reply(status, json!({"message":"private details"}));
-        assert_eq!(poll().unwrap_err().message, expected);
+        assert_eq!(poll().await.unwrap_err().message, expected);
     }
     http.replies
         .lock()
@@ -389,10 +414,11 @@ fn github_symphony_reads_public_issues_and_reports_failures_without_credentials(
         .push_back(Err(ash_http_client::HttpClientError::Connection(
             ash_http_client::HttpConnectionFailure::Timeout,
         )));
-    assert_eq!(poll().unwrap_err().message, "symphony.pullTimedOut");
+    assert_eq!(poll().await.unwrap_err().message, "symphony.pullTimedOut");
     assert!(
         tracker
             .create_issue("team/repo", "test", "body", &[], &cancellation.token())
+            .await
             .is_err()
     );
     let requests = http.requests.lock().unwrap();
@@ -407,8 +433,8 @@ fn github_symphony_reads_public_issues_and_reports_failures_without_credentials(
     }));
 }
 
-#[test]
-fn github_symphony_restarts_the_whole_snapshot_only_on_access_refusal() {
+#[tokio::test]
+async fn github_symphony_restarts_the_whole_snapshot_only_on_access_refusal() {
     use serde_json::json;
     let directory = tempfile::tempdir().unwrap();
     let store = ash_symphony::Store::open(&directory.path().join("schedule.db")).unwrap();
@@ -423,12 +449,11 @@ fn github_symphony_restarts_the_whole_snapshot_only_on_access_refusal() {
         .with_github_http(repository_credentials(), http.clone())
         .unwrap();
     let cancellation = ash_async_utils::CancellationSource::new();
-    let poll = || {
-        server.symphony_tracker_processor().poll_symphony(
-            &workflow,
-            &Default::default(),
-            &cancellation.token(),
-        )
+    let poll = async || {
+        server
+            .symphony_tracker_processor()
+            .poll_symphony(&workflow, &Default::default(), &cancellation.token())
+            .await
     };
     http.reply(
         200,
@@ -440,12 +465,15 @@ fn github_symphony_restarts_the_whole_snapshot_only_on_access_refusal() {
     );
     http.reply(401, json!({}));
     http.reply(200, json!([]));
-    assert!(poll().unwrap().issues.is_empty());
+    assert!(poll().await.unwrap().issues.is_empty());
     http.reply(403, json!({}));
     http.reply(404, json!({}));
-    assert_eq!(poll().unwrap_err().message, "symphony.pullDenied");
+    assert_eq!(poll().await.unwrap_err().message, "symphony.pullDenied");
     http.reply(429, json!({}));
-    assert_eq!(poll().unwrap_err().message, "symphony.pullRateLimited");
+    assert_eq!(
+        poll().await.unwrap_err().message,
+        "symphony.pullRateLimited"
+    );
     let requests = http.requests.lock().unwrap();
     assert_eq!(requests[0].url(), requests[2].url());
     assert!(requests[1].url().contains("page=2"));
@@ -694,7 +722,7 @@ fn github_stream_cancellation_keeps_the_domains_final_write_outcome() {
         if let Some(error) = expected_error {
             assert_eq!(replies[&2]["error"]["data"]["kind"], error);
         } else {
-            assert_eq!(replies[&2]["result"]["id"], 9);
+            assert_eq!(replies[&2]["result"]["id"], 9, "{:?}", replies[&2]);
         }
         client.send(4, "model/list", json!({}));
         assert!(client.read()["result"].is_object());
@@ -1377,76 +1405,79 @@ fn reporter_rpc_searches_anonymously_and_submits_with_ash_authorization_to_the_p
 
 #[test]
 fn gitlab_workspace_rejects_github_issue_browsing_but_can_report_product_issues() {
-    let directory = tempfile::tempdir().unwrap();
-    let http = Arc::new(ReporterHttp::new());
-    let credentials = Arc::new(Credentials(Mutex::new(None)));
-    let server = issue_server(directory.path(), "https://gitlab.com/team/repo.git")
-        .with_github_http(credentials.clone(), http.clone())
-        .unwrap()
-        .with_issue_reporter(
-            github::GitHubIssueReporter::new(
-                "https://github.com/chogng/ash/issues",
-                Arc::new(github_extension::ApiProvider::new(
-                    credentials.clone(),
-                    http.clone(),
-                )),
-            )
-            .unwrap(),
+    ash_async_utils::block_on(async {
+        let directory = tempfile::tempdir().unwrap();
+        let http = Arc::new(ReporterHttp::new());
+        let credentials = Arc::new(Credentials(Mutex::new(None)));
+        let server = issue_server(directory.path(), "https://gitlab.com/team/repo.git")
+            .await
+            .with_github_http(credentials.clone(), http.clone())
+            .unwrap()
+            .with_issue_reporter(
+                github::GitHubIssueReporter::new(
+                    "https://github.com/chogng/ash/issues",
+                    Arc::new(github_extension::ApiProvider::new(
+                        credentials.clone(),
+                        http.clone(),
+                    )),
+                )
+                .unwrap(),
+            );
+        let mut connection = server.connection();
+        initialize(&server, &mut connection);
+        for request in [
+            serde_json::json!({"jsonrpc":"2.0","id":2,"method":"issue/list","params":{"operationId":"issue-operation","state":"open","page":1,"query":"","mode":"cached"}}),
+            serde_json::json!({"jsonrpc":"2.0","id":3,"method":"issue/read","params":{"operationId":"issue-read-operation","repository":{"host":"gitlab.com","owner":"team","name":"repo"},"number":7}}),
+        ] {
+            let response = call(&server, &mut connection, request);
+            assert_eq!(response["error"]["data"]["kind"], "IssueOperationFailed");
+            assert_eq!(
+                response["error"]["message"],
+                "IssueOperationFailed: GitHub issue management requires a GitHub.com origin remote"
+            );
+        }
+        assert!(http.requests.lock().unwrap().is_empty());
+        let context = call(
+            &server,
+            &mut connection,
+            serde_json::json!({"jsonrpc":"2.0","id":4,"method":"issueReporter/read","params":{}}),
         );
-    let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    for request in [
-        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"issue/list","params":{"operationId":"issue-operation","state":"open","page":1,"query":"","mode":"cached"}}),
-        serde_json::json!({"jsonrpc":"2.0","id":3,"method":"issue/read","params":{"operationId":"issue-read-operation","repository":{"host":"gitlab.com","owner":"team","name":"repo"},"number":7}}),
-    ] {
-        let response = call(&server, &mut connection, request);
-        assert_eq!(response["error"]["data"]["kind"], "IssueOperationFailed");
         assert_eq!(
-            response["error"]["message"],
-            "IssueOperationFailed: GitHub issue management requires a GitHub.com origin remote"
+            context["result"]["reportIssueUrl"],
+            "https://github.com/chogng/ash/issues"
         );
-    }
-    assert!(http.requests.lock().unwrap().is_empty());
-    let context = call(
-        &server,
-        &mut connection,
-        serde_json::json!({"jsonrpc":"2.0","id":4,"method":"issueReporter/read","params":{}}),
-    );
-    assert_eq!(
-        context["result"]["reportIssueUrl"],
-        "https://github.com/chogng/ash/issues"
-    );
-    let search = call(
-        &server,
-        &mut connection,
-        serde_json::json!({"jsonrpc":"2.0","id":5,"method":"issueReporter/search","params":{"title":"Editor bug","operationId":"gitlab-workspace-report-search"}}),
-    );
-    assert_eq!(search["result"]["issues"][0]["number"], 7);
-    *credentials.0.lock().unwrap() = Some(GitHubAuthorization {
-        host: "github.com".into(),
-        account_id: "42".into(),
-        grant_id: "fixture-grant".into(),
+        let search = call(
+            &server,
+            &mut connection,
+            serde_json::json!({"jsonrpc":"2.0","id":5,"method":"issueReporter/search","params":{"title":"Editor bug","operationId":"gitlab-workspace-report-search"}}),
+        );
+        assert_eq!(search["result"]["issues"][0]["number"], 7);
+        *credentials.0.lock().unwrap() = Some(GitHubAuthorization {
+            host: "github.com".into(),
+            account_id: "42".into(),
+            grant_id: "fixture-grant".into(),
+        });
+        let created = call(
+            &server,
+            &mut connection,
+            serde_json::json!({"jsonrpc":"2.0","id":6,"method":"issueReporter/submit","params":{"title":"Report title","body":"Steps to reproduce"}}),
+        );
+        assert_eq!(
+            created["result"]["url"],
+            "https://github.com/chogng/ash/issues/7"
+        );
+        let requests = http.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        let url = url::Url::parse(requests[0].url()).unwrap();
+        assert_eq!(
+            url.query_pairs().find(|(key, _)| key == "q").unwrap().1,
+            "repo:chogng/ash is:issue Editor bug in:title"
+        );
+        assert_eq!(
+            requests[1].url(),
+            "https://api.github.com/repos/chogng/ash/issues"
+        );
     });
-    let created = call(
-        &server,
-        &mut connection,
-        serde_json::json!({"jsonrpc":"2.0","id":6,"method":"issueReporter/submit","params":{"title":"Report title","body":"Steps to reproduce"}}),
-    );
-    assert_eq!(
-        created["result"]["url"],
-        "https://github.com/chogng/ash/issues/7"
-    );
-    let requests = http.requests.lock().unwrap();
-    assert_eq!(requests.len(), 2);
-    let url = url::Url::parse(requests[0].url()).unwrap();
-    assert_eq!(
-        url.query_pairs().find(|(key, _)| key == "q").unwrap().1,
-        "repo:chogng/ash is:issue Editor bug in:title"
-    );
-    assert_eq!(
-        requests[1].url(),
-        "https://api.github.com/repos/chogng/ash/issues"
-    );
 }
 
 #[test]
@@ -1479,10 +1510,10 @@ fn reporter_cancel_before_search_stops_io_and_has_a_terminal_cancelled_response(
     assert!(http.requests.lock().unwrap().is_empty());
 }
 
-#[test]
-fn stalled_github_and_issue_reads_keep_queries_and_cancellation_available() {
+#[tokio::test]
+async fn stalled_github_and_issue_reads_keep_queries_and_cancellation_available() {
     for method in ["github/labels/list", "issue/list", "issue/read"] {
-        assert_stalled_reads_keep_dispatch_available(method);
+        assert_stalled_reads_keep_dispatch_available(method).await;
     }
 }
 
@@ -1502,7 +1533,7 @@ fn read_params(method: &str, operation_id: &str, repository: &str) -> serde_json
     }
 }
 
-fn assert_stalled_reads_keep_dispatch_available(method: &str) {
+async fn assert_stalled_reads_keep_dispatch_available(method: &str) {
     use crate::server::request_dispatch::tests::Client;
     use serde_json::json;
     let (entered, started) = std::sync::mpsc::channel();
@@ -1512,6 +1543,7 @@ fn assert_stalled_reads_keep_dispatch_available(method: &str) {
             directory.path(),
             "https://github.com/team/network-saturation.git",
         )
+        .await
         .with_github_http(
             repository_credentials(),
             Arc::new(CancelledRepositoryHttp {
@@ -1599,14 +1631,14 @@ fn assert_stalled_reads_keep_dispatch_available(method: &str) {
     served.join().unwrap();
 }
 
-#[test]
-fn disconnect_drains_all_running_github_and_issue_reads() {
+#[tokio::test]
+async fn disconnect_drains_all_running_github_and_issue_reads() {
     for method in ["github/labels/list", "issue/read"] {
-        assert_disconnect_drains_reads(method);
+        assert_disconnect_drains_reads(method).await;
     }
 }
 
-fn assert_disconnect_drains_reads(method: &str) {
+async fn assert_disconnect_drains_reads(method: &str) {
     use crate::server::request_dispatch::tests::Client;
     let (entered, started) = std::sync::mpsc::channel();
     let directory = tempfile::tempdir().unwrap();
@@ -1615,6 +1647,7 @@ fn assert_disconnect_drains_reads(method: &str) {
             directory.path(),
             "https://github.com/team/disconnect-drain.git",
         )
+        .await
         .with_github_http(
             repository_credentials(),
             Arc::new(CancelledRepositoryHttp {
@@ -2209,8 +2242,8 @@ fn symphony_issue_edits_check_the_current_grant_permissions_and_revision() {
     );
 }
 
-#[test]
-fn github_symphony_sync_overlaps_server_time_and_reuses_only_an_empty_delta_validator() {
+#[tokio::test]
+async fn github_symphony_sync_overlaps_server_time_and_reuses_only_an_empty_delta_validator() {
     use ash_http_client::HttpHeader;
     use serde_json::json;
     let root = tempfile::tempdir().unwrap();
@@ -2227,7 +2260,7 @@ fn github_symphony_sync_overlaps_server_time_and_reuses_only_an_empty_delta_vali
         .unwrap();
     let cancellation = ash_async_utils::CancellationSource::new();
     let tracker = server.symphony_tracker_processor();
-    let poll = |checkpoint: Option<ash_symphony::SyncCheckpoint>| {
+    let poll = async |checkpoint: Option<ash_symphony::SyncCheckpoint>| {
         tracker
             .poll_symphony(
                 &workflow,
@@ -2242,6 +2275,7 @@ fn github_symphony_sync_overlaps_server_time_and_reuses_only_an_empty_delta_vali
                 },
                 &cancellation.token(),
             )
+            .await
             .unwrap()
     };
     http.reply_with_headers(
@@ -2252,13 +2286,13 @@ fn github_symphony_sync_overlaps_server_time_and_reuses_only_an_empty_delta_vali
         ],
         json!([]),
     );
-    let initial = poll(None);
+    let initial = poll(None).await;
     assert_eq!(initial.checkpoint.since_ms, 1_767_225_600_000);
     assert_eq!(initial.checkpoint.etag, None);
     http.reply_with_headers(200, vec![HttpHeader::new("ETag", "W/\"empty\"")], json!([]));
-    let empty = poll(Some(initial.checkpoint));
+    let empty = poll(Some(initial.checkpoint)).await;
     http.reply(304, json!(null));
-    let unchanged = poll(Some(empty.checkpoint.clone()));
+    let unchanged = poll(Some(empty.checkpoint.clone())).await;
     assert_eq!(unchanged.checkpoint, empty.checkpoint);
     assert!(unchanged.issues.is_empty() && unchanged.missing.is_empty());
     let row = json!({"number":4,"title":"Changed","state":"open","labels":[],
@@ -2269,7 +2303,7 @@ fn github_symphony_sync_overlaps_server_time_and_reuses_only_an_empty_delta_vali
         json!(vec![row.clone(); 100]),
     );
     http.reply(200, json!([row]));
-    let changed = poll(Some(unchanged.checkpoint));
+    let changed = poll(Some(unchanged.checkpoint)).await;
     assert_eq!(changed.issues.len(), 1);
     assert_eq!(changed.checkpoint.etag, None);
     let requests = http.requests.lock().unwrap();
@@ -2298,8 +2332,9 @@ fn github_symphony_sync_overlaps_server_time_and_reuses_only_an_empty_delta_vali
     );
 }
 
-#[test]
-fn github_symphony_daily_sync_confirms_absent_jobs_and_retries_failed_pages_from_same_cursor() {
+#[tokio::test]
+async fn github_symphony_daily_sync_confirms_absent_jobs_and_retries_failed_pages_from_same_cursor()
+{
     use serde_json::json;
     let root = tempfile::tempdir().unwrap();
     let store = ash_symphony::Store::open(&root.path().join("schedule.db")).unwrap();
@@ -2324,21 +2359,25 @@ fn github_symphony_daily_sync_confirms_absent_jobs_and_retries_failed_pages_from
         tracked: ["team/repo#1".into(), "team/repo#2".into()].into(),
         ..Default::default()
     };
-    let poll = || {
+    let poll = async || {
         server
             .symphony_tracker_processor()
             .poll_symphony(&workflow, &input, &cancellation.token())
+            .await
     };
     let one = json!({"number":1,"node_id":"I1","title":"Open","state":"open","updated_at":"2026-01-01T00:03:00Z",
         "html_url":"https://github.com/team/repo/issues/1"});
     http.reply(200, json!(vec![one.clone(); 100]));
     http.reply(503, json!({}));
-    assert_eq!(poll().unwrap_err().message, "symphony.pullUnavailable");
+    assert_eq!(
+        poll().await.unwrap_err().message,
+        "symphony.pullUnavailable"
+    );
     http.reply(200, json!([]));
     http.reply(200, json!([]));
     http.reply(200, one);
     http.reply(404, json!({}));
-    let batch = poll().unwrap();
+    let batch = poll().await.unwrap();
     assert_eq!(batch.missing, ["team/repo#2".into()].into());
     assert_eq!(batch.issues[0].id, "team/repo#1");
     assert!(batch.checkpoint.last_full_ms > 0);
@@ -2349,8 +2388,8 @@ fn github_symphony_daily_sync_confirms_absent_jobs_and_retries_failed_pages_from
     assert!(requests[5].url().ends_with("/issues/2"));
 }
 
-#[test]
-fn github_symphony_stops_before_the_next_page_at_low_quota_and_respects_retry_after() {
+#[tokio::test]
+async fn github_symphony_stops_before_the_next_page_at_low_quota_and_respects_retry_after() {
     use ash_http_client::HttpHeader;
     use serde_json::json;
     let root = tempfile::tempdir().unwrap();
@@ -2366,12 +2405,11 @@ fn github_symphony_stops_before_the_next_page_at_low_quota_and_respects_retry_af
         .with_github_http(repository_credentials(), http.clone())
         .unwrap();
     let cancellation = ash_async_utils::CancellationSource::new();
-    let poll = || {
-        server.symphony_tracker_processor().poll_symphony(
-            &workflow,
-            &Default::default(),
-            &cancellation.token(),
-        )
+    let poll = async || {
+        server
+            .symphony_tracker_processor()
+            .poll_symphony(&workflow, &Default::default(), &cancellation.token())
+            .await
     };
     let now = ash_symphony::now();
     let low = vec![
@@ -2382,18 +2420,18 @@ fn github_symphony_stops_before_the_next_page_at_low_quota_and_respects_retry_af
     let row = json!({"number":4,"title":"Changed","state":"open","updated_at":"2026-01-01T00:03:00Z",
         "html_url":"https://github.com/team/repo/issues/4"});
     http.reply_with_headers(200, low.clone(), json!(vec![row; 100]));
-    let error = poll().unwrap_err();
+    let error = poll().await.unwrap_err();
     assert_eq!(error.message, "symphony.pullRateLimited");
     assert!(error.retry_at_ms >= now + 2_699_000);
     http.reply_with_headers(200, low, json!([]));
-    assert!(poll().unwrap().retry_at_ms >= now + 2_699_000);
+    assert!(poll().await.unwrap().retry_at_ms >= now + 2_699_000);
     http.reply_with_headers(403, vec![HttpHeader::new("Retry-After", "4100")], json!({}));
-    assert!(poll().unwrap_err().retry_at_ms >= now + 4_100_000);
+    assert!(poll().await.unwrap_err().retry_at_ms >= now + 4_100_000);
     assert_eq!(http.requests.lock().unwrap().len(), 3);
 }
 
-#[test]
-fn github_symphony_long_absence_rebuilds_open_issues_and_checks_tracked_jobs_only() {
+#[tokio::test]
+async fn github_symphony_long_absence_rebuilds_open_issues_and_checks_tracked_jobs_only() {
     use serde_json::json;
     let root = tempfile::tempdir().unwrap();
     let store = ash_symphony::Store::open(&root.path().join("schedule.db")).unwrap();
@@ -2427,6 +2465,7 @@ fn github_symphony_long_absence_rebuilds_open_issues_and_checks_tracked_jobs_onl
     let batch = server
         .symphony_tracker_processor()
         .poll_symphony(&workflow, &input, &cancellation.token())
+        .await
         .unwrap();
     assert_eq!(batch.issues.len(), 2);
     assert_eq!(batch.issues[1].state, "closed");

@@ -12,12 +12,18 @@ pub trait CheckpointCapture: Send + Sync {
 
 /// Captures file evidence without reading or mutating Core's locked Thread state.
 pub trait MessageCheckpointSource: Send + Sync {
-    fn restore(
-        &self,
-        request: &crate::MoveThreadHistoryRequest,
-        expected: &WorkspaceCheckpoint,
-        target: &WorkspaceCheckpoint,
-    ) -> Result<Box<dyn WorkspaceRestoration>, CoreError>;
+    fn restore<'a>(
+        &'a self,
+        request: &'a crate::MoveThreadHistoryRequest,
+        expected: &'a WorkspaceCheckpoint,
+        target: &'a WorkspaceCheckpoint,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<Box<dyn WorkspaceRestoration>, CoreError>>
+                + Send
+                + 'a,
+        >,
+    >;
     fn capture(
         &self,
         thread_id: &ThreadId,

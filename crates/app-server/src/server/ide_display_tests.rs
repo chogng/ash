@@ -9,8 +9,8 @@ use ash_protocol::TurnId;
 use core_api::TurnReceipt;
 use std::sync::Arc;
 
-#[test]
-fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_the_initiator() {
+#[tokio::test]
+async fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_the_initiator() {
     let server = crate::tests::server();
     let workspace = tempfile::tempdir().unwrap();
     let root = ash_file_access::Dir::open_local(workspace.path())
@@ -77,30 +77,38 @@ fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_the_init
         turn_id: turn,
         call_id: ToolCallId::new("call").unwrap(),
     };
-    std::thread::scope(|scope| {
-        let call = scope.spawn(|| {
-            server.app_tools_processor().execute_app_host(
-                AppHostOperation::OpenReview {
-                    original: original.to_string_lossy().into_owned(),
-                    modified: modified.to_string_lossy().into_owned(),
-                },
-                &context,
-                None,
-                &ash_async_utils::CancellationSource::new().token(),
-            )
-        });
+    {
+        let call = async {
+            server
+                .app_tools_processor()
+                .execute_app_host(
+                    AppHostOperation::OpenReview {
+                        original: original.to_string_lossy().into_owned(),
+                        modified: modified.to_string_lossy().into_owned(),
+                    },
+                    &context,
+                    None,
+                    &ash_async_utils::CancellationSource::new().token(),
+                )
+                .await
+        };
         let listener = first_queue.listener();
-        assert!(listener.wait());
-        let request = listener.drain().remove(0);
-        assert_eq!(request["method"], "ide/hostRequest");
-        assert_eq!(request["params"]["type"], "openReview");
-        assert!(second_queue.listener().drain().is_empty());
-        editor.handle_response(1, serde_json::json!({"jsonrpc":"2.0", "id":request["id"], "result":IdeHostResult::Opened {}})).unwrap();
-        assert_eq!(
-            call.join().unwrap().unwrap(),
-            serde_json::json!({"opened":true})
-        );
-    });
+        let respond = async {
+            let listener = tokio::task::spawn_blocking(move || {
+                assert!(listener.wait());
+                listener
+            })
+            .await
+            .unwrap();
+            let request = listener.drain().remove(0);
+            assert_eq!(request["method"], "ide/hostRequest");
+            assert_eq!(request["params"]["type"], "openReview");
+            assert!(second_queue.listener().drain().is_empty());
+            editor.handle_response(1, serde_json::json!({"jsonrpc":"2.0", "id":request["id"], "result":IdeHostResult::Opened {}})).unwrap();
+        };
+        let (result, ()) = tokio::join!(call, respond);
+        assert_eq!(result.unwrap(), serde_json::json!({"opened":true}));
+    }
     assert!(
         server
             .app_tools_processor()
@@ -110,6 +118,7 @@ fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_the_init
                 None,
                 &ash_async_utils::CancellationSource::new().token()
             )
+            .await
             .is_err()
     );
     assert!(
@@ -124,6 +133,7 @@ fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_the_init
                 None,
                 &ash_async_utils::CancellationSource::new().token()
             )
+            .await
             .is_err()
     );
     #[cfg(unix)]
@@ -143,6 +153,7 @@ fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_the_init
                     None,
                     &ash_async_utils::CancellationSource::new().token(),
                 )
+                .await
                 .is_err()
         );
         assert!(first_queue.listener().drain().is_empty());
@@ -160,6 +171,7 @@ fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_the_init
                 None,
                 &ash_async_utils::CancellationSource::new().token()
             )
+            .await
             .is_err()
     );
     assert!(second_queue.listener().drain().is_empty());

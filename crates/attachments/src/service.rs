@@ -107,6 +107,29 @@ impl Attachments {
         limits: PromptImageResizeLimits,
     ) -> Result<String, AttachmentError> {
         let bytes = self.read_image(reference)?;
+        Self::encode_image(bytes, limits)
+    }
+    pub async fn materialize_data_url_async(
+        &self,
+        reference: &ImageAttachmentRef,
+        limits: PromptImageResizeLimits,
+    ) -> Result<String, AttachmentError> {
+        validate_reference_shape(reference)?;
+        let bytes = self
+            .store
+            .read_async(&reference.content_digest, reference.encoded_bytes)
+            .await?;
+        let reference = reference.clone();
+        process_media(move || {
+            verify_reference_bytes(&reference, &bytes)?;
+            Self::encode_image(bytes, limits)
+        })
+        .await
+    }
+    fn encode_image(
+        bytes: Arc<[u8]>,
+        limits: PromptImageResizeLimits,
+    ) -> Result<String, AttachmentError> {
         let image = load_for_prompt_bytes(
             Path::new("<provider-bound-attachment>"),
             bytes.to_vec(),
@@ -116,6 +139,19 @@ impl Attachments {
         Ok(image.into_data_url())
     }
 
+    pub async fn prepare_inline_image(
+        self: Arc<Self>,
+        url: String,
+        limits: PromptImageResizeLimits,
+    ) -> Result<String, AttachmentError> {
+        process_media(move || self.prepare_data_url_with_limits(&url, limits)).await
+    }
+    pub async fn prepare_inline_audio(
+        self: Arc<Self>,
+        url: String,
+    ) -> Result<String, AttachmentError> {
+        process_media(move || self.prepare_audio_data_url(&url)).await
+    }
     /// Applies the same provider-bound policy to a legacy inline data URL.
     pub fn prepare_data_url_with_limits(
         &self,
@@ -238,4 +274,25 @@ fn prompt_policy(mode: PromptImageMode) -> PromptImagePolicy {
         metadata_policy: ImageMetadataPolicy::PreserveColorAndOrientation,
         animation_policy: ImageAnimationPolicy::FirstFrame,
     }
+}
+
+pub(super) async fn process_media(
+    operation: impl FnOnce() -> Result<String, AttachmentError> + Send + 'static,
+) -> Result<String, AttachmentError> {
+    // Bound both decoded memory and pending CPU work independently of Tokio I/O.
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let permit = SLOTS
+        .acquire()
+        .await
+        .map_err(|_| AttachmentError::Processing)?;
+    let (send, receive) = tokio::sync::oneshot::channel();
+    rayon::spawn(move || {
+        let _permit = permit;
+        if !send.is_closed() {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(operation))
+                .unwrap_or(Err(AttachmentError::Processing));
+            let _ = send.send(result);
+        }
+    });
+    receive.await.map_err(|_| AttachmentError::Processing)?
 }

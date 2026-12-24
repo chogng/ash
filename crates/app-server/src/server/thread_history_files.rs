@@ -13,6 +13,7 @@ use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tokio_util::context::RuntimeExt as _;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -60,15 +61,17 @@ impl Drop for HistoryFileRestoration {
             Some(AppliedFiles::Directory(files)) => {
                 files.rollback().map_err(|error| error.to_string())
             }
-            Some(AppliedFiles::Git(previous)) => self.runtime.dirs.runtime.block_on(async {
-                let git = ash_git::GitClient::system();
-                for (repository, tree) in previous.iter().rev() {
-                    git.replace_managed_worktree_tree(repository, tree)
-                        .await
-                        .map_err(|error| error.to_string())?;
-                }
-                Ok(())
-            }),
+            Some(AppliedFiles::Git(previous)) => {
+                ash_async_utils::block_on(self.runtime.dirs.runtime.wrap(async {
+                    let git = ash_git::GitClient::system();
+                    for (repository, tree) in previous.iter().rev() {
+                        git.replace_managed_worktree_tree(repository, tree)
+                            .await
+                            .map_err(|error| error.to_string())?;
+                    }
+                    Ok(())
+                }))
+            }
             None => Ok(()),
         };
         match result {
@@ -83,7 +86,7 @@ impl Drop for HistoryFileRestoration {
 }
 
 impl GitTurnChangesRuntime {
-    pub(super) fn prepare_history_restore(
+    pub(super) async fn prepare_history_restore(
         &self,
         request: &MoveThreadHistoryRequest,
         expected: &WorkspaceCheckpoint,
@@ -114,7 +117,7 @@ impl GitTurnChangesRuntime {
         if !same_files(capture.workspace(), expected) {
             return Err(CoreError::WorkspaceCheckpointConflict);
         }
-        self.validate_history_target(&binding, target)?;
+        self.validate_history_target(&binding, target).await?;
         std::fs::create_dir_all(&self.history_restorations).map_err(storage_error)?;
         let intent_path = self.history_intent_path(&request.thread_id);
         let directory = match target {
@@ -177,63 +180,71 @@ impl GitTurnChangesRuntime {
                     return Err(CoreError::WorkspaceCheckpointConflict);
                 };
                 let git = ash_git::GitClient::system();
-                let undo = self.dirs.runtime.block_on(async {
-                    let mut undo = Vec::new();
-                    for repository in binding.repositories() {
-                        let opened = git
-                            .open_repository(repository.worktree_root())
-                            .await
-                            .map_err(storage_error)?;
-                        let before = previous
-                            .iter()
-                            .find(|point| {
-                                point.repository_id == repository.repository_id()
-                                    && Path::new(&point.relative_path) == repository.relative_path()
-                            })
-                            .ok_or_else(|| {
-                                CoreError::Journal(
-                                    "previous history checkpoint coverage changed".into(),
-                                )
-                            })?;
-                        undo.push((
-                            opened,
-                            ash_git::GitTreeId::new(before.tree_id.clone())
-                                .map_err(storage_error)?,
-                        ));
-                    }
-                    Ok::<_, CoreError>(undo)
-                })?;
+                let undo = self
+                    .dirs
+                    .runtime
+                    .wrap(async {
+                        let mut undo = Vec::new();
+                        for repository in binding.repositories() {
+                            let opened = git
+                                .open_repository(repository.worktree_root())
+                                .await
+                                .map_err(storage_error)?;
+                            let before = previous
+                                .iter()
+                                .find(|point| {
+                                    point.repository_id == repository.repository_id()
+                                        && Path::new(&point.relative_path)
+                                            == repository.relative_path()
+                                })
+                                .ok_or_else(|| {
+                                    CoreError::Journal(
+                                        "previous history checkpoint coverage changed".into(),
+                                    )
+                                })?;
+                            undo.push((
+                                opened,
+                                ash_git::GitTreeId::new(before.tree_id.clone())
+                                    .map_err(storage_error)?,
+                            ));
+                        }
+                        Ok::<_, CoreError>(undo)
+                    })
+                    .await?;
                 restoration.files = Some(AppliedFiles::Git(undo));
                 let Some(AppliedFiles::Git(undo)) = &restoration.files else {
                     unreachable!()
                 };
-                self.dirs.runtime.block_on(async {
-                    for (opened, _) in undo {
-                        let relative = opened
-                            .worktree_root()
-                            .strip_prefix(binding.dir())
-                            .map_err(storage_error)?;
-                        let relative = if relative.as_os_str().is_empty() {
-                            Path::new(".")
-                        } else {
-                            relative
-                        };
-                        let point = repositories
-                            .iter()
-                            .find(|point| Path::new(&point.relative_path) == relative)
-                            .ok_or_else(|| {
-                                CoreError::Journal(
-                                    "history checkpoint repository is missing".into(),
-                                )
-                            })?;
-                        let tree = ash_git::GitTreeId::new(point.tree_id.clone())
-                            .map_err(storage_error)?;
-                        git.replace_managed_worktree_tree(opened, &tree)
-                            .await
-                            .map_err(storage_error)?;
-                    }
-                    Ok::<_, CoreError>(())
-                })?;
+                self.dirs
+                    .runtime
+                    .wrap(async {
+                        for (opened, _) in undo {
+                            let relative = opened
+                                .worktree_root()
+                                .strip_prefix(binding.dir())
+                                .map_err(storage_error)?;
+                            let relative = if relative.as_os_str().is_empty() {
+                                Path::new(".")
+                            } else {
+                                relative
+                            };
+                            let point = repositories
+                                .iter()
+                                .find(|point| Path::new(&point.relative_path) == relative)
+                                .ok_or_else(|| {
+                                    CoreError::Journal(
+                                        "history checkpoint repository is missing".into(),
+                                    )
+                                })?;
+                            let tree = ash_git::GitTreeId::new(point.tree_id.clone())
+                                .map_err(storage_error)?;
+                            git.replace_managed_worktree_tree(opened, &tree)
+                                .await
+                                .map_err(storage_error)?;
+                        }
+                        Ok::<_, CoreError>(())
+                    })
+                    .await?;
             }
             WorkspaceCheckpoint::NoFiles | WorkspaceCheckpoint::Unavailable { .. } => {
                 return Err(CoreError::InvalidInput(
@@ -244,7 +255,7 @@ impl GitTurnChangesRuntime {
         Ok(Box::new(restoration))
     }
 
-    fn validate_history_target(
+    async fn validate_history_target(
         &self,
         binding: &worktree::ManagedDirBinding,
         workspace: &WorkspaceCheckpoint,
@@ -262,31 +273,35 @@ impl GitTurnChangesRuntime {
             } if source_dir_id == self.dirs.id.as_str()
                 && repositories.len() == binding.repositories().len() =>
             {
-                self.dirs.runtime.block_on(async {
-                    let git = ash_git::GitClient::system();
-                    for repository in binding.repositories() {
-                        let points = repositories
-                            .iter()
-                            .filter(|point| {
-                                point.repository_id == repository.repository_id()
-                                    && Path::new(&point.relative_path) == repository.relative_path()
-                            })
-                            .collect::<Vec<_>>();
-                        if points.len() != 1 {
-                            return Err(CoreError::Journal(
-                                "history checkpoint coverage is invalid".into(),
-                            ));
+                self.dirs
+                    .runtime
+                    .wrap(async {
+                        let git = ash_git::GitClient::system();
+                        for repository in binding.repositories() {
+                            let points = repositories
+                                .iter()
+                                .filter(|point| {
+                                    point.repository_id == repository.repository_id()
+                                        && Path::new(&point.relative_path)
+                                            == repository.relative_path()
+                                })
+                                .collect::<Vec<_>>();
+                            if points.len() != 1 {
+                                return Err(CoreError::Journal(
+                                    "history checkpoint coverage is invalid".into(),
+                                ));
+                            }
+                            let opened = git
+                                .open_repository(repository.worktree_root())
+                                .await
+                                .map_err(storage_error)?;
+                            git.resolve_tree(&opened, &points[0].tree_id)
+                                .await
+                                .map_err(storage_error)?;
                         }
-                        let opened = git
-                            .open_repository(repository.worktree_root())
-                            .await
-                            .map_err(storage_error)?;
-                        git.resolve_tree(&opened, &points[0].tree_id)
-                            .await
-                            .map_err(storage_error)?;
-                    }
-                    Ok(())
-                })
+                        Ok(())
+                    })
+                    .await
             }
             WorkspaceCheckpoint::NoFiles
             | WorkspaceCheckpoint::Unavailable { .. }
@@ -297,7 +312,7 @@ impl GitTurnChangesRuntime {
         }
     }
 
-    pub(super) fn recover_history_restorations(&self) -> Result<(), String> {
+    pub(super) async fn recover_history_restorations(&self) -> Result<(), String> {
         let files = match std::fs::read_dir(&self.history_restorations) {
             Ok(files) => files,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -325,6 +340,7 @@ impl GitTurnChangesRuntime {
             let snapshot = self
                 .threads
                 .read_thread(&intent.thread_id)
+                .await
                 .map_err(|error| error.to_string())?;
             let committed = snapshot.commands.iter().any(|command| {
                 command.receipt.command_id == intent.command_id
@@ -336,10 +352,15 @@ impl GitTurnChangesRuntime {
             });
             if !committed {
                 self.validate_history_target(&binding, &intent.previous)
+                    .await
                     .map_err(|error| error.to_string())?;
                 self.validate_history_target(&binding, &intent.target)
+                    .await
                     .map_err(|error| error.to_string())?;
-                match self.validate_interrupted_files(&binding, &intent, backup.as_deref()) {
+                match self
+                    .validate_interrupted_files(&binding, &intent, backup.as_deref())
+                    .await
+                {
                     Ok(()) => {}
                     Err(CoreError::WorkspaceCheckpointConflict) => {
                         log::warn!(
@@ -360,25 +381,30 @@ impl GitTurnChangesRuntime {
                         restore.commit();
                     }
                     WorkspaceCheckpoint::Git { repositories, .. } => {
-                        self.dirs.runtime.block_on(async {
-                            let git = ash_git::GitClient::system();
-                            for repository in binding.repositories() {
-                                let point = repositories
-                                    .iter()
-                                    .find(|point| point.repository_id == repository.repository_id())
-                                    .ok_or("history rollback repository is missing")?;
-                                let opened = git
-                                    .open_repository(repository.worktree_root())
-                                    .await
-                                    .map_err(|error| error.to_string())?;
-                                let tree = ash_git::GitTreeId::new(point.tree_id.clone())
-                                    .map_err(|error| error.to_string())?;
-                                git.replace_managed_worktree_tree(&opened, &tree)
-                                    .await
-                                    .map_err(|error| error.to_string())?;
-                            }
-                            Ok::<_, String>(())
-                        })?
+                        self.dirs
+                            .runtime
+                            .wrap(async {
+                                let git = ash_git::GitClient::system();
+                                for repository in binding.repositories() {
+                                    let point = repositories
+                                        .iter()
+                                        .find(|point| {
+                                            point.repository_id == repository.repository_id()
+                                        })
+                                        .ok_or("history rollback repository is missing")?;
+                                    let opened = git
+                                        .open_repository(repository.worktree_root())
+                                        .await
+                                        .map_err(|error| error.to_string())?;
+                                    let tree = ash_git::GitTreeId::new(point.tree_id.clone())
+                                        .map_err(|error| error.to_string())?;
+                                    git.replace_managed_worktree_tree(&opened, &tree)
+                                        .await
+                                        .map_err(|error| error.to_string())?;
+                                }
+                                Ok::<_, String>(())
+                            })
+                            .await?
                     }
                     WorkspaceCheckpoint::NoFiles | WorkspaceCheckpoint::Unavailable { .. } => {
                         return Err("history rollback checkpoint is unavailable".into());
@@ -394,7 +420,7 @@ impl GitTurnChangesRuntime {
         Ok(())
     }
 
-    fn validate_interrupted_files(
+    async fn validate_interrupted_files(
         &self,
         binding: &worktree::ManagedDirBinding,
         intent: &RestoreIntent,
@@ -427,30 +453,35 @@ impl GitTurnChangesRuntime {
                     repositories: target,
                     ..
                 },
-            ) => self.dirs.runtime.block_on(async {
-                let git = ash_git::GitClient::system();
-                // Verify every repository before rolling any back, including partial multi-repository installs.
-                for repository in binding.repositories() {
-                    let opened = git
-                        .open_repository(repository.worktree_root())
-                        .await
-                        .map_err(storage_error)?;
-                    let tree = git
-                        .capture_worktree_tree(&opened)
-                        .await
-                        .map_err(storage_error)?;
-                    let expected = |points: &[ash_protocol::RepositoryCheckpoint]| {
-                        points.iter().any(|point| {
-                            point.repository_id == repository.repository_id()
-                                && point.tree_id == tree.as_str()
-                        })
-                    };
-                    if !expected(previous) && !expected(target) {
-                        return Err(CoreError::WorkspaceCheckpointConflict);
-                    }
-                }
-                Ok(())
-            }),
+            ) => {
+                self.dirs
+                    .runtime
+                    .wrap(async {
+                        let git = ash_git::GitClient::system();
+                        // Verify every repository before rolling any back, including partial multi-repository installs.
+                        for repository in binding.repositories() {
+                            let opened = git
+                                .open_repository(repository.worktree_root())
+                                .await
+                                .map_err(storage_error)?;
+                            let tree = git
+                                .capture_worktree_tree(&opened)
+                                .await
+                                .map_err(storage_error)?;
+                            let expected = |points: &[ash_protocol::RepositoryCheckpoint]| {
+                                points.iter().any(|point| {
+                                    point.repository_id == repository.repository_id()
+                                        && point.tree_id == tree.as_str()
+                                })
+                            };
+                            if !expected(previous) && !expected(target) {
+                                return Err(CoreError::WorkspaceCheckpointConflict);
+                            }
+                        }
+                        Ok(())
+                    })
+                    .await
+            }
             _ => Err(CoreError::Journal(
                 "history restoration checkpoint kind changed".into(),
             )),

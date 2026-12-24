@@ -2,7 +2,7 @@ use super::connection::from_sql_integer;
 use super::connection::open;
 use super::connection::sql_error;
 use super::connection::to_sql_integer;
-use ash_environment_id::EnvironmentIdMap;
+use super::thread_queries::ThreadQueries;
 use ash_environment_id::EnvironmentIdPair;
 use ash_environment_id::RegisteredEnvironmentId;
 use ash_history::StoredEvent;
@@ -22,14 +22,10 @@ use ash_thread_store::validate_append_batch;
 use ash_usage_store::ModelUsageEvent;
 use ash_usage_store::UsageStore;
 use ash_usage_store::UsageStoreError;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::ToSql;
-use rusqlite::TransactionBehavior;
-use rusqlite::params;
+use sqlx::Connection as SqlxConnection;
+use sqlx::Row;
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::Mutex;
 
 // The root journal supplies this projection in the same transaction as Turn acceptance.
 const LISTED_SESSION: &str = "NOT EXISTS (
@@ -41,18 +37,22 @@ const LISTED_SESSION: &str = "NOT EXISTS (
 
 /// SQLite implementation of the authoritative typed Thread event store.
 pub struct SqliteThreadStore {
+    queries: ThreadQueries,
+    writer: ThreadQueries,
     path: PathBuf,
-    connection: Mutex<Connection>,
-    catalog_connection: Mutex<Connection>,
+    pub(super) connection: ash_sqlite::Database,
+    catalog_connection: ash_sqlite::Database,
 }
 
 impl SqliteThreadStore {
-    pub fn open(path: impl Into<PathBuf>) -> Result<Self, ThreadStoreError> {
-        let path = path.into();
-        let mut connection = open(&path).map_err(ThreadStoreError::Storage)?;
-        super::thread_history::create_schema(&mut connection)?;
-        super::thread_completions::migrate(&mut connection)?;
-        super::thread_pull_requests::migrate_actions(&mut connection)?;
+    pub async fn open(path: impl Into<PathBuf>) -> Result<Self, ThreadStoreError> {
+        // Lazy SQLx connections must use the same path even if the working directory changes.
+        let path = std::path::absolute(path.into()).map_err(storage_error)?;
+        let db = open(&path).await.map_err(ThreadStoreError::Storage)?;
+        let mut connection = db.lock().await;
+        super::thread_history::create_schema(&mut connection).await?;
+        super::thread_completions::migrate(&mut connection).await?;
+        super::thread_pull_requests::migrate_actions(&mut connection).await?;
         ash_sqlite::Migrator::new(
             "session-mcp",
             &[ash_sqlite::Migration::sql(
@@ -60,16 +60,32 @@ impl SqliteThreadStore {
                 include_str!("../../migrations/session-mcp/0001_disabled_servers.sql"),
             )],
         )
-        .run(&mut connection)
+        .run_async(&mut connection)
+        .await
         .map_err(storage_error)?;
-        super::usage::migrate(&mut connection).map_err(storage_error)?;
-        super::voice_history::migrate(&mut connection)?;
-        let catalog_connection = open(&path).map_err(ThreadStoreError::Storage)?;
+        super::usage::migrate(&mut connection)
+            .await
+            .map_err(storage_error)?;
+        super::voice_history::migrate(&mut connection).await?;
+        let catalog_connection = open(&path).await.map_err(ThreadStoreError::Storage)?;
+        drop(connection);
         Ok(Self {
+            queries: ThreadQueries::default(),
+            writer: ThreadQueries::default(),
             path,
-            connection: Mutex::new(connection),
-            catalog_connection: Mutex::new(catalog_connection),
+            connection: db,
+            catalog_connection,
         })
+    }
+
+    #[cfg(test)]
+    pub(super) async fn with_writer_handle(
+        &self,
+        install: impl FnOnce(&mut sqlx::sqlite::LockedSqliteHandle<'_>),
+    ) {
+        let mut writer = self.writer.connection(&self.path).await.unwrap();
+        let mut handle = writer.as_mut().unwrap().lock_handle().await.unwrap();
+        install(&mut handle);
     }
 
     pub fn path(&self) -> &Path {
@@ -78,22 +94,22 @@ impl SqliteThreadStore {
 
     /// Reads a bounded page of committed completions for application-side reconciliation.
     /// Advance past failed entries to let independent completions make progress.
-    pub fn pending_turn_completions(
+    pub async fn pending_turn_completions(
         &self,
         after_id: i64,
     ) -> Result<Vec<super::ThreadCompletion>, ThreadStoreError> {
-        let connection = self.connection.lock().map_err(storage_error)?;
-        super::thread_completions::pending(&connection, after_id)
+        let mut connection = self.connection.lock().await;
+        super::thread_completions::pending(&mut connection, after_id).await
     }
 
     /// Acknowledge only after the application's durable side effects have completed.
-    pub fn acknowledge_turn_completion(&self, id: i64) -> Result<(), ThreadStoreError> {
-        let connection = self.connection.lock().map_err(storage_error)?;
-        super::thread_completions::acknowledge(&connection, id)
+    pub async fn acknowledge_turn_completion(&self, id: i64) -> Result<(), ThreadStoreError> {
+        let mut connection = self.connection.lock().await;
+        super::thread_completions::acknowledge(&mut connection, id).await
     }
 
     /// Finds legacy Threads that still need a catalog row without reading their histories.
-    pub fn missing_catalog_thread_ids(&self) -> Result<Vec<ThreadId>, ThreadStoreError> {
+    pub async fn missing_catalog_thread_ids(&self) -> Result<Vec<ThreadId>, ThreadStoreError> {
         self.catalog_thread_ids(
             "SELECT streams.thread_id FROM thread_streams AS streams
              WHERE streams.current_sequence > 0 AND NOT EXISTS (
@@ -101,175 +117,138 @@ impl SqliteThreadStore {
                  WHERE catalog.thread_id = streams.thread_id AND catalog.record_version = 2
              ) ORDER BY streams.thread_id",
         )
+        .await
     }
 
     /// Finds only Threads with durable work that must resume during startup.
-    pub fn startup_recovery_thread_ids(&self) -> Result<Vec<ThreadId>, ThreadStoreError> {
+    pub async fn startup_recovery_thread_ids(&self) -> Result<Vec<ThreadId>, ThreadStoreError> {
         self.catalog_thread_ids(
             "SELECT thread_id FROM thread_catalog
              WHERE requires_startup_recovery = 1 ORDER BY session_id, thread_id",
         )
+        .await
     }
 
-    fn catalog_thread_ids(&self, sql: &str) -> Result<Vec<ThreadId>, ThreadStoreError> {
-        let connection = self.catalog_connection()?;
-        let mut statement = connection.prepare(sql).map_err(storage_error)?;
-        statement
-            .query_map([], |row| row.get::<_, String>(0))
+    async fn catalog_thread_ids(&self, sql: &str) -> Result<Vec<ThreadId>, ThreadStoreError> {
+        let mut connection = self.catalog_connection.lock().await;
+
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .fetch_all(&mut *connection)
+            .await
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+            })
             .map_err(storage_error)?
             .map(|row| ThreadId::new(row.map_err(storage_error)?).map_err(storage_error))
             .collect()
     }
-
-    fn catalog_connection(
-        &self,
-    ) -> Result<std::sync::MutexGuard<'_, Connection>, ThreadStoreError> {
-        self.catalog_connection
-            .lock()
-            .map_err(|_| ThreadStoreError::Storage("Thread catalog SQLite lock poisoned".into()))
-    }
 }
 
 // A caller holding this database handle can also use the independent usage port.
+#[async_trait::async_trait]
 impl UsageStore for SqliteThreadStore {
-    fn session_label(
+    async fn session_label(
         &self,
         session: &SessionId,
     ) -> Result<Option<ash_protocol::ModelUsageLabel>, UsageStoreError> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|err| UsageStoreError(err.to_string()))?;
-        super::usage::session_label(&connection, session)
+        let mut connection = self.connection.lock().await;
+        super::usage::session_label(&mut connection, session).await
     }
 
-    fn clear_usage(&self) -> Result<u64, UsageStoreError> {
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|err| UsageStoreError(err.to_string()))?;
-        super::usage::clear(&mut connection)
+    async fn clear_usage(&self) -> Result<u64, UsageStoreError> {
+        let mut connection = self.connection.lock().await;
+        super::usage::clear(&mut connection).await
     }
 
-    fn record_usage(
+    async fn record_usage(
         &self,
         access: ash_protocol::SessionAccess,
         event: ModelUsageEvent,
     ) -> Result<(), UsageStoreError> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|err| UsageStoreError(err.to_string()))?;
-        super::usage::insert(&connection, access, &event)
+        super::usage::record(&self.writer, &self.path, access, &event).await
     }
 
-    fn visit_model_usage(
+    async fn visit_model_usage(
         &self,
         range: std::ops::Range<u64>,
         access: Option<ash_protocol::SessionAccess>,
-        visit: &mut dyn FnMut(ModelUsageEvent) -> Result<(), UsageStoreError>,
+        visit: &mut (dyn FnMut(ModelUsageEvent) -> Result<(), UsageStoreError> + Send),
     ) -> Result<(), UsageStoreError> {
-        let connection = self
-            .catalog_connection
-            .lock()
-            .map_err(|err| UsageStoreError(err.to_string()))?;
-        super::usage::visit_range(&connection, range, access, visit)
+        let mut connection = self.catalog_connection.lock().await;
+        super::usage::visit_range(&mut connection, range, access, visit).await
     }
 }
 
+#[async_trait::async_trait]
 impl ThreadStore for SqliteThreadStore {
-    fn environment_ids(
+    async fn environment_ids(
         &self,
         session_id: &SessionId,
         registered: &[RegisteredEnvironmentId],
     ) -> Result<Vec<EnvironmentIdPair>, ThreadStoreError> {
-        let mut connection = self.connection()?;
-        if let Some(ids) = read_environment_ids(&connection, session_id)?
-            && let Some(pairs) = registered.iter().map(|id| ids.lookup(id)).collect()
-        {
-            return Ok(pairs);
-        }
-
-        // A different host may have assigned names since the optimistic read.
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(storage_error)?;
-        let mut ids = read_environment_ids(&transaction, session_id)?.unwrap_or_default();
-        let pairs = registered
-            .iter()
-            .cloned()
-            .map(|id| ids.get_or_assign(id))
-            .collect();
-        transaction
-            .execute(
-                "INSERT INTO session_environment_ids(session_id, mapping_json) VALUES (?1, ?2)
-             ON CONFLICT(session_id) DO UPDATE SET mapping_json = excluded.mapping_json",
-                params![
-                    session_id.as_str(),
-                    serde_json::to_string(&ids).map_err(storage_error)?
-                ],
-            )
-            .map_err(storage_error)?;
-        transaction.commit().map_err(storage_error)?;
-        Ok(pairs)
+        self.queries
+            .environment_ids(&self.path, session_id, registered)
+            .await
     }
 
-    fn history_index_sequence(
+    async fn history_index_sequence(
         &self,
         thread_id: &ThreadId,
     ) -> Result<Option<u64>, ThreadStoreError> {
-        let connection = self.connection()?;
-        super::thread_history::sequence(&connection, thread_id)
+        let mut connection = self.connection.lock().await;
+        super::thread_history::sequence(&mut connection, thread_id).await
     }
-    fn read_history_page(
+    async fn read_history_page(
         &self,
         thread_id: &ThreadId,
         window: &ash_thread_store::ThreadHistoryWindow,
     ) -> Result<Option<ash_thread_store::ThreadHistoryPage>, ThreadStoreError> {
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Deferred)
-            .map_err(storage_error)?;
-        let result = super::thread_history::read(&transaction, thread_id, window)?;
-        transaction.commit().map_err(storage_error)?;
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection.begin().await.map_err(storage_error)?;
+        let result = super::thread_history::read(&mut transaction, thread_id, window).await?;
+        transaction.commit().await.map_err(storage_error)?;
         Ok(result)
     }
-    fn read_history_item(
+    async fn read_history_item(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ThreadId,
         turn_id: &ash_protocol::TurnId,
         ordinal: u32,
     ) -> Result<Option<Option<ash_protocol::ThreadItem>>, ThreadStoreError> {
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Deferred)
-            .map_err(storage_error)?;
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection.begin().await.map_err(storage_error)?;
         let result = super::thread_history::read_item(
-            &transaction,
+            &mut transaction,
             session_id,
             thread_id,
             turn_id,
             ordinal,
-        )?;
-        transaction.commit().map_err(storage_error)?;
+        )
+        .await?;
+        transaction.commit().await.map_err(storage_error)?;
         Ok(result)
     }
-    fn backfill_history_index(
+    async fn backfill_history_index(
         &self,
         index: &ash_thread_store::ThreadHistoryIndexUpdate,
     ) -> Result<(), ThreadStoreError> {
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut slot = self.writer.connection(&self.path).await?;
+        let mut transaction = slot
+            .as_mut()
+            .expect("initialized connection")
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage_error)?;
-        let actual = transaction
-            .query_row(
-                "SELECT current_sequence FROM thread_streams WHERE thread_id = ?1",
-                [index.thread.thread_id.as_str()],
-                |row| row.get::<_, i64>(0),
-            )
-            .map_err(storage_error)?;
+
+        let actual = sqlx::query_scalar::<_, i64>(
+            "SELECT current_sequence FROM thread_streams WHERE thread_id = ?1",
+        )
+        .bind(index.thread.thread_id.as_str())
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(storage_error)?;
         let actual = from_sql_integer(actual).map_err(storage_error)?;
         if actual != index.thread.sequence {
             return Err(ThreadStoreError::SequenceConflict {
@@ -277,19 +256,20 @@ impl ThreadStore for SqliteThreadStore {
                 actual,
             });
         }
-        super::thread_history::write(&transaction, index, actual)?;
-        transaction.commit().map_err(storage_error)
+        super::thread_history::write(&mut transaction, index, actual).await?;
+        transaction.commit().await.map_err(storage_error)
     }
 
-    fn recent_tool_calls(
+    async fn recent_tool_calls(
         &self,
         query: &ash_thread_store::RecentToolCallsQuery,
     ) -> Result<ash_thread_store::RecentToolCalls, ThreadStoreError> {
-        let connection = self.connection()?;
+        let mut connection = self.connection.lock().await;
         // Rank within Sessions before applying aggregate budgets. Each selected Session gets its
         // newest command first; a busy chat cannot consume the entire history scan.
-        let mut statement = connection.prepare(
-            "WITH local_threads AS MATERIALIZED (
+
+        let rows = sqlx::query(
+                "WITH local_threads AS MATERIALIZED (
                 SELECT catalog.session_id, catalog.thread_id FROM thread_catalog AS catalog
                 WHERE json_extract(catalog.record_json, '$.execution_target.type') = 'local'
                   AND json_extract(catalog.record_json, '$.execution_target.root') = ?1
@@ -351,35 +331,21 @@ impl ThreadStore for SqliteThreadStore {
                    budgeted.record_json, budgeted.digest,
                    coverage.sessions_available, coverage.commands_available
             FROM coverage LEFT JOIN budgeted ON total_bytes <= ?7 AND total_rank <= ?8
-            ORDER BY command_rank, recorded_at DESC, session_id, thread_id, sequence DESC"
-        ).map_err(storage_error)?;
-        let rows = statement
-            .query_map(
-                params![
-                    query
+            ORDER BY command_rank, recorded_at DESC, session_id, thread_id, sequence DESC",
+            ).bind(query
                         .root
                         .to_str()
-                        .ok_or_else(|| storage_error("history root is not UTF-8"))?,
-                    to_sql_integer(query.since_unix_ms).map_err(ThreadStoreError::Storage)?,
-                    to_sql_integer(query.until_unix_ms).map_err(ThreadStoreError::Storage)?,
-                    ash_thread_store::MAX_RECENT_ARGUMENT_BYTES as i64,
-                    i64::from(query.sessions),
-                    i64::from(query.commands_per_session),
-                    ash_thread_store::MAX_RECENT_ARGUMENT_TOTAL_BYTES as i64,
-                    ash_thread_store::MAX_RECENT_TOOL_CALLS as i64,
-                ],
-                |row| {
+                        .ok_or_else(|| storage_error("history root is not UTF-8"))?).bind(to_sql_integer(query.since_unix_ms).map_err(ThreadStoreError::Storage)?).bind(to_sql_integer(query.until_unix_ms).map_err(ThreadStoreError::Storage)?).bind(ash_thread_store::MAX_RECENT_ARGUMENT_BYTES as i64).bind(i64::from(query.sessions)).bind(i64::from(query.commands_per_session)).bind(ash_thread_store::MAX_RECENT_ARGUMENT_TOTAL_BYTES as i64).bind(ash_thread_store::MAX_RECENT_TOOL_CALLS as i64).fetch_all(&mut *connection).await.map(|rows|rows.into_iter().map(|row:sqlx::sqlite::SqliteRow| -> sqlx::Result<_>  {
                     Ok((
-                        row.get::<_, Option<String>>(0)?,
-                        row.get::<_, Option<String>>(1)?,
-                        row.get::<_, Option<i64>>(2)?,
-                        row.get::<_, Option<String>>(3)?,
-                        row.get::<_, Option<String>>(4)?,
-                        row.get::<_, i64>(5)?,
-                        row.get::<_, i64>(6)?,
+                        row.try_get::<Option<String>,_>(0)?,
+                        row.try_get::<Option<String>,_>(1)?,
+                        row.try_get::<Option<i64>,_>(2)?,
+                        row.try_get::<Option<String>,_>(3)?,
+                        row.try_get::<Option<String>,_>(4)?,
+                        row.try_get::<i64,_>(5)?,
+                        row.try_get::<i64,_>(6)?,
                     ))
-                },
-            )
+                }))
             .map_err(storage_error)?;
         let mut result = ash_thread_store::RecentToolCalls::default();
         for row in rows {
@@ -411,21 +377,22 @@ impl ThreadStore for SqliteThreadStore {
         }
         Ok(result)
     }
-    fn execution_binding(
+    async fn execution_binding(
         &self,
         thread_id: &ThreadId,
     ) -> Result<ash_thread_store::ThreadExecutionBinding, ThreadStoreError> {
-        super::handoff::execution_binding(&*self.connection()?, thread_id)
+        super::handoff::execution_binding(&mut *self.connection.lock().await, thread_id).await
     }
-    fn pending_checkpoint_cleanup(
+    async fn pending_checkpoint_cleanup(
         &self,
     ) -> Result<Vec<(String, ash_protocol::RepositoryCheckpoint)>, ThreadStoreError> {
-        let connection = self.connection()?;
-        let mut statement = connection.prepare("SELECT cleanup_key, checkpoint_json FROM history_checkpoint_cleanup ORDER BY cleanup_key").map_err(storage_error)?;
-        statement
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
+        let mut connection = self.connection.lock().await;
+
+        sqlx::query(
+                "SELECT cleanup_key, checkpoint_json FROM history_checkpoint_cleanup ORDER BY cleanup_key",
+            ).fetch_all(&mut *connection).await.map(|rows|rows.into_iter().map(|row:sqlx::sqlite::SqliteRow| -> sqlx::Result<_>  {
+                Ok((row.try_get::<String,_>(0)?, row.try_get::<String,_>(1)?))
+            }))
             .map_err(storage_error)?
             .map(|row| {
                 let (key, json) = row.map_err(storage_error)?;
@@ -433,105 +400,28 @@ impl ThreadStore for SqliteThreadStore {
             })
             .collect()
     }
-    fn acknowledge_checkpoint_cleanup(&self, key: &str) -> Result<(), ThreadStoreError> {
-        self.connection()?
-            .execute(
-                "DELETE FROM history_checkpoint_cleanup WHERE cleanup_key = ?1",
-                [key],
-            )
+    async fn acknowledge_checkpoint_cleanup(&self, key: &str) -> Result<(), ThreadStoreError> {
+        let mut connection = self.connection.lock().await;
+        sqlx::query("DELETE FROM history_checkpoint_cleanup WHERE cleanup_key = ?1")
+            .bind(&key)
+            .execute(&mut *connection)
+            .await
             .map_err(storage_error)?;
         Ok(())
     }
-    fn load_range(
+
+    async fn load_range(
         &self,
         thread_id: &ThreadId,
         after: u64,
         limit: usize,
     ) -> Result<ash_thread_store::ThreadEventPage, ThreadStoreError> {
-        if !(1..=500).contains(&limit) {
-            return Err(ThreadStoreError::InvalidBatch(
-                "event range limit must be 1..500".into(),
-            ));
-        }
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Deferred)
-            .map_err(storage_error)?;
-        let current_sequence = transaction
-            .query_row(
-                "SELECT current_sequence FROM thread_streams WHERE thread_id = ?1",
-                [thread_id.as_str()],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()
-            .map_err(storage_error)?
-            .map(from_sql_integer)
-            .transpose()
-            .map_err(ThreadStoreError::Storage)?
-            .unwrap_or(0);
-        if after > current_sequence {
-            return Err(ThreadStoreError::InvalidBatch(
-                "event cursor exceeds committed history".into(),
-            ));
-        }
-        let events = {
-            let mut statement = transaction.prepare(
-                "SELECT events.sequence, events.event_id, events.schema_version, records.record_json, records.digest
-                 FROM thread_events AS events JOIN history_records AS records ON records.digest = events.record_digest
-                 WHERE events.thread_id = ?1 AND events.sequence > ?2 ORDER BY events.sequence LIMIT ?3",
-            ).map_err(storage_error)?;
-            let rows = statement
-                .query_map(
-                    params![
-                        thread_id.as_str(),
-                        to_sql_integer(after).map_err(ThreadStoreError::Storage)?,
-                        limit as i64
-                    ],
-                    |row| {
-                        Ok((
-                            row.get::<_, i64>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, u32>(2)?,
-                            row.get::<_, String>(3)?,
-                            row.get::<_, String>(4)?,
-                        ))
-                    },
-                )
-                .map_err(storage_error)?;
-            let mut events = Vec::new();
-            for row in rows {
-                let (sequence, event_id, schema_version, envelope, digest) =
-                    row.map_err(storage_error)?;
-                let sequence = from_sql_integer(sequence).map_err(ThreadStoreError::Storage)?;
-                let event = super::history::decode_record(&envelope, &digest)?;
-                if sequence != after + events.len() as u64 + 1
-                    || event.sequence != sequence
-                    || event.event_id.0 != event_id
-                    || event.schema_version != schema_version
-                    || event.thread_id != *thread_id
-                    || event.event.thread_id() != thread_id
-                {
-                    return Err(ThreadStoreError::Storage(
-                        "Thread event range disagrees with its committed envelope".into(),
-                    ));
-                }
-                events.push(event);
-            }
-            if events.len() as u64 != (current_sequence - after).min(limit as u64) {
-                return Err(ThreadStoreError::Storage(
-                    "Thread event range has a missing committed record".into(),
-                ));
-            }
-            events
-        };
-        transaction.commit().map_err(storage_error)?;
-        Ok(ash_thread_store::ThreadEventPage {
-            events,
-            current_sequence,
-        })
+        self.queries
+            .load_range(&self.path, thread_id, after, limit)
+            .await
     }
 
-    fn read_voice_events(
+    async fn read_voice_events(
         &self,
         thread_id: &ThreadId,
         after: u64,
@@ -540,154 +430,179 @@ impl ThreadStore for SqliteThreadStore {
         limit: usize,
     ) -> Result<ash_thread_store::ThreadEventPage, ThreadStoreError> {
         super::voice_history::read(
-            &mut *self.connection()?,
+            &mut *self.connection.lock().await,
             thread_id,
             after,
             through,
             filter,
             limit,
         )
+        .await
     }
 
-    fn load_history_prefix(
+    async fn load_history_prefix(
         &self,
         prefix: &ash_protocol::HistoryPrefixRef,
     ) -> Result<ash_history::HistoryPrefix, ThreadStoreError> {
-        super::history::read_prefix(&*self.connection()?, prefix)
+        super::history::read_prefix(&mut *self.connection.lock().await, prefix).await
     }
-    fn list_session_thread_ids(
+    async fn list_session_thread_ids(
         &self,
         session_id: &SessionId,
     ) -> Result<Vec<ThreadId>, ThreadStoreError> {
-        let connection = self.catalog_connection()?;
-        let mut statement = connection
-            .prepare(
-                "SELECT thread_id FROM thread_catalog WHERE session_id = ?1 ORDER BY thread_id",
-            )
-            .map_err(storage_error)?;
-        statement
-            .query_map([session_id.as_str()], |row| row.get::<_, String>(0))
+        let mut connection = self.catalog_connection.lock().await;
+
+        sqlx::query("SELECT thread_id FROM thread_catalog WHERE session_id = ?1 ORDER BY thread_id")
+            .bind(session_id.as_str())
+            .fetch_all(&mut *connection)
+            .await
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+            })
             .map_err(storage_error)?
             .map(|row| ThreadId::new(row.map_err(storage_error)?).map_err(storage_error))
             .collect()
     }
-    fn list_thread_ids(&self) -> Result<Vec<ThreadId>, ThreadStoreError> {
-        let connection = self.connection()?;
-        let mut statement = connection
-            .prepare(
-                "SELECT thread_id FROM thread_streams
+    async fn list_thread_ids(&self) -> Result<Vec<ThreadId>, ThreadStoreError> {
+        let mut connection = self.connection.lock().await;
+
+        sqlx::query(
+            "SELECT thread_id FROM thread_streams
                  WHERE current_sequence > 0 ORDER BY thread_id",
-            )
-            .map_err(storage_error)?;
-        statement
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(storage_error)?
-            .map(|row| {
-                ThreadId::new(row.map_err(storage_error)?)
-                    .map_err(|error| ThreadStoreError::Storage(error.to_string()))
-            })
-            .collect()
+        )
+        .fetch_all(&mut *connection)
+        .await
+        .map(|rows| {
+            rows.into_iter()
+                .map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+        })
+        .map_err(storage_error)?
+        .map(|row| {
+            ThreadId::new(row.map_err(storage_error)?)
+                .map_err(|error| ThreadStoreError::Storage(error.to_string()))
+        })
+        .collect()
     }
 
-    fn list_catalog(&self) -> Result<Vec<ThreadCatalogRecord>, ThreadStoreError> {
-        let connection = self.catalog_connection()?;
+    async fn list_catalog(&self) -> Result<Vec<ThreadCatalogRecord>, ThreadStoreError> {
+        let mut connection = self.catalog_connection.lock().await;
         query_catalog(
-            &connection,
+            &mut connection,
             "ORDER BY catalog.session_id, catalog.thread_id",
             &[],
         )
+        .await
     }
 
-    fn list_sessions(&self) -> Result<Vec<Session>, ThreadStoreError> {
-        let connection = self.catalog_connection()?;
-        let missing = connection
-            .query_row(
-                "SELECT catalog.session_id FROM thread_catalog AS catalog
+    async fn list_sessions(&self) -> Result<Vec<Session>, ThreadStoreError> {
+        let mut connection = self.catalog_connection.lock().await;
+        let missing = sqlx::query(
+            "SELECT catalog.session_id FROM thread_catalog AS catalog
                  WHERE NOT EXISTS (
                      SELECT 1 FROM session_catalog AS sessions
                      WHERE sessions.session_id = catalog.session_id
                  ) LIMIT 1",
-                [],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(storage_error)?;
+        )
+        .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(storage_error)?;
         if let Some(session_id) = missing {
             return Err(ThreadStoreError::SessionCatalogDamaged(
                 SessionId::new(session_id).map_err(storage_error)?,
             ));
         }
-        let mut statement = connection
-            .prepare(&format!(
-                "SELECT session_id, record_json, record_version, record_digest
+
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT session_id, record_json, record_version, record_digest
                  FROM session_catalog WHERE {LISTED_SESSION} ORDER BY session_id"
-            ))
-            .map_err(storage_error)?;
-        statement
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, String>(3)?,
-                ))
-            })
-            .map_err(storage_error)?
-            .map(|row| {
-                let (session_id, json, version, digest) = row.map_err(storage_error)?;
-                let session_id = SessionId::new(session_id).map_err(storage_error)?;
-                decode_session_catalog(&connection, &session_id, &json, version, &digest)
-            })
-            .collect()
+        )))
+        .fetch_all(&mut *connection)
+        .await
+        .map(|rows| {
+            rows.into_iter()
+                .map(|row: sqlx::sqlite::SqliteRow| -> sqlx::Result<_> {
+                    Ok((
+                        row.try_get::<String, _>(0)?,
+                        row.try_get::<String, _>(1)?,
+                        row.try_get::<i64, _>(2)?,
+                        row.try_get::<String, _>(3)?,
+                    ))
+                })
+        })
+        .map_err(storage_error)?;
+        let mut sessions = Vec::new();
+        for row in rows {
+            let (session_id, json, version, digest) = row.map_err(storage_error)?;
+            let session_id = SessionId::new(session_id).map_err(storage_error)?;
+            sessions.push(
+                decode_session_catalog(&mut connection, &session_id, &json, version, &digest)
+                    .await?,
+            );
+        }
+        Ok(sessions)
     }
 
-    fn list_sessions_by_ids(&self, ids: &[SessionId]) -> Result<Vec<Session>, ThreadStoreError> {
+    async fn list_sessions_by_ids(
+        &self,
+        ids: &[SessionId],
+    ) -> Result<Vec<Session>, ThreadStoreError> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let mut connection = self.catalog_connection()?;
-        let transaction = connection.transaction().map_err(storage_error)?;
+        let mut connection = self.catalog_connection.lock().await;
+        let mut transaction = connection.begin().await.map_err(storage_error)?;
         let sql = format!(
             "SELECT session_id, record_json, record_version, record_digest FROM session_catalog
              WHERE session_id IN ({}) AND {LISTED_SESSION} ORDER BY session_id",
             vec!["?"; ids.len()].join(",")
         );
         let sessions = {
-            let mut statement = transaction.prepare(&sql).map_err(storage_error)?;
-            statement
-                .query_map(
-                    rusqlite::params_from_iter(ids.iter().map(SessionId::as_str)),
-                    |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, i64>(2)?,
-                            row.get::<_, String>(3)?,
-                        ))
-                    },
-                )
-                .map_err(storage_error)?
-                .map(|row| {
-                    let (id, json, version, digest) = row.map_err(storage_error)?;
+            let rows = ids
+                .iter()
+                .fold(sqlx::query(sqlx::AssertSqlSafe(sql)), |query, id| {
+                    query.bind(id.as_str())
+                })
+                .fetch_all(&mut *transaction)
+                .await
+                .map(|rows| {
+                    rows.into_iter()
+                        .map(|row: sqlx::sqlite::SqliteRow| -> sqlx::Result<_> {
+                            Ok((
+                                row.try_get::<String, _>(0)?,
+                                row.try_get::<String, _>(1)?,
+                                row.try_get::<i64, _>(2)?,
+                                row.try_get::<String, _>(3)?,
+                            ))
+                        })
+                })
+                .map_err(storage_error)?;
+            let mut sessions = Vec::new();
+            for row in rows {
+                let (id, json, version, digest) = row.map_err(storage_error)?;
+                sessions.push(
                     decode_session_catalog(
-                        &transaction,
+                        &mut transaction,
                         &SessionId::new(id).map_err(storage_error)?,
                         &json,
                         version,
                         &digest,
                     )
-                })
-                .collect::<Result<Vec<_>, _>>()?
+                    .await?,
+                );
+            }
+            sessions
         };
-        transaction.commit().map_err(storage_error)?;
+        transaction.commit().await.map_err(storage_error)?;
         Ok(sessions)
     }
 
-    fn list_sessions_page(
+    async fn list_sessions_page(
         &self,
         query: &ash_thread_store::SessionCatalogQuery,
     ) -> Result<ash_thread_store::SessionCatalogPage, ThreadStoreError> {
-        let connection = self.catalog_connection()?;
+        let mut connection = self.catalog_connection.lock().await;
         let access = query.access.map(|access| match access {
             ash_protocol::SessionAccess::Profile => "profile",
             ash_protocol::SessionAccess::Workspace => "workspace",
@@ -721,7 +636,8 @@ impl ThreadStore for SqliteThreadStore {
         } else {
             "AND ?4 IS NULL AND ?5 IS NULL"
         };
-        let mut statement = connection.prepare(&format!(
+
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "WITH page AS MATERIALIZED (
                 SELECT session_id, record_json, record_version, record_digest, status_changed_at_unix_ms
                 FROM session_catalog WHERE {LISTED_SESSION}
@@ -753,29 +669,16 @@ impl ThreadStore for SqliteThreadStore {
                 ORDER BY (member.thread_id = page.session_id) DESC, member.thread_id LIMIT 1
              )
              ORDER BY page.status_changed_at_unix_ms DESC, page.session_id DESC"
-        )).map_err(storage_error)?;
-        let rows = statement
-            .query_map(
-                params![
-                    access,
-                    query.archived,
-                    i64::from(query.limit.get()) + 1,
-                    after.map(|key| key.0),
-                    after.map(|key| key.1),
-                    title_terms,
-                    message_terms
-                ],
-                |row| {
+        ))).bind(&access).bind(&query.archived).bind(i64::from(query.limit.get()) + 1).bind(after.map(|key| key.0)).bind(after.map(|key| key.1)).bind(&title_terms).bind(&message_terms).fetch_all(&mut *connection).await.map(|rows|rows.into_iter().map(|row:sqlx::sqlite::SqliteRow| -> sqlx::Result<_>  {
                     Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, i64>(2)?,
-                        row.get::<_, String>(3)?,
-                        row.get::<_, Option<String>>(4)?,
-                        row.get::<_, Option<String>>(5)?,
+                        row.try_get::<String,_>(0)?,
+                        row.try_get::<String,_>(1)?,
+                        row.try_get::<i64,_>(2)?,
+                        row.try_get::<String,_>(3)?,
+                        row.try_get::<Option<String>,_>(4)?,
+                        row.try_get::<Option<String>,_>(5)?,
                     ))
-                },
-            )
+                }))
             .map_err(storage_error)?;
         let sessions = rows
             .map(|row| {
@@ -795,34 +698,36 @@ impl ThreadStore for SqliteThreadStore {
         ))
     }
 
-    fn read_session(&self, session_id: &SessionId) -> Result<Option<Session>, ThreadStoreError> {
-        let connection = self.catalog_connection()?;
-        let row = connection
-            .query_row(
-                "SELECT record_json, record_version, record_digest
+    async fn read_session(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Option<Session>, ThreadStoreError> {
+        let mut connection = self.catalog_connection.lock().await;
+        let row = sqlx::query(
+            "SELECT record_json, record_version, record_digest
                  FROM session_catalog WHERE session_id = ?1",
-                [session_id.as_str()],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, String>(2)?,
-                    ))
-                },
-            )
-            .optional()
-            .map_err(storage_error)?;
+        )
+        .bind(session_id.as_str())
+        .try_map(|row: sqlx::sqlite::SqliteRow| {
+            Ok((
+                row.try_get::<String, _>(0)?,
+                row.try_get::<i64, _>(1)?,
+                row.try_get::<String, _>(2)?,
+            ))
+        })
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(storage_error)?;
         if let Some((json, version, digest)) = row {
-            return decode_session_catalog(&connection, session_id, &json, version, &digest)
+            return decode_session_catalog(&mut connection, session_id, &json, version, &digest)
+                .await
                 .map(Some);
         }
-        let has_threads = connection
-            .query_row(
-                "SELECT 1 FROM thread_catalog WHERE session_id = ?1 LIMIT 1",
-                [session_id.as_str()],
-                |_| Ok(()),
-            )
-            .optional()
+        let has_threads = sqlx::query("SELECT 1 FROM thread_catalog WHERE session_id = ?1 LIMIT 1")
+            .bind(session_id.as_str())
+            .try_map(|_| Ok(()))
+            .fetch_optional(&mut *connection)
+            .await
             .map_err(storage_error)?
             .is_some();
         if has_threads {
@@ -832,182 +737,184 @@ impl ThreadStore for SqliteThreadStore {
         }
     }
 
-    fn session_catalog(
+    async fn session_catalog(
         &self,
         session_id: &SessionId,
     ) -> Result<Vec<ThreadCatalogRecord>, ThreadStoreError> {
-        let connection = self.catalog_connection()?;
+        let mut connection = self.catalog_connection.lock().await;
         query_catalog(
-            &connection,
+            &mut connection,
             "WHERE catalog.session_id = ?1 ORDER BY catalog.thread_id",
-            &[&session_id.as_str() as &dyn ToSql],
+            &[session_id.as_str()],
         )
+        .await
     }
 
-    fn backfill_catalog(&self, record: &ThreadCatalogRecord) -> Result<(), ThreadStoreError> {
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+    async fn backfill_catalog(&self, record: &ThreadCatalogRecord) -> Result<(), ThreadStoreError> {
+        let mut slot = self.writer.connection(&self.path).await?;
+        let mut transaction = slot
+            .as_mut()
+            .expect("initialized connection")
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage_error)?;
-        let current_sequence = transaction
-            .query_row(
-                "SELECT current_sequence FROM thread_streams WHERE thread_id = ?1",
-                [record.thread.thread_id.as_str()],
-                |row| row.get::<_, i64>(0),
-            )
-            .map_err(storage_error)
-            .and_then(|value| from_sql_integer(value).map_err(ThreadStoreError::Storage))?;
+
+        let current_sequence = sqlx::query_scalar::<_, i64>(
+            "SELECT current_sequence FROM thread_streams WHERE thread_id = ?1",
+        )
+        .bind(record.thread.thread_id.as_str())
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(storage_error)
+        .and_then(|value| from_sql_integer(value).map_err(ThreadStoreError::Storage))?;
         if current_sequence != record.sequence {
             return Err(ThreadStoreError::SequenceConflict {
                 expected: record.sequence,
                 actual: current_sequence,
             });
         }
-        write_catalog(&transaction, record)?;
-        match write_session_catalog(&transaction, &record.session_id) {
+        write_catalog(&mut transaction, record).await?;
+        match write_session_catalog(&mut transaction, &record.session_id).await {
             Ok(()) => {}
             Err(ThreadStoreError::CatalogDamaged(_)) => {
-                transaction
-                    .execute(
-                        "DELETE FROM session_catalog WHERE session_id = ?1",
-                        [record.session_id.as_str()],
-                    )
+                sqlx::query("DELETE FROM session_catalog WHERE session_id = ?1")
+                    .bind(record.session_id.as_str())
+                    .execute(&mut *transaction)
+                    .await
                     .map_err(storage_error)?;
             }
             Err(error) => return Err(error),
         }
-        super::graph::write_binding(&transaction, record)?;
-        transaction.commit().map_err(storage_error)
+        super::graph::write_binding(&mut transaction, record).await?;
+        transaction.commit().await.map_err(storage_error)
     }
 
-    fn rebuild_session(&self, session_id: &SessionId) -> Result<(), ThreadStoreError> {
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+    async fn rebuild_session(&self, session_id: &SessionId) -> Result<(), ThreadStoreError> {
+        let mut slot = self.writer.connection(&self.path).await?;
+        let mut transaction = slot
+            .as_mut()
+            .expect("initialized connection")
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage_error)?;
-        write_session_catalog(&transaction, session_id)?;
-        transaction.commit().map_err(storage_error)
+
+        write_session_catalog(&mut transaction, session_id).await?;
+        transaction.commit().await.map_err(storage_error)
     }
 
-    fn delete_session(&self, session_id: &SessionId) -> Result<Vec<ThreadId>, ThreadStoreError> {
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+    async fn delete_session(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Vec<ThreadId>, ThreadStoreError> {
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage_error)?;
         let thread_ids = {
-            let mut statement = transaction
-                .prepare(
-                    "SELECT thread_id FROM thread_catalog
+            sqlx::query(
+                "SELECT thread_id FROM thread_catalog
                      WHERE session_id = ?1 ORDER BY thread_id",
-                )
-                .map_err(storage_error)?;
-            statement
-                .query_map([session_id.as_str()], |row| row.get::<_, String>(0))
-                .map_err(storage_error)?
-                .map(|row| {
-                    ThreadId::new(row.map_err(storage_error)?)
-                        .map_err(|error| ThreadStoreError::Storage(error.to_string()))
-                })
-                .collect::<Result<Vec<_>, _>>()?
+            )
+            .bind(session_id.as_str())
+            .fetch_all(&mut *transaction)
+            .await
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|row: sqlx::sqlite::SqliteRow| row.try_get::<String, _>(0))
+            })
+            .map_err(storage_error)?
+            .map(|row| {
+                ThreadId::new(row.map_err(storage_error)?)
+                    .map_err(|error| ThreadStoreError::Storage(error.to_string()))
+            })
+            .collect::<Result<Vec<_>, _>>()?
         };
         for thread_id in &thread_ids {
-            let commits = super::git_turn_commits::list_commits(&transaction, thread_id)
+            let commits = super::git_turn_commits::list_commits(&mut transaction, thread_id)
+                .await
                 .map_err(storage_error)?;
             git_turn_changes::require_settled_publications(&commits).map_err(storage_error)?;
-            transaction
-                .execute(
-                    "DELETE FROM thread_history_prefixes WHERE thread_id = ?1",
-                    [thread_id.as_str()],
-                )
+            sqlx::query("DELETE FROM thread_history_prefixes WHERE thread_id = ?1")
+                .bind(thread_id.as_str())
+                .execute(&mut *transaction)
+                .await
                 .map_err(storage_error)?;
-            transaction
-                .execute(
-                    "DELETE FROM agent_threads WHERE thread_id = ?1",
-                    [thread_id.as_str()],
-                )
+            sqlx::query("DELETE FROM agent_threads WHERE thread_id = ?1")
+                .bind(thread_id.as_str())
+                .execute(&mut *transaction)
+                .await
                 .map_err(storage_error)?;
-            transaction
-                .execute(
-                    "DELETE FROM turn_commits WHERE thread_id = ?1",
-                    [thread_id.as_str()],
-                )
+            sqlx::query("DELETE FROM turn_commits WHERE thread_id = ?1")
+                .bind(thread_id.as_str())
+                .execute(&mut *transaction)
+                .await
                 .map_err(storage_error)?;
-            transaction
-                .execute(
-                    "DELETE FROM turn_change_sets WHERE thread_id = ?1",
-                    [thread_id.as_str()],
-                )
+            sqlx::query("DELETE FROM turn_change_sets WHERE thread_id = ?1")
+                .bind(thread_id.as_str())
+                .execute(&mut *transaction)
+                .await
                 .map_err(storage_error)?;
-            transaction
-                .execute(
-                    "DELETE FROM thread_catalog WHERE thread_id = ?1",
-                    [thread_id.as_str()],
-                )
+            sqlx::query("DELETE FROM thread_catalog WHERE thread_id = ?1")
+                .bind(thread_id.as_str())
+                .execute(&mut *transaction)
+                .await
                 .map_err(storage_error)?;
-            transaction
-                .execute(
-                    "DELETE FROM thread_events WHERE thread_id = ?1",
-                    [thread_id.as_str()],
-                )
+            sqlx::query("DELETE FROM thread_events WHERE thread_id = ?1")
+                .bind(thread_id.as_str())
+                .execute(&mut *transaction)
+                .await
                 .map_err(storage_error)?;
-            transaction
-                .execute(
-                    "DELETE FROM thread_batches WHERE thread_id = ?1",
-                    [thread_id.as_str()],
-                )
+            sqlx::query("DELETE FROM thread_batches WHERE thread_id = ?1")
+                .bind(thread_id.as_str())
+                .execute(&mut *transaction)
+                .await
                 .map_err(storage_error)?;
-            transaction
-                .execute(
-                    "DELETE FROM thread_streams WHERE thread_id = ?1",
-                    [thread_id.as_str()],
-                )
+            sqlx::query("DELETE FROM thread_streams WHERE thread_id = ?1")
+                .bind(thread_id.as_str())
+                .execute(&mut *transaction)
+                .await
                 .map_err(storage_error)?;
         }
-        transaction
-            .execute(
-                "DELETE FROM session_catalog WHERE session_id = ?1",
-                [session_id.as_str()],
-            )
+        sqlx::query("DELETE FROM session_catalog WHERE session_id = ?1")
+            .bind(session_id.as_str())
+            .execute(&mut *transaction)
+            .await
             .map_err(storage_error)?;
-        super::usage::forget_session(&transaction, session_id).map_err(storage_error)?;
-        super::history::collect(&transaction)?;
-        transaction.commit().map_err(storage_error)?;
+        super::usage::forget_session(&mut transaction, session_id)
+            .await
+            .map_err(storage_error)?;
+        super::history::collect(&mut transaction).await?;
+        transaction.commit().await.map_err(storage_error)?;
         Ok(thread_ids)
     }
 
-    fn load(&self, thread_id: &ThreadId) -> Result<Vec<StoredEvent>, ThreadStoreError> {
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Deferred)
-            .map_err(storage_error)?;
-        let current_sequence = transaction
-            .query_row(
-                "SELECT current_sequence FROM thread_streams WHERE thread_id = ?1",
-                [thread_id.as_str()],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()
-            .map_err(storage_error)?
-            .map(from_sql_integer)
-            .transpose()
-            .map_err(ThreadStoreError::Storage)?;
+    async fn load(&self, thread_id: &ThreadId) -> Result<Vec<StoredEvent>, ThreadStoreError> {
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection.begin().await.map_err(storage_error)?;
+        let current_sequence =
+            sqlx::query("SELECT current_sequence FROM thread_streams WHERE thread_id = ?1")
+                .bind(thread_id.as_str())
+                .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<i64, _>(0))
+                .fetch_optional(&mut *transaction)
+                .await
+                .map_err(storage_error)?
+                .map(from_sql_integer)
+                .transpose()
+                .map_err(ThreadStoreError::Storage)?;
         let events = {
-            let mut statement = transaction
-                .prepare(
+            let rows = sqlx::query(
                     "SELECT events.sequence, events.event_id, events.schema_version, records.record_json, records.digest
                      FROM thread_events AS events JOIN history_records AS records ON records.digest = events.record_digest WHERE events.thread_id = ?1 ORDER BY events.sequence",
-                )
-                .map_err(storage_error)?;
-            let rows = statement
-                .query_map([thread_id.as_str()], |row| {
+                ).bind(thread_id.as_str()).fetch_all(&mut *transaction).await.map(|rows|rows.into_iter().map(|row:sqlx::sqlite::SqliteRow| -> sqlx::Result<_>  {
                     Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, u32>(2)?,
-                        row.get::<_, String>(3)?,
-                        row.get::<_, String>(4)?,
+                        row.try_get::<i64,_>(0)?,
+                        row.try_get::<String,_>(1)?,
+                        row.try_get::<u32,_>(2)?,
+                        row.try_get::<String,_>(3)?,
+                        row.try_get::<String,_>(4)?,
                     ))
-                })
+                }))
                 .map_err(storage_error)?;
             let mut events = Vec::new();
             for row in rows {
@@ -1038,102 +945,119 @@ impl ThreadStore for SqliteThreadStore {
                 ));
             }
         }
-        transaction.commit().map_err(storage_error)?;
+        transaction.commit().await.map_err(storage_error)?;
         Ok(events)
     }
 
-    fn append_batch(
+    async fn append_batch(
         &self,
         batch: &ThreadEventBatch,
     ) -> Result<AppendBatchResult, ThreadStoreError> {
-        self.append_batch_conditionally(batch, None)
+        self.append_batch_conditionally(batch, None).await
     }
 
-    fn bind_session_directory(
+    async fn bind_session_directory(
         &self,
         session: &SessionId,
         batches: &[&ThreadEventBatch],
     ) -> Result<(), ThreadStoreError> {
-        let mut connection = self.connection()?;
-        let tx = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut slot = self.writer.connection(&self.path).await?;
+        let mut tx = slot
+            .as_mut()
+            .expect("initialized connection")
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage_error)?;
-        let members = query_catalog(
-            &tx,
+
+        let members = transaction_catalog(
+            &mut tx,
             "WHERE catalog.session_id = ?1",
-            &[&session.as_str() as &dyn ToSql],
-        )?;
+            &[session.as_str()],
+        )
+        .await?;
         ash_thread_store::validate_session_directory_binding(session, &members, batches)?;
-        let imported: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM remote_history_bindings JOIN thread_catalog USING(thread_id) WHERE session_id = ?1)",
-            [session.as_str()], |row| row.get(0),
-        ).map_err(storage_error)?;
+        let imported: bool = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM remote_history_bindings JOIN thread_catalog
+                    USING(thread_id) WHERE session_id = ?1)",
+        )
+        .bind(session.as_str())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage_error)?;
         if imported {
             return Err(ThreadStoreError::InvalidBatch(
                 "Imported Threads retain their execution authority".into(),
             ));
         }
         for batch in batches {
-            Self::write_batch(&tx, batch, true)?;
+            Self::write_batch(&mut tx, batch, true).await?;
         }
-        write_session_catalog(&tx, session)?;
-        tx.commit().map_err(storage_error)
+        write_session_catalog(&mut tx, session).await?;
+        tx.commit().await.map_err(storage_error)
     }
 
-    fn append_batch_with_precondition(
+    async fn append_batch_with_precondition(
         &self,
         batch: &ThreadEventBatch,
         precondition: &ash_thread_store::ThreadEventPrecondition,
     ) -> Result<AppendBatchResult, ThreadStoreError> {
         self.append_batch_conditionally(batch, Some(precondition))
+            .await
     }
 }
 
 impl SqliteThreadStore {
-    fn append_batch_conditionally(
+    async fn append_batch_conditionally(
         &self,
         batch: &ThreadEventBatch,
         precondition: Option<&ash_thread_store::ThreadEventPrecondition>,
     ) -> Result<AppendBatchResult, ThreadStoreError> {
-        let mut connection = self.connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        let mut slot = self.writer.connection(&self.path).await?;
+        let mut transaction = slot
+            .as_mut()
+            .expect("initialized connection")
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(storage_error)?;
+
         if let Some(precondition) = precondition {
-            super::thread_pull_requests::validate_admission(&transaction, batch, precondition)?;
+            super::thread_pull_requests::validate_admission(&mut transaction, batch, precondition)
+                .await?;
         }
-        let result = Self::write_batch(&transaction, batch, false)?;
-        transaction.commit().map_err(storage_error)?;
+        let result = Self::write_batch(&mut transaction, batch, false).await?;
+        transaction.commit().await.map_err(storage_error)?;
         Ok(result)
     }
 
-    fn write_batch(
-        transaction: &rusqlite::Transaction<'_>,
+    async fn write_batch(
+        transaction: &mut sqlx::SqliteConnection,
         batch: &ThreadEventBatch,
         session_binding: bool,
     ) -> Result<AppendBatchResult, ThreadStoreError> {
-        transaction
-            .execute(
-                "INSERT OR IGNORE INTO thread_streams (thread_id, current_sequence)
+        sqlx::query(
+            "INSERT OR IGNORE INTO thread_streams (thread_id, current_sequence)
                  VALUES (?1, 0)",
-                [batch.thread_id.as_str()],
-            )
-            .map_err(storage_error)?;
-        let actual = transaction
-            .query_row(
-                "SELECT current_sequence FROM thread_streams WHERE thread_id = ?1",
-                [batch.thread_id.as_str()],
-                |row| row.get::<_, i64>(0),
-            )
-            .map_err(storage_error)
-            .and_then(|value| from_sql_integer(value).map_err(ThreadStoreError::Storage))?;
+        )
+        .bind(batch.thread_id.as_str())
+        .execute(&mut *transaction)
+        .await
+        .map_err(storage_error)?;
+        let actual = sqlx::query_scalar::<_, i64>(
+            "SELECT current_sequence FROM thread_streams WHERE thread_id = ?1",
+        )
+        .bind(batch.thread_id.as_str())
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(storage_error)
+        .and_then(|value| from_sql_integer(value).map_err(ThreadStoreError::Storage))?;
         let result = validate_append_batch(batch, actual)?;
         if actual == 0 && batch.thread_id.as_str() != batch.catalog.session_id.as_str() {
-            let root = query_catalog(
+            let root = transaction_catalog(
                 transaction,
                 "WHERE catalog.thread_id = ?1",
-                &[&batch.catalog.session_id.as_str() as &dyn ToSql],
-            )?;
+                &[batch.catalog.session_id.as_str()],
+            )
+            .await?;
             ash_thread_store::validate_new_thread_directory(root.first(), &batch.catalog)?;
         }
         if !session_binding
@@ -1144,16 +1068,17 @@ impl SqliteThreadStore {
                 )
             })
         {
-            let admissible: bool = transaction
-                .query_row(
-                    "SELECT COUNT(*) = 1
+            let admissible: bool = sqlx::query_scalar::<_, bool>(
+                "SELECT COUNT(*) = 1
                    AND EXISTS(SELECT 1 FROM thread_catalog WHERE session_id = ?1 AND thread_id = ?2)
                    AND NOT EXISTS(SELECT 1 FROM remote_history_bindings WHERE thread_id = ?2)
                  FROM thread_catalog WHERE session_id = ?1",
-                    params![batch.catalog.session_id.as_str(), batch.thread_id.as_str()],
-                    |row| row.get(0),
-                )
-                .map_err(storage_error)?;
+            )
+            .bind(batch.catalog.session_id.as_str())
+            .bind(batch.thread_id.as_str())
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(storage_error)?;
             if !admissible {
                 return Err(ThreadStoreError::InvalidBatch(
                     "Directory change requires a local single-conversation Session".into(),
@@ -1161,81 +1086,76 @@ impl SqliteThreadStore {
             }
         }
         for prefix in &batch.history_prefixes {
-            super::history::write_prefix(transaction, prefix)?;
+            super::history::write_prefix(transaction, prefix).await?;
         }
-        let duplicate_batch = transaction
-            .query_row(
-                "SELECT 1 FROM thread_batches WHERE thread_id = ?1 AND batch_id = ?2",
-                params![batch.thread_id.as_str(), batch.batch_id],
-                |_| Ok(()),
-            )
-            .optional()
-            .map_err(storage_error)?
-            .is_some();
+        let duplicate_batch = sqlx::query_scalar::<_, i64>(
+            "SELECT 1 FROM thread_batches WHERE thread_id = ?1 AND batch_id = ?2",
+        )
+        .bind(batch.thread_id.as_str())
+        .bind(&batch.batch_id)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(storage_error)?
+        .is_some();
         if duplicate_batch {
             return Err(ThreadStoreError::InvalidBatch(
                 "batch ID already exists".into(),
             ));
         }
         for event in &batch.events {
-            let duplicate_event = transaction
-                .query_row(
-                    "SELECT 1 FROM thread_events WHERE event_id = ?1",
-                    [&event.event_id.0],
-                    |_| Ok(()),
-                )
-                .optional()
-                .map_err(storage_error)?
-                .is_some();
+            let duplicate_event =
+                sqlx::query_scalar::<_, i64>("SELECT 1 FROM thread_events WHERE event_id = ?1")
+                    .bind(&event.event_id.0)
+                    .fetch_optional(&mut *transaction)
+                    .await
+                    .map_err(storage_error)?
+                    .is_some();
             if duplicate_event {
                 return Err(ThreadStoreError::InvalidBatch(
                     "event ID already exists".into(),
                 ));
             }
         }
-        transaction
-            .execute(
-                "INSERT INTO thread_batches
+        sqlx::query(
+            "INSERT INTO thread_batches
                  (thread_id, batch_id, expected_sequence, event_count)
                  VALUES (?1, ?2, ?3, ?4)",
-                params![
-                    batch.thread_id.as_str(),
-                    batch.batch_id,
-                    to_sql_integer(batch.expected_sequence).map_err(ThreadStoreError::Storage)?,
-                    to_sql_integer(batch.events.len() as u64).map_err(ThreadStoreError::Storage)?,
-                ],
-            )
-            .map_err(storage_error)?;
+        )
+        .bind(batch.thread_id.as_str())
+        .bind(&batch.batch_id)
+        .bind(to_sql_integer(batch.expected_sequence).map_err(ThreadStoreError::Storage)?)
+        .bind(to_sql_integer(batch.events.len() as u64).map_err(ThreadStoreError::Storage)?)
+        .execute(&mut *transaction)
+        .await
+        .map_err(storage_error)?;
         for event in &batch.events {
-            let record_digest = super::history::write_record(transaction, event)?;
-            super::history::bind_prefix(transaction, event)?;
-            transaction
-                .execute(
-                    "INSERT INTO thread_events
+            let record_digest = super::history::write_record(transaction, event).await?;
+            super::history::bind_prefix(transaction, event).await?;
+            sqlx::query(
+                "INSERT INTO thread_events
                      (thread_id, sequence, event_id, schema_version, record_digest)
                      VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![
-                        batch.thread_id.as_str(),
-                        to_sql_integer(event.sequence).map_err(ThreadStoreError::Storage)?,
-                        event.event_id.0,
-                        event.schema_version,
-                        record_digest,
-                    ],
-                )
-                .map_err(storage_error)?;
-        }
-        let updated = transaction
-            .execute(
-                "UPDATE thread_streams SET current_sequence = ?1
-                 WHERE thread_id = ?2 AND current_sequence = ?3",
-                params![
-                    to_sql_integer(result.committed_sequence).map_err(ThreadStoreError::Storage)?,
-                    batch.thread_id.as_str(),
-                    to_sql_integer(batch.expected_sequence).map_err(ThreadStoreError::Storage)?,
-                ],
             )
+            .bind(batch.thread_id.as_str())
+            .bind(to_sql_integer(event.sequence).map_err(ThreadStoreError::Storage)?)
+            .bind(&event.event_id.0)
+            .bind(event.schema_version)
+            .bind(record_digest)
+            .execute(&mut *transaction)
+            .await
             .map_err(storage_error)?;
-        if updated != 1 {
+        }
+        let updated = sqlx::query(
+            "UPDATE thread_streams SET current_sequence = ?1
+                 WHERE thread_id = ?2 AND current_sequence = ?3",
+        )
+        .bind(to_sql_integer(result.committed_sequence).map_err(ThreadStoreError::Storage)?)
+        .bind(batch.thread_id.as_str())
+        .bind(to_sql_integer(batch.expected_sequence).map_err(ThreadStoreError::Storage)?)
+        .execute(&mut *transaction)
+        .await
+        .map_err(storage_error)?;
+        if updated.rows_affected() != 1 {
             return Err(ThreadStoreError::SequenceConflict {
                 expected: batch.expected_sequence,
                 actual,
@@ -1250,33 +1170,35 @@ impl SqliteThreadStore {
             _ => None,
         });
         if let Some((source, destination)) = moved_from {
-            let current: String = transaction
-                .query_row(
-                    "SELECT session_id FROM thread_catalog WHERE thread_id = ?1",
-                    [batch.thread_id.as_str()],
-                    |row| row.get(0),
-                )
-                .map_err(storage_error)?;
-            let target = query_catalog(
+            let current: String = sqlx::query_scalar::<_, String>(
+                "SELECT session_id FROM thread_catalog WHERE thread_id = ?1",
+            )
+            .bind(batch.thread_id.as_str())
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(storage_error)?;
+            let target = transaction_catalog(
                 transaction,
                 "WHERE catalog.session_id = ?1 AND catalog.thread_id = ?1",
-                &[&destination.as_str() as &dyn ToSql],
-            )?;
-            let source_threads = query_catalog(
+                &[destination.as_str()],
+            )
+            .await?;
+            let source_threads = transaction_catalog(
                 transaction,
                 // The moving Thread's stream sequence has advanced. Its replacement
                 // catalog record is written below; only its peers are needed here.
                 "WHERE catalog.session_id = ?1 AND catalog.thread_id != ?2",
-                &[
-                    &source.as_str() as &dyn ToSql,
-                    &batch.thread_id.as_str() as &dyn ToSql,
-                ],
-            )?;
-            let imported: bool = transaction.query_row(
+                &[source.as_str(), batch.thread_id.as_str()],
+            )
+            .await?;
+            let imported: bool = sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS(SELECT 1 FROM remote_history_bindings WHERE thread_id IN (?1, ?2))",
-                params![batch.thread_id.as_str(), destination.as_str()],
-                |row| row.get(0),
-            ).map_err(storage_error)?;
+            )
+            .bind(batch.thread_id.as_str())
+            .bind(destination.as_str())
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(storage_error)?;
             if batch.events.len() != 1
                 || current != source.as_str()
                 || &batch.catalog.session_id != destination
@@ -1301,9 +1223,9 @@ impl SqliteThreadStore {
                 ));
             }
         }
-        let session_changed = session_list_changed(transaction, &batch.catalog)?;
+        let session_changed = session_list_changed(transaction, &batch.catalog).await?;
         if let Some(index) = &batch.history_index {
-            super::thread_history::write(transaction, index, batch.expected_sequence)?;
+            super::thread_history::write(transaction, index, batch.expected_sequence).await?;
             for event in &batch.events {
                 if let ash_protocol::ThreadEvent::TurnCompleted { turn_id, .. } = &event.event
                     && let Some(entry) = index
@@ -1317,141 +1239,194 @@ impl SqliteThreadStore {
                         &batch.thread_id,
                         event.sequence,
                         &entry.turn,
-                    )?;
+                    )
+                    .await?;
                 }
             }
         }
-        write_catalog(transaction, &batch.catalog)?;
+        write_catalog(transaction, &batch.catalog).await?;
         if let Some((source, _)) = moved_from {
-            super::graph::move_binding(transaction, &batch.catalog.binding, source)?;
-            write_session_catalog(transaction, source)?;
+            super::graph::move_binding(transaction, &batch.catalog.binding, source).await?;
+            write_session_catalog(transaction, source).await?;
         }
         if session_changed && !session_binding {
-            write_session_catalog(transaction, &batch.catalog.session_id)?;
+            write_session_catalog(transaction, &batch.catalog.session_id).await?;
         }
         // The first batch can contain both session creation and invocation facts.
         for event in &batch.events {
-            if let Some(mut usage) =
+            if let Some(usage) =
                 ModelUsageEvent::from_conversation_event(&event.event, event.recorded_at.0)
                     .map_err(storage_error)?
             {
-                usage.label = super::usage::session_label(transaction, &batch.catalog.session_id)
-                    .map_err(storage_error)?;
-                super::usage::insert(transaction, batch.catalog.access, &usage)
-                    .map_err(storage_error)?;
+                super::usage::insert_event(
+                    Some(&batch.catalog.session_id),
+                    transaction,
+                    batch.catalog.access,
+                    &usage,
+                )
+                .await
+                .map_err(storage_error)?;
             }
         }
         if moved_from.is_none() {
-            super::graph::write_binding(transaction, &batch.catalog)?;
+            super::graph::write_binding(transaction, &batch.catalog).await?;
         }
         if batch.expected_sequence == 0
             && let Some(source) = batch.catalog.binding.source_thread_id()
         {
             if batch.thread_id.as_str() == batch.catalog.session_id.as_str() {
                 // A new Session inherits every alias referenced by its copied prefix.
-                transaction
-                    .execute(
-                        "INSERT INTO session_environment_ids(session_id, mapping_json)
+                sqlx::query(
+                    "INSERT INTO session_environment_ids(session_id, mapping_json)
                      SELECT ?1, ids.mapping_json FROM session_environment_ids AS ids
                      JOIN thread_catalog AS source USING(session_id) WHERE source.thread_id = ?2",
-                        params![batch.catalog.session_id.as_str(), source.as_str()],
-                    )
-                    .map_err(storage_error)?;
+                )
+                .bind(batch.catalog.session_id.as_str())
+                .bind(source.as_str())
+                .execute(&mut *transaction)
+                .await
+                .map_err(storage_error)?;
             }
             // Forks and delegated branches retain imported execution authority, including an
             // unknown root. Otherwise making a branch would turn an unbound remote history
             // into an ordinary local Thread and bypass its explicit binding requirement.
-            transaction
-                .execute(
-                    "INSERT INTO remote_history_bindings (thread_id, source, host, root)
+            sqlx::query(
+                "INSERT INTO remote_history_bindings (thread_id, source, host, root)
                  SELECT ?1, source, host, root FROM remote_history_bindings WHERE thread_id = ?2",
-                    params![batch.thread_id.as_str(), source.as_str()],
-                )
-                .map_err(storage_error)?;
+            )
+            .bind(batch.thread_id.as_str())
+            .bind(source.as_str())
+            .execute(&mut *transaction)
+            .await
+            .map_err(storage_error)?;
         }
         Ok(result)
     }
 }
 
-fn read_environment_ids(
-    connection: &Connection,
-    session_id: &SessionId,
-) -> Result<Option<EnvironmentIdMap>, ThreadStoreError> {
-    let json: Option<String> = connection
-        .query_row(
-            "SELECT ids.mapping_json FROM thread_catalog AS root
-         LEFT JOIN session_environment_ids AS ids USING(session_id)
-         WHERE root.thread_id = ?1 AND root.session_id = ?1",
-            [session_id.as_str()],
-            |row| row.get(0),
-        )
-        .map_err(storage_error)?;
-    json.map(|json| serde_json::from_str(&json).map_err(storage_error))
-        .transpose()
-}
-
 // Thread catalog version 2 includes the selected model. Its existing outer manager
 // remains authoritative when rebuilding newer Session cache formats.
-fn query_catalog(
-    connection: &Connection,
+async fn query_catalog(
+    connection: &mut sqlx::SqliteConnection,
     filter: &str,
-    params: &[&dyn ToSql],
+    params: &[&str],
 ) -> Result<Vec<ThreadCatalogRecord>, ThreadStoreError> {
-    let mut statement = connection
-        .prepare(&format!(
-            "SELECT catalog.thread_id, catalog.session_id, catalog.requires_startup_recovery,
+    let rows = params
+        .iter()
+        .fold(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "SELECT catalog.thread_id, catalog.session_id, catalog.requires_startup_recovery,
                 catalog.record_json, catalog.record_version, catalog.record_digest,
                 streams.current_sequence
          FROM thread_catalog AS catalog
          JOIN thread_streams AS streams ON streams.thread_id = catalog.thread_id
          {filter}"
-        ))
+            ))),
+            |q, param| q.bind(*param),
+        )
+        .fetch_all(&mut *connection)
+        .await
+        .map(|rows| {
+            rows.into_iter()
+                .map(|row: sqlx::sqlite::SqliteRow| -> sqlx::Result<_> {
+                    Ok((
+                        row.try_get::<String, _>(0)?,
+                        row.try_get::<String, _>(1)?,
+                        row.try_get::<i64, _>(2)?,
+                        row.try_get::<String, _>(3)?,
+                        row.try_get::<i64, _>(4)?,
+                        row.try_get::<String, _>(5)?,
+                        row.try_get::<i64, _>(6)?,
+                    ))
+                })
+        })
         .map_err(storage_error)?;
-    statement
-        .query_map(params, |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, i64>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, i64>(6)?,
-            ))
-        })
+    let mut records = Vec::new();
+    for row in rows {
+        let mut record = checked_record(row.map_err(storage_error)?)?;
+        super::handoff::execution_binding(connection, &record.thread.thread_id)
+            .await?
+            .apply(&mut record.execution_target);
+        records.push(record);
+    }
+    Ok(records)
+}
+type CatalogRow = (String, String, i64, String, i64, String, i64);
+fn checked_record(row: CatalogRow) -> Result<ThreadCatalogRecord, ThreadStoreError> {
+    let (
+        thread_id,
+        session_id,
+        requires_recovery,
+        record_json,
+        record_version,
+        record_digest,
+        current_sequence,
+    ) = row;
+    let catalog_thread_id = ThreadId::new(thread_id.clone()).map_err(storage_error)?;
+    if record_version != 2
+        || ContentDigest::sha256(record_json.as_bytes()).as_str() != record_digest
+    {
+        return Err(ThreadStoreError::CatalogDamaged(catalog_thread_id));
+    }
+    let record = decode_thread_catalog(&record_json)
+        .map_err(|_| ThreadStoreError::CatalogDamaged(catalog_thread_id.clone()))?;
+    let current_sequence = from_sql_integer(current_sequence).map_err(ThreadStoreError::Storage)?;
+    if record.thread.thread_id.as_str() != thread_id
+        || record.session_id.as_str() != session_id
+        || i64::from(record.requires_startup_recovery) != requires_recovery
+        || record.sequence != current_sequence
+        || record.thread.last_activity_at_unix_ms.is_none()
+    {
+        return Err(ThreadStoreError::CatalogDamaged(catalog_thread_id));
+    }
+    Ok(record)
+}
+async fn transaction_catalog(
+    connection: &mut sqlx::SqliteConnection,
+    filter: &'static str,
+    params: &[&str],
+) -> Result<Vec<ThreadCatalogRecord>, ThreadStoreError> {
+    // Only static WHERE clauses are interpolated. All identifiers from callers are bound.
+    let sql = format!(
+        "SELECT catalog.thread_id, catalog.session_id, catalog.requires_startup_recovery,
+                catalog.record_json, catalog.record_version, catalog.record_digest,
+                streams.current_sequence, remote.host, remote.root
+         FROM thread_catalog AS catalog
+         JOIN thread_streams AS streams ON streams.thread_id = catalog.thread_id
+         LEFT JOIN remote_history_bindings AS remote ON remote.thread_id = catalog.thread_id
+         {filter}"
+    );
+    type Row = (
+        String,
+        String,
+        i64,
+        String,
+        i64,
+        String,
+        i64,
+        Option<String>,
+        Option<String>,
+    );
+    let mut query = sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(sql));
+    for param in params {
+        query = query.bind(*param);
+    }
+    query
+        .fetch_all(connection)
+        .await
         .map_err(storage_error)?
-        .map(|row| {
-            let (
-                thread_id,
-                session_id,
-                requires_recovery,
-                record_json,
-                record_version,
-                record_digest,
-                current_sequence,
-            ) = row.map_err(storage_error)?;
-            let catalog_thread_id = ThreadId::new(thread_id.clone()).map_err(storage_error)?;
-            if record_version != 2
-                || ContentDigest::sha256(record_json.as_bytes()).as_str() != record_digest
-            {
-                return Err(ThreadStoreError::CatalogDamaged(catalog_thread_id));
-            }
-            let mut record = decode_thread_catalog(&record_json)
-                .map_err(|_| ThreadStoreError::CatalogDamaged(catalog_thread_id.clone()))?;
-            let current_sequence =
-                from_sql_integer(current_sequence).map_err(ThreadStoreError::Storage)?;
-            if record.thread.thread_id.as_str() != thread_id
-                || record.session_id.as_str() != session_id
-                || i64::from(record.requires_startup_recovery) != requires_recovery
-                || record.sequence != current_sequence
-                || record.thread.last_activity_at_unix_ms.is_none()
-            {
-                return Err(ThreadStoreError::CatalogDamaged(catalog_thread_id));
-            }
-            super::handoff::execution_binding(connection, &record.thread.thread_id)?
-                .apply(&mut record.execution_target);
-            Ok(record)
-        })
+        .into_iter()
+        .map(
+            |(thread, session, recovery, json, version, digest, seq, host, root)| {
+                let mut record =
+                    checked_record((thread, session, recovery, json, version, digest, seq))?;
+                if let Some(host) = host {
+                    ash_thread_store::ThreadExecutionBinding::Remote { host, root }
+                        .apply(&mut record.execution_target);
+                }
+                Ok(record)
+            },
+        )
         .collect()
 }
 
@@ -1459,55 +1434,48 @@ fn decode_thread_catalog(json: &str) -> Result<ThreadCatalogRecord, serde_json::
     serde_json::from_str(json)
 }
 
-fn write_catalog(
-    connection: &Connection,
+async fn write_catalog(
+    connection: &mut sqlx::SqliteConnection,
     record: &ThreadCatalogRecord,
 ) -> Result<(), ThreadStoreError> {
     let json = serde_json::to_string(record)
         .map_err(|error| ThreadStoreError::Storage(error.to_string()))?;
     let digest = ContentDigest::sha256(json.as_bytes());
-    connection
-        .execute(
-            "INSERT INTO thread_catalog
-             (thread_id, session_id, requires_startup_recovery, record_json, record_version, record_digest)
-             VALUES (?1, ?2, ?3, ?4, 2, ?5)
-             ON CONFLICT(thread_id) DO UPDATE SET
-                 session_id = excluded.session_id,
-                 requires_startup_recovery = excluded.requires_startup_recovery,
-                 record_json = excluded.record_json,
-                 record_version = excluded.record_version,
-                 record_digest = excluded.record_digest",
-            params![
-                record.thread.thread_id.as_str(),
-                record.session_id.as_str(),
-                record.requires_startup_recovery,
-                json,
-                digest.as_str(),
-            ],
-        )
-        .map_err(storage_error)?;
+    sqlx::query(
+        "INSERT INTO thread_catalog
+         (thread_id, session_id, requires_startup_recovery, record_json, record_version,
+            record_digest)
+         VALUES (?1, ?2, ?3, ?4, 2, ?5)
+         ON CONFLICT(thread_id) DO UPDATE SET
+         session_id = excluded.session_id,
+         requires_startup_recovery = excluded.requires_startup_recovery,
+         record_json = excluded.record_json,
+         record_version = excluded.record_version,
+         record_digest = excluded.record_digest",
+    )
+    .bind(record.thread.thread_id.as_str())
+    .bind(record.session_id.as_str())
+    .bind(record.requires_startup_recovery)
+    .bind(&json)
+    .bind(digest.as_str())
+    .execute(&mut *connection)
+    .await
+    .map_err(storage_error)?;
     Ok(())
 }
 
-fn session_list_changed(
-    connection: &Connection,
+async fn session_list_changed(
+    connection: &mut sqlx::SqliteConnection,
     record: &ThreadCatalogRecord,
 ) -> Result<bool, ThreadStoreError> {
-    let previous = connection
-        .query_row(
-            "SELECT record_json, record_version, record_digest FROM thread_catalog
+    let previous = sqlx::query_as::<_, (String, i64, String)>(
+        "SELECT record_json, record_version, record_digest FROM thread_catalog
              WHERE thread_id = ?1",
-            [record.thread.thread_id.as_str()],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            },
-        )
-        .optional()
-        .map_err(storage_error)?;
+    )
+    .bind(record.thread.thread_id.as_str())
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(storage_error)?;
     let Some((json, version, digest)) = previous else {
         return Ok(true);
     };
@@ -1528,18 +1496,18 @@ fn session_list_changed(
         || previous.stopped != record.stopped)
 }
 
-fn decode_session_catalog(
-    connection: &Connection,
+async fn decode_session_catalog(
+    connection: &mut sqlx::SqliteConnection,
     session_id: &SessionId,
     json: &str,
     version: i64,
     digest: &str,
 ) -> Result<Session, ThreadStoreError> {
     let mut session = verify_session_catalog(session_id, json, version, digest)?;
-    let mut statement = connection.prepare("SELECT bindings.host, bindings.root FROM remote_history_bindings AS bindings JOIN thread_catalog AS catalog USING(thread_id) WHERE catalog.session_id = ?1 ORDER BY (catalog.thread_id = catalog.session_id) DESC, catalog.thread_id LIMIT 1").map_err(storage_error)?;
-    let binding: Option<(String, Option<String>)> = statement
-        .query_row([session_id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))
-        .optional()
+
+    let binding: Option<(String, Option<String>)> = sqlx::query(
+        "SELECT bindings.host, bindings.root FROM remote_history_bindings AS bindings JOIN thread_catalog AS catalog USING(thread_id) WHERE catalog.session_id = ?1 ORDER BY (catalog.thread_id = catalog.session_id) DESC, catalog.thread_id LIMIT 1",
+    ).bind(session_id.as_str()).try_map(|row:sqlx::sqlite::SqliteRow| Ok((row.try_get(0)?, row.try_get(1)?))).fetch_optional(&mut *connection).await
         .map_err(storage_error)?;
     if let Some((host, root)) = binding {
         ash_thread_store::ThreadExecutionBinding::Remote { host, root }
@@ -1578,92 +1546,103 @@ fn verify_session_catalog(
     Ok(session)
 }
 
-fn write_session_catalog(
-    connection: &Connection,
+async fn write_session_catalog(
+    connection: &mut sqlx::SqliteConnection,
     session_id: &SessionId,
 ) -> Result<(), ThreadStoreError> {
-    if let Some(session) = rebuild_session_catalog(connection, session_id)? {
-        super::usage::track_session(connection, &session).map_err(storage_error)?;
+    let records = transaction_catalog(
+        connection,
+        "WHERE catalog.session_id = ?1 ORDER BY catalog.thread_id",
+        &[session_id.as_str()],
+    )
+    .await?;
+    if records.is_empty() {
+        sqlx::query("DELETE FROM session_catalog WHERE session_id = ?1")
+            .bind(session_id.as_str())
+            .execute(&mut *connection)
+            .await
+            .map_err(storage_error)?;
+        return Ok(());
     }
-    Ok(())
+    let session = session_from_catalog(records)?;
+    let json = serde_json::to_string(&session).map_err(storage_error)?;
+    let digest = ContentDigest::sha256(json.as_bytes());
+    sqlx::query(
+        "INSERT INTO session_catalog (session_id, record_json, record_version, record_digest)
+             VALUES (?1, ?2, 3, ?3)
+             ON CONFLICT(session_id) DO UPDATE SET
+                 record_json = excluded.record_json,
+                 record_version = excluded.record_version,
+                 record_digest = excluded.record_digest",
+    )
+    .bind(session_id.as_str())
+    .bind(&json)
+    .bind(digest.as_str())
+    .execute(&mut *connection)
+    .await
+    .map_err(storage_error)?;
+    super::usage::track_session(connection, &session)
+        .await
+        .map_err(storage_error)
 }
 
 // Legacy event-store migrations rebuild catalogs before the usage schema is installed.
-pub(super) fn rebuild_session_catalog(
-    connection: &Connection,
+pub(super) async fn rebuild_session_catalog(
+    connection: &mut sqlx::SqliteConnection,
     session_id: &SessionId,
 ) -> Result<Option<Session>, ThreadStoreError> {
     let records = query_catalog(
         connection,
         "WHERE catalog.session_id = ?1 ORDER BY catalog.thread_id",
-        &[&session_id.as_str() as &dyn ToSql],
-    )?;
+        &[session_id.as_str()],
+    )
+    .await?;
     if records.is_empty() {
-        connection
-            .execute(
-                "DELETE FROM session_catalog WHERE session_id = ?1",
-                [session_id.as_str()],
-            )
+        sqlx::query("DELETE FROM session_catalog WHERE session_id = ?1")
+            .bind(session_id.as_str())
+            .execute(&mut *connection)
+            .await
             .map_err(storage_error)?;
         return Ok(None);
     }
     let session = session_from_catalog(records)?;
     let json = serde_json::to_string(&session).map_err(storage_error)?;
     let digest = ContentDigest::sha256(json.as_bytes());
-    connection
-        .execute(
-            "INSERT INTO session_catalog (session_id, record_json, record_version, record_digest)
+    sqlx::query(
+        "INSERT INTO session_catalog (session_id, record_json, record_version, record_digest)
              VALUES (?1, ?2, 3, ?3)
              ON CONFLICT(session_id) DO UPDATE SET
                  record_json = excluded.record_json,
                  record_version = excluded.record_version,
                  record_digest = excluded.record_digest",
-            params![session_id.as_str(), json, digest.as_str()],
-        )
-        .map_err(storage_error)?;
+    )
+    .bind(session_id.as_str())
+    .bind(&json)
+    .bind(digest.as_str())
+    .execute(&mut *connection)
+    .await
+    .map_err(storage_error)?;
     Ok(Some(session))
 }
 
 impl SqliteThreadStore {
-    pub fn disabled_mcp_servers(
+    pub async fn disabled_mcp_servers(
         &self,
         session: &SessionId,
     ) -> Result<std::collections::BTreeSet<String>, ThreadStoreError> {
-        let connection = self.connection()?;
-        let mut query = connection
-            .prepare("SELECT server_id FROM session_disabled_mcp_servers WHERE session_id = ?1")
-            .map_err(storage_error)?;
-        query
-            .query_map([session.as_str()], |row| row.get(0))
-            .map_err(storage_error)?
-            .collect::<Result<_, _>>()
-            .map_err(storage_error)
+        self.queries.disabled_mcp_servers(&self.path, session).await
     }
 
     /// Removes or adds a single session exclusion without rewriting concurrent exclusions.
-    pub fn set_session_mcp_enabled(
+    pub async fn set_session_mcp_enabled(
         &self,
         session: &SessionId,
         server: &str,
         enabled: bool,
     ) -> Result<(), ThreadStoreError> {
-        let sql = if enabled {
-            "DELETE FROM session_disabled_mcp_servers WHERE session_id = ?1 AND server_id = ?2"
-        } else {
-            "INSERT INTO session_disabled_mcp_servers(session_id, server_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING"
-        };
-        self.connection()?
-            .execute(sql, params![session.as_str(), server])
-            .map_err(storage_error)?;
-        Ok(())
-    }
-
-    pub(super) fn connection(
-        &self,
-    ) -> Result<std::sync::MutexGuard<'_, Connection>, ThreadStoreError> {
-        self.connection
-            .lock()
-            .map_err(|_| ThreadStoreError::Storage("Thread SQLite lock poisoned".into()))
+        self.queries
+            .set_session_mcp_enabled(&self.path, session, server, enabled)
+            .await
     }
 }
 
@@ -1703,6 +1682,6 @@ fn validate_history_records(
     Ok(())
 }
 
-fn storage_error(error: impl std::fmt::Display) -> ThreadStoreError {
+pub(super) fn storage_error(error: impl std::fmt::Display) -> ThreadStoreError {
     ThreadStoreError::Storage(sql_error(error))
 }

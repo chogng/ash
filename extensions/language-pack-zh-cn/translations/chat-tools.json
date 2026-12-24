@@ -167,6 +167,7 @@
     "chat.tools.sessionMcpDisabled": "已禁用",
     "chat.tools.sessionMcpEmpty": "未配置 MCP 服务器",
     "chat.interaction.submit": "提交回答",
+    "chatDebug.started": "Turn 已开始",
     "chatDebug.graphNode": "{0} · Thread {1}",
     "chatDebug.comparisonUnavailable": "无法完整比较请求。",
     "chatDebug.graphCanvas": "执行关系图画布",

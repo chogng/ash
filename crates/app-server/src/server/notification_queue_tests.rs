@@ -1,37 +1,47 @@
 use super::*;
 
-#[test]
-fn request_notifications_wait_for_delivery_while_host_requests_keep_flowing() {
+#[tokio::test]
+async fn request_notifications_wait_for_delivery_while_host_requests_keep_flowing() {
     let queue = NotificationQueue::default();
-    let request = queue.defer_causal_notifications(None);
-    queue.push(serde_json::json!({"method":"config/changed", "params":{"revision":1}}));
-    queue.push(serde_json::json!({"id":"host:1", "method":"browser/open", "params":{}}));
-    assert_eq!(
-        queue.drain(),
-        vec![serde_json::json!({"id":"host:1", "method":"browser/open", "params":{}})]
-    );
-    drop(request);
+    queue
+        .defer_causal_notifications(None, async {
+            queue.push(serde_json::json!({"method":"config/changed", "params":{"revision":1}}));
+            queue.push(serde_json::json!({"id":"host:1", "method":"browser/open", "params":{}}));
+            assert_eq!(
+                queue.drain(),
+                vec![serde_json::json!({"id":"host:1", "method":"browser/open", "params":{}})]
+            );
+        })
+        .await;
     assert_eq!(
         queue.drain(),
         vec![serde_json::json!({"method":"config/changed", "params":{"revision":1}})]
     );
 }
 
-#[test]
-fn starting_a_turn_holds_only_its_session_events_from_background_producers() {
+#[tokio::test]
+async fn starting_a_turn_holds_only_its_session_events_from_background_producers() {
     let queue = NotificationQueue::default();
-    let request = queue.defer_causal_notifications(Some("session-1"));
-    let producer = queue.clone();
-    std::thread::spawn(move || {
-        producer.push(serde_json::json!({"method":"session/thread/update", "params":{"sessionId":"session-1", "update":{"type":"committed"}}}));
-        producer.push(serde_json::json!({"method":"session/thread/update", "params":{"sessionId":"session-2", "update":{"type":"committed"}}}));
-        producer.push(serde_json::json!({"method":"fs/changed", "params":{}}));
-    }).join().unwrap();
-    let independent = queue.drain();
-    assert_eq!(independent.len(), 2);
-    assert_eq!(independent[0]["params"]["sessionId"], "session-2");
-    assert_eq!(independent[1]["method"], "fs/changed");
-    drop(request);
+    queue
+        .defer_causal_notifications(Some("session-1"), async {
+            let producer = queue.clone();
+            std::thread::spawn(move || {
+                for session in ["session-1", "session-2"] {
+                    producer.push(serde_json::json!({
+                        "method": "session/thread/update",
+                        "params": {"sessionId": session, "update": {"type": "committed"}}
+                    }));
+                }
+                producer.push(serde_json::json!({"method":"fs/changed", "params":{}}));
+            })
+            .join()
+            .unwrap();
+            let independent = queue.drain();
+            assert_eq!(independent.len(), 2);
+            assert_eq!(independent[0]["params"]["sessionId"], "session-2");
+            assert_eq!(independent[1]["method"], "fs/changed");
+        })
+        .await;
     let causal = queue.drain();
     assert_eq!(causal.len(), 1);
     assert_eq!(causal[0]["params"]["sessionId"], "session-1");
@@ -169,30 +179,32 @@ fn byte_overflow_prunes_transcript_updates_and_preserves_the_reset_and_durable_e
     assert!(!queue.inner.state.lock().unwrap().closed);
 }
 
-#[test]
-fn causal_and_background_session_notifications_share_bytes_and_moves_do_not_charge_twice() {
+#[tokio::test]
+async fn causal_and_background_session_notifications_share_bytes_and_moves_do_not_charge_twice() {
     let value = serde_json::json!({"method":"session/thread/update","params":{"sessionId":"session-1","update":{"type":"committed"}}});
     let size = serialized_value_bytes(&value);
     let queue = queue_with_bytes(size * 2);
-    let request = queue.defer_causal_notifications(Some("session-1"));
-    queue.push(value.clone());
-    let producer = queue.clone();
-    let background = value.clone();
-    std::thread::spawn(move || producer.push(background))
-        .join()
-        .unwrap();
-    assert!(queue.drain().is_empty());
-    assert!(
-        queue
-            .inner
-            .state
-            .lock()
-            .unwrap()
-            .budget
-            .try_reserve(1)
-            .is_none()
-    );
-    drop(request);
+    queue
+        .defer_causal_notifications(Some("session-1"), async {
+            queue.push(value.clone());
+            let producer = queue.clone();
+            let background = value.clone();
+            std::thread::spawn(move || producer.push(background))
+                .join()
+                .unwrap();
+            assert!(queue.drain().is_empty());
+            assert!(
+                queue
+                    .inner
+                    .state
+                    .lock()
+                    .unwrap()
+                    .budget
+                    .try_reserve(1)
+                    .is_none()
+            );
+        })
+        .await;
     assert_eq!(queue.drain(), [value.clone(), value.clone()]);
     assert!(!queue.inner.state.lock().unwrap().closed);
     queue.push(value);
@@ -210,8 +222,8 @@ fn durable_byte_overflow_closes_and_keeps_the_already_accepted_event() {
     assert!(!queue.listener().wait());
 }
 
-#[test]
-fn thread_broadcasts_share_encoding_but_not_queue_leases() {
+#[tokio::test]
+async fn thread_broadcasts_share_encoding_but_not_queue_leases() {
     let value = serde_json::json!({
         "method": "session/thread/transcript/textAppend",
         "params": { "sessionId": "s", "threadId": "t", "revision": 7, "text": "中🙂\n\"" }
@@ -221,21 +233,49 @@ fn thread_broadcasts_share_encoding_but_not_queue_leases() {
     let first = queue_with_bytes(size);
     let second = queue_with_bytes(size);
     let budget = first.inner.state.lock().unwrap().budget.clone();
-    let deferred = first.defer_causal_notifications(Some("s"));
-    first.push_thread(&message);
-    second.push_thread(&message);
-    assert_eq!(Arc::strong_count(&message), 3);
-    assert!(first.drain_payloads().is_empty());
-    assert_eq!(
-        second.drain_payloads().pop().unwrap().into_json(),
-        value.to_string()
-    );
-    assert!(budget.try_reserve(size).is_none());
-    drop(deferred);
+    first
+        .defer_causal_notifications(Some("s"), async {
+            first.push_thread(&message);
+            second.push_thread(&message);
+            assert_eq!(Arc::strong_count(&message), 3);
+            assert!(first.drain_payloads().is_empty());
+            assert_eq!(
+                second.drain_payloads().pop().unwrap().into_json(),
+                value.to_string()
+            );
+            assert!(budget.try_reserve(size).is_none());
+        })
+        .await;
     drop(message);
     assert_eq!(
         first.drain_payloads().pop().unwrap().into_json(),
         value.to_string()
     );
     assert!(budget.try_reserve(size).is_some());
+}
+
+#[tokio::test]
+async fn suspended_requests_do_not_defer_other_tasks_notifications() {
+    let queue = NotificationQueue::default();
+    let (ready, started) = tokio::sync::oneshot::channel();
+    let (release, resume) = tokio::sync::oneshot::channel();
+    let first = queue.defer_causal_notifications(None, async {
+        queue.push(serde_json::json!({"method":"config/changed","params":{"revision":1}}));
+        ready.send(()).unwrap();
+        resume.await.unwrap();
+    });
+    let second = async {
+        started.await.unwrap();
+        queue.push(serde_json::json!({"method":"fs/changed","params":{}}));
+        assert_eq!(
+            queue.drain(),
+            vec![serde_json::json!({"method":"fs/changed","params":{}})]
+        );
+        release.send(()).unwrap();
+    };
+    tokio::join!(first, second);
+    assert_eq!(
+        queue.drain(),
+        vec![serde_json::json!({"method":"config/changed","params":{"revision":1}})]
+    );
 }

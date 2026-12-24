@@ -20,11 +20,11 @@ const DEFAULT_PAGE_LIMIT: u32 = 20;
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait MemoriesRequestProcessorContext: Send + Sync {
     fn refresh_analytics(&self) -> Result<(), super::RpcError>;
-    fn memory_scope_labels(
+    async fn memory_scope_labels(
         &self,
         thread_id: Option<&ash_protocol::ThreadId>,
     ) -> Result<Vec<(memories::MemoryScope, String)>, String>;
-    fn validate_memory_origin(
+    async fn validate_memory_origin(
         &self,
         origin: &memories::MemoryTurnSource,
         scope: &memories::MemoryScope,
@@ -61,46 +61,51 @@ impl<'ctx, C: MemoriesRequestProcessorContext + ?Sized> MemoriesRequestProcessor
 }
 
 impl<'ctx, C: MemoriesRequestProcessorContext + ?Sized> MemoriesRequestProcessor<'ctx, C> {
-    pub(super) fn memory_citation_read(
+    pub(super) async fn memory_citation_read(
         &self,
         connection: &ConnectionState,
         value: &Value,
     ) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::memory::MemoryCitationReadParams =
             decode(value)?;
-        self.authorize_memory_scope(connection, &params.citation.scope)?;
+        self.authorize_memory_scope(connection, &params.citation.scope)
+            .await?;
         result(
             &self
                 .memories(connection)?
                 .read_citation(params.citation)
+                .await
                 .map_err(memory_error)?,
         )
     }
 
-    pub(super) fn memory_policy_read(
+    pub(super) async fn memory_policy_read(
         &self,
         connection: &ConnectionState,
         value: &Value,
     ) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::memory::MemoryPolicyReadParams =
             decode(value)?;
-        self.authorize_memory_scope(connection, &params.scope)?;
+        self.authorize_memory_scope(connection, &params.scope)
+            .await?;
         result(
             &self
                 .memories(connection)?
                 .policy(&params.scope)
+                .await
                 .map_err(memory_error)?,
         )
     }
 
-    pub(super) fn memory_policy_update(
+    pub(super) async fn memory_policy_update(
         &self,
         connection: &ConnectionState,
         value: &Value,
     ) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::memory::MemoryPolicyUpdateParams =
             decode(value)?;
-        self.authorize_memory_scope(connection, &params.scope)?;
+        self.authorize_memory_scope(connection, &params.scope)
+            .await?;
         let mutation = self
             .memories(connection)?
             .update_policy(memories::UpdateMemoryPolicyRequest {
@@ -110,6 +115,7 @@ impl<'ctx, C: MemoriesRequestProcessorContext + ?Sized> MemoriesRequestProcessor
                 automatic_read: params.automatic_read,
                 model_write: params.model_write,
             })
+            .await
             .map_err(memory_error)?;
         if mutation.disposition == MemoryMutationDisposition::Committed {
             self.updates.publish_memory_changed(MemoryChanged {
@@ -120,16 +126,19 @@ impl<'ctx, C: MemoriesRequestProcessorContext + ?Sized> MemoriesRequestProcessor
         result(&mutation)
     }
 
-    pub(super) fn memory_add(
+    pub(super) async fn memory_add(
         &self,
         connection: &ConnectionState,
         value: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: MemoryAddParams = decode(value)?;
-        self.authorize_memory_scope(connection, &params.scope)?;
+        self.authorize_memory_scope(connection, &params.scope)
+            .await?;
         if let Some(origin) = &params.origin {
-            self.context.validate_memory_origin(origin, &params.scope)?;
+            self.context
+                .validate_memory_origin(origin, &params.scope)
+                .await?;
         }
         self.context.refresh_analytics()?;
         let mutation = self
@@ -145,6 +154,7 @@ impl<'ctx, C: MemoriesRequestProcessorContext + ?Sized> MemoriesRequestProcessor
                 },
                 cancellation,
             )
+            .await
             .map_err(memory_error)?;
         if mutation.disposition == MemoryMutationDisposition::Committed {
             self.analytics.record(analytics::UsageEvent::MemoryAdded);
@@ -156,43 +166,42 @@ impl<'ctx, C: MemoriesRequestProcessorContext + ?Sized> MemoriesRequestProcessor
         result(&mutation)
     }
 
-    pub(super) fn memory_scopes(
+    pub(super) async fn memory_scopes(
         &self,
         connection: &ConnectionState,
         value: &Value,
     ) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::memory::MemoryScopesParams = decode(value)?;
         let memories = self.memories(connection)?;
-        let scopes = self
+        let mut scopes = Vec::new();
+        for (scope, label) in self
             .context
             .memory_scope_labels(params.thread_id.as_ref())
+            .await
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?
             .into_iter()
             .filter(|(scope, _)| {
                 scope.namespace() == memories::MemoryNamespace::Code
                     || connection.allows_chat_project_memories()
             })
-            .map(|(scope, label)| {
-                memories.policy(&scope).map(|policy| {
-                    ash_app_server_protocol::protocol::memory::MemoryScopeDescriptor {
-                        label,
-                        policy,
-                    }
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(memory_error)?;
+        {
+            let policy = memories.policy(&scope).await.map_err(memory_error)?;
+            scopes.push(
+                ash_app_server_protocol::protocol::memory::MemoryScopeDescriptor { label, policy },
+            );
+        }
         result(&ash_app_server_protocol::protocol::memory::MemoryScopesResult { scopes })
     }
 
-    pub(super) fn memory_update(
+    pub(super) async fn memory_update(
         &self,
         connection: &ConnectionState,
         value: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::memory::MemoryUpdateParams = decode(value)?;
-        self.authorize_memory_scope(connection, &params.scope)?;
+        self.authorize_memory_scope(connection, &params.scope)
+            .await?;
         let mutation = self
             .memories(connection)?
             .update_user_memory(
@@ -206,6 +215,7 @@ impl<'ctx, C: MemoriesRequestProcessorContext + ?Sized> MemoriesRequestProcessor
                 },
                 cancellation,
             )
+            .await
             .map_err(memory_error)?;
         if mutation.disposition == MemoryMutationDisposition::Committed {
             self.updates.publish_memory_changed(MemoryChanged {
@@ -216,13 +226,14 @@ impl<'ctx, C: MemoriesRequestProcessorContext + ?Sized> MemoriesRequestProcessor
         result(&mutation)
     }
 
-    pub(super) fn memory_list(
+    pub(super) async fn memory_list(
         &self,
         connection: &ConnectionState,
         value: &Value,
     ) -> Result<Value, RpcError> {
         let params: MemoryListParams = decode(value)?;
-        self.authorize_memory_scope(connection, &params.scope)?;
+        self.authorize_memory_scope(connection, &params.scope)
+            .await?;
         let page = self
             .memories(connection)?
             .list(memories::ListMemoriesRequest {
@@ -230,34 +241,38 @@ impl<'ctx, C: MemoriesRequestProcessorContext + ?Sized> MemoriesRequestProcessor
                 cursor: params.cursor,
                 limit: params.limit.unwrap_or(DEFAULT_PAGE_LIMIT),
             })
+            .await
             .map_err(memory_error)?;
         result(&page)
     }
 
-    pub(super) fn memory_read(
+    pub(super) async fn memory_read(
         &self,
         connection: &ConnectionState,
         value: &Value,
     ) -> Result<Value, RpcError> {
         let params: MemoryReadParams = decode(value)?;
-        self.authorize_memory_scope(connection, &params.scope)?;
+        self.authorize_memory_scope(connection, &params.scope)
+            .await?;
         let memory = self
             .memories(connection)?
             .read(memories::ReadMemoryRequest {
                 memory_id: params.memory_id,
                 scope: params.scope,
             })
+            .await
             .map_err(memory_error)?;
         result(&memory)
     }
 
-    pub(super) fn memory_search(
+    pub(super) async fn memory_search(
         &self,
         connection: &ConnectionState,
         value: &Value,
     ) -> Result<Value, RpcError> {
         let params: MemorySearchParams = decode(value)?;
-        self.authorize_memory_scope(connection, &params.scope)?;
+        self.authorize_memory_scope(connection, &params.scope)
+            .await?;
         let page = self
             .memories(connection)?
             .search(memories::SearchMemoriesRequest {
@@ -266,17 +281,19 @@ impl<'ctx, C: MemoriesRequestProcessorContext + ?Sized> MemoriesRequestProcessor
                 cursor: params.cursor,
                 limit: params.limit.unwrap_or(DEFAULT_PAGE_LIMIT),
             })
+            .await
             .map_err(memory_error)?;
         result(&page)
     }
 
-    pub(super) fn memory_delete(
+    pub(super) async fn memory_delete(
         &self,
         connection: &ConnectionState,
         value: &Value,
     ) -> Result<Value, RpcError> {
         let params: MemoryDeleteParams = decode(value)?;
-        self.authorize_memory_scope(connection, &params.scope)?;
+        self.authorize_memory_scope(connection, &params.scope)
+            .await?;
         self.context.refresh_analytics()?;
         let deleted = self
             .memories(connection)?
@@ -286,6 +303,7 @@ impl<'ctx, C: MemoriesRequestProcessorContext + ?Sized> MemoriesRequestProcessor
                 scope: params.scope,
                 expected_revision: params.expected_revision,
             })
+            .await
             .map_err(memory_error)?;
         if deleted.disposition == MemoryMutationDisposition::Committed {
             self.analytics.record(analytics::UsageEvent::MemoryDeleted);
@@ -309,7 +327,7 @@ impl<'ctx, C: MemoriesRequestProcessorContext + ?Sized> MemoriesRequestProcessor
             .ok_or_else(|| RpcError::new(-32130, AppServerErrorName::MemoryUnavailable))
     }
 
-    fn authorize_memory_scope(
+    async fn authorize_memory_scope(
         &self,
         connection: &ConnectionState,
         scope: &memories::MemoryScope,
@@ -343,6 +361,7 @@ impl<'ctx, C: MemoriesRequestProcessorContext + ?Sized> MemoriesRequestProcessor
                 .as_deref()
                 .ok_or_else(|| RpcError::new(-32130, AppServerErrorName::MemoryUnavailable))?
                 .read(team_id)
+                .await
                 .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
         }
         Ok(())

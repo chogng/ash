@@ -9,7 +9,6 @@ use ash_tools::{
 use serde::Deserialize;
 use serde_json::json;
 use std::fmt;
-use std::future;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -102,7 +101,7 @@ impl FileSystemTool {
         })
     }
 
-    fn run(&self, invocation: ToolInvocation) -> ToolExecutionOutcome {
+    async fn run(&self, invocation: ToolInvocation) -> ToolExecutionOutcome {
         if invocation.context().environment_id() != &self.environment_id {
             return not_started("tool invocation selected a different local environment");
         }
@@ -114,16 +113,25 @@ impl FileSystemTool {
             Err(outcome) => return outcome,
         };
         match input.operation {
-            FileSystemOperation::Read => self.read(input.path),
+            FileSystemOperation::Read => {
+                self.read(input.path, invocation.context().cancellation())
+                    .await
+            }
             FileSystemOperation::List => self.list(input.path),
             FileSystemOperation::Metadata => self.metadata(input.path),
         }
     }
 
-    fn read(&self, path: PathBuf) -> ToolExecutionOutcome {
+    async fn read(
+        &self,
+        path: PathBuf,
+        token: &ash_async_utils::CancellationToken,
+    ) -> ToolExecutionOutcome {
         match self
             .file_system
-            .read_file(&path, self.limits.max_read_bytes())
+            .read_file_with_revision_async(&path, self.limits.max_read_bytes(), token)
+            .await
+            .map(|content| content.bytes)
         {
             Ok(bytes) => match String::from_utf8(bytes) {
                 Ok(text) => returned_json(json!({
@@ -208,7 +216,7 @@ impl ToolExecutor for FileSystemTool {
     }
 
     fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {
-        Box::pin(future::ready(self.run(invocation)))
+        Box::pin(self.run(invocation))
     }
 }
 

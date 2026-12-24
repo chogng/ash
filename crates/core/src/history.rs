@@ -27,40 +27,51 @@ impl<'a> HistoryReader<'a> {
         }
     }
 
-    pub(crate) fn load_thread(
+    pub(crate) async fn load_thread(
         &mut self,
         thread_id: &ThreadId,
+        through: Option<u64>,
     ) -> Result<ThreadSnapshot, CoreError> {
-        let events = self.store.load(thread_id)?;
-        if events.is_empty() {
-            return Err(CoreError::NotFound(thread_id.to_string()));
+        let events = self.store.load(thread_id).await?;
+        let actual = events.last().map_or(0, |event| event.sequence);
+        if let Some(expected) = through
+            && expected > actual
+        {
+            return Err(CoreError::ThreadStore(
+                ash_thread_store::ThreadStoreError::SequenceConflict { expected, actual },
+            ));
         }
-        let mut snapshot = events
+        let mut snapshot = None;
+        for event in events
             .iter()
-            .try_fold(None, |snapshot, event| {
-                self.reduce(snapshot, event).map(Some)
-            })?
-            .ok_or_else(|| CoreError::Journal("cannot recover an empty rollout".into()))?;
+            .take_while(|event| event.sequence <= through.unwrap_or(actual))
+        {
+            snapshot = Some(self.reduce(snapshot, event).await?);
+        }
+        let mut snapshot = snapshot.ok_or_else(|| CoreError::NotFound(thread_id.to_string()))?;
         self.store
-            .execution_binding(thread_id)?
+            .execution_binding(thread_id)
+            .await?
             .apply(&mut snapshot.execution_target);
         Ok(snapshot)
     }
 
-    pub(crate) fn reduce(
+    pub(crate) async fn reduce(
         &mut self,
         snapshot: Option<ThreadSnapshot>,
         event: &StoredEvent,
     ) -> Result<ThreadSnapshot, CoreError> {
         let source = match &event.event {
-            ThreadEvent::HistoryPrefixBound { prefix, .. } => Some(self.resolve(prefix)?),
-            ThreadEvent::ThreadHistoryMoved { target, .. } => Some(self.resolve(&target.prefix)?),
+            ThreadEvent::HistoryPrefixBound { prefix, .. } => Some(self.resolve(prefix).await?),
+            ThreadEvent::ThreadHistoryMoved { target, .. } => {
+                Some(self.resolve(&target.prefix).await?)
+            }
             _ => None,
         };
         reduce_thread_event_with_prefix(snapshot, event, source.as_deref())
     }
 
-    pub(crate) fn resolve(
+    pub(crate) async fn resolve(
         &mut self,
         reference: &HistoryPrefixRef,
     ) -> Result<Arc<ThreadSnapshot>, CoreError> {
@@ -78,7 +89,7 @@ impl<'a> HistoryReader<'a> {
                         "history prefix graph contains a cycle".into(),
                     ));
                 }
-                let prefix = self
+                let prefix = match self
                     .staged
                     .iter()
                     .find(|prefix| {
@@ -87,8 +98,10 @@ impl<'a> HistoryReader<'a> {
                             .is_ok_and(|candidate| candidate == reference)
                     })
                     .cloned()
-                    .map(Ok)
-                    .unwrap_or_else(|| self.store.load_history_prefix(&reference))?;
+                {
+                    Some(prefix) => prefix,
+                    None => self.store.load_history_prefix(&reference).await?,
+                };
                 prefix.validate(&reference).map_err(CoreError::Journal)?;
                 todo.push((reference.clone(), true));
                 for event in prefix.events.iter().rev() {

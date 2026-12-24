@@ -198,7 +198,7 @@ impl ToolExecutorRuntime {
                 "ToolExecutor invocation requires durable Thread/Turn execution facts".into(),
             )
         })?;
-        self.execute_for_turn(
+        ash_async_utils::block_on(self.execute_for_turn(
             binding,
             call,
             authorization,
@@ -209,10 +209,10 @@ impl ToolExecutorRuntime {
             facts.reviewed_action(),
             None,
             sink,
-        )
+        ))
     }
 
-    pub(crate) fn execute_with_interactions(
+    pub(crate) async fn execute_with_interactions(
         &self,
         binding: &ToolBinding,
         call: &ToolCall,
@@ -237,9 +237,10 @@ impl ToolExecutorRuntime {
             Some(interactions),
             sink,
         )
+        .await
     }
 
-    fn execute_for_turn(
+    async fn execute_for_turn(
         &self,
         binding: &ToolBinding,
         call: &ToolCall,
@@ -404,7 +405,9 @@ impl ToolExecutorRuntime {
             self.finish_call(&scope);
             return Err(error);
         }
-        let outcome = pollster::block_on(self.executor.execute(invocation));
+        // Some legacy executors do synchronous setup while creating their future.
+        let execution = core_api::run_sync_callback(|| self.executor.execute(invocation));
+        let outcome = execution.await;
         let output = match outcome {
             ToolExecutionOutcome::SandboxDenied(denial)
                 if matches!(authority, ToolRuntimeAuthority::Sandboxed(_))

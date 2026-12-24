@@ -81,8 +81,9 @@ fn account_mcp_shares_the_native_tool_set_and_retires_on_logout() {
     use std::os::unix::fs::PermissionsExt;
 
     struct Native;
+    #[async_trait::async_trait]
     impl github::GitHubProvider for Native {
-        fn call(
+        async fn call(
             &self,
             _: Option<GitHubAuthorization>,
             _: github::GitHubRequest,

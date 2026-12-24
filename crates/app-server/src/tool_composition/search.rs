@@ -300,7 +300,18 @@ impl ToolSearchRuntime {
         ))
     }
 
-    fn execute_selected(
+    fn excluded(&self, facts: &ToolExecutionFacts) -> Vec<ToolName> {
+        self.registry
+            .entries()
+            .iter()
+            .filter(|entry| {
+                entry.exposure() == ToolExposure::Deferred
+                    && !facts.allows_tool(entry.definition().name())
+            })
+            .map(|entry| entry.definition().name().clone())
+            .collect()
+    }
+    async fn execute_selected(
         &self,
         call: &ToolCall,
         authorization: &ToolAuthorization,
@@ -320,6 +331,7 @@ impl ToolSearchRuntime {
             (ToolSearchRuntimeState::Hybrid(embedding), ToolSearchQuerySyntax::NaturalLanguage) => {
                 embedding
                     .search(&query, disabled, cancellation)
+                    .await
                     .map_err(|error| match error {
                         SemanticModelError::Cancelled(reason) => CoreError::Cancelled(reason),
                         error => CoreError::Execution(format!(
@@ -423,7 +435,7 @@ impl ToolService for ToolSearchRuntime {
         authorization: &ToolAuthorization,
         cancellation: &CancellationToken,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_selected(call, authorization, cancellation, &[])
+        ash_async_utils::block_on(self.execute_selected(call, authorization, cancellation, &[]))
     }
 
     fn execute_with_facts(
@@ -433,17 +445,26 @@ impl ToolService for ToolSearchRuntime {
         cancellation: &CancellationToken,
         facts: &ToolExecutionFacts,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        let excluded = self
-            .registry
-            .entries()
-            .iter()
-            .filter(|entry| {
-                entry.exposure() == ToolExposure::Deferred
-                    && !facts.allows_tool(entry.definition().name())
-            })
-            .map(|entry| entry.definition().name().clone())
-            .collect::<Vec<_>>();
-        self.execute_selected(call, authorization, cancellation, &excluded)
+        ash_async_utils::block_on(self.execute_selected(
+            call,
+            authorization,
+            cancellation,
+            &self.excluded(facts),
+        ))
+    }
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        authorization: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        facts: &'a ToolExecutionFacts,
+        _: Arc<dyn ash_core::ToolInteractionService>,
+        _: &'a mut dyn ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            self.execute_selected(call, authorization, cancellation, &self.excluded(facts))
+                .await
+        })
     }
 
     fn execute_streaming_with_facts(

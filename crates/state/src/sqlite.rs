@@ -24,6 +24,7 @@ mod thread_completions;
 mod thread_history;
 #[path = "sqlite/thread_pull_requests.rs"]
 mod thread_pull_requests;
+mod thread_queries;
 
 pub use approval_environment::SqliteEnvironmentStore;
 pub use git_turn_changes::SqliteTurnChangeStore;

@@ -48,23 +48,28 @@ const PRESENCE_PATH: &str = "/v1/document-collaboration/rooms/presence";
 const POLL_TIMEOUT: Duration = Duration::from_secs(25);
 const EXTERNAL_HOST_RECHECK: Duration = Duration::from_millis(250);
 
-pub(crate) fn serve(options: CollaborationServerOptions) -> Result<(), CollaborationServerError> {
+#[tokio::main(worker_threads = 2)]
+pub(crate) async fn serve(
+    options: CollaborationServerOptions,
+) -> Result<(), CollaborationServerError> {
     let listener =
         TcpListener::bind(options.listen_address()).map_err(CollaborationServerError::http)?;
     let rooms = SqliteRoomStore::open_at(options.database_path())
+        .await
         .map_err(CollaborationServerError::storage)?;
-    let media = options
-        .media_service
-        .as_ref()
-        .map(|service| calls::CallRuntime::open(options.database_path(), service.clone()))
-        .transpose()?;
-    let mut runtime = HttpRuntime::new(rooms, options)?;
+    let media = if let Some(service) = options.media_service.as_ref() {
+        Some(calls::CallRuntime::open(options.database_path(), service.clone()).await?)
+    } else {
+        None
+    };
+    let mut runtime = HttpRuntime::new(rooms, options).await?;
     runtime.calls = media;
     let runtime = Arc::new(runtime);
     serve_listener(listener, runtime, Arc::new(AtomicBool::new(false)))
 }
 
 struct HttpRuntime {
+    executor: tokio::runtime::Handle,
     rooms: SqliteRoomStore,
     channels: ash_collab::channels::ChannelStore,
     options: CollaborationServerOptions,
@@ -74,13 +79,15 @@ struct HttpRuntime {
 }
 
 impl HttpRuntime {
-    fn new(
+    async fn new(
         rooms: SqliteRoomStore,
         options: CollaborationServerOptions,
     ) -> Result<Self, CollaborationServerError> {
         let channels = ash_collab::channels::ChannelStore::open(options.database_path())
+            .await
             .map_err(|e| CollaborationServerError::storage(e.to_string()))?;
         Ok(Self {
+            executor: tokio::runtime::Handle::current(),
             channels,
             rooms,
             options,
@@ -148,7 +155,9 @@ fn serve_listener(
                 let connection_runtime = runtime.clone();
                 thread::spawn(move || {
                     let _guard = ConnectionGuard(&connection_runtime.active_connections);
-                    let _ = handle_connection(stream, &connection_runtime);
+                    let _ = connection_runtime
+                        .executor
+                        .block_on(handle_connection(stream, &connection_runtime));
                 });
             }
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
@@ -168,7 +177,7 @@ impl Drop for ConnectionGuard<'_> {
     }
 }
 
-fn handle_connection(
+async fn handle_connection(
     mut stream: TcpStream,
     runtime: &HttpRuntime,
 ) -> Result<(), CollaborationServerError> {
@@ -216,39 +225,39 @@ fn handle_connection(
             .map_err(CollaborationServerError::http);
     }
     if path.starts_with("/v1/channels/") {
-        return channels::handle(&mut stream, runtime, &request, path);
+        return channels::handle(&mut stream, runtime, &request, path).await;
     }
     if path.starts_with("/v1/calls/") {
-        return calls::handle(&mut stream, runtime, &request, path);
+        return calls::handle(&mut stream, runtime, &request, path).await;
     }
     match (request.method.as_str(), path) {
         ("POST", "/v1/document-collaboration/rooms/status") => {
-            handle_status(&mut stream, runtime, &request)
+            handle_status(&mut stream, runtime, &request).await
         }
-        ("POST", OPEN_PATH) => handle_open(&mut stream, runtime, &request),
-        ("POST", SUBMIT_PATH) => handle_submit(&mut stream, runtime, &request),
-        ("POST", INVITES_PATH) => handle_create_invite(&mut stream, runtime, &request),
-        ("POST", REVOKE_MEMBER_PATH) => handle_revoke_member(&mut stream, runtime, &request),
+        ("POST", OPEN_PATH) => handle_open(&mut stream, runtime, &request).await,
+        ("POST", SUBMIT_PATH) => handle_submit(&mut stream, runtime, &request).await,
+        ("POST", INVITES_PATH) => handle_create_invite(&mut stream, runtime, &request).await,
+        ("POST", REVOKE_MEMBER_PATH) => handle_revoke_member(&mut stream, runtime, &request).await,
         ("POST", ROTATE_MEMBER_TOKEN_PATH) => {
-            handle_rotate_member_token(&mut stream, runtime, &request)
+            handle_rotate_member_token(&mut stream, runtime, &request).await
         }
-        ("POST", PRESENCE_PATH) => handle_publish_presence(&mut stream, runtime, &request),
+        ("POST", PRESENCE_PATH) => handle_publish_presence(&mut stream, runtime, &request).await,
         ("GET", path)
             if path.starts_with(&format!("{API_ROOT}/rooms/")) && path.ends_with("/audit") =>
         {
-            handle_audit(&mut stream, runtime, &request)
+            handle_audit(&mut stream, runtime, &request).await
         }
         ("GET", path)
             if path.starts_with(&format!("{API_ROOT}/rooms/")) && path.ends_with("/members") =>
         {
-            handle_members(&mut stream, runtime, &request)
+            handle_members(&mut stream, runtime, &request).await
         }
         ("GET", path)
             if path.starts_with(&format!("{API_ROOT}/rooms/")) && path.ends_with("/presence") =>
         {
-            handle_presence(&mut stream, runtime, &request)
+            handle_presence(&mut stream, runtime, &request).await
         }
-        ("GET", _) => handle_updates(&mut stream, runtime, &request),
+        ("GET", _) => handle_updates(&mut stream, runtime, &request).await,
         _ => {
             let mut headers = cors_headers(&request);
             headers.push(("Allow", "GET, POST, OPTIONS"));
@@ -258,7 +267,7 @@ fn handle_connection(
     }
 }
 
-fn handle_open(
+async fn handle_open(
     stream: &mut TcpStream,
     runtime: &HttpRuntime,
     request: &HttpRequest,
@@ -273,14 +282,16 @@ fn handle_open(
             "Expected a valid collaboration room request",
         );
     };
-    let principal = match authenticate_open_principal(runtime, request, params.room_id.as_deref()) {
-        Ok(principal) => principal,
-        Err(error) => return write_authentication_error(stream, runtime, request, error),
-    };
-    match runtime.rooms.open_as(&principal, params) {
+    let principal =
+        match authenticate_open_principal(runtime, request, params.room_id.as_deref()).await {
+            Ok(principal) => principal,
+            Err(error) => return write_authentication_error(stream, runtime, request, error),
+        };
+    match runtime.rooms.open_as(&principal, params).await {
         Ok(result) => match runtime
             .rooms
             .room_role_as(&principal, &result.snapshot.room_id)
+            .await
         {
             Ok(role) => write_json(
                 stream,
@@ -321,7 +332,7 @@ impl From<(ash_collab::RoomOpenResult, RoomPrincipal, RoomRole)> for RemoteOpenR
     }
 }
 
-fn handle_submit(
+async fn handle_submit(
     stream: &mut TcpStream,
     runtime: &HttpRuntime,
     request: &HttpRequest,
@@ -336,11 +347,11 @@ fn handle_submit(
             "Expected a valid collaboration update",
         );
     };
-    let principal = match authenticate_room_principal(runtime, request, &params.room_id) {
+    let principal = match authenticate_room_principal(runtime, request, &params.room_id).await {
         Ok(principal) => principal,
         Err(error) => return write_authentication_error(stream, runtime, request, error),
     };
-    match runtime.rooms.submit_as(&principal, params) {
+    match runtime.rooms.submit_as(&principal, params).await {
         Ok(result) => {
             if matches!(result, RoomSubmitResult::Accepted { .. }) {
                 runtime.updates.notify();
@@ -359,7 +370,7 @@ struct CreateInviteParams {
     role: RoomRole,
 }
 
-fn handle_create_invite(
+async fn handle_create_invite(
     stream: &mut TcpStream,
     runtime: &HttpRuntime,
     request: &HttpRequest,
@@ -374,16 +385,20 @@ fn handle_create_invite(
             "Expected a valid collaboration invitation request",
         );
     };
-    let principal = match authenticate_room_principal(runtime, request, &params.room_id) {
+    let principal = match authenticate_room_principal(runtime, request, &params.room_id).await {
         Ok(principal) => principal,
         Err(error) => return write_authentication_error(stream, runtime, request, error),
     };
-    match runtime.rooms.create_invite(
-        &params.room_id,
-        &principal,
-        &params.display_name,
-        params.role,
-    ) {
+    match runtime
+        .rooms
+        .create_invite(
+            &params.room_id,
+            &principal,
+            &params.display_name,
+            params.role,
+        )
+        .await
+    {
         Ok(invite) => write_json(stream, runtime, request, 201, "Created", &invite),
         Err(error) => write_domain_error(stream, runtime, request, error),
     }
@@ -396,7 +411,7 @@ struct RevokeMemberParams {
     principal_id: String,
 }
 
-fn handle_revoke_member(
+async fn handle_revoke_member(
     stream: &mut TcpStream,
     runtime: &HttpRuntime,
     request: &HttpRequest,
@@ -411,13 +426,14 @@ fn handle_revoke_member(
             "Expected a valid collaboration member revocation request",
         );
     };
-    let principal = match authenticate_room_principal(runtime, request, &params.room_id) {
+    let principal = match authenticate_room_principal(runtime, request, &params.room_id).await {
         Ok(principal) => principal,
         Err(error) => return write_authentication_error(stream, runtime, request, error),
     };
     match runtime
         .rooms
         .revoke_member(&params.room_id, &principal, &params.principal_id)
+        .await
     {
         Ok(()) => {
             runtime.updates.notify();
@@ -428,7 +444,7 @@ fn handle_revoke_member(
     }
 }
 
-fn handle_rotate_member_token(
+async fn handle_rotate_member_token(
     stream: &mut TcpStream,
     runtime: &HttpRuntime,
     request: &HttpRequest,
@@ -443,21 +459,21 @@ fn handle_rotate_member_token(
             "Expected a valid collaboration credential rotation request",
         );
     };
-    let principal = match authenticate_room_principal(runtime, request, &params.room_id) {
+    let principal = match authenticate_room_principal(runtime, request, &params.room_id).await {
         Ok(principal) => principal,
         Err(error) => return write_authentication_error(stream, runtime, request, error),
     };
-    match runtime.rooms.rotate_member_access_token(
-        &params.room_id,
-        &principal,
-        &params.principal_id,
-    ) {
+    match runtime
+        .rooms
+        .rotate_member_access_token(&params.room_id, &principal, &params.principal_id)
+        .await
+    {
         Ok(invite) => write_json(stream, runtime, request, 200, "OK", &invite),
         Err(error) => write_domain_error(stream, runtime, request, error),
     }
 }
 
-fn handle_audit(
+async fn handle_audit(
     stream: &mut TcpStream,
     runtime: &HttpRuntime,
     request: &HttpRequest,
@@ -467,11 +483,11 @@ fn handle_audit(
         return write_empty_response(stream, 404, "Not Found", &cors_headers(request))
             .map_err(CollaborationServerError::http);
     };
-    let principal = match authenticate_room_principal(runtime, request, room_id) {
+    let principal = match authenticate_room_principal(runtime, request, room_id).await {
         Ok(principal) => principal,
         Err(error) => return write_authentication_error(stream, runtime, request, error),
     };
-    match runtime.rooms.audit_events(room_id, &principal) {
+    match runtime.rooms.audit_events(room_id, &principal).await {
         Ok(events) => write_json(stream, runtime, request, 200, "OK", &AuditEvents { events }),
         Err(error) => write_domain_error(stream, runtime, request, error),
     }
@@ -483,7 +499,7 @@ struct RoomMembers {
     members: Vec<RoomMember>,
 }
 
-fn handle_members(
+async fn handle_members(
     stream: &mut TcpStream,
     runtime: &HttpRuntime,
     request: &HttpRequest,
@@ -493,11 +509,11 @@ fn handle_members(
         return write_empty_response(stream, 404, "Not Found", &cors_headers(request))
             .map_err(CollaborationServerError::http);
     };
-    let principal = match authenticate_room_principal(runtime, request, room_id) {
+    let principal = match authenticate_room_principal(runtime, request, room_id).await {
         Ok(principal) => principal,
         Err(error) => return write_authentication_error(stream, runtime, request, error),
     };
-    match runtime.rooms.list_members(room_id, &principal) {
+    match runtime.rooms.list_members(room_id, &principal).await {
         Ok(members) => write_json(
             stream,
             runtime,
@@ -519,7 +535,7 @@ struct PublishPresenceParams {
     selection: Option<String>,
 }
 
-fn handle_publish_presence(
+async fn handle_publish_presence(
     stream: &mut TcpStream,
     runtime: &HttpRuntime,
     request: &HttpRequest,
@@ -534,16 +550,20 @@ fn handle_publish_presence(
             "Expected a valid collaboration presence update",
         );
     };
-    let principal = match authenticate_room_principal(runtime, request, &params.room_id) {
+    let principal = match authenticate_room_principal(runtime, request, &params.room_id).await {
         Ok(principal) => principal,
         Err(error) => return write_authentication_error(stream, runtime, request, error),
     };
-    match runtime.rooms.update_presence_as(
-        &principal,
-        &params.room_id,
-        &params.client_id,
-        params.selection.as_deref(),
-    ) {
+    match runtime
+        .rooms
+        .update_presence_as(
+            &principal,
+            &params.room_id,
+            &params.client_id,
+            params.selection.as_deref(),
+        )
+        .await
+    {
         Ok(_) => {
             runtime.updates.notify();
             write_empty_response(stream, 204, "No Content", &cors_headers(request))
@@ -553,7 +573,7 @@ fn handle_publish_presence(
     }
 }
 
-fn handle_presence(
+async fn handle_presence(
     stream: &mut TcpStream,
     runtime: &HttpRuntime,
     request: &HttpRequest,
@@ -573,7 +593,7 @@ fn handle_presence(
             "afterGeneration must be a non-negative safe integer",
         );
     };
-    let principal = match authenticate_room_principal(runtime, request, room_id) {
+    let principal = match authenticate_room_principal(runtime, request, room_id).await {
         Ok(principal) => principal,
         Err(error) => return write_authentication_error(stream, runtime, request, error),
     };
@@ -582,6 +602,7 @@ fn handle_presence(
         let replay = match runtime
             .rooms
             .replay_presence_as(&principal, room_id, after_generation)
+            .await
         {
             Ok(replay) => replay,
             Err(error) => return write_domain_error(stream, runtime, request, error),
@@ -604,7 +625,7 @@ struct AuditEvents {
     events: Vec<RoomAuditEvent>,
 }
 
-fn handle_updates(
+async fn handle_updates(
     stream: &mut TcpStream,
     runtime: &HttpRuntime,
     request: &HttpRequest,
@@ -627,13 +648,17 @@ fn handle_updates(
             "afterVersion must be a non-negative safe integer",
         );
     };
-    let principal = match authenticate_room_principal(runtime, request, room_id) {
+    let principal = match authenticate_room_principal(runtime, request, room_id).await {
         Ok(principal) => principal,
         Err(error) => return write_authentication_error(stream, runtime, request, error),
     };
     let deadline = Instant::now() + POLL_TIMEOUT;
     let replay = loop {
-        let replay = match runtime.rooms.replay_as(&principal, room_id, after_version) {
+        let replay = match runtime
+            .rooms
+            .replay_as(&principal, room_id, after_version)
+            .await
+        {
             Ok(replay) => replay,
             Err(error) => return write_domain_error(stream, runtime, request, error),
         };
@@ -663,19 +688,19 @@ enum AuthenticationError {
     Domain(String),
 }
 
-fn authenticate_open_principal(
+async fn authenticate_open_principal(
     runtime: &HttpRuntime,
     request: &HttpRequest,
     room_id: Option<&str>,
 ) -> Result<RoomPrincipal, AuthenticationError> {
     match room_id {
-        Some(room_id) => authenticate_room_principal(runtime, request, room_id),
+        Some(room_id) => authenticate_room_principal(runtime, request, room_id).await,
         None if authorized(request, runtime.options.bearer_token()) => Ok(bootstrap_principal()),
         None => Err(AuthenticationError::Unauthorized),
     }
 }
 
-fn authenticate_room_principal(
+async fn authenticate_room_principal(
     runtime: &HttpRuntime,
     request: &HttpRequest,
     room_id: &str,
@@ -686,6 +711,7 @@ fn authenticate_room_principal(
         runtime
             .rooms
             .initialize_owner_if_unowned(room_id, &principal)
+            .await
             .map_err(AuthenticationError::Domain)?;
         return Ok(principal);
     }
@@ -695,6 +721,7 @@ fn authenticate_room_principal(
     runtime
         .rooms
         .principal_for_access_token(room_id, access_token)
+        .await
         .map_err(AuthenticationError::Domain)?
         .ok_or(AuthenticationError::Unauthorized)
 }
@@ -881,7 +908,7 @@ fn write_domain_error(
 #[path = "http/tests.rs"]
 mod tests;
 
-fn handle_status(
+async fn handle_status(
     stream: &mut TcpStream,
     runtime: &HttpRuntime,
     request: &HttpRequest,
@@ -896,11 +923,11 @@ fn handle_status(
             "Invalid collaboration status request",
         );
     };
-    let principal = match authenticate_room_principal(runtime, request, &params.room_id) {
+    let principal = match authenticate_room_principal(runtime, request, &params.room_id).await {
         Ok(value) => value,
         Err(error) => return write_authentication_error(stream, runtime, request, error),
     };
-    match runtime.rooms.status_as(Some(&principal), params) {
+    match runtime.rooms.status_as(Some(&principal), params).await {
         Ok(status) => write_json(stream, runtime, request, 200, "OK", &status),
         Err(error) => write_domain_error(stream, runtime, request, error),
     }

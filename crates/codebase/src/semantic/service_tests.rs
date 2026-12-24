@@ -111,18 +111,21 @@ impl EmbeddingInvoker for CancellingBatchEmbedding {
     }
 }
 
-#[test]
-fn local_vector_recall_returns_current_dir_chunk_references() {
+#[tokio::test]
+async fn local_vector_recall_returns_current_dir_chunk_references() {
     let dir = dir();
-    let index = index(&dir);
+    let index = index(&dir).await;
     let service = service(Arc::clone(&index), None, memory_store());
-    let synced = service.sync().expect("sync");
+    let synced = service.sync().await.expect("sync");
 
-    let result = service.query(&query("find beta")).expect("semantic query");
+    let result = service
+        .query(&query("find beta"))
+        .await
+        .expect("semantic query");
 
     assert_eq!(
         synced.generation,
-        index.snapshot().expect("snapshot").generation
+        index.snapshot().await.expect("snapshot").generation
     );
     assert_eq!(result.generation, synced.generation);
     assert_eq!(result.candidates.len(), 2);
@@ -132,15 +135,18 @@ fn local_vector_recall_returns_current_dir_chunk_references() {
     );
 }
 
-#[test]
-fn local_semantic_service_interprets_rerank_scores_and_owns_final_order() {
+#[tokio::test]
+async fn local_semantic_service_interprets_rerank_scores_and_owns_final_order() {
     let dir = dir();
-    let index = index(&dir);
+    let index = index(&dir).await;
     let rerank: Arc<dyn RerankInvoker> = Arc::new(PreferAlphaRerank);
     let service = service(index, Some(rerank), memory_store());
-    service.sync().expect("sync");
+    service.sync().await.expect("sync");
 
-    let result = service.query(&query("find beta")).expect("semantic query");
+    let result = service
+        .query(&query("find beta"))
+        .await
+        .expect("semantic query");
 
     assert_eq!(
         result.candidates[0].relative_path,
@@ -148,42 +154,42 @@ fn local_semantic_service_interprets_rerank_scores_and_owns_final_order() {
     );
 }
 
-#[test]
-fn stale_semantic_generation_is_rejected_after_lexical_refresh() {
+#[tokio::test]
+async fn stale_semantic_generation_is_rejected_after_lexical_refresh() {
     let dir = dir();
-    let index = index(&dir);
+    let index = index(&dir).await;
     let service = service(Arc::clone(&index), None, memory_store());
-    service.sync().expect("sync");
+    service.sync().await.expect("sync");
     std::fs::write(
         dir.path().join("beta.rs"),
         "pub fn changed_beta_feature() {}\n",
     )
     .expect("change source");
-    index.rebuild().expect("rebuild");
+    index.rebuild().await.expect("rebuild");
 
     assert!(matches!(
-        service.query(&query("find beta")),
+        service.query(&query("find beta")).await,
         Err(CodebaseSemanticError::VectorStore(_))
     ));
 }
 
-#[test]
-fn sync_rejects_model_output_that_does_not_match_dir_chunks() {
+#[tokio::test]
+async fn sync_rejects_model_output_that_does_not_match_dir_chunks() {
     let dir = dir();
-    let index = index(&dir);
+    let index = index(&dir).await;
     let embedding: Arc<dyn EmbeddingInvoker> = Arc::new(WrongCardinalityEmbedding);
     let service = CodebaseSemanticService::new(index, model_id(), embedding, memory_store());
 
     assert!(matches!(
-        service.sync(),
+        service.sync().await,
         Err(CodebaseSemanticError::InvalidModelResponse(
             "embedding count does not match the synchronized chunk count"
         ))
     ));
 }
 
-#[test]
-fn cancelled_sync_reuses_completed_batches_on_retry() {
+#[tokio::test]
+async fn cancelled_sync_reuses_completed_batches_on_retry() {
     let dir = tempfile::tempdir().expect("dir");
     std::fs::create_dir(dir.path().join(".git")).expect("git marker");
     for index in 0..140 {
@@ -193,7 +199,7 @@ fn cancelled_sync_reuses_completed_batches_on_retry() {
         )
         .expect("source");
     }
-    let index = index(&dir);
+    let index = index(&dir).await;
     let source = ash_async_utils::CancellationSource::new();
     let embedding = Arc::new(CancellingBatchEmbedding {
         calls: AtomicUsize::new(0),
@@ -203,21 +209,21 @@ fn cancelled_sync_reuses_completed_batches_on_retry() {
     let service = CodebaseSemanticService::new(index, model_id(), embedding.clone(), store);
 
     assert!(matches!(
-        service.sync_with_control(&source.token(), None),
+        service.sync_with_control(&source.token(), None).await,
         Err(CodebaseSemanticError::Cancelled)
     ));
     *embedding.cancellation.lock().unwrap() = None;
-    let retried = service.sync().expect("retry");
+    let retried = service.sync().await.expect("retry");
 
     assert_eq!(retried.indexed_chunk_count, 140);
     assert_eq!(retried.reused_embedding_count, 128);
     assert_eq!(embedding.calls.load(Ordering::Relaxed), 2);
 }
 
-#[test]
-fn transient_embedding_failure_is_retried_and_reported() {
+#[tokio::test]
+async fn transient_embedding_failure_is_retried_and_reported() {
     let dir = dir();
-    let index = index(&dir);
+    let index = index(&dir).await;
     let embedding = Arc::new(TransientOnceEmbedding {
         calls: AtomicUsize::new(0),
     });
@@ -226,7 +232,7 @@ fn transient_embedding_failure_is_retried_and_reported() {
         CodebaseSemanticService::new(index, model_id(), embedding.clone(), memory_store())
             .with_metrics(metrics.clone());
 
-    let synced = service.sync().expect("retry succeeds");
+    let synced = service.sync().await.expect("retry succeeds");
 
     assert_eq!(synced.retry_count, 1);
     assert_eq!(embedding.calls.load(Ordering::Relaxed), 2);
@@ -261,7 +267,7 @@ fn query(text: &str) -> CodebaseSemanticQuery {
     CodebaseSemanticQuery::new(text, NonZeroUsize::new(10).expect("limit")).expect("query")
 }
 
-fn index(dir: &TempDir) -> Arc<Codebase> {
+async fn index(dir: &TempDir) -> Arc<Codebase> {
     let index = Arc::new(
         Codebase::open_memory(
             Dir::open_local(dir.path()).expect("root"),
@@ -269,7 +275,7 @@ fn index(dir: &TempDir) -> Arc<Codebase> {
         )
         .expect("index"),
     );
-    index.rebuild().expect("rebuild");
+    index.rebuild().await.expect("rebuild");
     index
 }
 

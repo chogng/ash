@@ -9,6 +9,8 @@ publish.workspace = true
 name = "external_ext_sdk"
 
 [dependencies]
+async-io.workspace = true
+event-listener.workspace = true
 external-ext-protocol = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

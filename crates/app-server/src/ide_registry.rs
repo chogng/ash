@@ -41,6 +41,14 @@ impl IdeTarget {
         params: &IdeHostRequest,
         cancellation: &CancellationToken,
     ) -> Result<IdeHostResult, ClientHostError> {
+        ash_async_utils::block_on(self.request_async(params, cancellation))
+    }
+
+    pub(crate) async fn request_async(
+        &self,
+        params: &IdeHostRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<IdeHostResult, ClientHostError> {
         if !self.is_connected() {
             return Err(ClientHostError::CapabilityUnavailable);
         }
@@ -48,7 +56,7 @@ impl IdeTarget {
             .host
             .upgrade()
             .ok_or(ClientHostError::CapabilityUnavailable)?;
-        host.request_with_timeout(
+        host.request_with_timeout_async(
             self.connection_id,
             host_requests::IdeHostRequest,
             params,
@@ -58,6 +66,7 @@ impl IdeTarget {
                 _ => Duration::from_secs(5),
             },
         )
+        .await
     }
 }
 

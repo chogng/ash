@@ -46,6 +46,7 @@ pub(super) struct TurnObservers {
 }
 
 pub(crate) struct TurnRuntime {
+    pub(crate) tool_gate: Arc<ash_direct_tool_timing::ToolGateTiming>,
     pub(crate) models: Option<TurnModelServices>,
     pub(crate) milestones: Option<Arc<TurnMilestones>>,
 }
@@ -117,7 +118,7 @@ impl ThreadController {
             .clone()
     }
 
-    pub(crate) fn enqueue_runtime_turn(
+    pub(crate) async fn enqueue_runtime_turn(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -126,6 +127,23 @@ impl ThreadController {
         close_cells: impl FnOnce(&SessionId) -> Box<dyn FnOnce() + Send>,
         run: impl FnOnce(ThreadExecutionContext) + Send + 'static,
     ) -> Result<(), CoreError> {
+        let slot = self.loaded_threads.slot(thread_id)?;
+        let _permit = slot.enter_mutation().await;
+        self.require_execution_target(thread_id).await?;
+        let incarnation = self
+            .loaded_threads
+            .ensure_loaded_incarnation(thread_id)
+            .await?;
+        let (session_id, turn) = {
+            let state = slot.state()?;
+            let loaded = state
+                .as_ref()
+                .ok_or_else(|| CoreError::NotFound(thread_id.to_string()))?;
+            (
+                loaded.snapshot.session_id.clone(),
+                loaded.snapshot.find_turn(turn_id)?.clone(),
+            )
+        };
         // Serialize admission with release. A failed enqueue rolls back only the resources it
         // created, since an earlier wakeup can still be waiting to run with the same snapshot.
         let mut resources = self
@@ -136,10 +154,6 @@ impl ThreadController {
         let created = match resources.entry(key.clone()) {
             Entry::Occupied(_) => false,
             Entry::Vacant(entry) => {
-                let (session_id, turn) = self.with_loaded_thread(thread_id, |loaded| {
-                    let turn = loaded.snapshot.find_turn(turn_id)?;
-                    Ok((loaded.snapshot.session_id.clone(), turn.clone()))
-                })?;
                 if !is_interruptible_turn(turn.status) {
                     return Ok(());
                 }
@@ -163,13 +177,19 @@ impl ThreadController {
                     session_id,
                     kind,
                     report: observers.map(|host| Arc::clone(&host.report)),
-                    runtime: Arc::new(TurnRuntime { models, milestones }),
+                    runtime: Arc::new(TurnRuntime {
+                        models,
+                        milestones,
+                        tool_gate: Arc::default(),
+                    }),
                     tools: None,
                 });
                 true
             }
         };
-        let result = self.enqueue_turn_execution(thread_id, turn_id, run);
+        let result =
+            self.execution_mailboxes
+                .enqueue_loaded(thread_id, turn_id, incarnation, Box::new(run));
         if let Err(error) = result {
             if created {
                 resources.remove(&key);

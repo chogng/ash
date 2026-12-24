@@ -20,7 +20,7 @@ ash-utils-pty = { workspace = true }
 
 [dev-dependencies]
 ash-protocol = { workspace = true }
-pollster = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
 mxc-sandbox = { workspace = true }
 ash-install-context = { workspace = true }
 

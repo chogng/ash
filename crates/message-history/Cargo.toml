@@ -10,5 +10,9 @@ doctest = false
 name = "message_history"
 path = "src/lib.rs"
 
+[dependencies]
+async-trait.workspace = true
+ash-async-utils = { workspace = true, features = ["wait"] }
+
 [lints]
 workspace = true

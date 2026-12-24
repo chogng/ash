@@ -10,26 +10,25 @@ use ash_async_utils::CancellationToken;
 use ash_http_client::HttpClient;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::mpsc;
 use std::time::Duration;
+use tokio::sync::mpsc;
 
 #[derive(Default)]
 pub(super) struct RemoteCleanup(Mutex<Option<Worker>>);
 
 struct Worker {
-    wake: mpsc::SyncSender<()>,
+    wake: mpsc::Sender<()>,
     _cancellation: CancelOnDrop,
+    runtime: Option<tokio::runtime::Runtime>,
 }
-
-impl RemoteCleanup {
-    pub(super) fn resume(&self, store: &Arc<Store>, http: &Arc<dyn HttpClient>) {
-        match store.pending_remote_deletions() {
-            Ok(jobs) if !jobs.is_empty() => self.wake(store, http),
-            Ok(_) => {}
-            Err(error) => log::warn!("Could not read pending board cleanup: {error}"),
+impl Drop for Worker {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
         }
     }
-
+}
+impl RemoteCleanup {
     pub(super) fn wake(&self, store: &Arc<Store>, http: &Arc<dyn HttpClient>) {
         let mut worker = self
             .0
@@ -39,44 +38,51 @@ impl RemoteCleanup {
             let _ = worker.wake.try_send(());
             return;
         }
-        let (wake, requests) = mpsc::sync_channel(1);
+        // Session cleanup also runs in synchronous hosts with no ambient Tokio runtime.
+        let runtime = match tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("agent-board-cleanup")
+            .enable_all()
+            .build()
+        {
+            Ok(runtime) => runtime,
+            Err(error) => {
+                log::warn!("Could not start pending board cleanup: {error}");
+                return;
+            }
+        };
+        let (wake, mut requests) = mpsc::channel(1);
         let cancellation = CancellationSource::new();
         let token = cancellation.token();
         let store = store.clone();
         let http = http.clone();
-        match std::thread::Builder::new()
-            .name("agent-board-cleanup".into())
-            .spawn(move || {
-                while !token.is_cancelled() {
-                    if clean_pending(&store, &http, &token) {
-                        if matches!(
-                            requests.recv_timeout(Duration::from_secs(5)),
-                            Err(mpsc::RecvTimeoutError::Disconnected)
-                        ) {
-                            break;
-                        }
-                    } else if requests.recv().is_err() {
+        runtime.spawn(async move {
+            while !token.is_cancelled() {
+                if clean_pending(&store, &http, &token).await {
+                    if matches!(
+                        tokio::time::timeout(Duration::from_secs(5), requests.recv()).await,
+                        Ok(None)
+                    ) {
                         break;
                     }
+                } else if requests.recv().await.is_none() {
+                    break;
                 }
-            }) {
-            Ok(_) => {
-                *worker = Some(Worker {
-                    wake,
-                    _cancellation: cancellation.cancel_on_drop(),
-                })
             }
-            Err(error) => log::warn!("Could not start pending board cleanup: {error}"),
-        }
+        });
+        *worker = Some(Worker {
+            wake,
+            _cancellation: cancellation.cancel_on_drop(),
+            runtime: Some(runtime),
+        });
     }
 }
-
-fn clean_pending(
+async fn clean_pending(
     store: &Store,
     http: &Arc<dyn HttpClient>,
     cancellation: &CancellationToken,
 ) -> bool {
-    let jobs = match store.pending_remote_deletions() {
+    let jobs = match store.pending_remote_deletions().await {
         Ok(jobs) => jobs,
         Err(error) => {
             log::warn!("Could not read pending board cleanup: {error}");
@@ -88,9 +94,14 @@ fn clean_pending(
         if cancellation.is_cancelled() {
             return false;
         }
-        let result = connect(&location, http)
-            .and_then(|board| board.delete_session_with_cancellation(&session, cancellation))
-            .and_then(|()| store.confirm_remote_deletion(&session, &location));
+        let result = async {
+            let board = connect(&location, http)?;
+            board
+                .delete_session_with_cancellation(&session, cancellation)
+                .await?;
+            store.confirm_remote_deletion(&session, &location).await
+        }
+        .await;
         if let Err(error) = result {
             if !cancellation.is_cancelled() {
                 log::warn!("Remote board cleanup remains pending for Session {session}: {error}");

@@ -17,10 +17,10 @@ use ash_protocol::SymphonyTemplate;
 use ash_protocol::SymphonyWorkflow;
 use ash_protocol::ThreadId;
 use ash_protocol::TurnId;
-use rusqlite::Connection;
-use rusqlite::TransactionBehavior;
 use serde::Deserialize;
 use serde::Serialize;
+use sqlx::Connection;
+use sqlx::SqliteConnection;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -304,17 +304,23 @@ impl State {
 }
 
 /// Keep active workflow and job ownership intact when a legacy project ID collides.
-pub(crate) fn remap_projects(
-    connection: &Connection,
+async fn has_state(connection: &mut SqliteConnection) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='symphony_state')",
+    )
+    .fetch_one(connection)
+    .await
+}
+pub(crate) async fn remap_projects(
+    connection: &mut SqliteConnection,
     ids: &BTreeMap<String, SymphonyProjectId>,
 ) -> Result<(), crate::project_catalog::Error> {
-    if ids.is_empty() || !connection.table_exists(None, "symphony_state")? {
+    if ids.is_empty() || !has_state(connection).await? {
         return Ok(());
     }
-    let body: String =
-        connection.query_row("SELECT body FROM symphony_state WHERE id=1", [], |row| {
-            row.get(0)
-        })?;
+    let body: String = sqlx::query_scalar("SELECT body FROM symphony_state WHERE id=1")
+        .fetch_one(&mut *connection)
+        .await?;
     let mut state: State = serde_json::from_str(&body)?;
     for owner in state
         .workflows
@@ -336,36 +342,35 @@ pub(crate) fn remap_projects(
             state.deleted_projects.insert(new.to_string());
         }
     }
-    connection.execute(
-        "UPDATE symphony_state SET body=?1 WHERE id=1",
-        [serde_json::to_string(&state)?],
-    )?;
+    sqlx::query("UPDATE symphony_state SET body=?1 WHERE id=1")
+        .bind(serde_json::to_string(&state)?)
+        .execute(&mut *connection)
+        .await?;
     Ok(())
 }
 
 /// Called by Projects inside the profile database transaction, before the tombstone commits.
-pub fn retire_shared_project(
-    connection: &Connection,
-    id: &ash_protocol::ProjectId,
-) -> Result<(), String> {
-    if !connection
-        .table_exists(None, "symphony_state")
-        .map_err(|e| e.to_string())?
-    {
-        return Ok(());
-    }
-    let id = SymphonyProjectId::new(id.as_str()).map_err(|e| e.to_string())?;
-    retire_project(connection, &id).map_err(|e| e.to_string())
+pub fn retire_shared_project<'a>(
+    connection: &'a mut SqliteConnection,
+    id: &'a ash_protocol::ProjectId,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
+    Box::pin(async move {
+        if !has_state(connection).await.map_err(|e| e.to_string())? {
+            return Ok(());
+        }
+        let id = SymphonyProjectId::new(id.as_str()).map_err(|e| e.to_string())?;
+        retire_project(connection, &id)
+            .await
+            .map_err(|e| e.to_string())
+    })
 }
-
-fn retire_project(
-    transaction: &Connection,
+async fn retire_project(
+    transaction: &mut SqliteConnection,
     id: &SymphonyProjectId,
 ) -> Result<(), crate::project_catalog::Error> {
-    let body: String =
-        transaction.query_row("SELECT body FROM symphony_state WHERE id=1", [], |row| {
-            row.get(0)
-        })?;
+    let body: String = sqlx::query_scalar("SELECT body FROM symphony_state WHERE id=1")
+        .fetch_one(&mut *transaction)
+        .await?;
     let mut state: State = serde_json::from_str(&body)?;
     state.project_scope.remove(id.as_str());
     state.deleted_projects.insert(id.as_str().into());
@@ -405,10 +410,10 @@ fn retire_project(
     for key in sources {
         state.prune_source(&key);
     }
-    transaction.execute(
-        "UPDATE symphony_state SET body=?1 WHERE id=1",
-        [serde_json::to_string(&state)?],
-    )?;
+    sqlx::query("UPDATE symphony_state SET body=?1 WHERE id=1")
+        .bind(serde_json::to_string(&state)?)
+        .execute(&mut *transaction)
+        .await?;
     Ok(())
 }
 
@@ -722,81 +727,84 @@ enum Publication<'a> {
     Local(&'a str),
 }
 
-struct Database {
-    connection: Connection,
-    schedule: Option<(i64, Schedule)>,
-}
-
 /// One profile owns this store. SQLite transactions arbitrate controls and scheduler observations.
 pub struct Store {
-    database: Mutex<Database>,
+    database: ash_sqlite::Database,
+    schedule: Mutex<Option<(i64, Schedule)>>,
     publishing: Mutex<BTreeSet<String>>,
     pub(crate) changed: ash_async_utils::Notify,
 }
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self, Error> {
-        let mut connection = Connection::open(path)?;
-        connection.busy_timeout(std::time::Duration::from_secs(5))?;
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        transaction.execute_batch(include_str!("../migrations/0001_workflow_state.sql"))?;
-        transaction.execute(
-            "INSERT OR IGNORE INTO symphony_state (id, version, body) VALUES (1, ?1, ?2)",
-            (SCHEMA_VERSION, serde_json::to_string(&State::default())?),
-        )?;
-        let version: u32 = transaction.query_row(
-            "SELECT version FROM symphony_state WHERE id = 1",
-            [],
-            |row| row.get(0),
-        )?;
-        if !(1..=SCHEMA_VERSION).contains(&version) {
-            return Err(Error::Invalid(format!(
-                "unsupported workflow storage version {version}"
-            )));
-        }
-        if version < 2 {
-            transaction.execute_batch(include_str!("../migrations/0002_supported_trackers.sql"))?;
-        }
-        let body: String =
-            transaction.query_row("SELECT body FROM symphony_state WHERE id=1", [], |row| {
-                row.get(0)
-            })?;
-        let mut state: State = serde_json::from_str(&body)?;
-        if version < 3 {
-            state.clear_obsolete_intervals()?;
-        }
-        for plan in state.workflows.values_mut() {
-            plan.refresh_template(&state.issue_settings)?;
-        }
-        let updated = serde_json::to_string(&state)?;
-        if version != SCHEMA_VERSION || updated != body {
-            transaction.execute(
-                "UPDATE symphony_state SET version=?1, body=?2 WHERE id=1",
-                (SCHEMA_VERSION, updated),
-            )?;
-        }
-        transaction.commit()?;
-        Ok(Self {
-            changed: ash_async_utils::Notify::default(),
-            publishing: Mutex::default(),
-            database: Mutex::new(Database {
-                connection,
-                schedule: None,
-            }),
+        ash_async_utils::block_on(async {
+            let database = ash_sqlite::Database::open(path, ash_sqlite::SqliteDurability::Durable)
+                .await
+                .map_err(Error::Open)?;
+            let mut connection = database.lock().await;
+            let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+            sqlx::raw_sql(include_str!("../migrations/0001_workflow_state.sql"))
+                .execute(&mut *transaction)
+                .await?;
+            sqlx::query(
+                "INSERT OR IGNORE INTO symphony_state (id, version, body) VALUES (1, ?1, ?2)",
+            )
+            .bind(SCHEMA_VERSION)
+            .bind(serde_json::to_string(&State::default())?)
+            .execute(&mut *transaction)
+            .await?;
+            let version: u32 =
+                sqlx::query_scalar("SELECT version FROM symphony_state WHERE id = 1")
+                    .fetch_one(&mut *transaction)
+                    .await?;
+            if !(1..=SCHEMA_VERSION).contains(&version) {
+                return Err(Error::Invalid(format!(
+                    "unsupported workflow storage version {version}"
+                )));
+            }
+            if version < 2 {
+                sqlx::raw_sql(include_str!("../migrations/0002_supported_trackers.sql"))
+                    .execute(&mut *transaction)
+                    .await?;
+            }
+            let body: String = sqlx::query_scalar("SELECT body FROM symphony_state WHERE id=1")
+                .fetch_one(&mut *transaction)
+                .await?;
+            let mut state: State = serde_json::from_str(&body)?;
+            if version < 3 {
+                state.clear_obsolete_intervals()?;
+            }
+            for plan in state.workflows.values_mut() {
+                plan.refresh_template(&state.issue_settings)?;
+            }
+            let updated = serde_json::to_string(&state)?;
+            if version != SCHEMA_VERSION || updated != body {
+                sqlx::query("UPDATE symphony_state SET version=?1, body=?2 WHERE id=1")
+                    .bind(SCHEMA_VERSION)
+                    .bind(updated)
+                    .execute(&mut *transaction)
+                    .await?;
+            }
+            transaction.commit().await?;
+            drop(connection);
+            Ok(Self {
+                changed: ash_async_utils::Notify::default(),
+                publishing: Mutex::default(),
+                database,
+                schedule: Mutex::default(),
+            })
         })
     }
 
     fn read(&self) -> Result<State, Error> {
-        let db = self.database.lock().map_err(|_| Error::LockPoisoned)?;
-        Self::load(&db.connection)
+        ash_async_utils::block_on(async { Self::load(&mut *self.database.lock().await).await })
     }
 
-    fn load(connection: &Connection) -> Result<State, Error> {
-        let (version, body): (u32, String) = connection.query_row(
-            "SELECT version, body FROM symphony_state WHERE id=1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
+    async fn load(connection: &mut SqliteConnection) -> Result<State, Error> {
+        let (version, body): (u32, String) =
+            sqlx::query_as("SELECT version, body FROM symphony_state WHERE id=1")
+                .fetch_one(connection)
+                .await?;
         if version != SCHEMA_VERSION {
             return Err(Error::Invalid(
                 "unsupported workflow storage version".into(),
@@ -806,27 +814,29 @@ impl Store {
     }
 
     fn mutate<T>(&self, mutate: impl FnOnce(&mut State) -> Result<T, Error>) -> Result<T, Error> {
-        let mut db = self.database.lock().map_err(|_| Error::LockPoisoned)?;
-        let transaction = db
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let body: String =
-            transaction.query_row("SELECT body FROM symphony_state WHERE id=1", [], |row| {
-                row.get(0)
-            })?;
-        let mut state: State = serde_json::from_str(&body)?;
-        let result = mutate(&mut state)?;
-        let updated = serde_json::to_string(&state)?;
-        let changed = body != updated;
-        if changed {
-            transaction.execute("UPDATE symphony_state SET body=?1 WHERE id=1", [updated])?;
-        }
-        transaction.commit()?;
-        if changed {
-            db.schedule = None;
-            self.changed.notify();
-        }
-        Ok(result)
+        ash_async_utils::block_on(async {
+            let mut db = self.database.lock().await;
+            let mut transaction = db.begin_with("BEGIN IMMEDIATE").await?;
+            let body: String = sqlx::query_scalar("SELECT body FROM symphony_state WHERE id=1")
+                .fetch_one(&mut *transaction)
+                .await?;
+            let mut state: State = serde_json::from_str(&body)?;
+            let result = mutate(&mut state)?;
+            let updated = serde_json::to_string(&state)?;
+            let changed = body != updated;
+            if changed {
+                sqlx::query("UPDATE symphony_state SET body=?1 WHERE id=1")
+                    .bind(updated)
+                    .execute(&mut *transaction)
+                    .await?;
+            }
+            transaction.commit().await?;
+            if changed {
+                *self.schedule.lock().map_err(|_| Error::LockPoisoned)? = None;
+                self.changed.notify();
+            }
+            Ok(result)
+        })
     }
 
     pub fn project_scope(&self) -> Result<BTreeSet<String>, Error> {
@@ -1014,10 +1024,10 @@ impl Store {
         })
     }
 
-    pub fn publish<E>(
+    pub async fn publish<E>(
         &self,
         submission: GitHubSubmission<'_>,
-        create: impl FnOnce() -> Result<Issue, PublishError<E>>,
+        create: impl AsyncFnOnce() -> Result<Issue, PublishError<E>>,
     ) -> Result<String, PublishError<E>> {
         let GitHubSubmission {
             labels,
@@ -1048,16 +1058,17 @@ impl Store {
             Publication::New { template, mode },
             create,
         )
+        .await
     }
 
     /// Publish only the persisted title and body of an issue owned by this project.
     /// One durable key per job also protects retries from a different window or repository.
-    pub fn publish_local<E>(
+    pub async fn publish_local<E>(
         &self,
         project: &SymphonyProjectId,
         id: &str,
         repository: &str,
-        create: impl FnOnce(&str, &str) -> Result<Issue, PublishError<E>>,
+        create: impl AsyncFnOnce(&str, &str) -> Result<Issue, PublishError<E>>,
     ) -> Result<String, PublishError<E>> {
         let command = format!("publish-local:{id}");
         let fingerprint = project_fingerprint(Some(project), &("publish-local", id, repository))?;
@@ -1092,20 +1103,21 @@ impl Store {
             workflow,
             fingerprint,
             Publication::Local(id),
-            || create(&title, &body),
+            async || create(&title, &body).await,
         )
+        .await
     }
 
     /// Reserve the command durably before the POST. An unknown outcome must never
     /// turn a retry into a second issue. No SQLite lock spans the network request.
-    fn publish_issue<E>(
+    async fn publish_issue<E>(
         &self,
         project: &SymphonyProjectId,
         command: &str,
         workflow: Workflow,
         fingerprint: String,
         source: Publication<'_>,
-        create: impl FnOnce() -> Result<Issue, PublishError<E>>,
+        create: impl AsyncFnOnce() -> Result<Issue, PublishError<E>>,
     ) -> Result<String, PublishError<E>> {
         let id = workflow.id.clone();
         let crate::Tracker::Github { repo } = workflow.tracker.clone() else {
@@ -1146,9 +1158,25 @@ impl Store {
             }
             publishing.insert(repo.clone());
         }
-        let response = create();
-        let mut publishing = self.publishing.lock().map_err(|_| Error::LockPoisoned)?;
-        publishing.remove(&repo);
+        // Dropping a pending POST must release the repository, but keep the
+        // durable command receipt because the remote outcome is unknown.
+        struct PublicationLease<'a> {
+            pending: &'a Mutex<BTreeSet<String>>,
+            repo: &'a str,
+        }
+        impl Drop for PublicationLease<'_> {
+            fn drop(&mut self) {
+                self.pending
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(self.repo);
+            }
+        }
+        let _lease = PublicationLease {
+            pending: &self.publishing,
+            repo: &repo,
+        };
+        let response = create().await;
         let issue = match response {
             Ok(issue) => issue,
             Err(PublishError::Uncertain) => return Err(PublishError::Uncertain),
@@ -2148,20 +2176,23 @@ impl Store {
     }
 
     fn schedule(&self) -> Result<Schedule, Error> {
-        let mut db = self.database.lock().map_err(|_| Error::LockPoisoned)?;
-        // data_version changes only for commits by other connections. Sample it before
-        // loading so a concurrent commit can cause at most one redundant refresh.
-        let version: i64 = db
-            .connection
-            .pragma_query_value(None, "data_version", |row| row.get(0))?;
-        if let Some((cached, schedule)) = db.schedule
-            && cached == version
-        {
-            return Ok(schedule);
-        }
-        let schedule = Schedule::from_state(&Self::load(&db.connection)?);
-        db.schedule = Some((version, schedule));
-        Ok(schedule)
+        ash_async_utils::block_on(async {
+            let mut db = self.database.lock().await;
+            // data_version changes only for commits by other connections. Sample it before
+            // loading so a concurrent commit can cause at most one redundant refresh.
+            let version: i64 = sqlx::query_scalar("PRAGMA data_version")
+                .fetch_one(&mut *db)
+                .await?;
+            if let Some((cached, schedule)) =
+                *self.schedule.lock().map_err(|_| Error::LockPoisoned)?
+                && cached == version
+            {
+                return Ok(schedule);
+            }
+            let schedule = Schedule::from_state(&Self::load(&mut db).await?);
+            *self.schedule.lock().map_err(|_| Error::LockPoisoned)? = Some((version, schedule));
+            Ok(schedule)
+        })
     }
 
     /// Local mutations signal the scheduler. Bound the wait for commits from

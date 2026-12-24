@@ -8,8 +8,9 @@ use std::sync::atomic::Ordering;
 #[derive(Default)]
 struct WorkspaceSource(AtomicUsize);
 
+#[async_trait::async_trait]
 impl ContextSource for WorkspaceSource {
-    fn collect(
+    async fn collect(
         &self,
         _: &ContextSourceRequest<'_>,
         _: &CancellationToken,
@@ -19,15 +20,17 @@ impl ContextSource for WorkspaceSource {
     }
 }
 
-#[test]
-fn workspace_retrieval_follows_the_persisted_session_owner() {
+#[tokio::test]
+async fn workspace_retrieval_follows_the_persisted_session_owner() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         ash_core::InMemoryThreadStore::default(),
     )));
     let workspace = Arc::new(WorkspaceSource::default());
     let router = SessionExecutionRouter::new(&threads);
     assert!(matches!(
-        router.allows_workspace(&SessionId::new("unknown-session").unwrap()),
+        router
+            .allows_workspace(&SessionId::new("unknown-session").unwrap())
+            .await,
         Err(CoreError::NotFound(_))
     ));
     let source = router.workspace_evidence(workspace.clone());
@@ -68,6 +71,7 @@ fn workspace_retrieval_follows_the_persisted_session_owner() {
                     execution_target: target,
                 },
             )
+            .await
             .unwrap();
         let branch = threads
             .create_branch(
@@ -79,6 +83,7 @@ fn workspace_retrieval_follows_the_persisted_session_owner() {
                     title: format!("{title} branch"),
                 },
             )
+            .await
             .unwrap();
         source
             .collect(
@@ -90,6 +95,7 @@ fn workspace_retrieval_follows_the_persisted_session_owner() {
                 },
                 &cancellation.token(),
             )
+            .await
             .unwrap();
         assert_eq!(workspace.0.load(Ordering::Relaxed), expected_calls);
     }
@@ -118,8 +124,8 @@ fn creation_and_approval_share_session_defaults() {
     );
 }
 
-#[test]
-fn explicit_directory_binding_enables_and_clears_workspace_for_a_chat() {
+#[tokio::test]
+async fn explicit_directory_binding_enables_and_clears_workspace_for_a_chat() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         ash_core::InMemoryThreadStore::default(),
     )));
@@ -137,30 +143,33 @@ fn explicit_directory_binding_enables_and_clears_workspace_for_a_chat() {
                 execution_target: None,
             },
         )
+        .await
         .unwrap();
     let router = SessionExecutionRouter::new(&threads);
-    assert!(!router.allows_workspace(&chat.session_id).unwrap());
+    assert!(!router.allows_workspace(&chat.session_id).await.unwrap());
     threads
         .change_session_directory(
             &chat.session_id,
             Some(&std::env::temp_dir()),
             CommandId::new("enable-workspace").unwrap(),
-            |_, _| Ok(()),
-            |_, _| Ok(()),
+            |_, _| async { Ok(()) },
+            |_, _| async { Ok(()) },
         )
+        .await
         .unwrap();
-    assert!(router.allows_workspace(&chat.session_id).unwrap());
+    assert!(router.allows_workspace(&chat.session_id).await.unwrap());
     threads
         .change_session_directory(
             &chat.session_id,
             None,
             CommandId::new("disable-workspace").unwrap(),
-            |_, _| Ok(()),
-            |_, _| Ok(()),
+            |_, _| async { Ok(()) },
+            |_, _| async { Ok(()) },
         )
+        .await
         .unwrap();
-    assert!(!router.allows_workspace(&chat.session_id).unwrap());
-    let saved = threads.read_thread(&chat.thread_id).unwrap();
+    assert!(!router.allows_workspace(&chat.session_id).await.unwrap());
+    let saved = threads.read_thread(&chat.thread_id).await.unwrap();
     assert_eq!(saved.session_id, chat.session_id);
     assert_eq!(saved.access, SessionAccess::Profile);
     assert_eq!(saved.title, chat.title);

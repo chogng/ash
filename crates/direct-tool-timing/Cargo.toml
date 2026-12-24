@@ -1,0 +1,19 @@
+[package]
+name = "ash-direct-tool-timing"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+async-lock.workspace = true
+ash-utils-critical-path.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+ash-async-utils = { workspace = true, features = ["wait"] }

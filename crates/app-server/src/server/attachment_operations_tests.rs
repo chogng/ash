@@ -18,8 +18,9 @@ use serde_json::Value;
 use serde_json::json;
 use std::io::Cursor;
 
-#[test]
-fn attachment_resource_open_reads_only_selected_thread_media_and_keeps_connection_ownership() {
+#[tokio::test]
+async fn attachment_resource_open_reads_only_selected_thread_media_and_keeps_connection_ownership()
+{
     let server = crate::tests::server();
     let mut owner = server.connection();
     let mut other = server.connection();
@@ -58,7 +59,12 @@ fn attachment_resource_open_reads_only_selected_thread_media_and_keeps_connectio
             ash_protocol::AudioMediaType::Wav,
         )
         .unwrap();
-    let sequence = server.threads().read_thread(&thread_id).unwrap().sequence;
+    let sequence = server
+        .threads()
+        .read_thread(&thread_id)
+        .await
+        .unwrap()
+        .sequence;
     let started = server
         .threads()
         .start_turn(
@@ -87,8 +93,9 @@ fn attachment_resource_open_reads_only_selected_thread_media_and_keeps_connectio
                 ],
             },
         )
+        .await
         .unwrap();
-    let snapshot = server.threads().read_thread(&thread_id).unwrap();
+    let snapshot = server.threads().read_thread(&thread_id).await.unwrap();
     for item in &snapshot.items {
         let (mime, bytes) = match item {
             ThreadItem::UserImageAttachment { attachment, .. } => (
@@ -176,6 +183,7 @@ fn attachment_resource_open_reads_only_selected_thread_media_and_keeps_connectio
                 binding: None,
             },
         )
+        .await
         .unwrap();
     let result = server
         .threads()
@@ -194,6 +202,7 @@ fn attachment_resource_open_reads_only_selected_thread_media_and_keeps_connectio
                 ]),
             },
         )
+        .await
         .unwrap();
     let params =
         json!({"sessionId":session_id,"threadId":thread_id,"itemId":result.item.item_id()});

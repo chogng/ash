@@ -29,6 +29,7 @@ use core_api::AgentRuntime;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
+use tokio_util::context::RuntimeExt as _;
 
 /// Coordinates the existing owners needed by the symphony adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
@@ -62,7 +63,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
 }
 
 impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor<'ctx, C> {
-    pub(super) fn symphony_read(&self) -> Result<Value, RpcError> {
+    pub(super) async fn symphony_read(&self) -> Result<Value, RpcError> {
         let store = self.symphony_store()?;
         let ash_symphony::BoardSnapshot {
             jobs,
@@ -80,7 +81,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         // Limit bound parameters. Missing, hidden and legacy catalog entries use the
         // same exact thread read as before, also preserving per-job read errors.
         for batch in ids.chunks(512) {
-            if let Ok(sessions) = runtime.list_sessions_by_ids(batch) {
+            if let Ok(sessions) = runtime.list_sessions_by_ids(batch).await {
                 for thread in sessions.into_iter().flat_map(|session| session.threads) {
                     if thread.last_activity_at_unix_ms.is_some() {
                         summaries.insert(thread.thread_id.clone(), thread);
@@ -88,13 +89,11 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
                 }
             }
         }
-        let conversations = jobs
-            .into_iter()
-            .map(|(job, stage)| {
-                let summary = job.thread_id.as_ref().and_then(|id| summaries.get(id));
-                self.symphony_conversation(&job, stage, summary)
-            })
-            .collect();
+        let mut conversations = Vec::new();
+        for (job, stage) in jobs {
+            let summary = job.thread_id.as_ref().and_then(|id| summaries.get(id));
+            conversations.push(self.symphony_conversation(&job, stage, summary).await);
+        }
         result(&SymphonySnapshot {
             issue_settings,
             workflows,
@@ -102,7 +101,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         })
     }
 
-    pub(super) fn symphony_submit(
+    pub(super) async fn symphony_submit(
         &self,
         connection: &super::ConnectionState,
         params: &Value,
@@ -161,15 +160,12 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             let tracker =
                 super::symphony_tracker::SymphonyTrackerRequestProcessor::new(self.context);
             store
-                .publish(submission, || {
-                    tracker.create_issue(
-                        &repo,
-                        &params.title,
-                        &params.prompt,
-                        &labels,
-                        cancellation,
-                    )
+                .publish(submission, async || {
+                    tracker
+                        .create_issue(&repo, &params.title, &params.prompt, &labels, cancellation)
+                        .await
                 })
+                .await
                 .map_err(super::symphony_tracker::publish_error)?
         } else {
             store
@@ -188,10 +184,10 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
                 )
                 .map_err(error)?
         };
-        self.submission_result(&id)
+        self.submission_result(&id).await
     }
 
-    pub(super) fn symphony_publish(
+    pub(super) async fn symphony_publish(
         &self,
         connection: &super::ConnectionState,
         params: &Value,
@@ -207,14 +203,22 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         let tracker = super::symphony_tracker::SymphonyTrackerRequestProcessor::new(self.context);
         let id = self
             .symphony_store()?
-            .publish_local(&params.project_id, &params.id, &repo, |title, body| {
-                tracker.create_issue(&repo, title, body, &[], cancellation)
-            })
+            .publish_local(
+                &params.project_id,
+                &params.id,
+                &repo,
+                async |title, body| {
+                    tracker
+                        .create_issue(&repo, title, body, &[], cancellation)
+                        .await
+                },
+            )
+            .await
             .map_err(super::symphony_tracker::publish_error)?;
-        self.submission_result(&id)
+        self.submission_result(&id).await
     }
 
-    fn issue_access(
+    async fn issue_access(
         &self,
         connection: &super::ConnectionState,
         project: &ash_protocol::SymphonyProjectId,
@@ -257,7 +261,8 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             return Err(github_error(github::Error::AuthenticationRequired));
         }
         let access = issue_runtime()?
-            .block_on(client.issue_access(&repository, number))
+            .wrap(client.issue_access(&repository, number))
+            .await
             .map_err(github_error)?;
         let metadata = access.metadata;
         let issue = &metadata.issue;
@@ -301,24 +306,26 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         })
     }
 
-    pub(super) fn symphony_issue_read(
+    pub(super) async fn symphony_issue_read(
         &self,
         connection: &super::ConnectionState,
         params: &Value,
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<Value, RpcError> {
         let p: SymphonyIssueReadParams = decode(params)?;
-        let access = self.issue_access(
-            connection,
-            &p.project_id,
-            &p.id,
-            &p.repository,
-            cancellation,
-        )?;
+        let access = self
+            .issue_access(
+                connection,
+                &p.project_id,
+                &p.id,
+                &p.repository,
+                cancellation,
+            )
+            .await?;
         result(&access.editor)
     }
 
-    pub(super) fn symphony_issue_update(
+    pub(super) async fn symphony_issue_update(
         &self,
         connection: &super::ConnectionState,
         params: &Value,
@@ -331,13 +338,15 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             repository,
             repo,
             metadata,
-        } = self.issue_access(
-            connection,
-            &p.project_id,
-            &p.id,
-            &p.repository,
-            cancellation,
-        )?;
+        } = self
+            .issue_access(
+                connection,
+                &p.project_id,
+                &p.id,
+                &p.repository,
+                cancellation,
+            )
+            .await?;
         if editor.revision != p.expected_revision {
             return Err(error(ash_symphony::Error::Conflict));
         }
@@ -362,12 +371,13 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             assignees: p.assignees.as_deref(),
         };
         let saved = issue_runtime()?
-            .block_on(client.update_issue_checked(
+            .wrap(client.update_issue_checked(
                 &repository,
                 metadata.issue.number,
                 update,
                 Some(metadata),
             ))
+            .await
             .map_err(github_error)?;
         let saved = tracked_issue(&repo, saved);
         // GitHub can silently ignore unsupported assignments or labels. Always keep its result.
@@ -398,10 +408,10 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         Ok(Value::Null)
     }
 
-    fn submission_result(&self, id: &str) -> Result<Value, RpcError> {
+    async fn submission_result(&self, id: &str) -> Result<Value, RpcError> {
         self.updates.publish_symphony_changed();
         let (job, stage) = self.symphony_store()?.board_job(id).map_err(error)?;
-        result(&self.symphony_conversation(&job, stage, None))
+        result(&self.symphony_conversation(&job, stage, None).await)
     }
 
     pub(super) fn symphony_control(&self, params: &Value) -> Result<Value, RpcError> {
@@ -421,14 +431,15 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         Ok(Value::Null)
     }
 
-    pub(super) fn symphony_update_issue_settings(
+    pub(super) async fn symphony_update_issue_settings(
         &self,
         connection: &super::ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: SymphonyIssueSettingsUpdateParams = decode(params)?;
         self.projects
-            .validate_settings_change(connection, &params.change)?;
+            .validate_settings_change(connection, &params.change)
+            .await?;
         self.symphony_store()?
             .update_issue_settings(&params.command_id, params.change)
             .map_err(error)?;
@@ -492,7 +503,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         Ok(Value::Null)
     }
 
-    pub(super) fn symphony_messages(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn symphony_messages(&self, params: &Value) -> Result<Value, RpcError> {
         let params: SymphonyMessagesParams = decode(params)?;
         let (job, stage) = self
             .symphony_store()?
@@ -505,6 +516,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
                 .context
                 .agent_runtime()
                 .read_thread(id)
+                .await
                 .map_err(super::core_error)?;
             set_thread_activity(&mut conversation, &thread);
             messages = thread
@@ -535,7 +547,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         })
     }
 
-    fn symphony_conversation(
+    async fn symphony_conversation(
         &self,
         job: &ash_symphony::Job,
         stage: SymphonyBoardStage,
@@ -549,7 +561,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             );
             conversation.usage = thread.usage.clone();
         } else if let Some(thread_id) = &job.thread_id {
-            match self.context.agent_runtime().read_thread(thread_id) {
+            match self.context.agent_runtime().read_thread(thread_id).await {
                 Ok(thread) => set_thread_activity(&mut conversation, &thread),
                 Err(error) => conversation.error = Some(error.to_string()),
             }
@@ -651,7 +663,8 @@ pub(super) fn error(error: ash_symphony::Error) -> RpcError {
         ash_symphony::Error::Invalid(detail) => {
             RpcError::with_details(-32203, AppServerErrorName::SymphonyInvalid, detail)
         }
-        ash_symphony::Error::Storage(_)
+        ash_symphony::Error::Open(_)
+        | ash_symphony::Error::Storage(_)
         | ash_symphony::Error::Record(_)
         | ash_symphony::Error::LockPoisoned => {
             RpcError::new(-32204, AppServerErrorName::SymphonyOperationFailed)

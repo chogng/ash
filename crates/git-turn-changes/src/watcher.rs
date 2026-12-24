@@ -242,21 +242,21 @@ fn watch_thread(
                         store.as_ref(),
                         &write_lifecycles,
                         publish.as_ref(),
-                    );
+                    ).await;
                 }
             }
         }
     });
 }
 
-fn refresh_thread(
+async fn refresh_thread(
     thread_id: &ThreadId,
     ledger: &TurnChangeLedger,
     store: &dyn TurnChangeStore,
     write_lifecycles: &WriteLifecycleTracker,
     publish: &(dyn Fn(&[TurnChangeSet]) + Send + Sync),
 ) {
-    let records = match store.list_for_thread(thread_id) {
+    let records = match store.list_for_thread(thread_id).await {
         Ok(records) => records,
         Err(error) => {
             log::warn!("Git Turn change watcher could not read ledger: {error}");

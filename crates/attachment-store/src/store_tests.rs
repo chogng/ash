@@ -21,6 +21,19 @@ fn stores_enforce_byte_identity_and_size() {
         assert_eq!(digest, ContentDigest::sha256(&bytes));
         assert_eq!(store.put(Arc::clone(&bytes)).unwrap(), digest);
         assert_eq!(store.read(&digest, bytes.len() as u64).unwrap(), bytes);
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(async {
+                assert_eq!(
+                    store.read_async(&digest, bytes.len() as u64).await.unwrap(),
+                    bytes
+                );
+                assert!(matches!(
+                    store.read_async(&digest, bytes.len() as u64 + 1).await,
+                    Err(AttachmentStoreError::Corrupt)
+                ));
+            });
         assert!(matches!(
             store.read(&digest, bytes.len() as u64 + 1),
             Err(AttachmentStoreError::Corrupt)

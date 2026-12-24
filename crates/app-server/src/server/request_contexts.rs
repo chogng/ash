@@ -15,13 +15,14 @@ use std::path::Path;
 use std::sync::Arc;
 
 impl super::attachment_operations::AttachmentRequestProcessorContext for AppServer {
-    fn read_session_thread(
+    async fn read_session_thread(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<ash_protocol::Thread, super::RpcError> {
         self.agent_processor()
             .read_session_thread(session_id, thread_id)
+            .await
     }
 }
 
@@ -124,11 +125,11 @@ impl super::config_operations::ConfigRequestProcessorContext for AppServer {
     ) -> Result<(std::sync::Arc<search::Service>, ash_file_access::Dir), super::RpcError> {
         AppServer::grep_index_context(self)
     }
-    fn reconcile_active_directory_grant(
+    async fn reconcile_active_directory_grant(
         &self,
         config: &ash_config::ResolvedConfig,
     ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError> {
-        AppServer::reconcile_active_directory_grant(self, config)
+        AppServer::reconcile_active_directory_grant(self, config).await
     }
     fn reconcile_codebase_runtime(
         &self,
@@ -188,16 +189,16 @@ impl super::environment_operations::EnvironmentRequestProcessorContext for AppSe
             .directory_snapshot(id)
     }
 
-    fn activate_local_dirs(
+    async fn activate_local_dirs(
         &self,
         dirs: Vec<(String, ash_file_access::Grant)>,
     ) -> Result<
         Vec<(String, std::path::PathBuf, ash_file_access::Permissions)>,
         super::environment_runtime::EnvironmentRuntimeError,
     > {
-        AppServer::activate_local_dirs(self, dirs)
+        AppServer::activate_local_dirs(self, dirs).await
     }
-    fn add_session_dir(
+    async fn add_session_dir(
         &self,
         session_id: &ash_protocol::SessionId,
         root: std::path::PathBuf,
@@ -210,7 +211,7 @@ impl super::environment_operations::EnvironmentRequestProcessorContext for AppSe
         ),
         super::environment_runtime::EnvironmentRuntimeError,
     > {
-        AppServer::add_session_dir(self, session_id, root, permissions)
+        AppServer::add_session_dir(self, session_id, root, permissions).await
     }
     fn authorize_local_dir_root(
         &self,
@@ -219,23 +220,23 @@ impl super::environment_operations::EnvironmentRequestProcessorContext for AppSe
     ) -> Result<ash_file_access::Grant, super::environment_runtime::EnvironmentRuntimeError> {
         AppServer::authorize_local_dir_root(self, root, grant)
     }
-    fn list_session_dirs(
+    async fn list_session_dirs(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<
         super::environment_runtime::SessionDirEntrySnapshotSet,
         super::environment_runtime::EnvironmentRuntimeError,
     > {
-        AppServer::list_session_dirs(self, session_id)
+        AppServer::list_session_dirs(self, session_id).await
     }
-    fn session_folder_grant(
+    async fn session_folder_grant(
         &self,
         session_id: &ash_protocol::SessionId,
         path: &std::path::Path,
     ) -> Result<ash_file_access::Grant, super::RpcError> {
-        AppServer::session_folder_grant(self, session_id, path)
+        AppServer::session_folder_grant(self, session_id, path).await
     }
-    fn move_session_dir(
+    async fn move_session_dir(
         &self,
         session_id: &ash_protocol::SessionId,
         root: std::path::PathBuf,
@@ -247,9 +248,9 @@ impl super::environment_operations::EnvironmentRequestProcessorContext for AppSe
         ),
         super::environment_runtime::EnvironmentRuntimeError,
     > {
-        AppServer::move_session_dir(self, session_id, root, permissions)
+        AppServer::move_session_dir(self, session_id, root, permissions).await
     }
-    fn remove_session_dir(
+    async fn remove_session_dir(
         &self,
         session_id: &ash_protocol::SessionId,
         root: &std::path::Path,
@@ -260,9 +261,9 @@ impl super::environment_operations::EnvironmentRequestProcessorContext for AppSe
         ),
         super::environment_runtime::EnvironmentRuntimeError,
     > {
-        AppServer::remove_session_dir(self, session_id, root)
+        AppServer::remove_session_dir(self, session_id, root).await
     }
-    fn set_session_directory_grant(
+    async fn set_session_directory_grant(
         &self,
         session_id: &ash_protocol::SessionId,
         root: &std::path::Path,
@@ -282,16 +283,17 @@ impl super::environment_operations::EnvironmentRequestProcessorContext for AppSe
             expected_revision,
             permissions,
         )
+        .await
     }
 }
 
 impl super::extension_config_operations::ExtensionConfigRequestProcessorContext for AppServer {
-    fn hook_session_grants(
+    async fn hook_session_grants(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<Vec<ash_file_access::Grant>, super::environment_runtime::EnvironmentRuntimeError>
     {
-        AppServer::hook_session_grants(self, session_id)
+        AppServer::hook_session_grants(self, session_id).await
     }
 
     fn project_hooks_changed(&self, dir: &ash_file_access::Dir) {
@@ -321,22 +323,23 @@ impl super::fs_operations::FileSystemRequestProcessorContext for AppServer {
             .read_content(owner, access, path, maximum_bytes)
     }
 
-    fn resolve_file_path(
+    async fn resolve_file_path(
         &self,
         path: &std::path::Path,
     ) -> Result<ash_app_server_protocol::protocol::fs::FsResolvePathResult, super::RpcError> {
-        AppServer::resolve_file_path(self, path)
+        AppServer::resolve_file_path(self, path).await
     }
-    fn file_system_for_target(
+    async fn file_system_for_target(
         &self,
         target: FileSystemTarget<'_>,
         permission: Permission,
     ) -> Result<Arc<dyn FileSystem>, RpcError> {
         self.authorized_file_system_route(target, permission)
+            .await
             .map(FileSystemRoute::into_files)
     }
 
-    fn copy_files(
+    async fn copy_files(
         &self,
         source: FileSystemTarget<'_>,
         source_path: &Path,
@@ -344,15 +347,17 @@ impl super::fs_operations::FileSystemRequestProcessorContext for AppServer {
         target_path: &Path,
     ) -> Result<(), RpcError> {
         self.copy_directory_entry(source, source_path, target, target_path)
+            .await
     }
 
-    fn paste_system_files(
+    async fn paste_system_files(
         &self,
         target: FileSystemTarget<'_>,
         path: &Path,
         operation: SystemFileTransferOperation,
     ) -> Result<bool, RpcError> {
-        self.authorized_file_system_route(target, Permission::WriteFiles)?
+        self.authorized_file_system_route(target, Permission::WriteFiles)
+            .await?
             .into_directory()
             .ok_or_else(|| {
                 RpcError::from(FileSystemError::PermissionDenied(
@@ -363,7 +368,7 @@ impl super::fs_operations::FileSystemRequestProcessorContext for AppServer {
             .map_err(RpcError::from)
     }
 
-    fn write_file_elevated(
+    async fn write_file_elevated(
         &self,
         target: FileSystemTarget<'_>,
         path: &Path,
@@ -371,7 +376,8 @@ impl super::fs_operations::FileSystemRequestProcessorContext for AppServer {
         expected_revision: Option<&str>,
         cancellation: &CancellationToken,
     ) -> Result<FileMetadata, RpcError> {
-        self.authorized_file_system_route(target, Permission::WriteFiles)?
+        self.authorized_file_system_route(target, Permission::WriteFiles)
+            .await?
             .into_directory()
             .ok_or_else(|| RpcError::from(FileSystemError::ElevationUnavailable))?
             .write_file_elevated(path, content, expected_revision, cancellation)
@@ -399,21 +405,22 @@ impl super::git_operations::GitRequestProcessorContext for AppServer {
         grant.authorize(permission).map_err(|_| denied())
     }
 
-    fn session_dir_authorization(
+    async fn session_dir_authorization(
         &self,
         session_id: &ash_protocol::SessionId,
         root: &std::path::Path,
         permission: ash_file_access::Permission,
     ) -> Result<ash_file_access::Authorization, super::RpcError> {
-        AppServer::session_dir_authorization(self, session_id, root, permission)
+        AppServer::session_dir_authorization(self, session_id, root, permission).await
     }
-    fn delete_worktree_session(
+    async fn delete_worktree_session(
         &self,
         owner_thread_id: &str,
         command_id: &ash_protocol::CommandId,
     ) -> Result<(), super::RpcError> {
         self.session_processor()
             .delete_worktree_session(owner_thread_id, command_id)
+            .await
     }
     fn emit_hook_event(
         &self,
@@ -437,37 +444,38 @@ impl super::ide_operations::IdeRequestProcessorContext for AppServer {
         self.app_tools_processor()
             .display_read_authorizations(session, thread)
     }
-    fn read_session_thread_snapshot(
+    async fn read_session_thread_snapshot(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<core_api::ThreadView, super::RpcError> {
         self.agent_processor()
             .read_session_thread_snapshot(session_id, thread_id)
+            .await
     }
-    fn session_view(
+    async fn session_view(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<ash_protocol::Session, super::RpcError> {
-        self.agent_processor().session_view(session_id)
+        self.agent_processor().session_view(session_id).await
     }
 }
 
 impl super::instruction_import::InstructionImportRequestProcessorContext for AppServer {
-    fn file_system_service_for_session_directory(
+    async fn file_system_service_for_session_directory(
         &self,
         selector: &ash_app_server_protocol::protocol::environment::SessionDirSelector,
         permission: ash_file_access::Permission,
     ) -> Result<std::sync::Arc<dyn ash_file_system::FileSystem>, super::RpcError> {
-        AppServer::file_system_service_for_session_directory(self, selector, permission)
+        AppServer::file_system_service_for_session_directory(self, selector, permission).await
     }
-    fn session_dir_authorization(
+    async fn session_dir_authorization(
         &self,
         session_id: &ash_protocol::SessionId,
         root: &std::path::Path,
         permission: ash_file_access::Permission,
     ) -> Result<ash_file_access::Authorization, super::RpcError> {
-        AppServer::session_dir_authorization(self, session_id, root, permission)
+        AppServer::session_dir_authorization(self, session_id, root, permission).await
     }
 }
 
@@ -478,28 +486,28 @@ impl super::language_operations::LanguageRequestProcessorContext for AppServer {
     ) -> Result<std::sync::Arc<dyn ash_file_system::FileSystem>, super::RpcError> {
         AppServer::file_system_service_for(self, dir_id)
     }
-    fn language_dir_root_for(
+    async fn language_dir_root_for(
         &self,
         dir_id: Option<&str>,
         session_directory: Option<
             &ash_app_server_protocol::protocol::environment::SessionDirSelector,
         >,
     ) -> Result<ash_file_access::Dir, super::RpcError> {
-        AppServer::language_dir_root_for(self, dir_id, session_directory)
+        AppServer::language_dir_root_for(self, dir_id, session_directory).await
     }
 }
 
 impl super::language_document_features::LanguageDocumentRequestProcessorContext for AppServer {
-    fn language_dir_root_for(
+    async fn language_dir_root_for(
         &self,
         dir_id: Option<&str>,
         session_directory: Option<
             &ash_app_server_protocol::protocol::environment::SessionDirSelector,
         >,
     ) -> Result<ash_file_access::Dir, super::RpcError> {
-        AppServer::language_dir_root_for(self, dir_id, session_directory)
+        AppServer::language_dir_root_for(self, dir_id, session_directory).await
     }
-    fn prepare_document_runtime(
+    async fn prepare_document_runtime(
         &self,
         connection_id: u64,
         dir: &ash_file_access::Dir,
@@ -509,6 +517,7 @@ impl super::language_document_features::LanguageDocumentRequestProcessorContext 
     ) -> Result<super::language_runtime::LanguageRuntimeGuard, super::RpcError> {
         self.language_processor(connection_id)
             .prepare_document_runtime(dir, source_path, document, cancellation)
+            .await
     }
 }
 
@@ -516,13 +525,14 @@ impl super::mcp_operations::McpRequestProcessorContext for AppServer {
     fn agent_runtime(&self) -> impl core_api::AgentRuntime + '_ {
         AppServer::agent_runtime(self)
     }
-    fn read_session_thread(
+    async fn read_session_thread(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<ash_protocol::Thread, super::RpcError> {
         self.agent_processor()
             .read_session_thread(session_id, thread_id)
+            .await
     }
     fn list_app_tools(
         &self,
@@ -553,7 +563,7 @@ impl super::mcp_operations::McpRequestProcessorContext for AppServer {
         self.turn_executor_snapshot()
             .read_tool_resource(call, binding, uri, cancellation)
     }
-    fn completed_tool_result(
+    async fn completed_tool_result(
         &self,
         thread_id: &ash_protocol::ThreadId,
         turn_id: &ash_protocol::TurnId,
@@ -561,6 +571,7 @@ impl super::mcp_operations::McpRequestProcessorContext for AppServer {
     ) -> Result<Option<ash_protocol::ThreadItem>, core_api::CoreError> {
         self.threads
             .completed_tool_result(thread_id, turn_id, call_id)
+            .await
     }
 }
 
@@ -568,19 +579,19 @@ impl super::memories_operations::MemoriesRequestProcessorContext for AppServer {
     fn refresh_analytics(&self) -> Result<(), super::RpcError> {
         self.diagnostics_processor().refresh_analytics()
     }
-    fn memory_scope_labels(
+    async fn memory_scope_labels(
         &self,
         thread_id: Option<&ash_protocol::ThreadId>,
     ) -> Result<Vec<(memories::MemoryScope, String)>, String> {
-        AppServer::memory_scope_labels(self, thread_id)
+        AppServer::memory_scope_labels(self, thread_id).await
     }
 
-    fn validate_memory_origin(
+    async fn validate_memory_origin(
         &self,
         origin: &memories::MemoryTurnSource,
         scope: &memories::MemoryScope,
     ) -> Result<(), super::RpcError> {
-        AppServer::validate_memory_origin(self, origin, scope)
+        AppServer::validate_memory_origin(self, origin, scope).await
     }
 }
 
@@ -608,24 +619,24 @@ impl super::search_operations::SearchRequestProcessorContext for AppServer {
     ) -> Result<std::sync::Arc<search::Jobs>, super::RpcError> {
         AppServer::content_search_service_for(self, dir_id)
     }
-    fn content_search_service_for_session_directory(
+    async fn content_search_service_for_session_directory(
         &self,
         selector: &ash_app_server_protocol::protocol::environment::SessionDirSelector,
     ) -> Result<std::sync::Arc<search::Jobs>, super::RpcError> {
-        AppServer::content_search_service_for_session_directory(self, selector)
+        AppServer::content_search_service_for_session_directory(self, selector).await
     }
     fn grep_index_context(
         &self,
     ) -> Result<(std::sync::Arc<search::Service>, ash_file_access::Dir), super::RpcError> {
         AppServer::grep_index_context(self)
     }
-    fn session_dir_authorization(
+    async fn session_dir_authorization(
         &self,
         session_id: &ash_protocol::SessionId,
         root: &std::path::Path,
         permission: ash_file_access::Permission,
     ) -> Result<ash_file_access::Authorization, super::RpcError> {
-        AppServer::session_dir_authorization(self, session_id, root, permission)
+        AppServer::session_dir_authorization(self, session_id, root, permission).await
     }
 }
 
@@ -642,17 +653,20 @@ impl super::session_operations::SessionRequestProcessorContext for AppServer {
     ) -> Result<(), core_api::CoreError> {
         AppServer::bind_session_runtime(self, session_id)
     }
-    fn cancel_lost_dynamic_tool_owners(&self, requests: Vec<ash_protocol::AgentRequestEnvelope>) {
-        AppServer::cancel_lost_dynamic_tool_owners(self, requests)
+    async fn cancel_lost_dynamic_tool_owners(
+        &self,
+        requests: Vec<ash_protocol::AgentRequestEnvelope>,
+    ) {
+        AppServer::cancel_lost_dynamic_tool_owners(self, requests).await
     }
     fn clear_session_dirs(&self, session_id: &ash_protocol::SessionId) {
         AppServer::clear_session_dirs(self, session_id)
     }
-    fn collect_message_checkpoints(
+    async fn collect_message_checkpoints(
         &self,
         source: &dyn core_api::MessageCheckpointSource,
     ) -> Result<(), core_api::CoreError> {
-        AppServer::collect_message_checkpoints(self, source)
+        AppServer::collect_message_checkpoints(self, source).await
     }
     fn emit_hook_event(
         &self,
@@ -668,21 +682,23 @@ impl super::session_operations::SessionRequestProcessorContext for AppServer {
     > {
         self.git_turn_changes_processor().git_turn_changes_runtime()
     }
-    fn notify_thread_updates(
+    async fn notify_thread_updates(
         &self,
         thread_id: &ash_protocol::ThreadId,
         after_sequence: u64,
     ) -> Result<(), super::RpcError> {
         self.agent_processor()
             .notify_thread_updates(thread_id, after_sequence)
+            .await
     }
-    fn read_session_thread_snapshot(
+    async fn read_session_thread_snapshot(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<core_api::ThreadView, super::RpcError> {
         self.agent_processor()
             .read_session_thread_snapshot(session_id, thread_id)
+            .await
     }
     fn resolve_root_agent(
         &self,
@@ -690,32 +706,34 @@ impl super::session_operations::SessionRequestProcessorContext for AppServer {
     ) -> Result<Option<ash_protocol::AgentConfiguration>, core_api::CoreError> {
         AppServer::resolve_root_agent(self, selection)
     }
-    fn session_catalog_view(
+    async fn session_catalog_view(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<Option<ash_protocol::Session>, super::RpcError> {
-        self.agent_processor().session_catalog_view(session_id)
+        self.agent_processor()
+            .session_catalog_view(session_id)
+            .await
     }
-    fn session_result(
+    async fn session_result(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError> {
-        self.agent_processor().session_result(session_id)
+        self.agent_processor().session_result(session_id).await
     }
-    fn session_view(
+    async fn session_view(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<ash_protocol::Session, super::RpcError> {
-        self.agent_processor().session_view(session_id)
+        self.agent_processor().session_view(session_id).await
     }
-    fn session_views(&self) -> Result<Vec<ash_protocol::Session>, super::RpcError> {
-        self.agent_processor().session_views()
+    async fn session_views(&self) -> Result<Vec<ash_protocol::Session>, super::RpcError> {
+        self.agent_processor().session_views().await
     }
-    fn stop_session_automations(
+    async fn stop_session_automations(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<(), super::RpcError> {
-        AppServer::stop_session_automations(self, session_id)
+        AppServer::stop_session_automations(self, session_id).await
     }
     fn thread_directory(
         &self,
@@ -769,26 +787,26 @@ impl super::terminal_operations::TerminalRequestProcessorContext for AppServer {
         self.local_tool_runtime()?.command_terminals()
     }
 
-    fn session_dir_authorization(
+    async fn session_dir_authorization(
         &self,
         session_id: &ash_protocol::SessionId,
         root: &std::path::Path,
         permission: ash_file_access::Permission,
     ) -> Result<ash_file_access::Authorization, super::RpcError> {
-        AppServer::session_dir_authorization(self, session_id, root, permission)
+        AppServer::session_dir_authorization(self, session_id, root, permission).await
     }
-    fn session_terminal_service(
+    async fn session_terminal_service(
         &self,
         session_id: &ash_protocol::SessionId,
         authorization: &ash_file_access::Authorization,
     ) -> Result<std::sync::Arc<exec_server::terminal::TerminalService>, super::RpcError> {
-        AppServer::session_terminal_service(self, session_id, authorization)
+        AppServer::session_terminal_service(self, session_id, authorization).await
     }
-    fn terminal_service_for(
+    async fn terminal_service_for(
         &self,
         dir_id: Option<&str>,
     ) -> Result<std::sync::Arc<exec_server::terminal::TerminalService>, super::RpcError> {
-        AppServer::terminal_service_for(self, dir_id)
+        AppServer::terminal_service_for(self, dir_id).await
     }
 }
 
@@ -814,7 +832,7 @@ impl super::team_operations::TeamRequestProcessorContext for AppServer {
     ) -> Result<Option<ash_protocol::AgentConfiguration>, core_api::CoreError> {
         AppServer::resolve_root_agent(self, selection)
     }
-    fn start_agent_turn_request(
+    async fn start_agent_turn_request(
         &self,
         mutation: super::operations::ThreadMutation,
         thread_id: ash_protocol::ThreadId,
@@ -827,18 +845,20 @@ impl super::team_operations::TeamRequestProcessorContext for AppServer {
         model_selection: super::operations::TurnModelSelection,
         reasoning_effort: Option<ash_protocol::ReasoningEffort>,
     ) -> Result<ash_app_server_protocol::protocol::turn::TurnStartResult, super::RpcError> {
-        self.agent_processor().start_agent_turn_request(
-            mutation,
-            thread_id,
-            approval_mode,
-            mode,
-            tool_mode_selection,
-            input,
-            kind,
-            selection,
-            model_selection,
-            reasoning_effort,
-        )
+        self.agent_processor()
+            .start_agent_turn_request(
+                mutation,
+                thread_id,
+                approval_mode,
+                mode,
+                tool_mode_selection,
+                input,
+                kind,
+                selection,
+                model_selection,
+                reasoning_effort,
+            )
+            .await
     }
 }
 
@@ -874,12 +894,12 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
             response
         })
     }
-    fn resolve_turn_approval_mode(
+    async fn resolve_turn_approval_mode(
         &self,
         session_id: &ash_protocol::SessionId,
         requested: Option<ash_protocol::ApprovalMode>,
     ) -> Result<ash_protocol::ApprovalMode, super::RpcError> {
-        AppServer::resolve_turn_approval_mode(self, session_id, requested)
+        AppServer::resolve_turn_approval_mode(self, session_id, requested).await
     }
 
     fn set_recap_presence(
@@ -895,7 +915,7 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
         }
     }
 
-    fn generate_activity_title(
+    async fn generate_activity_title(
         &self,
         thread: &core_api::ThreadView,
         params: &ActivityTitleParams,
@@ -925,7 +945,9 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
                 source.cancel_with(ash_async_utils::CancellationReason::DeadlineExceeded);
             }
         });
-        let result = request.generate(&self.threads, &selected, &source.token());
+        let result = request
+            .generate(&self.threads, &selected, &source.token())
+            .await;
         timeout.abort();
         let title = result.ok().flatten()?;
         Some(ActivityTitleResult {
@@ -934,7 +956,7 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
         })
     }
 
-    fn generate_recap(
+    async fn generate_recap(
         &self,
         thread: &ash_protocol::ThreadId,
     ) -> Result<String, core_api::CoreError> {
@@ -942,13 +964,16 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
             .as_ref()
             .ok_or_else(|| core_api::CoreError::Execution("Recaps are unavailable.".into()))?
             .manual(thread)
+            .await
     }
-    fn change_session_directory_request(
+    async fn change_session_directory_request(
         &self,
         mutation: super::operations::SessionMutation,
         change: super::session_operations::SessionDirectoryChange,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError> {
-        self.session_processor().change_directory(mutation, change)
+        self.session_processor()
+            .change_directory(mutation, change)
+            .await
     }
     fn read_host_context(
         &self,
@@ -962,7 +987,7 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
             )
         })
     }
-    fn submit_bound_turn_with_ide(
+    async fn submit_bound_turn_with_ide(
         &self,
         thread: &ash_protocol::ThreadId,
         request: core_api::SubmitTurnRequest,
@@ -973,34 +998,38 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
     ) -> Result<core_api::TurnReceipt, core_api::CoreError> {
         // Core prepares the admission and dispatches only after the host releases its
         // document binding lock. The processor sees only the complete operation.
-        AppServer::agent_runtime(self).submit_turn_with_admission(
-            thread,
-            request,
-            |thread, request, model_routing| {
-                AppServer::admit_bound_turn_with_ide(
-                    self,
-                    thread,
-                    request,
-                    connection,
-                    document_mode,
-                    expected_ide,
-                    model_routing,
-                    precondition,
-                )
-            },
-            |request, updates| self.schedule_thread_title(request, updates),
-        )
+        AppServer::agent_runtime(self)
+            .submit_turn_with_admission(
+                thread,
+                request,
+                async |thread, request, model_routing| {
+                    AppServer::admit_bound_turn_with_ide(
+                        self,
+                        thread,
+                        request,
+                        connection,
+                        document_mode,
+                        expected_ide,
+                        model_routing,
+                        precondition,
+                    )
+                    .await
+                },
+                |request, updates| self.schedule_thread_title(request, updates),
+            )
+            .await
     }
     fn agent_runtime(&self) -> impl core_api::AgentRuntime + '_ {
         AppServer::agent_runtime(self)
     }
-    fn archive_session_request(
+    async fn archive_session_request(
         &self,
         mutation: super::operations::SessionMutation,
         reason: ash_protocol::ThreadArchiveReason,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError> {
         self.session_processor()
             .archive_session_request(mutation, reason)
+            .await
     }
     fn attach_instruction(
         &self,
@@ -1010,14 +1039,19 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
         self.instruction_processor()
             .attach_instruction(session_id, path)
     }
-    fn cancel_lost_dynamic_tool_owners(&self, requests: Vec<ash_protocol::AgentRequestEnvelope>) {
-        AppServer::cancel_lost_dynamic_tool_owners(self, requests)
+    async fn cancel_lost_dynamic_tool_owners(
+        &self,
+        requests: Vec<ash_protocol::AgentRequestEnvelope>,
+    ) {
+        AppServer::cancel_lost_dynamic_tool_owners(self, requests).await
     }
-    fn delete_session_request(
+    async fn delete_session_request(
         &self,
         mutation: super::operations::SessionMutation,
     ) -> Result<ash_protocol::SessionId, super::RpcError> {
-        self.session_processor().delete_session_request(mutation)
+        self.session_processor()
+            .delete_session_request(mutation)
+            .await
     }
     fn emit_hook_event(
         &self,
@@ -1025,7 +1059,7 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
     ) -> Result<core_api::HookEventDecision, super::RpcError> {
         AppServer::emit_hook_event(self, request)
     }
-    fn fork_session_request(
+    async fn fork_session_request(
         &self,
         mutation: super::operations::SessionMutation,
         parent_thread_id: ash_protocol::ThreadId,
@@ -1035,6 +1069,7 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
     {
         self.session_processor()
             .fork_session_request(mutation, parent_thread_id, title, comparison)
+            .await
     }
     fn local_tool_runtime(
         &self,
@@ -1044,19 +1079,23 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
     fn refresh_analytics(&self) -> Result<(), super::RpcError> {
         self.diagnostics_processor().refresh_analytics()
     }
-    fn restore_session_request(
+    async fn restore_session_request(
         &self,
         mutation: super::operations::SessionMutation,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError> {
-        self.session_processor().restore_session_request(mutation)
+        self.session_processor()
+            .restore_session_request(mutation)
+            .await
     }
-    fn stop_session_request(
+    async fn stop_session_request(
         &self,
         mutation: super::operations::SessionMutation,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError> {
-        self.session_processor().stop_session_request(mutation)
+        self.session_processor()
+            .stop_session_request(mutation)
+            .await
     }
-    fn submit_workflow(
+    async fn submit_workflow(
         &self,
         thread: &ash_protocol::ThreadId,
         command: workflows::Command,
@@ -1076,14 +1115,15 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
             expected_ide,
             precondition,
         )
+        .await
     }
     fn workflow_store(&self) -> &workflows::Store {
         &self.workflows
     }
-    fn terminal_service(
+    async fn terminal_service(
         &self,
     ) -> Result<std::sync::Arc<exec_server::terminal::TerminalService>, super::RpcError> {
-        AppServer::terminal_service(self)
+        AppServer::terminal_service(self).await
     }
     fn thread_directory(
         &self,
@@ -1092,7 +1132,7 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
         AppServer::thread_directory(self, thread_id)
     }
 
-    fn reply_directory_fallback(
+    async fn reply_directory_fallback(
         &self,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<Option<ash_protocol::SessionExecutionTarget>, super::RpcError> {
@@ -1102,6 +1142,7 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
         let record = self
             .threads
             .thread_catalog_record(thread_id)
+            .await
             .map_err(super::core_error)?;
         // A managed binding can supply a missing reply directory while the root
         // Thread still uses its original directory. Reading the catalog after the
@@ -1114,7 +1155,7 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
 }
 
 impl super::app_tools_operations::AppToolsRequestProcessorContext for AppServer {
-    fn record_pull_request_artifact(
+    async fn record_pull_request_artifact(
         &self,
         context: &app_tools::AppToolContext,
         repository: &github::Repository,
@@ -1133,6 +1174,7 @@ impl super::app_tools_operations::AppToolsRequestProcessorContext for AppServer 
                 &context.thread_id,
                 &context.turn_id,
             )
+            .await
             .map_err(core_api::CoreError::ThreadStore)?
         {
             self.updates.publish_session_changed(&context.session_id);
@@ -1140,28 +1182,29 @@ impl super::app_tools_operations::AppToolsRequestProcessorContext for AppServer 
         Ok(())
     }
 
-    fn list_sessions_page(
+    async fn list_sessions_page(
         &self,
         query: &thread_store::SessionCatalogQuery,
     ) -> Result<thread_store::SessionCatalogPage, core_api::CoreError> {
         use core_api::AgentRuntime;
-        self.agent_runtime().list_sessions_page(query)
+        self.agent_runtime().list_sessions_page(query).await
     }
 
-    fn archive_session_request(
+    async fn archive_session_request(
         &self,
         mutation: super::operations::SessionMutation,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError> {
         self.session_processor()
             .archive_session_request(mutation, ash_protocol::ThreadArchiveReason::Completed)
+            .await
     }
-    fn create_session(
+    async fn create_session(
         &self,
         params: ash_app_server_protocol::protocol::session::SessionCreateParams,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError> {
-        self.session_processor().create_session(params)
+        self.session_processor().create_session(params).await
     }
-    fn fork_session_request(
+    async fn fork_session_request(
         &self,
         mutation: super::operations::SessionMutation,
         parent_thread_id: ash_protocol::ThreadId,
@@ -1170,32 +1213,36 @@ impl super::app_tools_operations::AppToolsRequestProcessorContext for AppServer 
     {
         self.session_processor()
             .fork_session_request(mutation, parent_thread_id, title, None)
+            .await
     }
-    fn read_session_thread_snapshot(
+    async fn read_session_thread_snapshot(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<core_api::ThreadView, super::RpcError> {
         self.agent_processor()
             .read_session_thread_snapshot(session_id, thread_id)
+            .await
     }
-    fn restore_session_request(
+    async fn restore_session_request(
         &self,
         mutation: super::operations::SessionMutation,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError> {
-        self.session_processor().restore_session_request(mutation)
+        self.session_processor()
+            .restore_session_request(mutation)
+            .await
     }
-    fn session_thread_read(
+    async fn session_thread_read(
         &self,
         params: &serde_json::Value,
     ) -> Result<serde_json::Value, super::RpcError> {
-        self.agent_processor().session_thread_read(params)
+        self.agent_processor().session_thread_read(params).await
     }
-    fn session_view(
+    async fn session_view(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<ash_protocol::Session, super::RpcError> {
-        self.agent_processor().session_view(session_id)
+        self.agent_processor().session_view(session_id).await
     }
 }
 
@@ -1208,23 +1255,24 @@ impl super::queue_operations::QueueRequestProcessorContext for AppServer {
         self.client_host.artifact_connection(instance)
     }
 
-    fn queue_uses_profile_host(
+    async fn queue_uses_profile_host(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<bool, core_api::CoreError> {
-        let thread = self.threads.thread_catalog_record(thread_id)?;
+        let thread = self.threads.thread_catalog_record(thread_id).await?;
         let route = super::session_execution_router::SessionExecutionRouter::new(&self.threads)
-            .resolve(session_id)?;
+            .resolve(session_id)
+            .await?;
         Ok(route.uses_profile_host(thread.execution_target.as_ref()))
     }
 
-    fn resolve_turn_approval_mode(
+    async fn resolve_turn_approval_mode(
         &self,
         session_id: &ash_protocol::SessionId,
         requested: Option<ash_protocol::ApprovalMode>,
     ) -> Result<ash_protocol::ApprovalMode, super::RpcError> {
-        AppServer::resolve_turn_approval_mode(self, session_id, requested)
+        AppServer::resolve_turn_approval_mode(self, session_id, requested).await
     }
 
     fn agent_runtime(&self) -> impl core_api::AgentRuntime + '_ {
@@ -1245,18 +1293,19 @@ impl super::queue_operations::QueueRequestProcessorContext for AppServer {
         self.agent_processor()
             .normalize_input(owner, session_id, input)
     }
-    fn read_session_thread(
+    async fn read_session_thread(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<ash_protocol::Thread, super::RpcError> {
         self.agent_processor()
             .read_session_thread(session_id, thread_id)
+            .await
     }
     fn refresh_analytics(&self) -> Result<(), super::RpcError> {
         self.diagnostics_processor().refresh_analytics()
     }
-    fn start_agent_turn_request(
+    async fn start_agent_turn_request(
         &self,
         mutation: super::operations::ThreadMutation,
         thread_id: ash_protocol::ThreadId,
@@ -1269,18 +1318,20 @@ impl super::queue_operations::QueueRequestProcessorContext for AppServer {
         model_selection: super::operations::TurnModelSelection,
         reasoning_effort: Option<ash_protocol::ReasoningEffort>,
     ) -> Result<ash_app_server_protocol::protocol::turn::TurnStartResult, super::RpcError> {
-        self.agent_processor().start_agent_turn_request(
-            mutation,
-            thread_id,
-            approval_mode,
-            mode,
-            tool_mode_selection,
-            input,
-            kind,
-            selection,
-            model_selection,
-            reasoning_effort,
-        )
+        self.agent_processor()
+            .start_agent_turn_request(
+                mutation,
+                thread_id,
+                approval_mode,
+                mode,
+                tool_mode_selection,
+                input,
+                kind,
+                selection,
+                model_selection,
+                reasoning_effort,
+            )
+            .await
     }
     fn turn_instruction_selection(
         &self,

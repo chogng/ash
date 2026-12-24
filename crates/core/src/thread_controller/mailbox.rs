@@ -106,11 +106,6 @@ impl ThreadExecutionContext {
     }
 }
 
-enum EnqueueError {
-    StaleIncarnation(ExecutionTask),
-    Core(CoreError),
-}
-
 /// Owns bounded FIFO execution lanes for loaded Threads.
 ///
 /// Each lane is tied to one explicit Thread incarnation. Workers reject stale queued work before
@@ -149,23 +144,19 @@ impl ThreadExecutionMailboxes {
         }
     }
 
-    pub(crate) fn enqueue(
+    pub(crate) async fn enqueue(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         task: impl FnOnce(ThreadExecutionContext) + Send + 'static,
     ) -> Result<(), CoreError> {
-        let mut task: ExecutionTask = Box::new(task);
-        loop {
-            match self.enqueue_once(thread_id, turn_id, task) {
-                Ok(()) => return Ok(()),
-                Err(EnqueueError::StaleIncarnation(returned)) => {
-                    task = returned;
-                    thread::yield_now();
-                }
-                Err(EnqueueError::Core(error)) => return Err(error),
-            }
-        }
+        let slot = self.loaded_threads.slot(thread_id)?;
+        let _permit = slot.enter_mutation().await;
+        let incarnation = self
+            .loaded_threads
+            .ensure_loaded_incarnation(thread_id)
+            .await?;
+        self.enqueue_loaded(thread_id, turn_id, incarnation, Box::new(task))
     }
 
     pub(crate) fn cancel(&self, thread_id: &ThreadId, turn_id: &TurnId) {
@@ -228,41 +219,33 @@ impl ThreadExecutionMailboxes {
         Ok(())
     }
 
-    fn enqueue_once(
+    pub(super) fn enqueue_loaded(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
+        incarnation: ThreadIncarnationId,
         task: ExecutionTask,
-    ) -> Result<(), EnqueueError> {
-        let incarnation = self
-            .loaded_threads
-            .ensure_loaded_incarnation(thread_id)
-            .map_err(EnqueueError::Core)?;
+    ) -> Result<(), CoreError> {
         let operation_id = self.next_operation.fetch_add(1, Ordering::Relaxed);
-        let mut lanes = self.lanes.lock().map_err(|_| {
-            EnqueueError::Core(CoreError::Execution(
-                "execution mailbox registry lock poisoned".into(),
-            ))
-        })?;
+        let mut lanes = self
+            .lanes
+            .lock()
+            .map_err(|_| CoreError::Execution("execution mailbox registry lock poisoned".into()))?;
         if !self.loaded_threads.is_current(thread_id, incarnation) {
-            return Err(EnqueueError::StaleIncarnation(task));
+            return Err(CoreError::NotFound(thread_id.to_string()));
         }
         let sender = match lanes.get(thread_id) {
             Some(lane) if lane.incarnation == incarnation => lane.sender.clone(),
-            _ => self
-                .start_lane(thread_id, incarnation)
-                .map_err(EnqueueError::Core)
-                .map(|lane| {
-                    let sender = lane.sender.clone();
-                    lanes.insert(thread_id.clone(), lane);
-                    sender
-                })?,
+            _ => self.start_lane(thread_id, incarnation).map(|lane| {
+                let sender = lane.sender.clone();
+                lanes.insert(thread_id.clone(), lane);
+                sender
+            })?,
         };
-        let mut active = self.active.lock().map_err(|_| {
-            EnqueueError::Core(CoreError::Execution(
-                "execution mailbox state lock poisoned".into(),
-            ))
-        })?;
+        let mut active = self
+            .active
+            .lock()
+            .map_err(|_| CoreError::Execution("execution mailbox state lock poisoned".into()))?;
         let key = (thread_id.clone(), turn_id.clone());
         let previous = active.get(&key).cloned();
         let cancellation = match &previous {
@@ -311,14 +294,14 @@ impl ThreadExecutionMailboxes {
                         active.remove(&key);
                     }
                 }
-                Err(EnqueueError::Core(match error {
+                Err(match error {
                     TrySendError::Full(_) => CoreError::Execution(format!(
                         "Thread execution mailbox is full: {thread_id}"
                     )),
                     TrySendError::Disconnected(_) => CoreError::Execution(format!(
                         "Thread execution mailbox stopped: {thread_id}"
                     )),
-                }))
+                })
             }
         }
     }

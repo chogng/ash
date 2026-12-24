@@ -247,7 +247,7 @@ impl ProfileAppServerRegistry {
     /// Find an already-authorized local runtime without interpreting the visible Workspace.
     /// Discovery does not open arbitrary paths or grant access; the routed endpoint authorizes
     /// again, including after a grant is revoked between discovery and the file operation.
-    pub(crate) fn file_execution_target(
+    pub(crate) async fn file_execution_target(
         &self,
         path: &Path,
     ) -> Result<Option<ash_protocol::SessionExecutionTarget>, String> {
@@ -267,7 +267,7 @@ impl ProfileAppServerRegistry {
         // runtime. Keep registry order for equal roots so selection cannot change the route.
         let mut selected = None;
         for (root, server) in servers {
-            if let Ok(directory) = server.resolve_file_path(path) {
+            if let Ok(directory) = server.resolve_file_path(path).await {
                 let depth = directory.root.components().count();
                 if selected.as_ref().is_none_or(|(best, _)| depth > *best) {
                     selected = Some((depth, root));
@@ -279,14 +279,14 @@ impl ProfileAppServerRegistry {
             .map(|root| ash_protocol::SessionExecutionTarget::Local { root }))
     }
 
-    pub(crate) fn local_session(
+    pub(crate) async fn local_session(
         &self,
         session_id: &SessionId,
     ) -> Result<Option<ash_protocol::Session>, String> {
-        self.profile_runtime.local_session(session_id)
+        self.profile_runtime.local_session(session_id).await
     }
 
-    pub(super) fn release_previous_session_directories(
+    pub(super) async fn release_previous_session_directories(
         &self,
         session_id: &SessionId,
         target: &Arc<AppServer>,
@@ -300,15 +300,15 @@ impl ProfileAppServerRegistry {
             .filter(|server| !Arc::ptr_eq(server, target))
             .collect::<Vec<_>>();
         for server in servers {
-            server.release_switched_session_directory(session_id);
+            server.release_switched_session_directory(session_id).await;
         }
     }
 
-    pub(crate) fn local_thread_session(
+    pub(crate) async fn local_thread_session(
         &self,
         thread_id: &ThreadId,
     ) -> Result<Option<ash_protocol::Session>, String> {
-        self.profile_runtime.local_thread_session(thread_id)
+        self.profile_runtime.local_thread_session(thread_id).await
     }
 
     pub(crate) fn remote_profiles(&self) -> Result<Vec<super::gateway::RemoteEndpoint>, String> {
@@ -418,18 +418,19 @@ impl ProfileAppServerRegistry {
         .map_err(|error| error.to_string())
     }
 
-    pub(crate) fn queue_needs_host(&self) -> Result<bool, String> {
+    pub(crate) async fn queue_needs_host(&self) -> Result<bool, String> {
         if self
             .profile_runtime
             .queue_store()
             .map_err(|error| error.to_string())?
             .needs_host()
+            .await
             .map_err(|error| error.to_string())?
         {
             return Ok(true);
         }
         for server in self.ready_servers()? {
-            if server.queue_needs_host()? {
+            if server.queue_needs_host().await? {
                 return Ok(true);
             }
         }
@@ -659,7 +660,10 @@ fn retire_directories(
         .filter(|(_, runtime)| {
             let server = runtime.server.get().expect("ready directory candidate");
             let available = server.active_terminal_count() == 0
-                && matches!(server.queue_needs_host(), Ok(false));
+                && matches!(
+                    ash_async_utils::block_on(server.queue_needs_host()),
+                    Ok(false)
+                );
             let mut since = runtime.idle_since.lock().unwrap();
             if !available {
                 *since = None;
@@ -829,20 +833,21 @@ fn open_queued_directory(
     }
 }
 
+#[async_trait::async_trait(?Send)]
 impl ash_symphony::Executor for ProfileAppServerRegistry {
-    fn poll(
+    async fn poll(
         &self,
         workflow: &ash_symphony::Workflow,
         input: &ash_symphony::SyncInput,
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<ash_symphony::IssueBatch, ash_symphony::SyncError> {
         let server = self.server_for(self.local_options(Path::new(&workflow.directory)))?;
-        let issues = server.poll_symphony(workflow, input, cancellation)?;
+        let issues = server.poll_symphony(workflow, input, cancellation).await?;
         server.cleanup_terminal_symphony(workflow, &issues.issues, cancellation)?;
         Ok(issues)
     }
 
-    fn review(
+    async fn review(
         &self,
         job: &ash_symphony::Job,
         workflow: &ash_symphony::Workflow,
@@ -850,9 +855,10 @@ impl ash_symphony::Executor for ProfileAppServerRegistry {
     ) -> Result<ash_symphony::Review, String> {
         self.server_for(self.local_options(Path::new(&workflow.directory)))?
             .review_symphony(job, workflow, cancellation)
+            .await
     }
 
-    fn advance(
+    async fn advance(
         &self,
         job: &ash_symphony::Job,
         cancellation: &ash_async_utils::CancellationToken,
@@ -864,13 +870,14 @@ impl ash_symphony::Executor for ProfileAppServerRegistry {
             .workflow;
         self.server_for(self.local_options(Path::new(&workflow.directory)))?
             .advance_symphony(job, cancellation)
+            .await
     }
 
     fn changed(&self) {
         self.profile_runtime.symphony_changed();
     }
 
-    fn cleanup(
+    async fn cleanup(
         &self,
         job: &ash_symphony::Job,
         cancellation: &ash_async_utils::CancellationToken,
@@ -882,6 +889,7 @@ impl ash_symphony::Executor for ProfileAppServerRegistry {
             .map_err(|error| error.to_string())?;
         self.server_for(self.local_options(Path::new(&workflow.directory)))?
             .cleanup_symphony(job, cancellation)
+            .await
     }
     fn report_error(&self, message: &str) {
         eprintln!("symphony: {message}");
@@ -911,8 +919,7 @@ impl ash_automation::AutomationExecutor for ProfileAppServerRegistry {
                     | ash_protocol::AutomationCondition::GitHubPullRequestCreation { .. },
                 ),
             ) => {
-                match self
-                    .local_session(session_id)?
+                match ash_async_utils::block_on(self.local_session(session_id))?
                     .and_then(|session| session.execution_target)
                 {
                     Some(ash_protocol::SessionExecutionTarget::Local { root }) => Some(root),
@@ -927,7 +934,7 @@ impl ash_automation::AutomationExecutor for ProfileAppServerRegistry {
             GrantSource::UserConfig,
             self.host.product_services().map(Path::to_path_buf),
         );
-        self.server_for(options)?.advance_automation_run(run, now)
+        ash_async_utils::block_on(self.server_for(options)?.advance_automation_run(run, now))
     }
 
     fn changed(&self) {
@@ -1015,28 +1022,33 @@ fn io_error(error: io::Error) -> String {
 #[path = "registry_tests.rs"]
 mod tests;
 
+#[async_trait::async_trait(?Send)]
 impl queue::QueueExecutor for ProfileAppServerRegistry {
-    fn ready(&self, message: &queue::QueuedMessage) -> Result<bool, String> {
+    async fn ready(&self, message: &queue::QueuedMessage) -> Result<bool, String> {
         let options = ConnectionOptions::new(
             self.host.profile_root(),
             message.request.directory.as_ref().map(PathBuf::from),
             GrantSource::UserConfig,
             self.host.product_services().map(Path::to_path_buf),
         );
-        self.server_for(options)?.queued_message_ready(message)
+        self.server_for(options)?
+            .queued_message_ready(message)
+            .await
     }
 
     fn accepts(&self, _: &queue::QueuedMessage) -> bool {
         true
     }
-    fn deliver(&self, message: &queue::QueuedMessage) -> Result<queue::Delivery, String> {
+    async fn deliver(&self, message: &queue::QueuedMessage) -> Result<queue::Delivery, String> {
         let options = ConnectionOptions::new(
             self.host.profile_root(),
             message.request.directory.as_ref().map(PathBuf::from),
             GrantSource::UserConfig,
             self.host.product_services().map(Path::to_path_buf),
         );
-        self.server_for(options)?.deliver_queued_message(message)
+        self.server_for(options)?
+            .deliver_queued_message(message)
+            .await
     }
     fn changed(&self, changes: Option<&[queue::QueueChange]>) {
         self.profile_runtime.queue_changed(changes);

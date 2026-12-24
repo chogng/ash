@@ -201,8 +201,8 @@ fn refuses_execution_without_durable_turn_identity() {
     assert!(error.to_string().contains("durable execution facts"));
 }
 
-#[test]
-fn spawn_tool_uses_frozen_team_coordinator_to_launch_reviewer() {
+#[tokio::test]
+async fn spawn_tool_uses_frozen_team_coordinator_to_launch_reviewer() {
     for mode in [
         protocol::TaskExecution::Agent,
         protocol::TaskExecution::Plan,
@@ -262,6 +262,7 @@ fn spawn_tool_uses_frozen_team_coordinator_to_launch_reviewer() {
                     title: "Coordinator".into(),
                 },
             )
+            .await
             .unwrap();
         let turn = threads
             .start_turn(
@@ -288,6 +289,7 @@ fn spawn_tool_uses_frozen_team_coordinator_to_launch_reviewer() {
                     }],
                 },
             )
+            .await
             .unwrap();
         let mut service = MultiAgentToolService::new(
             coordinator,
@@ -310,10 +312,13 @@ fn spawn_tool_uses_frozen_team_coordinator_to_launch_reviewer() {
             Arc::new(service),
             Arc::new(CoordinationPolicy),
         );
-        executor.start(&parent.thread_id, &turn.turn_id).unwrap();
+        executor
+            .start(&parent.thread_id, &turn.turn_id)
+            .await
+            .unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            let snapshot = threads.read_thread(&parent.thread_id).unwrap();
+            let snapshot = threads.read_thread(&parent.thread_id).await.unwrap();
             let status = snapshot.turns.last().unwrap().status;
             if status == protocol::TurnStatus::Completed {
                 break;
@@ -322,7 +327,7 @@ fn spawn_tool_uses_frozen_team_coordinator_to_launch_reviewer() {
             assert!(Instant::now() < deadline, "private spawn did not finish");
             std::thread::yield_now();
         }
-        let parent = threads.read_thread(&parent.thread_id).unwrap();
+        let parent = threads.read_thread(&parent.thread_id).await.unwrap();
         assert_eq!(parent.delegations.len(), 1);
         let child = threads
             .read_thread(
@@ -335,6 +340,7 @@ fn spawn_tool_uses_frozen_team_coordinator_to_launch_reviewer() {
                     .as_ref()
                     .unwrap(),
             )
+            .await
             .unwrap();
         assert_eq!(
             child
@@ -448,8 +454,8 @@ fn wait_arguments_map_to_durable_all_any_and_quorum_policies() {
     assert_eq!(quorum.1, AgentJoinPolicy::Quorum { count: 2 });
 }
 
-#[test]
-fn wait_timeout_returns_a_durable_waiting_join_without_losing_the_delegation() {
+#[tokio::test]
+async fn wait_timeout_returns_a_durable_waiting_join_without_losing_the_delegation() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -471,6 +477,7 @@ fn wait_timeout_returns_a_durable_waiting_join_without_losing_the_delegation() {
                 title: "parent".into(),
             },
         )
+        .await
         .unwrap();
     let parent_turn = threads
         .start_turn(
@@ -494,6 +501,7 @@ fn wait_timeout_returns_a_durable_waiting_join_without_losing_the_delegation() {
                 }],
             },
         )
+        .await
         .unwrap();
     let spawned = coordinator
         .spawn(SpawnAgentRequest {
@@ -523,6 +531,7 @@ fn wait_timeout_returns_a_durable_waiting_join_without_losing_the_delegation() {
                 skills: Vec::new(),
             },
         })
+        .await
         .unwrap();
     let service = MultiAgentToolService::new(
         Arc::clone(&coordinator),
@@ -531,23 +540,22 @@ fn wait_timeout_returns_a_durable_waiting_join_without_losing_the_delegation() {
         ActionPolicyRevision::new("test-policy-v1"),
     );
 
-    let output = service
-        .wait_for_join(
-            &parent.thread_id,
-            AgentJoinId::new("timeout-join").unwrap(),
-            Some(vec![spawned.delegation_id.clone()]),
-            AgentJoinPolicy::All,
-            Duration::ZERO,
-            &CancellationSource::new().token(),
-        )
-        .unwrap();
+    let output = async_utils::block_on(service.wait_for_join(
+        &parent.thread_id,
+        AgentJoinId::new("timeout-join").unwrap(),
+        Some(vec![spawned.delegation_id.clone()]),
+        AgentJoinPolicy::All,
+        Duration::ZERO,
+        &CancellationSource::new().token(),
+    ))
+    .unwrap();
 
     let ToolExecutionOutput::Success(output) = output else {
         panic!("wait timeout must return a successful waiting projection")
     };
     let output: Value = serde_json::from_str(&output).unwrap();
     assert_eq!(output["status"], "waiting");
-    let parent = threads.read_thread(&parent.thread_id).unwrap();
+    let parent = threads.read_thread(&parent.thread_id).await.unwrap();
     assert_eq!(parent.agent_joins.len(), 1);
     assert_eq!(
         parent.agent_joins.values().next().unwrap().status,
@@ -579,18 +587,17 @@ fn wait_timeout_returns_a_durable_waiting_join_without_losing_the_delegation() {
                 },
             },
         )
+        .await
         .unwrap();
-    let ToolExecutionOutput::Success(attention) = service
-        .wait_for_join(
-            &parent.thread_id,
-            AgentJoinId::new("timeout-join").unwrap(),
-            Some(vec![spawned.delegation_id.clone()]),
-            AgentJoinPolicy::All,
-            Duration::from_secs(5),
-            &CancellationSource::new().token(),
-        )
-        .unwrap()
-    else {
+    let ToolExecutionOutput::Success(attention) = async_utils::block_on(service.wait_for_join(
+        &parent.thread_id,
+        AgentJoinId::new("timeout-join").unwrap(),
+        Some(vec![spawned.delegation_id.clone()]),
+        AgentJoinPolicy::All,
+        Duration::from_secs(5),
+        &CancellationSource::new().token(),
+    ))
+    .unwrap() else {
         panic!("child input should return attention")
     };
     let attention: Value = serde_json::from_str(&attention).unwrap();
@@ -616,6 +623,7 @@ fn wait_timeout_returns_a_durable_waiting_join_without_losing_the_delegation() {
                 },
             },
         )
+        .await
         .unwrap();
 
     // Resume the same durable join. The worker must remain inside one wait until a
@@ -626,24 +634,23 @@ fn wait_timeout_returns_a_durable_waiting_join_without_losing_the_delegation() {
         let parent = &parent;
         let spawned = &spawned;
         scope.spawn(move || {
-            let result = service.wait_for_join(
+            let result = async_utils::block_on(service.wait_for_join(
                 &parent.thread_id,
                 AgentJoinId::new("timeout-join").unwrap(),
                 Some(vec![spawned.delegation_id.clone()]),
                 AgentJoinPolicy::All,
                 Duration::from_secs(5),
                 &CancellationSource::new().token(),
-            );
+            ));
             tx.send(result).unwrap();
         });
         assert!(rx.recv_timeout(Duration::from_millis(20)).is_err());
-        threads
-            .complete_turn(
-                &spawned.child_thread_id,
-                &spawned.child_turn_id,
-                "child finished".into(),
-            )
-            .unwrap();
+        async_utils::block_on(threads.complete_turn(
+            &spawned.child_thread_id,
+            &spawned.child_turn_id,
+            "child finished".into(),
+        ))
+        .unwrap();
         let ToolExecutionOutput::Success(result) =
             rx.recv_timeout(Duration::from_secs(2)).unwrap().unwrap()
         else {
@@ -718,12 +725,13 @@ impl core_api::ActionPolicyService for CoordinationPolicy {
     }
 }
 
+#[async_trait::async_trait]
 impl TurnExecutionBackend for NoopTurnBackend {
-    fn start(&self, _: &protocol::ThreadId, _: &protocol::TurnId) -> Result<(), CoreError> {
+    async fn start(&self, _: &protocol::ThreadId, _: &protocol::TurnId) -> Result<(), CoreError> {
         Ok(())
     }
 
-    fn resume(&self, _: &protocol::ThreadId, _: &protocol::TurnId) -> Result<(), CoreError> {
+    async fn resume(&self, _: &protocol::ThreadId, _: &protocol::TurnId) -> Result<(), CoreError> {
         Ok(())
     }
 }

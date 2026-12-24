@@ -51,7 +51,7 @@ impl BackupRequestProcessor {
             .ok_or_else(|| RpcError::new(-32002, AppServerErrorName::BackupUnavailable))
     }
 
-    pub(super) fn workspaces(
+    pub(super) async fn workspaces(
         &self,
         authority: ConnectionAuthority,
         params: &Value,
@@ -60,6 +60,7 @@ impl BackupRequestProcessor {
         let workspaces = self
             .store(authority)?
             .workspaces(&params.client_id)
+            .await
             .map_err(backup_error)?;
         result(&BackupWorkspacesResult {
             workspaces: workspaces
@@ -74,7 +75,7 @@ impl BackupRequestProcessor {
         })
     }
 
-    pub(super) fn list(
+    pub(super) async fn list(
         &self,
         authority: ConnectionAuthority,
         params: &Value,
@@ -83,13 +84,14 @@ impl BackupRequestProcessor {
         let backups = self
             .store(authority)?
             .list(&params.client_id, &params.workspace_id)
+            .await
             .map_err(backup_error)?;
         result(&BackupListResult {
             backups: backups.into_iter().map(record).collect(),
         })
     }
 
-    pub(super) fn list_page(
+    pub(super) async fn list_page(
         &self,
         authority: ConnectionAuthority,
         params: &Value,
@@ -104,6 +106,7 @@ impl BackupRequestProcessor {
                 params.after_type_id.as_deref(),
                 8 * 1024 * 1024,
             )
+            .await
             .map_err(backup_error)?;
         result(&BackupListPageResult {
             backups: page.backups.into_iter().map(record).collect(),
@@ -112,7 +115,7 @@ impl BackupRequestProcessor {
         })
     }
 
-    pub(super) fn read(
+    pub(super) async fn read(
         &self,
         authority: ConnectionAuthority,
         params: &Value,
@@ -128,13 +131,14 @@ impl BackupRequestProcessor {
                 &params.resource,
                 params.type_id.as_deref(),
             )
+            .await
             .map_err(backup_error)?;
         result(&BackupReadResult {
             backup: backup.map(record),
         })
     }
 
-    pub(super) fn write(
+    pub(super) async fn write(
         &self,
         authority: ConnectionAuthority,
         params: &Value,
@@ -171,11 +175,12 @@ impl BackupRequestProcessor {
                     &content,
                     params.expected_revision.as_deref(),
                 )
+                .await
                 .map_err(backup_error)?,
         ))
     }
 
-    pub(super) fn move_records(
+    pub(super) async fn move_records(
         &self,
         authority: ConnectionAuthority,
         params: &Value,
@@ -209,6 +214,7 @@ impl BackupRequestProcessor {
                     .map(|backup| (backup.resource, backup.type_id, backup.revision))
                     .collect::<Vec<_>>(),
             )
+            .await
             .map_err(backup_error)?;
         result(&BackupMoveResult {
             backups: backups
@@ -222,7 +228,7 @@ impl BackupRequestProcessor {
         })
     }
 
-    pub(super) fn discard(
+    pub(super) async fn discard(
         &self,
         authority: ConnectionAuthority,
         params: &Value,
@@ -236,6 +242,7 @@ impl BackupRequestProcessor {
                 params.type_id.as_deref(),
                 &params.expected_revision,
             )
+            .await
             .map_err(backup_error)?;
         result(&())
     }

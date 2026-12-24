@@ -80,8 +80,15 @@ impl GitHub {
     }
 
     /// Rejects results from a revoked or replaced grant, including cache hits.
-    pub fn validate_authorization(&self) -> std::result::Result<(), ash_login::LoginError> {
-        self.credentials.token(&self.authorization).map(|_| ())
+    async fn validate_authorization(&self) -> std::result::Result<(), ash_login::LoginError> {
+        self.current_token().await.map(|_| ())
+    }
+    async fn current_token(
+        &self,
+    ) -> std::result::Result<ash_secrets::SecretValue, ash_login::LoginError> {
+        let credentials = self.credentials.clone();
+        let grant = self.authorization.clone();
+        blocking::unblock(move || credentials.token(&grant)).await
     }
 
     pub async fn issues(
@@ -91,8 +98,8 @@ impl GitHub {
         state: IssueState,
         page: u32,
     ) -> Result<IssuePage> {
-        issues::issue_page(repository, labels, state, page, async |endpoint| {
-            self.api(repository, HttpMethod::Get, endpoint, None).await
+        issues::issue_page(repository, labels, state, page, |endpoint| async move {
+            self.api(repository, HttpMethod::Get, &endpoint, None).await
         })
         .await
     }

@@ -66,7 +66,8 @@ exports.activate = async context => {
     let open = |launcher| {
         let runtime = runtime_with_recipe(launcher, deployment.clone(), &grant, client.clone());
         runtime.bind_storage(Arc::new(
-            ash_state::SqliteExtensionStateStore::open(&database).unwrap(),
+            ash_async_utils::block_on(ash_state::SqliteExtensionStateStore::open(&database))
+                .unwrap(),
         ));
         runtime
     };

@@ -1,5 +1,5 @@
+use event_listener::Event;
 use std::sync::Arc;
-use std::sync::Condvar;
 use std::sync::Mutex;
 use std::time::Duration;
 use std::time::SystemTime;
@@ -22,7 +22,7 @@ pub struct CancellationToken {
 
 struct State {
     reason: Mutex<Option<CancelReason>>,
-    changed: Condvar,
+    changed: Event,
 }
 
 impl CancellationToken {
@@ -40,7 +40,7 @@ impl CancellationToken {
             context,
             state: Arc::new(State {
                 reason: Mutex::new(None),
-                changed: Condvar::new(),
+                changed: Event::new(),
             }),
             deadline,
         })
@@ -68,26 +68,30 @@ impl CancellationToken {
 
     /// Waits for caller cancellation or the host deadline, then returns its typed error.
     pub fn wait_for_cancellation(&self) -> ExtensionError {
-        let mut reason = self
-            .state
-            .reason
-            .lock()
-            .expect("cancellation state is not poisoned");
-        while reason.is_none() {
-            let Ok(remaining) = self.deadline.duration_since(SystemTime::now()) else {
-                *reason = Some(CancelReason::Deadline);
-                break;
-            };
-            reason = self
-                .state
-                .changed
-                .wait_timeout(reason, remaining)
-                .expect("cancellation state is not poisoned")
-                .0;
+        async_io::block_on(self.cancelled())
+    }
+
+    /// Resolves when the host cancels the invocation or its deadline expires.
+    pub async fn cancelled(&self) -> ExtensionError {
+        loop {
+            // Register before checking state so cancellation cannot be lost.
+            let mut changed = std::pin::pin!(self.state.changed.listen());
+            if let Err(error) = self.check_cancelled() {
+                return error;
+            }
+            let remaining = self
+                .deadline
+                .duration_since(SystemTime::now())
+                .unwrap_or_default();
+            let mut timer = std::pin::pin!(async_io::Timer::after(remaining));
+            std::future::poll_fn(|cx| {
+                if changed.as_mut().poll(cx).is_ready() {
+                    return std::task::Poll::Ready(());
+                }
+                timer.as_mut().poll(cx).map(|_| ())
+            })
+            .await;
         }
-        drop(reason);
-        self.check_cancelled()
-            .expect_err("waiting ends only on cancellation or deadline")
     }
 
     pub(crate) fn cancel(&self, reason: CancelReason) {
@@ -99,7 +103,8 @@ impl CancellationToken {
         if current.is_none() {
             *current = Some(reason);
         }
-        self.state.changed.notify_all();
+        drop(current);
+        self.state.changed.notify(usize::MAX);
     }
 
     fn reason(&self) -> Option<CancelReason> {

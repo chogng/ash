@@ -10,11 +10,8 @@ use ash_tools::{
 };
 use serde_json::json;
 use std::fs;
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::task::{Context, Poll, Waker};
 
 static NEXT_DIR: AtomicU64 = AtomicU64::new(1);
 
@@ -26,21 +23,21 @@ fn reads_lists_and_describes_dir_paths() {
     let definition = tool.definition();
 
     assert!(
-        output(resolve(tool.execute(invocation(
+        output(ash_async_utils::block_on(tool.execute(invocation(
             &definition,
             json!({"operation": "read", "path": "src/lib.rs"}),
         ))))
         .contains("hello")
     );
     assert!(
-        output(resolve(tool.execute(invocation(
+        output(ash_async_utils::block_on(tool.execute(invocation(
             &definition,
             json!({"operation": "list", "path": "src"}),
         ))))
         .contains("lib.rs")
     );
     assert!(
-        output(resolve(tool.execute(invocation(
+        output(ash_async_utils::block_on(tool.execute(invocation(
             &definition,
             json!({"operation": "metadata", "path": "src/lib.rs"}),
         ))))
@@ -57,20 +54,20 @@ fn preserves_tool_limits_and_dir_confinement() {
     let definition = tool.definition();
 
     assert!(
-        output(resolve(tool.execute(invocation(
+        output(ash_async_utils::block_on(tool.execute(invocation(
             &definition,
             json!({"operation": "read", "path": "one.txt"}),
         ))))
         .contains("4-byte")
     );
     assert!(
-        output(resolve(tool.execute(invocation(
+        output(ash_async_utils::block_on(tool.execute(invocation(
             &definition,
             json!({"operation": "list", "path": ""}),
         ))))
         .contains("truncated")
     );
-    let escape = resolve(tool.execute(invocation(
+    let escape = ash_async_utils::block_on(tool.execute(invocation(
         &definition,
         json!({"operation": "metadata", "path": "../outside"}),
     )));
@@ -131,17 +128,6 @@ fn output(outcome: ToolExecutionOutcome) -> String {
         ToolExecutionOutcome::NotStarted(failure) => format!("{failure:?}"),
         ToolExecutionOutcome::SandboxDenied(denial) => format!("{denial:?}"),
         ToolExecutionOutcome::OutcomeUncertain(uncertain) => format!("{uncertain:?}"),
-    }
-}
-
-fn resolve(
-    mut future: Pin<Box<dyn Future<Output = ToolExecutionOutcome> + Send + '_>>,
-) -> ToolExecutionOutcome {
-    let waker: &Waker = Waker::noop();
-    let mut context = Context::from_waker(waker);
-    match future.as_mut().poll(&mut context) {
-        Poll::Ready(outcome) => outcome,
-        Poll::Pending => panic!("local tool future should complete synchronously"),
     }
 }
 

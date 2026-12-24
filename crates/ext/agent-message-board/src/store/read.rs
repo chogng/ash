@@ -14,15 +14,14 @@ use crate::model::search_term;
 use base64::Engine;
 use base64::prelude::BASE64_URL_SAFE_NO_PAD;
 use protocol::ThreadId;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::params;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
 use sha2::Digest;
 use sha2::Sha256;
+use sqlx::Connection;
+use sqlx::Row;
 
 const POSTS: &str = "SELECT p.id, COALESCE(p.topic,p.id), c.name, p.author, p.created_at, p.body,
     (SELECT COUNT(*) FROM agent_board_posts replies WHERE replies.topic=p.id)
@@ -35,25 +34,31 @@ struct Position {
 }
 
 impl Store {
-    pub(crate) fn read(&self, scope: &Scope, member: &ThreadId, request: &Read) -> Result<Value> {
-        let mut database = self.connection()?;
-        let transaction = database.transaction()?;
-        check_session(&transaction, scope)?;
-        let board = board_id(&transaction, scope)?;
+    pub(crate) async fn read(
+        &self,
+        scope: &Scope,
+        member: &ThreadId,
+        request: &Read,
+    ) -> Result<Value> {
+        let mut database = self.database.lock().await;
+        let mut transaction = database.begin().await?;
+        check_session(&mut transaction, scope).await?;
+        let board = board_id(&mut transaction, scope).await?;
         if let Read::Post { id, offset, chars } = request {
             post_id(*id)?;
             let chars = chars.unwrap_or(1000) as usize;
             if !(1..=4000).contains(&chars) {
                 return Err(input("chars must be between 1 and 4000"));
             }
-            let message = transaction
-                .query_row(
-                    &format!("{POSTS} WHERE c.board=?1 AND p.id=?2"),
-                    params![board, id],
-                    message,
-                )
-                .optional()?
-                .ok_or_else(|| input("post does not exist in this board"))?;
+            let message = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{POSTS} WHERE c.board=?1 AND p.id=?2"
+            )))
+            .bind(board)
+            .bind(id)
+            .try_map(message)
+            .fetch_optional(&mut *transaction)
+            .await?
+            .ok_or_else(|| input("post does not exist in this board"))?;
             return body(message, *offset, chars);
         }
         let (cursor, limit) = match request {
@@ -102,37 +107,44 @@ impl Store {
         let rows = match request {
             Read::Channels { query, .. } => {
                 let query = search_term(query)?;
-                let mut statement = transaction.prepare(
+                sqlx::query(
                     "SELECT c.id,c.name,c.creator,c.created_at,
-                       (SELECT COUNT(*) FROM agent_board_posts p WHERE p.channel=c.id),
-                       (SELECT MAX(id) FROM agent_board_posts p WHERE p.channel=c.id)
+                     (SELECT COUNT(*) FROM agent_board_posts p WHERE p.channel=c.id),
+                     (SELECT MAX(id) FROM agent_board_posts p WHERE p.channel=c.id)
                      FROM agent_board_channels c WHERE board=?1 AND instr(search_name,?2)>0
                      AND (?3 IS NULL OR c.id<?3) ORDER BY c.id DESC LIMIT ?4",
-                )?;
-                statement
-                    .query_map(params![board, query, before, take], |row| {
-                        Ok((
-                            row.get(0)?,
-                            json!({
-                                "channel": row.get::<_,String>(1)?,
-                                "creator": row.get::<_,String>(2)?,
-                                "created_at": row.get::<_,i64>(3)?,
-                                "posts": row.get::<_,i64>(4)?,
-                                "last_post": row.get::<_,Option<i64>>(5)?,
-                            }),
-                        ))
-                    })?
-                    .collect::<std::result::Result<Vec<_>, _>>()?
+                )
+                .bind(board)
+                .bind(query)
+                .bind(before)
+                .bind(take)
+                .try_map(|row: sqlx::sqlite::SqliteRow| {
+                    Ok((
+                        row.try_get(0)?,
+                        json!({
+                            "channel": row.try_get::<String,_>(1)?,
+                            "creator": row.try_get::<String,_>(2)?,
+                            "created_at": row.try_get::<i64,_>(3)?,
+                            "posts": row.try_get::<i64,_>(4)?,
+                            "last_post": row.try_get::<Option<i64>,_>(5)?,
+                        }),
+                    ))
+                })
+                .fetch_all(&mut *transaction)
+                .await?
             }
             Read::Topics { channel, .. } => {
                 channel_name(channel)?;
                 let board = board.ok_or_else(|| input("channel does not exist in this board"))?;
-                let channel = channel_id(&transaction, board, channel)?;
-                collect(
-                    &transaction,
-                    &topics_sql(before),
-                    params![board, channel, before, take],
-                )?
+                let channel = channel_id(&mut transaction, board, channel).await?;
+                sqlx::query(sqlx::AssertSqlSafe(topics_sql(before)))
+                    .bind(board)
+                    .bind(channel)
+                    .bind(before)
+                    .bind(take)
+                    .try_map(summary)
+                    .fetch_all(&mut *transaction)
+                    .await?
             }
             Read::Posts {
                 channel,
@@ -144,46 +156,60 @@ impl Store {
                 if let Some(channel) = channel {
                     channel_name(channel)?;
                     channel_id(
-                        &transaction,
+                        &mut transaction,
                         board.ok_or_else(|| input("channel does not exist in this board"))?,
                         channel,
-                    )?;
+                    )
+                    .await?;
                 }
                 if let Some(topic) = topic {
                     post_id(*topic)?;
-                    let exists: bool = transaction.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM agent_board_posts p JOIN agent_board_channels c ON c.id=p.channel
+                    let exists: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM agent_board_posts p JOIN
+                         agent_board_channels c ON c.id=p.channel
                          WHERE c.board=?1 AND p.id=?2 AND p.topic IS NULL)",
-                        params![board, topic], |row| row.get(0),
-                    )?;
+                    )
+                    .bind(board)
+                    .bind(topic)
+                    .fetch_one(&mut *transaction)
+                    .await?;
                     if !exists {
                         return Err(input("topic does not exist in this board"));
                     }
                 }
                 let query = search_term(query)?;
-                collect(
-                    &transaction,
-                    &posts_sql(channel.as_deref(), *topic, author.as_ref(), &query, before),
-                    params![
-                        board,
-                        channel,
-                        topic,
-                        author.as_ref().map(ThreadId::as_str),
-                        query,
-                        before,
-                        take
-                    ],
-                )?
+                sqlx::query(sqlx::AssertSqlSafe(posts_sql(
+                    channel.as_deref(),
+                    *topic,
+                    author.as_ref(),
+                    &query,
+                    before,
+                )))
+                .bind(board)
+                .bind(channel)
+                .bind(topic)
+                .bind(author.as_ref().map(ThreadId::as_str))
+                .bind(query)
+                .bind(before)
+                .bind(take)
+                .try_map(summary)
+                .fetch_all(&mut *transaction)
+                .await?
             }
-            Read::Unread { .. } => collect(
-                &transaction,
-                &format!(
+            Read::Unread { .. } => {
+                sqlx::query(sqlx::AssertSqlSafe(format!(
                     "{POSTS} JOIN agent_board_unread u ON u.post=p.id
                      WHERE u.board=?1 AND u.member=?2 AND (?3 IS NULL OR u.post<?3)
                      ORDER BY u.post DESC LIMIT ?4"
-                ),
-                params![board, member.as_str(), before, take],
-            )?,
+                )))
+                .bind(board)
+                .bind(member.as_str())
+                .bind(before)
+                .bind(take)
+                .try_map(summary)
+                .fetch_all(&mut *transaction)
+                .await?
+            }
             Read::Post { .. } => unreachable!(),
         };
         page(rows, limit, fingerprint)
@@ -233,35 +259,24 @@ fn posts_sql(
     }
 }
 
-fn message(row: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
-    let author = ThreadId::new(row.get::<_, String>(3)?).map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(3, rusqlite::types::Type::Text, Box::new(error))
-    })?;
+fn message(row: sqlx::sqlite::SqliteRow) -> sqlx::Result<Message> {
+    let author = ThreadId::new(row.try_get::<String, _>(3)?)
+        .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
     Ok(Message {
-        id: row.get(0)?,
-        topic: row.get(1)?,
-        channel: row.get(2)?,
+        id: row.try_get(0)?,
+        topic: row.try_get(1)?,
+        channel: row.try_get(2)?,
         author,
-        time: row.get(4)?,
-        text: row.get(5)?,
-        replies: row.get(6)?,
+        time: row.try_get(4)?,
+        text: row.try_get(5)?,
+        replies: row.try_get(6)?,
     })
 }
 
-fn collect(
-    database: &Connection,
-    sql: &str,
-    values: impl rusqlite::Params,
-) -> Result<Vec<(i64, Value)>> {
-    let mut statement = database.prepare(sql)?;
-    let mut entries = Vec::new();
-    for record in statement.query_map(values, message)? {
-        let record = record?;
-        entries.push((record.id, record.summary(200)));
-    }
-    Ok(entries)
+fn summary(row: sqlx::sqlite::SqliteRow) -> sqlx::Result<(i64, Value)> {
+    let record = message(row)?;
+    Ok((record.id, record.summary(200)))
 }
-
 fn page(mut rows: Vec<(i64, Value)>, limit: usize, fingerprint: String) -> Result<Value> {
     let mut more = rows.len() > limit;
     rows.truncate(limit);

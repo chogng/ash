@@ -6,10 +6,12 @@ use crate::model::Commit;
 use crate::model::Read;
 use crate::model::Scope;
 use crate::model::Write;
+use async_utils::block_on;
 use protocol::SessionId;
 use protocol::ThreadId;
 use serde_json::Value;
 use serde_json::json;
+use sqlx::Row;
 use std::sync::Arc;
 use std::sync::Barrier;
 
@@ -17,12 +19,12 @@ use std::sync::Barrier;
 fn watched_unread_tracks_posts_acknowledgements_and_other_sqlite_connections() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("board.sqlite3");
-    let store = Store::open(&path).unwrap();
-    let other = Store::open(&path).unwrap();
+    let store = block_on(Store::open(&path)).unwrap();
+    let other = block_on(Store::open(&path)).unwrap();
     let scope = board_scope("task", "root");
     let worker = ThreadId::new("worker").unwrap();
     let watch = store.watch_unread(&scope, &worker).unwrap();
-    let unread = || store.watched_unread(&scope, &worker, &watch).unwrap();
+    let unread = || block_on(store.watched_unread(&scope, &worker, &watch)).unwrap();
     assert_eq!(unread().count, 0);
     channel(&store, &scope);
     let post = write(
@@ -55,7 +57,7 @@ fn watched_unread_tracks_posts_acknowledgements_and_other_sqlite_connections() {
 fn deletion_remembers_used_remotes_across_restart_and_cleans_local_posts() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("board.sqlite3");
-    let store = Store::open(&path).unwrap();
+    let store = block_on(Store::open(&path)).unwrap();
     let scope = board_scope("task", "root");
     let location = |endpoint: &str| RemoteBoardLocation {
         endpoint: endpoint.into(),
@@ -72,48 +74,53 @@ fn deletion_remembers_used_remotes_across_restart_and_cleans_local_posts() {
         "post",
         json!({"action":"post","channel":"work","text":"local history"}),
     );
-    store.remember_remote(&scope.session, &first).unwrap();
-    store.remember_remote(&scope.session, &second).unwrap();
-    assert!(store.pending_remote_deletions().unwrap().is_empty());
-    assert!(store.close_session(&scope.session, Some(&current)).unwrap());
-    assert!(store.remember_remote(&scope.session, &current).is_err());
+    block_on(store.remember_remote(&scope.session, &first)).unwrap();
+    block_on(store.remember_remote(&scope.session, &second)).unwrap();
+    assert!(
+        block_on(store.pending_remote_deletions())
+            .unwrap()
+            .is_empty()
+    );
+    assert!(block_on(store.close_session(&scope.session, Some(&current))).unwrap());
+    assert!(block_on(store.remember_remote(&scope.session, &current)).is_err());
     drop(store);
 
-    let store = Store::open(&path).unwrap();
+    let store = block_on(Store::open(&path)).unwrap();
     assert_eq!(
-        store.pending_remote_deletions().unwrap(),
+        block_on(store.pending_remote_deletions()).unwrap(),
         [
             (scope.session.clone(), first.clone()),
             (scope.session.clone(), second.clone())
         ]
     );
     assert_eq!(
-        rusqlite::Connection::open(&path)
-            .unwrap()
-            .query_row("SELECT COUNT(*) FROM agent_board_posts", [], |row| row
-                .get::<_, i64>(0))
-            .unwrap(),
+        block_on(async {
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_board_posts")
+                .fetch_one(&mut *fixture(&path).lock().await)
+                .await
+                .unwrap()
+        }),
         0
     );
-    store
-        .confirm_remote_deletion(&scope.session, &first)
-        .unwrap();
+    block_on(store.confirm_remote_deletion(&scope.session, &first)).unwrap();
     assert_eq!(
-        store.pending_remote_deletions().unwrap(),
+        block_on(store.pending_remote_deletions()).unwrap(),
         [(scope.session.clone(), second.clone())]
     );
-    store
-        .confirm_remote_deletion(&scope.session, &second)
-        .unwrap();
-    assert!(!store.close_session(&scope.session, Some(&current)).unwrap());
-    assert!(store.pending_remote_deletions().unwrap().is_empty());
+    block_on(store.confirm_remote_deletion(&scope.session, &second)).unwrap();
+    assert!(!block_on(store.close_session(&scope.session, Some(&current))).unwrap());
+    assert!(
+        block_on(store.pending_remote_deletions())
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
 fn recovered_cleanup_accepts_missing_routes_and_remembers_success() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("board.sqlite3");
-    let store = Store::open(&path).unwrap();
+    let store = block_on(Store::open(&path)).unwrap();
     let session = board_scope("deleted", "root").session;
     let retired = RemoteBoardLocation {
         endpoint: "https://old.test".into(),
@@ -123,33 +130,35 @@ fn recovered_cleanup_accepts_missing_routes_and_remembers_success() {
         endpoint: "https://new.test".into(),
         credential_env: "ASH_NEW_BOARD_TOKEN".into(),
     };
-    store.remember_remote(&session, &current).unwrap();
-    store.close_session(&session, None).unwrap();
+    block_on(store.remember_remote(&session, &current)).unwrap();
+    block_on(store.close_session(&session, None)).unwrap();
     drop(store);
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute_batch(
+    block_on(async {
+        sqlx::raw_sql(
             "ALTER TABLE agent_board_remote_locations DROP COLUMN cleaned;
              UPDATE ash_schema_migrations SET version=2 WHERE component='agent-message-board';",
         )
-        .unwrap();
+        .execute(&mut *fixture(&path).lock().await)
+        .await
+        .unwrap()
+    });
 
-    let store = Store::open(&path).unwrap();
-    store.recover_remote_deletion(&session, &retired).unwrap();
+    let store = block_on(Store::open(&path)).unwrap();
+    block_on(store.recover_remote_deletion(&session, &retired)).unwrap();
     assert_eq!(
-        store.pending_remote_deletions().unwrap(),
+        block_on(store.pending_remote_deletions()).unwrap(),
         [
             (session.clone(), current.clone()),
             (session.clone(), retired.clone())
         ]
     );
-    store.confirm_remote_deletion(&session, &retired).unwrap();
+    block_on(store.confirm_remote_deletion(&session, &retired)).unwrap();
     drop(store);
 
-    let store = Store::open(&path).unwrap();
-    store.recover_remote_deletion(&session, &retired).unwrap();
+    let store = block_on(Store::open(&path)).unwrap();
+    block_on(store.recover_remote_deletion(&session, &retired)).unwrap();
     assert_eq!(
-        store.pending_remote_deletions().unwrap(),
+        block_on(store.pending_remote_deletions()).unwrap(),
         [(session, current)]
     );
 }
@@ -181,15 +190,14 @@ fn board_scope(session: &str, root: &str) -> Scope {
 }
 
 fn write(store: &Store, scope: &Scope, actor: &str, key: &str, args: Value) -> Commit {
-    store
-        .write(
-            scope,
-            &ThreadId::new(actor).unwrap(),
-            key,
-            100,
-            &serde_json::from_value::<Write>(args).unwrap(),
-        )
-        .unwrap()
+    block_on(store.write(
+        scope,
+        &ThreadId::new(actor).unwrap(),
+        key,
+        100,
+        &serde_json::from_value::<Write>(args).unwrap(),
+    ))
+    .unwrap()
 }
 
 fn read(store: &Store, scope: &Scope, args: Value) -> Value {
@@ -197,13 +205,12 @@ fn read(store: &Store, scope: &Scope, args: Value) -> Value {
 }
 
 fn read_as(store: &Store, scope: &Scope, member: &ThreadId, args: Value) -> Value {
-    let result = store
-        .read(
-            scope,
-            member,
-            &serde_json::from_value::<Read>(args).unwrap(),
-        )
-        .unwrap();
+    let result = block_on(store.read(
+        scope,
+        member,
+        &serde_json::from_value::<Read>(args).unwrap(),
+    ))
+    .unwrap();
     assert!(serde_json::to_vec(&result).unwrap().len() <= 8000);
     result
 }
@@ -224,7 +231,7 @@ fn open_boards_concurrently(path: &std::path::Path) {
         for _ in 0..4 {
             scope.spawn(|| {
                 barrier.wait();
-                Store::open(path).unwrap();
+                block_on(Store::open(path)).unwrap();
             });
         }
     });
@@ -236,7 +243,7 @@ fn topic_index_is_installed_on_reopen_and_pagination_excludes_replies() {
     let path = directory.path().join("board.sqlite3");
     let scope = board_scope("session", "root");
     open_boards_concurrently(&path);
-    let store = Store::open(&path).unwrap();
+    let store = block_on(Store::open(&path)).unwrap();
     channel(&store, &scope);
     let mut ids = Vec::new();
     for number in 0..3 {
@@ -260,16 +267,19 @@ fn topic_index_is_installed_on_reopen_and_pagination_excludes_replies() {
         }
     }
     drop(store);
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute_batch(
+    let connection = fixture(&path);
+    block_on(async {
+        sqlx::raw_sql(
             "DROP INDEX agent_board_channel_topics;
              DROP TABLE agent_board_remote_locations;
              DELETE FROM ash_schema_migrations WHERE component = 'agent-message-board';",
         )
-        .unwrap();
+        .execute(&mut *connection.lock().await)
+        .await
+        .unwrap()
+    });
     open_boards_concurrently(&path);
-    let reopened = Store::open(&path).unwrap();
+    let reopened = block_on(Store::open(&path)).unwrap();
     let first = read(
         &reopened,
         &scope,
@@ -285,21 +295,27 @@ fn topic_index_is_installed_on_reopen_and_pagination_excludes_replies() {
     );
     assert_eq!(next["items"].as_array().unwrap().len(), 1);
     assert_eq!(next["items"][0]["id"], ids[0]);
-    connection.execute_batch("ANALYZE").unwrap();
-    let plan = connection.prepare(
-        "EXPLAIN QUERY PLAN SELECT p.id, COALESCE(p.topic,p.id), c.name, p.author, p.created_at, p.body,
+    block_on(async {
+        sqlx::raw_sql("ANALYZE")
+            .execute(&mut *connection.lock().await)
+            .await
+            .unwrap()
+    });
+    let plan = block_on(async {
+        sqlx::query(
+            "EXPLAIN QUERY PLAN SELECT p.id, COALESCE(p.topic,p.id), c.name, p.author, p.created_at, p.body,
          (SELECT COUNT(*) FROM agent_board_posts replies WHERE replies.topic=p.id)
          FROM agent_board_posts p JOIN agent_board_channels c ON c.id=p.channel
          WHERE c.board=?1 AND p.channel=?2 AND p.topic IS NULL
-         ORDER BY p.id DESC LIMIT ?4"
-    ).unwrap().query_map(rusqlite::params![1, 1, Option::<i64>::None, 3], |row| row.get::<_, String>(3))
-        .unwrap().collect::<std::result::Result<Vec<_>, _>>().unwrap().join("\n");
+         ORDER BY p.id DESC LIMIT ?4",
+        ).bind(1).bind(1).bind(None::<i64>).bind(3).try_map(|row:sqlx::sqlite::SqliteRow|row.try_get::<String,_>(3)).fetch_all(&mut *connection.lock().await).await.unwrap().join("\n")
+    });
     assert!(plan.contains("agent_board_channel_topics"), "{plan}");
 }
 
 #[test]
 fn channel_and_topic_subscriptions_route_different_events_and_deduplicate_members() {
-    let store = Store::in_memory().unwrap();
+    let store = block_on(Store::in_memory()).unwrap();
     let scope = board_scope("session", "root");
     channel(&store, &scope);
     write(
@@ -321,22 +337,19 @@ fn channel_and_topic_subscriptions_route_different_events_and_deduplicate_member
         }),
     );
     assert_eq!(
-        store
-            .unread(&scope, &ThreadId::new("reader").unwrap())
+        block_on(store.unread(&scope, &ThreadId::new("reader").unwrap()))
             .unwrap()
             .count,
         1
     );
     assert_eq!(
-        store
-            .unread(&scope, &ThreadId::new("root").unwrap())
+        block_on(store.unread(&scope, &ThreadId::new("root").unwrap()))
             .unwrap()
             .count,
         1
     );
     assert_eq!(
-        store
-            .unread(&scope, &ThreadId::new("worker").unwrap())
+        block_on(store.unread(&scope, &ThreadId::new("worker").unwrap()))
             .unwrap()
             .count,
         0
@@ -352,8 +365,7 @@ fn channel_and_topic_subscriptions_route_different_events_and_deduplicate_member
         }),
     );
     assert_eq!(
-        store
-            .unread(&scope, &ThreadId::new("worker").unwrap())
+        block_on(store.unread(&scope, &ThreadId::new("worker").unwrap()))
             .unwrap()
             .through,
         reply.output["id"]
@@ -368,8 +380,7 @@ fn channel_and_topic_subscriptions_route_different_events_and_deduplicate_member
         }),
     );
     assert_eq!(
-        store
-            .unread(&scope, &ThreadId::new("worker").unwrap())
+        block_on(store.unread(&scope, &ThreadId::new("worker").unwrap()))
             .unwrap()
             .count,
         0
@@ -384,8 +395,7 @@ fn channel_and_topic_subscriptions_route_different_events_and_deduplicate_member
         }),
     );
     assert_eq!(
-        store
-            .unread(&scope, &ThreadId::new("reviewer").unwrap())
+        block_on(store.unread(&scope, &ThreadId::new("reviewer").unwrap()))
             .unwrap()
             .through,
         followup.output["id"]
@@ -406,7 +416,7 @@ fn explicit_topic_unsubscribe_survives_post_and_reopen() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("board.sqlite3");
     let scope = board_scope("session", "root");
-    let store = Store::open(&path).unwrap();
+    let store = block_on(Store::open(&path)).unwrap();
     channel(&store, &scope);
     let first = write(
         &store,
@@ -419,18 +429,21 @@ fn explicit_topic_unsubscribe_survives_post_and_reopen() {
     drop(store);
 
     // A database created before opt-outs existed must gain them when opened again.
-    let database = rusqlite::Connection::open(&path).unwrap();
-    database
-        .execute_batch(
+    let database = fixture(&path);
+    block_on(async {
+        sqlx::raw_sql(
             "DROP TABLE IF EXISTS agent_board_channel_opt_outs;
              DROP TABLE IF EXISTS agent_board_topic_opt_outs;
              DROP TABLE agent_board_remote_locations;
              DELETE FROM ash_schema_migrations WHERE component = 'agent-message-board';",
         )
-        .unwrap();
+        .execute(&mut *database.lock().await)
+        .await
+        .unwrap()
+    });
     drop(database);
 
-    let store = Store::open(&path).unwrap();
+    let store = block_on(Store::open(&path)).unwrap();
     write(
         &store,
         &scope,
@@ -440,7 +453,7 @@ fn explicit_topic_unsubscribe_survives_post_and_reopen() {
     );
     drop(store);
 
-    let store = Store::open(&path).unwrap();
+    let store = block_on(Store::open(&path)).unwrap();
     write(
         &store,
         &scope,
@@ -456,8 +469,7 @@ fn explicit_topic_unsubscribe_survives_post_and_reopen() {
         json!({"action":"post","channel":"work","topic":topic,"text":"reviewed"}),
     );
     assert_eq!(
-        store
-            .unread(&scope, &ThreadId::new("worker").unwrap())
+        block_on(store.unread(&scope, &ThreadId::new("worker").unwrap()))
             .unwrap()
             .count,
         0
@@ -478,8 +490,7 @@ fn explicit_topic_unsubscribe_survives_post_and_reopen() {
         json!({"action":"post","channel":"work","topic":topic,"text":"done"}),
     );
     assert_eq!(
-        store
-            .unread(&scope, &ThreadId::new("worker").unwrap())
+        block_on(store.unread(&scope, &ThreadId::new("worker").unwrap()))
             .unwrap()
             .through,
         followup.output["id"]
@@ -492,7 +503,7 @@ fn unread_survives_reopen_and_resubscription_starts_with_new_posts() {
     let path = directory.path().join("board.sqlite3");
     let scope = board_scope("session", "root");
     let reader = ThreadId::new("reader").unwrap();
-    let store = Store::open(&path).unwrap();
+    let store = block_on(Store::open(&path)).unwrap();
     channel(&store, &scope);
     write(
         &store,
@@ -510,9 +521,9 @@ fn unread_survives_reopen_and_resubscription_starts_with_new_posts() {
     );
     drop(store);
 
-    let store = Store::open(&path).unwrap();
+    let store = block_on(Store::open(&path)).unwrap();
     assert_eq!(
-        store.unread(&scope, &reader).unwrap().through,
+        block_on(store.unread(&scope, &reader)).unwrap().through,
         first.output["id"]
     );
     write(
@@ -522,7 +533,7 @@ fn unread_survives_reopen_and_resubscription_starts_with_new_posts() {
         "off",
         json!({"action":"subscription","channel":"work","state":"off"}),
     );
-    assert_eq!(store.unread(&scope, &reader).unwrap().count, 0);
+    assert_eq!(block_on(store.unread(&scope, &reader)).unwrap().count, 0);
     write(
         &store,
         &scope,
@@ -544,7 +555,7 @@ fn unread_survives_reopen_and_resubscription_starts_with_new_posts() {
         "fresh",
         json!({"action":"post","channel":"work","text":"fresh"}),
     );
-    let unread = store.unread(&scope, &reader).unwrap();
+    let unread = block_on(store.unread(&scope, &reader)).unwrap();
     assert_eq!(unread.count, 1);
     assert_eq!(unread.through, fresh.output["id"]);
     assert_eq!(unread.notices[0]["preview"], "fresh");
@@ -556,7 +567,7 @@ fn unread_survives_reopen_and_resubscription_starts_with_new_posts() {
         json!({"action":"acknowledge","through":fresh.output["id"]}),
     );
     assert_eq!(ack.output["acknowledged"], 1);
-    assert_eq!(store.unread(&scope, &reader).unwrap().count, 0);
+    assert_eq!(block_on(store.unread(&scope, &reader)).unwrap().count, 0);
     assert_eq!(
         write(
             &store,
@@ -572,7 +583,7 @@ fn unread_survives_reopen_and_resubscription_starts_with_new_posts() {
 
 #[test]
 fn unread_pages_span_channels_and_belong_to_one_agent() {
-    let store = Store::in_memory().unwrap();
+    let store = block_on(Store::in_memory()).unwrap();
     let scope = board_scope("session", "root");
     let reader = ThreadId::new("reader").unwrap();
     let other = ThreadId::new("other").unwrap();
@@ -615,8 +626,8 @@ fn unread_pages_span_channels_and_belong_to_one_agent() {
     assert_eq!(first["items"][1]["id"], ids[1]);
     assert_eq!(first["items"][1]["channel"], "news");
     assert!(
-        store
-            .read(
+        block_on(
+            store.read(
                 &scope,
                 &other,
                 &serde_json::from_value(json!({
@@ -624,7 +635,8 @@ fn unread_pages_span_channels_and_belong_to_one_agent() {
                 }))
                 .unwrap()
             )
-            .is_err()
+        )
+        .is_err()
     );
     let second = read_as(
         &store,
@@ -662,8 +674,11 @@ fn concurrent_duplicate_operations_commit_once_and_survive_reopening() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
     let scope = board_scope("session", "root");
-    channel(&Store::open(&path).unwrap(), &scope);
-    let stores = [Store::open(&path).unwrap(), Store::open(&path).unwrap()];
+    channel(&block_on(Store::open(&path)).unwrap(), &scope);
+    let stores = [
+        block_on(Store::open(&path)).unwrap(),
+        block_on(Store::open(&path)).unwrap(),
+    ];
     let gate = Arc::new(Barrier::new(2));
     let workers = stores
         .into_iter()
@@ -689,10 +704,9 @@ fn concurrent_duplicate_operations_commit_once_and_survive_reopening() {
         .map(|worker| worker.join().unwrap())
         .collect::<Vec<_>>();
     assert_eq!(results[0].output, results[1].output);
-    let store = Store::open(&path).unwrap();
+    let store = block_on(Store::open(&path)).unwrap();
     assert_eq!(
-        store
-            .unread(&scope, &ThreadId::new("root").unwrap())
+        block_on(store.unread(&scope, &ThreadId::new("root").unwrap()))
             .unwrap()
             .count,
         1
@@ -706,8 +720,7 @@ fn concurrent_duplicate_operations_commit_once_and_survive_reopening() {
     );
     assert_eq!(replay.output, results.pop().unwrap().output);
     assert_eq!(
-        store
-            .unread(&scope, &ThreadId::new("root").unwrap())
+        block_on(store.unread(&scope, &ThreadId::new("root").unwrap()))
             .unwrap()
             .count,
         1
@@ -715,15 +728,14 @@ fn concurrent_duplicate_operations_commit_once_and_survive_reopening() {
     let changed: Write =
         serde_json::from_value(json!({"action":"post","channel":"work","text":"changed"})).unwrap();
     assert!(
-        store
-            .write(
-                &scope,
-                &ThreadId::new("worker").unwrap(),
-                "same",
-                200,
-                &changed
-            )
-            .is_err()
+        block_on(store.write(
+            &scope,
+            &ThreadId::new("worker").unwrap(),
+            "same",
+            200,
+            &changed
+        ))
+        .is_err()
     );
     assert_eq!(
         read(&store, &scope, json!({"action":"posts"}))["items"]
@@ -745,7 +757,7 @@ fn concurrent_duplicate_operations_commit_once_and_survive_reopening() {
 
 #[test]
 fn pagination_keeps_its_position_when_new_messages_arrive() {
-    let store = Store::in_memory().unwrap();
+    let store = block_on(Store::in_memory()).unwrap();
     let scope = board_scope("session", "root");
     channel(&store, &scope);
     let mut ids = Vec::new();
@@ -802,8 +814,7 @@ fn pagination_keeps_its_position_when_new_messages_arrive() {
         ),
     ] {
         assert!(
-            store
-                .read(&other, &other.root, &serde_json::from_value(args).unwrap())
+            block_on(store.read(&other, &other.root, &serde_json::from_value(args).unwrap()))
                 .is_err()
         );
     }
@@ -811,7 +822,7 @@ fn pagination_keeps_its_position_when_new_messages_arrive() {
 
 #[test]
 fn search_and_character_reads_preserve_unicode_and_escaped_text() {
-    let store = Store::in_memory().unwrap();
+    let store = block_on(Store::in_memory()).unwrap();
     let scope = board_scope("session", "root");
     channel(&store, &scope);
     let text = "Straße 😀\"\\\n".repeat(3000);
@@ -857,7 +868,7 @@ fn search_and_character_reads_preserve_unicode_and_escaped_text() {
 
 #[test]
 fn output_budget_trims_pages_without_losing_the_remaining_messages() {
-    let store = Store::in_memory().unwrap();
+    let store = block_on(Store::in_memory()).unwrap();
     let scope = board_scope("session", "root");
     channel(&store, &scope);
     let mut expected = Vec::new();
@@ -906,7 +917,7 @@ fn output_budget_trims_pages_without_losing_the_remaining_messages() {
 fn invalid_topics_and_deleted_sessions_cannot_mutate_other_boards() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
-    let store = Store::open(&path).unwrap();
+    let store = block_on(Store::open(&path)).unwrap();
     let a = board_scope("one", "root");
     let b = board_scope("one", "other");
     let c = board_scope("two", "root");
@@ -938,29 +949,24 @@ fn invalid_topics_and_deleted_sessions_cannot_mutate_other_boards() {
         json!({"action":"post","channel":"work","topic":post.output["id"],"text":"bad"}),
     )
     .unwrap();
-    assert!(store.write(&b, &b.root, "cross-board", 0, &bad).is_err());
+    assert!(block_on(store.write(&b, &b.root, "cross-board", 0, &bad)).is_err());
     let invalid: Read =
         serde_json::from_value(json!({"action":"post","id":post.output["id"]})).unwrap();
-    assert!(store.read(&b, &b.root, &invalid).is_err());
-    assert!(store.read(&c, &c.root, &invalid).is_err());
-    store.delete_session(&a.session).unwrap();
-    let stale = Store::open(&path).unwrap();
+    assert!(block_on(store.read(&b, &b.root, &invalid)).is_err());
+    assert!(block_on(store.read(&c, &c.root, &invalid)).is_err());
+    block_on(store.close_session(&a.session, None)).unwrap();
+    let stale = block_on(Store::open(&path)).unwrap();
     let command: Write =
         serde_json::from_value(json!({"action":"create_channel","channel":"revived"})).unwrap();
     for scope in [&a, &b] {
+        assert!(block_on(stale.write(scope, &scope.root, "stale", 0, &command)).is_err());
         assert!(
-            stale
-                .write(scope, &scope.root, "stale", 0, &command)
-                .is_err()
-        );
-        assert!(
-            stale
-                .read(
-                    scope,
-                    &scope.root,
-                    &serde_json::from_value(json!({"action":"channels"})).unwrap()
-                )
-                .is_err()
+            block_on(stale.read(
+                scope,
+                &scope.root,
+                &serde_json::from_value(json!({"action":"channels"})).unwrap()
+            ))
+            .is_err()
         );
     }
     assert_eq!(
@@ -970,45 +976,56 @@ fn invalid_topics_and_deleted_sessions_cannot_mutate_other_boards() {
             .len(),
         1
     );
-    let database = rusqlite::Connection::open(&path).unwrap();
+    let database = fixture(&path);
     for table in ["agent_board_channels", "agent_board_commands"] {
-        let remaining: i64 = database
-            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })
-            .unwrap();
+        let remaining: i64 = block_on(async {
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
+                .fetch_one(&mut *database.lock().await)
+                .await
+                .unwrap()
+        });
         assert_eq!(remaining, 1);
     }
     for table in ["agent_board_channel_opt_outs", "agent_board_topic_opt_outs"] {
-        let remaining: i64 = database
-            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })
-            .unwrap();
+        let remaining: i64 = block_on(async {
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
+                .fetch_one(&mut *database.lock().await)
+                .await
+                .unwrap()
+        });
         assert_eq!(remaining, 0);
     }
     assert_eq!(
-        database
-            .query_row("SELECT COUNT(*) FROM agent_board_posts", [], |row| row
-                .get::<_, i64>(0))
-            .unwrap(),
+        block_on(async {
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_board_posts")
+                .fetch_one(&mut *database.lock().await)
+                .await
+                .unwrap()
+        }),
         0
     );
 }
 
 #[test]
 fn rejected_output_receipts_roll_back_the_entire_mutation() {
-    let store = Store::in_memory().unwrap();
+    let store = block_on(Store::in_memory()).unwrap();
     let scope = board_scope("session", "root");
     let actor = ThreadId::new("a".repeat(9000)).unwrap();
     let command = Write::CreateChannel {
         channel: "too-big".into(),
     };
-    assert!(store.write(&scope, &actor, "create", 0, &command).is_err());
+    assert!(block_on(store.write(&scope, &actor, "create", 0, &command)).is_err());
     assert!(
         read(&store, &scope, json!({"action":"channels"}))["items"]
             .as_array()
             .unwrap()
             .is_empty()
     );
+}
+fn fixture(path: &std::path::Path) -> ash_sqlite::Database {
+    block_on(ash_sqlite::Database::open(
+        path,
+        ash_sqlite::SqliteDurability::Durable,
+    ))
+    .unwrap()
 }

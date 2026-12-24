@@ -59,8 +59,8 @@ fn session_list_inclusion_exclusion_and_validation_are_applied_by_the_server() {
     }
 }
 
-#[test]
-fn voice_history_rpc_reads_acknowledged_records_without_a_live_voice_runtime() {
+#[tokio::test]
+async fn voice_history_rpc_reads_acknowledged_records_without_a_live_voice_runtime() {
     let server = server();
     let mut connection = server.connection();
     initialize(&server, &mut connection);
@@ -80,6 +80,7 @@ fn voice_history_rpc_reads_acknowledged_records_without_a_live_voice_runtime() {
                 end_ms: 100,
             },
         )
+        .await
         .unwrap();
     let response = call(
         &server,

@@ -148,10 +148,10 @@ pub(super) fn start(
     let history = (|| {
         let runtime =
             state::StateRuntime::open(&profile_root).map_err(|error| error.to_string())?;
-        let store = state::SqliteMessageHistory::open(
+        let store = ash_async_utils::block_on(state::SqliteMessageHistory::open(
             runtime.database_path(),
             message_history::MessageHistoryRetention::default(),
-        )?;
+        ))?;
         message_history::MessageHistory::new(std::sync::Arc::new(store))
             .map_err(|error| error.to_string())
     })();

@@ -16,6 +16,6 @@ pub enum PullEvent {
 ///
 /// Implementations should return an error when their owning UI, command, or connection is no
 /// longer able to consume events. That error stops the HTTP stream and is returned to the caller.
-pub trait PullProgressSink {
+pub trait PullProgressSink: Send {
     fn emit(&mut self, event: PullEvent) -> Result<(), OllamaError>;
 }

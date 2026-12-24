@@ -376,8 +376,8 @@ fn large_mcp_catalog_loads_one_bound_definition_through_shared_discovery() {
     );
 }
 
-#[test]
-fn tool_search_revalidates_bindings_and_the_turn_survives_catalog_removal() {
+#[tokio::test]
+async fn tool_search_revalidates_bindings_and_the_turn_survives_catalog_removal() {
     use std::sync::Mutex;
     use std::time::Duration;
     use std::time::Instant;
@@ -487,6 +487,7 @@ fn tool_search_revalidates_bindings_and_the_turn_survives_catalog_removal() {
             thread_id: thread_id.clone(),
             title: "Search across reload".into(),
         })
+        .await
         .unwrap();
     let executor = TurnExecutor::new(
         threads.clone(),
@@ -516,23 +517,21 @@ fn tool_search_revalidates_bindings_and_the_turn_survives_catalog_removal() {
                 }],
             },
         )
+        .await
         .unwrap();
-    executor.start(&thread_id, &turn.turn_id).unwrap();
+    executor.start(&thread_id, &turn.turn_id).await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     let cancellation = ash_async_utils::CancellationSource::new().token();
     let snapshot = loop {
         let changed = threads.thread_changed(&thread_id).unwrap();
-        let snapshot = threads.read_thread(&thread_id).unwrap();
+        let snapshot = threads.read_thread(&thread_id).await.unwrap();
         match snapshot.turns[0].status {
             TurnStatus::Completed => break snapshot,
             TurnStatus::Failed | TurnStatus::Interrupted => panic!("{:?}", snapshot.items),
             _ => assert_eq!(
-                pollster::block_on(ash_async_utils::wait_until(
-                    changed,
-                    deadline,
-                    &cancellation
-                ))
-                .unwrap(),
+                ash_async_utils::wait_until(changed, deadline, &cancellation)
+                    .await
+                    .unwrap(),
                 ash_async_utils::WaitOutcome::Ready(()),
                 "{:?}",
                 snapshot.items
@@ -668,8 +667,8 @@ fn definition_with_token_estimate(target: usize) -> ToolDefinition {
     candidate
 }
 
-#[test]
-fn frozen_selection_filters_mcp_search_and_blocks_nested_calls_in_the_turn_executor() {
+#[tokio::test]
+async fn frozen_selection_filters_mcp_search_and_blocks_nested_calls_in_the_turn_executor() {
     for positive in [false, true] {
         use ash_core::CreateThreadRequest;
         use ash_core::InMemoryThreadStore;
@@ -767,6 +766,7 @@ fn frozen_selection_filters_mcp_search_and_blocks_nested_calls_in_the_turn_execu
                 thread_id: thread_id.clone(),
                 title: "selection".into(),
             })
+            .await
             .unwrap();
         let executor = TurnExecutor::new(threads.clone(), model, combined.tools, combined.policy);
         let turn = threads
@@ -807,13 +807,14 @@ fn frozen_selection_filters_mcp_search_and_blocks_nested_calls_in_the_turn_execu
                     ],
                 },
             )
+            .await
             .unwrap();
-        executor.start(&thread_id, &turn.turn_id).unwrap();
+        executor.start(&thread_id, &turn.turn_id).await.unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let cancellation = ash_async_utils::CancellationSource::new();
         let snapshot = loop {
             let changed = threads.thread_changed(&thread_id).unwrap();
-            let snapshot = threads.read_thread(&thread_id).unwrap();
+            let snapshot = threads.read_thread(&thread_id).await.unwrap();
             if snapshot.turns[0].status == ash_protocol::TurnStatus::Failed {
                 break snapshot;
             }
@@ -822,12 +823,9 @@ fn frozen_selection_filters_mcp_search_and_blocks_nested_calls_in_the_turn_execu
                 "disabled nested call did not fail: {:?}",
                 snapshot.items
             );
-            pollster::block_on(ash_async_utils::wait_until(
-                changed,
-                deadline,
-                &cancellation.token(),
-            ))
-            .unwrap();
+            ash_async_utils::wait_until(changed, deadline, &cancellation.token())
+                .await
+                .unwrap();
         };
         assert_eq!(actual.calls.load(std::sync::atomic::Ordering::Relaxed), 0);
         let search = snapshot

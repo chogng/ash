@@ -11,12 +11,12 @@ name = "ash_connectors_extension"
 path = "src/lib.rs"
 
 [dependencies]
-ash-async-utils = { workspace = true }
+ash-async-utils = { workspace = true, features = ["wait"] }
 ash-utils-plugins = { workspace = true }
 file-system = { package = "ash-file-system", path = "../../file-system" }
 base64 = { workspace = true }
 getrandom = { workspace = true }
-rusqlite = { workspace = true }
+sqlx = { workspace = true, features = ["sqlite-bundled", "runtime-tokio"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
@@ -26,7 +26,7 @@ ash-http-client = { workspace = true }
 ash-core-plugins = { workspace = true }
 ash-plugin = { workspace = true }
 ash-secrets = { workspace = true }
-ash-state = { workspace = true }
+ash-sqlite = { workspace = true }
 ash-tools = { workspace = true }
 
 [dev-dependencies]

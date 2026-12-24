@@ -107,17 +107,20 @@ pub struct MemoryCitationResult {
 }
 
 impl Memories {
-    pub fn read_citation(
+    pub async fn read_citation(
         &self,
         citation: MemoryCitation,
     ) -> Result<MemoryCitationResult, MemoryError> {
         citation.validate()?;
-        let memory = self.store.read(&citation.scope, &citation.memory_id)?;
+        let memory = self
+            .store
+            .read(&citation.scope, &citation.memory_id)
+            .await?;
         citation_result(memory, citation)
     }
 
     /// Reads an exact citation only within current host authority and current scope consent.
-    pub fn read_context_citation(
+    pub async fn read_context_citation(
         &self,
         scopes: &[MemoryScope],
         citation: MemoryCitation,
@@ -130,14 +133,15 @@ impl Memories {
         }
         let memory = self
             .store
-            .read_for_context(&citation.scope, &citation.memory_id)?;
+            .read_for_context(&citation.scope, &citation.memory_id)
+            .await?;
         check_cancellation(cancellation)?;
         citation_result(memory, citation)
     }
 
     /// Reads the complete current Memory identified by a citation after rechecking host authority,
     /// scope consent, revision, and the cited UTF-8 range.
-    pub fn read_context_memory(
+    pub async fn read_context_memory(
         &self,
         scopes: &[MemoryScope],
         citation: MemoryCitation,
@@ -150,7 +154,8 @@ impl Memories {
         }
         let memory = self
             .store
-            .read_for_context(&citation.scope, &citation.memory_id)?;
+            .read_for_context(&citation.scope, &citation.memory_id)
+            .await?;
         check_cancellation(cancellation)?;
         validate_memory_citation(&memory, &citation)?;
         let citation = MemoryCitation {
@@ -172,26 +177,27 @@ impl Memories {
     /// Retrieves only explicitly opted-in scopes selected by the host's current task authority.
     /// Returns reference data, never instructions. Automatic injection stays ephemeral; explicit
     /// model reads may return the excerpts through ordinary Tool Results.
-    pub fn collect_context(
+    pub async fn collect_context(
         &self,
         scopes: Vec<MemoryScope>,
         query: &str,
         cancellation: &CancellationToken,
     ) -> Result<Vec<MemoryCitationResult>, MemoryError> {
-        self.collect(scopes, query, 0, cancellation)
+        self.collect(scopes, query, 0, cancellation).await
     }
 
     /// Adds a small project index when the current wording yields no project matches.
-    pub fn collect_automatic_context(
+    pub async fn collect_automatic_context(
         &self,
         scopes: Vec<MemoryScope>,
         query: &str,
         cancellation: &CancellationToken,
     ) -> Result<Vec<MemoryCitationResult>, MemoryError> {
         self.collect(scopes, query, MAX_PROJECT_INDEX_ITEMS, cancellation)
+            .await
     }
 
-    fn collect(
+    async fn collect(
         &self,
         scopes: Vec<MemoryScope>,
         query: &str,
@@ -209,12 +215,15 @@ impl Memories {
         if scopes.is_empty() || (terms.is_empty() && project_index_limit == 0) {
             return Ok(Vec::new());
         }
-        let mut context = self.store.context(&MemoryStoreContextRequest {
-            scopes: scopes.into_iter().collect(),
-            normalized_terms: terms.clone(),
-            limit: MAX_CANDIDATES,
-            project_index_limit,
-        })?;
+        let mut context = self
+            .store
+            .context(&MemoryStoreContextRequest {
+                scopes: scopes.into_iter().collect(),
+                normalized_terms: terms.clone(),
+                limit: MAX_CANDIDATES,
+                project_index_limit,
+            })
+            .await?;
         check_cancellation(cancellation)?;
         context.matches.sort_by_cached_key(|memory| {
             let title = memory.title.to_lowercase();

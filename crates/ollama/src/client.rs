@@ -71,7 +71,13 @@ impl OllamaClient {
         &self,
         cancellation: &CancellationToken,
     ) -> Result<Vec<OllamaModel>, OllamaError> {
-        let response = self.get("api/tags", cancellation)?;
+        ash_async_utils::block_on(self.list_models_async(cancellation))
+    }
+    pub async fn list_models_async(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<OllamaModel>, OllamaError> {
+        let response = self.get("api/tags", cancellation).await?;
         let response: TagsResponse = serde_json::from_slice(response.body())
             .map_err(|_| OllamaError::InvalidResponse("model list is not valid JSON".into()))?;
         response
@@ -82,7 +88,13 @@ impl OllamaClient {
     }
 
     pub fn version(&self, cancellation: &CancellationToken) -> Result<Version, OllamaError> {
-        let response = self.get("api/version", cancellation)?;
+        ash_async_utils::block_on(self.version_async(cancellation))
+    }
+    pub async fn version_async(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<Version, OllamaError> {
+        let response = self.get("api/version", cancellation).await?;
         let response: VersionResponse = serde_json::from_slice(response.body()).map_err(|_| {
             OllamaError::InvalidResponse("version response is not valid JSON".into())
         })?;
@@ -98,6 +110,13 @@ impl OllamaClient {
         model: &str,
         cancellation: &CancellationToken,
     ) -> Result<OllamaModelInfo, OllamaError> {
+        ash_async_utils::block_on(self.show_model_async(model, cancellation))
+    }
+    pub async fn show_model_async(
+        &self,
+        model: &str,
+        cancellation: &CancellationToken,
+    ) -> Result<OllamaModelInfo, OllamaError> {
         let model = validated_model_name(model)?;
         let body = serde_json::to_vec(&serde_json::json!({ "model": model }))
             .map_err(|_| OllamaError::InvalidRequest("model detail request is invalid".into()))?;
@@ -109,7 +128,8 @@ impl OllamaClient {
         )?;
         let response = self
             .client
-            .execute_with_cancellation(&request, cancellation)
+            .execute_async(&request, cancellation, None)
+            .await
             .map_err(OllamaError::from)?;
         if !response.is_success() {
             return Err(OllamaError::HttpStatus(response.status()));
@@ -123,12 +143,26 @@ impl OllamaClient {
     }
 
     pub fn status(&self, cancellation: &CancellationToken) -> Result<OllamaStatus, OllamaError> {
-        let version = self.version(cancellation)?;
-        let models = self.list_models(cancellation)?;
+        ash_async_utils::block_on(self.status_async(cancellation))
+    }
+    pub async fn status_async(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<OllamaStatus, OllamaError> {
+        let version = self.version_async(cancellation).await?;
+        let models = self.list_models_async(cancellation).await?;
         Ok(OllamaStatus { version, models })
     }
 
     pub fn pull_model(
+        &self,
+        model: &str,
+        cancellation: &CancellationToken,
+        progress: &mut dyn PullProgressSink,
+    ) -> Result<(), OllamaError> {
+        ash_async_utils::block_on(self.pull_model_async(model, cancellation, progress))
+    }
+    pub async fn pull_model_async(
         &self,
         model: &str,
         cancellation: &CancellationToken,
@@ -147,9 +181,10 @@ impl OllamaClient {
             RetryPolicy::never(),
         )?;
         let mut decoder = PullDecoder::new(progress);
-        let response =
-            self.client
-                .execute_streaming_with_cancellation(&request, cancellation, &mut decoder);
+        let response = self
+            .client
+            .execute_async(&request, cancellation, Some(&mut decoder))
+            .await;
         if let Some(error) = decoder.failure.take() {
             return Err(error);
         }
@@ -166,7 +201,7 @@ impl OllamaClient {
         Ok(())
     }
 
-    fn get(
+    async fn get(
         &self,
         path: &str,
         cancellation: &CancellationToken,
@@ -180,7 +215,8 @@ impl OllamaClient {
         )?;
         let response = self
             .client
-            .execute_with_cancellation(&request, cancellation)
+            .execute_async(&request, cancellation, None)
+            .await
             .map_err(OllamaError::from)?;
         if !response.is_success() {
             return Err(OllamaError::HttpStatus(response.status()));

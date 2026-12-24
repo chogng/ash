@@ -11,6 +11,7 @@ name = "ash_keyring_store"
 path = "src/lib.rs"
 
 [dependencies]
+blocking = { workspace = true }
 keyring = { workspace = true, features = ["crypto-rust"] }
 sha2 = { workspace = true }
 ash-secrets = { path = "../secrets" }

@@ -25,23 +25,25 @@ impl ModelService for InspectionModel {
 
 struct SkillCatalog;
 impl ash_extension_api::TurnInputContributor for SkillCatalog {
-    fn contribute(
-        &self,
-        context: ash_extension_api::TurnInputContext<'_>,
-    ) -> Result<Vec<ash_extension_api::PromptFragment>, ash_extension_api::ExtensionError> {
-        assert!(context.activated_skills().is_empty());
-        Ok(vec![ash_extension_api::PromptFragment::new(
-            ash_extension_api::PromptFragmentSource::new("skill-catalog", "available", "1")
-                .with_item_count(41),
-            ash_extension_api::PromptFragmentLayer::Skill,
-            ash_extension_api::PromptFragmentRetention::BestEffort,
-            "loaded skill metadata",
-        )])
+    fn contribute<'a>(
+        &'a self,
+        context: ash_extension_api::TurnInputContext<'a>,
+    ) -> ash_extension_api::TurnInputFuture<'a> {
+        Box::pin(async move {
+            assert!(context.activated_skills().is_empty());
+            Ok(vec![ash_extension_api::PromptFragment::new(
+                ash_extension_api::PromptFragmentSource::new("skill-catalog", "available", "1")
+                    .with_item_count(41),
+                ash_extension_api::PromptFragmentLayer::Skill,
+                ash_extension_api::PromptFragmentRetention::BestEffort,
+                "loaded skill metadata",
+            )])
+        })
     }
 }
 
-#[test]
-fn context_inspection_counts_loaded_categories_before_a_request_without_execution() {
+#[tokio::test]
+async fn context_inspection_counts_loaded_categories_before_a_request_without_execution() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -58,7 +60,7 @@ fn context_inspection_counts_loaded_categories_before_a_request_without_executio
         Some("loaded AGENTS.md".into()),
     )))
     .with_extensions(Arc::new(extensions.build()));
-    let read = |scope| {
+    let read = async |scope| {
         executor
             .inspect_context(ContextInspectionRequest {
                 context_policy: Default::default(),
@@ -71,9 +73,10 @@ fn context_inspection_counts_loaded_categories_before_a_request_without_executio
                 approval_mode: ash_protocol::ApprovalMode::Manual,
                 tool_mode: ash_protocol::ToolMode::Direct,
             })
+            .await
             .unwrap()
     };
-    let environment_inspection = read(ContextInspectionScope::Environment);
+    let environment_inspection = read(ContextInspectionScope::Environment).await;
     assert_eq!(environment_inspection.tool_definitions.len(), 1);
     assert_eq!(
         environment_inspection.tool_definitions[0].name.as_str(),
@@ -137,7 +140,7 @@ fn context_inspection_counts_loaded_categories_before_a_request_without_executio
             + allocation.reserved_output
             + allocation.safety_margin
     );
-    assert!(threads.list_threads().unwrap().is_empty());
+    assert!(threads.list_threads().await.unwrap().is_empty());
     let thread_id = ThreadId::new("inspection-thread").unwrap();
     threads
         .create_thread(CreateThreadRequest {
@@ -149,19 +152,20 @@ fn context_inspection_counts_loaded_categories_before_a_request_without_executio
             thread_id: thread_id.clone(),
             title: "context".into(),
         })
+        .await
         .unwrap();
-    let before = threads.read_thread(&thread_id).unwrap();
-    let inspected = read(ContextInspectionScope::Thread(&thread_id));
+    let before = threads.read_thread(&thread_id).await.unwrap();
+    let inspected = read(ContextInspectionScope::Thread(&thread_id)).await;
     assert_eq!(environment_inspection, inspected);
-    let after = threads.read_thread(&thread_id).unwrap();
+    let after = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(before.sequence, after.sequence);
     assert!(after.turns.is_empty());
 }
 
-#[test]
-fn context_inspection_reads_existing_history_without_mutating_or_compacting_it() {
-    let (threads, thread_id, _) = started_turn_with_history();
-    let before = threads.read_thread(&thread_id).unwrap();
+#[tokio::test]
+async fn context_inspection_reads_existing_history_without_mutating_or_compacting_it() {
+    let (threads, thread_id, _) = started_turn_with_history().await;
+    let before = threads.read_thread(&thread_id).await.unwrap();
     let executor = TurnExecutor::without_tools(threads.clone(), Arc::new(InspectionModel));
     let inspected = executor
         .inspect_context(ContextInspectionRequest {
@@ -172,6 +176,7 @@ fn context_inspection_reads_existing_history_without_mutating_or_compacting_it()
             approval_mode: ash_protocol::ApprovalMode::Manual,
             tool_mode: ash_protocol::ToolMode::Direct,
         })
+        .await
         .unwrap();
     assert!(
         inspected
@@ -184,7 +189,7 @@ fn context_inspection_reads_existing_history_without_mutating_or_compacting_it()
             > 0
     );
     assert!(inspected.context.allocation.is_none());
-    let after = threads.read_thread(&thread_id).unwrap();
+    let after = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(before.sequence, after.sequence);
     assert_eq!(before.items, after.items);
     assert_eq!(before.context_checkpoints, after.context_checkpoints);

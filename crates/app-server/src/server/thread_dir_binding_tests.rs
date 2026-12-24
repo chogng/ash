@@ -39,8 +39,9 @@ fn git(directory: &Path, arguments: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().into()
 }
 
-#[test]
-fn archiving_more_than_the_keep_count_preserves_non_git_edits_until_explicit_checkout_deletion() {
+#[tokio::test]
+async fn archiving_more_than_the_keep_count_preserves_non_git_edits_until_explicit_checkout_deletion()
+ {
     let profile = tempfile::tempdir().unwrap();
     let source = tempfile::tempdir().unwrap();
     std::fs::write(source.path().join("note"), "source").unwrap();
@@ -110,6 +111,7 @@ fn archiving_more_than_the_keep_count_preserves_non_git_edits_until_explicit_che
                 binding.dir(),
                 ash_file_access::Permission::ReadFiles
             )
+            .await
             .is_ok()
     );
     assert!(
@@ -119,6 +121,7 @@ fn archiving_more_than_the_keep_count_preserves_non_git_edits_until_explicit_che
                 binding.dir(),
                 ash_file_access::Permission::ReadFiles
             )
+            .await
             .is_err()
     );
     let directory_id = ash_file_access::Dir::open_local(binding.dir())
@@ -149,6 +152,7 @@ fn archiving_more_than_the_keep_count_preserves_non_git_edits_until_explicit_che
     server
         .session_processor()
         .delete_worktree_session(thread_id, &CommandId::new("delete-first").unwrap())
+        .await
         .unwrap();
     assert!(!binding.checkout_root().exists());
     for (_, binding, edit) in copies.iter().skip(1) {
@@ -165,8 +169,8 @@ fn archiving_more_than_the_keep_count_preserves_non_git_edits_until_explicit_che
     );
 }
 
-#[test]
-fn parallel_spawn_without_intent_fails_before_allocating_a_directory() {
+#[tokio::test]
+async fn parallel_spawn_without_intent_fails_before_allocating_a_directory() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let server = open_app_server(
@@ -191,7 +195,7 @@ fn parallel_spawn_without_intent_fails_before_allocating_a_directory() {
         worktree_start: None,
     };
     assert!(
-        matches!(runtime.provision(&request), Err(CoreError::Policy(message)) if message.contains("immutable binding intent"))
+        matches!(runtime.provision(&request).await, Err(CoreError::Policy(message)) if message.contains("immutable binding intent"))
     );
     assert!(runtime.binding(&request.thread_id).is_none());
     // Ordinary delegation keeps its existing parent-directory validation.
@@ -201,12 +205,12 @@ fn parallel_spawn_without_intent_fails_before_allocating_a_directory() {
         delegation_id: DelegationId::new("ordinary-delegation").unwrap(),
     };
     assert!(
-        matches!(runtime.provision(&request), Err(CoreError::Journal(message)) if message.contains("no dir binding"))
+        matches!(runtime.provision(&request).await, Err(CoreError::Journal(message)) if message.contains("no dir binding"))
     );
 }
 
-#[test]
-fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() {
+#[tokio::test]
+async fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() {
     let profile = tempfile::tempdir().unwrap();
     let repository = tempfile::tempdir().unwrap();
     git(
@@ -296,6 +300,7 @@ fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() {
             &CommandId::new("binding-start").unwrap(),
             run.clone(),
         )
+        .await
         .unwrap();
     let delegation = DelegationId::new("parallel-binding-worker").unwrap();
     runtime
@@ -314,6 +319,7 @@ fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() {
                 repository_trees: BTreeMap::from([(".".into(), tree.clone())]),
             },
         )
+        .await
         .unwrap();
     let parent = runtime.binding(&root).unwrap();
     std::fs::write(parent.dir().join("tracked.txt"), "parent drift\n").unwrap();
@@ -328,7 +334,7 @@ fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() {
             delegation_id: delegation,
         },
     };
-    runtime.provision(&request).unwrap();
+    runtime.provision(&request).await.unwrap();
     let child = runtime.binding(&request.thread_id).unwrap();
     assert_eq!(
         std::fs::read_to_string(child.dir().join("tracked.txt")).unwrap(),
@@ -339,7 +345,7 @@ fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() {
         std::fs::read_to_string(parent.dir().join("tracked.txt")).unwrap(),
         "parent drift\n"
     );
-    runtime.provision(&request).unwrap();
+    runtime.provision(&request).await.unwrap();
     assert_eq!(
         runtime.binding(&request.thread_id).unwrap().dir(),
         child.dir()
@@ -356,6 +362,7 @@ fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() {
             title: "Candidate source".into(),
             execution_target: None,
         })
+        .await
         .unwrap();
     std::fs::write(child.dir().join("a.txt"), "candidate\n").unwrap();
     git(child.dir(), &["add", "a.txt"]);
@@ -379,6 +386,7 @@ fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() {
                 },
             },
         )
+        .await
         .unwrap();
     let digest = format!("sha256:{}", "a".repeat(64));
     runtime
@@ -403,6 +411,7 @@ fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() {
                 },
             },
         )
+        .await
         .unwrap();
     let review_delegation = DelegationId::new("parallel-binding-review").unwrap();
     runtime
@@ -421,6 +430,7 @@ fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() {
                 repository_trees: BTreeMap::from([(".".into(), candidate)]),
             },
         )
+        .await
         .unwrap();
     std::fs::write(child.dir().join("a.txt"), "worker drift\n").unwrap();
     let review_request = ThreadWorktreeBindingRequest {
@@ -434,7 +444,7 @@ fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() {
             delegation_id: review_delegation,
         },
     };
-    runtime.provision(&review_request).unwrap();
+    runtime.provision(&review_request).await.unwrap();
     let reviewer = runtime.binding(&review_request.thread_id).unwrap();
     assert_eq!(
         std::fs::read_to_string(reviewer.dir().join("a.txt")).unwrap(),
@@ -447,8 +457,8 @@ fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() {
     );
 }
 
-#[test]
-fn comparison_forks_share_the_source_checkpoint_in_distinct_named_worktrees() {
+#[tokio::test]
+async fn comparison_forks_share_the_source_checkpoint_in_distinct_named_worktrees() {
     use serde_json::json;
 
     let profile = tempfile::tempdir().unwrap();
@@ -505,7 +515,7 @@ fn comparison_forks_share_the_source_checkpoint_in_distinct_named_worktrees() {
         .as_str()
         .unwrap();
     let id = ThreadId::new(thread).unwrap();
-    let sequence = server.threads.read_thread(&id).unwrap().sequence;
+    let sequence = server.threads.read_thread(&id).await.unwrap().sequence;
     let runtime = server.git_turn_changes.as_ref().unwrap();
     let source_dir = runtime.binding(&id).unwrap();
     let contexts = call(
@@ -537,10 +547,10 @@ fn comparison_forks_share_the_source_checkpoint_in_distinct_named_worktrees() {
             }),
         );
         let fork_id = ThreadId::new(fork["value"]["threadId"].as_str().unwrap()).unwrap();
-        let forked = server.threads.read_thread(&fork_id).unwrap();
+        let forked = server.threads.read_thread(&fork_id).await.unwrap();
         assert_ne!(
             forked.agent_id,
-            server.threads.read_thread(&id).unwrap().agent_id
+            server.threads.read_thread(&id).await.unwrap().agent_id
         );
         assert_eq!(
             forked

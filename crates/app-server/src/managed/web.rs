@@ -34,7 +34,7 @@ use crate::AppServer;
 struct PendingWorkspace {
     transaction: String,
     next: WebWorkspaceState,
-    rollback: crate::server::WebWorkspaceRollback,
+    rollback: Arc<tokio::sync::Mutex<crate::server::WebWorkspaceRollback>>,
 }
 
 struct WebWorkspaceSession {
@@ -48,7 +48,7 @@ struct WebWorkspaces {
     connection: ConnectionOptions,
     launch: WebLaunchOptions,
     listeners: Mutex<Vec<(BrowserListener, Arc<AppServer>)>>,
-    active: Arc<Mutex<bool>>,
+    active: Arc<tokio::sync::Mutex<bool>>,
     draining: watch::Sender<bool>,
 }
 
@@ -61,14 +61,10 @@ impl WebWorkspaces {
     ) -> Pin<Box<dyn Future<Output = io::Result<BrowserListener>> + Send + '_>> {
         Box::pin(async move {
             let workspace_root = root.to_string_lossy().into_owned();
-            let identity_server = Arc::clone(&server);
-            let identity_root = root.clone();
-            let workspace_id = tokio::task::spawn_blocking(move || {
-                identity_server.browser_workspace_id(&identity_root)
-            })
-            .await
-            .map_err(io::Error::other)?
-            .map_err(io::Error::other)?;
+            let workspace_id = server
+                .browser_workspace_id(&root)
+                .await
+                .map_err(io::Error::other)?;
             let session_directory = ash_app_server_transport::browser_session_directory(
                 self.connection.profile_root(),
                 &root,
@@ -101,17 +97,14 @@ impl WebWorkspaces {
                 let active = Arc::clone(&active);
                 Box::pin(async move {
                     let _update = gate.lock().await;
-                    tokio::task::spawn_blocking(move || {
-                        update_workspace_state(
-                            &server,
-                            &workspace,
-                            &active,
-                            &body,
-                            show_workspace_approval,
-                        )
-                    })
+                    update_workspace_state(
+                        &server,
+                        &workspace,
+                        &active,
+                        &body,
+                        show_workspace_approval,
+                    )
                     .await
-                    .map_err(io::Error::other)?
                 }) as ash_app_server_transport::BrowserWorkspaceFuture
             });
             let list_root = root.clone();
@@ -195,15 +188,15 @@ impl WebWorkspaces {
         let selected_directory =
             ash_file_access::Dir::open_local(&root).map_err(io::Error::other)?;
         let approved_directory = selected_directory.clone();
+        if !current_server.web_workspace_authorizes_directory(&approved_directory)
+            && !show_workspace_approval(approved_directory.canonical_path()).await
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Directory authorization declined",
+            ));
+        }
         let (approved_grant, authority_revision) = tokio::task::spawn_blocking(move || {
-            if !current_server.web_workspace_authorizes_directory(&approved_directory)
-                && !show_workspace_approval(approved_directory.canonical_path())
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "Directory authorization declined",
-                ));
-            }
             approved_directory
                 .directory()
                 .ensure_current()
@@ -218,7 +211,7 @@ impl WebWorkspaces {
             let grant = current_server
                 .approve_web_directory(approved_directory)
                 .map_err(workspace_error)?;
-            Ok((grant, revision))
+            Ok::<_, io::Error>((grant, revision))
         })
         .await
         .map_err(io::Error::other)??;
@@ -229,10 +222,8 @@ impl WebWorkspaces {
             connection.product_services().map(Path::to_path_buf),
         );
         let active = Arc::clone(&self.active);
+        let lease = active.lock_owned().await;
         let server = tokio::task::spawn_blocking(move || {
-            let lease = active
-                .lock()
-                .map_err(|_| io::Error::other("Web lease lock poisoned"))?;
             if !*lease {
                 return Err(io::Error::new(
                     io::ErrorKind::Interrupted,
@@ -248,6 +239,7 @@ impl WebWorkspaces {
         if selected_directory.directory().ensure_current().is_err()
             || server
                 .browser_workspace_id(&root)
+                .await
                 .map_err(io::Error::other)?
                 != selected_directory.id().to_string()
         {
@@ -259,10 +251,7 @@ impl WebWorkspaces {
         }
         let listener = self.listen(Arc::clone(&server), root, 0).await?;
         {
-            let lease = self
-                .active
-                .lock()
-                .map_err(|_| io::Error::other("Web lease lock poisoned"))?;
+            let lease = self.active.lock().await;
             if *lease {
                 let info = WebListenInfo {
                     endpoint: listener.endpoint(),
@@ -285,12 +274,12 @@ impl WebWorkspaces {
     }
 }
 
-fn update_workspace_state(
+async fn update_workspace_state(
     server: &AppServer,
     workspace: &Mutex<WebWorkspaceSession>,
-    active: &Mutex<bool>,
+    active: &tokio::sync::Mutex<bool>,
     body: &str,
-    mut prompt: impl FnMut(&Path) -> bool,
+    mut prompt: impl AsyncFnMut(&Path) -> bool,
 ) -> io::Result<String> {
     let request: WebWorkspaceUpdateRequest = serde_json::from_str(body)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
@@ -299,41 +288,46 @@ fn update_workspace_state(
             transaction,
             accepted,
         } => {
-            let lease = active
-                .lock()
-                .map_err(|_| io::Error::other("Web lease lock poisoned"))?;
+            let lease = active.lock().await;
             if !*lease {
                 return Err(io::Error::new(
                     io::ErrorKind::Interrupted,
                     "Web listener stopped",
                 ));
             }
+            let rollback = {
+                let session = workspace
+                    .lock()
+                    .map_err(|_| io::Error::other("Workspace lock poisoned"))?;
+                if let Some((completed, outcome)) = &session.completed {
+                    if completed == &transaction {
+                        if *outcome != accepted {
+                            return Err(io::Error::new(
+                                io::ErrorKind::WouldBlock,
+                                "Workspace transaction already has a different outcome",
+                            ));
+                        }
+                        return serde_json::to_string(&session.current).map_err(io::Error::other);
+                    }
+                }
+                let pending = session
+                    .pending
+                    .as_ref()
+                    .filter(|pending| pending.transaction == transaction)
+                    .ok_or_else(|| {
+                        io::Error::new(io::ErrorKind::InvalidInput, "Unknown workspace transaction")
+                    })?;
+                Arc::clone(&pending.rollback)
+            };
+            if !accepted {
+                server
+                    .restore_web_workspace(&mut *rollback.lock().await)
+                    .await
+                    .map_err(io::Error::other)?;
+            }
             let mut session = workspace
                 .lock()
                 .map_err(|_| io::Error::other("Workspace lock poisoned"))?;
-            if let Some((completed, outcome)) = &session.completed {
-                if completed == &transaction {
-                    if *outcome != accepted {
-                        return Err(io::Error::new(
-                            io::ErrorKind::WouldBlock,
-                            "Workspace transaction already has a different outcome",
-                        ));
-                    }
-                    return serde_json::to_string(&session.current).map_err(io::Error::other);
-                }
-            }
-            let pending = session
-                .pending
-                .as_mut()
-                .filter(|pending| pending.transaction == transaction)
-                .ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidInput, "Unknown workspace transaction")
-                })?;
-            if !accepted {
-                server
-                    .restore_web_workspace(&mut pending.rollback)
-                    .map_err(io::Error::other)?;
-            }
             let pending = session.pending.take().expect("transaction was matched");
             if accepted {
                 session.current = pending.next;
@@ -384,10 +378,7 @@ fn update_workspace_state(
     }
     let mut folders = Vec::new();
     for folder in requested {
-        if !*active
-            .lock()
-            .map_err(|_| io::Error::other("Web lease lock poisoned"))?
-        {
+        if !*active.lock().await {
             return Err(io::Error::new(
                 io::ErrorKind::Interrupted,
                 "Web listener stopped",
@@ -401,7 +392,7 @@ fn update_workspace_state(
         }
         let path = canonical_directory(Path::new(&folder.path))?;
         let directory = ash_file_access::Dir::open_local(&path).map_err(io::Error::other)?;
-        if !server.web_workspace_authorizes_directory(&directory) && !prompt(&path) {
+        if !server.web_workspace_authorizes_directory(&directory) && !prompt(&path).await {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "Directory authorization declined",
@@ -413,9 +404,7 @@ fn update_workspace_state(
             .map_err(io::Error::other)?;
         folders.push((directory, folder.name));
     }
-    let lease = active
-        .lock()
-        .map_err(|_| io::Error::other("Web lease lock poisoned"))?;
+    let lease = active.lock().await;
     if !*lease {
         return Err(io::Error::new(
             io::ErrorKind::Interrupted,
@@ -425,6 +414,7 @@ fn update_workspace_state(
     let rollback = server.snapshot_web_workspace().map_err(io::Error::other)?;
     let next = server
         .bind_web_workspace(configuration, folders)
+        .await
         .map_err(workspace_error)?;
     let result = serde_json::to_string(&next).map_err(io::Error::other)?;
     workspace
@@ -433,7 +423,7 @@ fn update_workspace_state(
         .pending = Some(PendingWorkspace {
         transaction,
         next,
-        rollback,
+        rollback: Arc::new(tokio::sync::Mutex::new(rollback)),
     });
     Ok(result)
 }
@@ -470,20 +460,20 @@ fn canonical_directory(path: &Path) -> io::Result<PathBuf> {
     Ok(root)
 }
 
-fn show_workspace_approval(selected: &Path) -> bool {
+async fn show_workspace_approval(selected: &Path) -> bool {
     // Managed servers have no AppKit event loop. RFD's synchronous dialog
     // requires its main thread on macOS; the async API uses a system alert
     // that can also be awaited by this authorization worker.
-    pollster::block_on(
-        rfd::AsyncMessageDialog::new()
-            .set_title("Ash: Authorize Server Folder")
-            .set_description(format!(
-                "Allow this Ash Web session to read and change files in {}?",
-                selected.display()
-            ))
-            .set_buttons(rfd::MessageButtons::YesNo)
-            .show(),
-    ) == rfd::MessageDialogResult::Yes
+    rfd::AsyncMessageDialog::new()
+        .set_title("Ash: Authorize Server Folder")
+        .set_description(format!(
+            "Allow this Ash Web session to read and change files in {}?",
+            selected.display()
+        ))
+        .set_buttons(rfd::MessageButtons::YesNo)
+        .show()
+        .await
+        == rfd::MessageDialogResult::Yes
 }
 
 fn list_directories(initial: &Path, body: &str) -> io::Result<String> {
@@ -566,7 +556,7 @@ pub(super) fn serve(
             connection: connection.options.clone(),
             launch: options.clone(),
             listeners: Mutex::new(Vec::new()),
-            active: Arc::new(Mutex::new(true)),
+            active: Arc::new(tokio::sync::Mutex::new(true)),
             draining: watch::Sender::new(false),
         });
         let listener = workspaces
@@ -597,10 +587,7 @@ pub(super) fn serve(
                 workspaces.draining.closed().await;
             } => Ok(()),
         };
-        *workspaces
-            .active
-            .lock()
-            .map_err(|_| io::Error::other("Web lease lock poisoned"))? = false;
+        *workspaces.active.lock().await = false;
         server.close_web_workspace();
         let children = std::mem::take(
             &mut *workspaces

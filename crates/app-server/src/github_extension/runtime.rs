@@ -223,6 +223,7 @@ enum Access<'a> {
     Offline,
 }
 
+#[async_trait::async_trait]
 impl GitHubProvider for Provider {
     fn check_available(&self) -> github::Result<()> {
         if self.runtime.policy.is_extension_enabled(ID) {
@@ -232,7 +233,7 @@ impl GitHubProvider for Provider {
         }
     }
 
-    fn call(
+    async fn call(
         &self,
         authorization: Option<GitHubAuthorization>,
         request: GitHubRequest,
@@ -241,11 +242,7 @@ impl GitHubProvider for Provider {
         cancellation.check().map_err(|_| Error::Cancelled)?;
         // Bind an anonymous invocation to its exact resource, including during pagination.
         let access = if let Some(grant) = &authorization {
-            self.credentials
-                .as_ref()
-                .ok_or(Error::AuthenticationRequired)?
-                .token(grant)
-                .map_err(Error::from)?;
+            self.validate_grant(grant).await?;
             Access::Account(grant)
         } else {
             match &request {
@@ -269,7 +266,8 @@ impl GitHubProvider for Provider {
             }
         };
         let write = request.is_write();
-        let (supervisor, runtime_cancellation) = self.runtime.start()?;
+        let runtime = self.runtime.clone();
+        let token = cancellation.clone();
         let payload = serde_json::to_value(GitHubInvocation {
             authorization: authorization.clone(),
             request,
@@ -280,38 +278,60 @@ impl GitHubProvider for Provider {
             .map_err(|_| unavailable())?
             .as_millis() as u64
             + 600_000;
-        let handle = supervisor
-            .begin_invoke(ExtensionInvocation {
-                registration_id: "github.api.v2".into(),
-                operation: "receiveData".into(),
-                payload,
-                deadline_unix_millis: NonZeroU64::new(deadline).ok_or_else(unavailable)?,
-            })
-            .map_err(|_| {
-                if write {
-                    Error::SubmissionUncertain
-                } else {
-                    unavailable()
-                }
-            })?;
-        let output = std::thread::scope(|scope| {
-            let (done, completion) = std::sync::mpsc::channel();
-            let handle_ref = &handle;
-            scope.spawn(move || {
-                while completion.recv_timeout(Duration::from_millis(10))
-                    == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-                {
-                    if cancellation.is_cancelled() || runtime_cancellation.is_cancelled() {
-                        let _ = handle_ref.cancel(external_ext_protocol::CancelReason::Caller);
-                        break;
+        let (handle, runtime_cancellation) = blocking::unblock(move || {
+            let (supervisor, runtime_cancellation) = runtime.start()?;
+            token.check().map_err(|_| Error::Cancelled)?;
+            let handle = supervisor
+                .begin_invoke(ExtensionInvocation {
+                    registration_id: "github.api.v2".into(),
+                    operation: "receiveData".into(),
+                    payload,
+                    deadline_unix_millis: NonZeroU64::new(deadline).ok_or_else(unavailable)?,
+                })
+                .map_err(|_| {
+                    if write {
+                        Error::SubmissionUncertain
+                    } else {
+                        unavailable()
                     }
-                }
-            });
-            let result = handle
-                .wait_with_client(|operation, token, _| self.service(operation, &access, token));
-            let _ = done.send(());
-            result
+                })?;
+            Ok::<_, Error>((handle, runtime_cancellation))
         })
+        .await?;
+        let wait = handle.wait_with_client_async(
+            || true,
+            |operation, token, _| self.service(operation, &access, token),
+        );
+        let cancel = futures::future::select(
+            Box::pin(cancellation.cancelled()),
+            Box::pin(runtime_cancellation.cancelled()),
+        );
+        let output = match futures::future::select(Box::pin(wait), cancel).await {
+            futures::future::Either::Left((result, _)) => result,
+            futures::future::Either::Right((_, mut waiting)) => {
+                // A cancelled write may still have a confirmed response. Stop further HTTP
+                // requests, but let the extension decode that response before cancelling it.
+                if write && !runtime_cancellation.is_cancelled() {
+                    let grace = handle.cancel_client_operations();
+                    match ash_async_utils::wait_until(
+                        waiting.as_mut(),
+                        std::time::Instant::now() + grace,
+                        &runtime_cancellation,
+                    )
+                    .await
+                    {
+                        Ok(ash_async_utils::WaitOutcome::Ready(result)) => result,
+                        _ => {
+                            let _ = handle.cancel(external_ext_protocol::CancelReason::Caller);
+                            waiting.await
+                        }
+                    }
+                } else {
+                    let _ = handle.cancel(external_ext_protocol::CancelReason::Caller);
+                    waiting.await
+                }
+            }
+        }
         .map_err(|_| {
             if write {
                 Error::SubmissionUncertain
@@ -335,22 +355,26 @@ impl GitHubProvider for Provider {
             }
             cancellation.check().map_err(|_| Error::Cancelled)?;
             if let Some(grant) = &authorization {
-                self.credentials
-                    .as_ref()
-                    .ok_or(Error::AuthenticationRequired)?
-                    .token(grant)
-                    .map_err(Error::from)?;
+                self.validate_grant(grant).await?;
             }
         }
         response
     }
 }
 impl Provider {
-    fn service(
+    async fn validate_grant(&self, grant: &GitHubAuthorization) -> github::Result<()> {
+        let credentials = self
+            .credentials
+            .clone()
+            .ok_or(Error::AuthenticationRequired)?;
+        let grant = grant.clone();
+        blocking::unblock(move || credentials.token(&grant).map(|_| ()).map_err(Error::from)).await
+    }
+    async fn service(
         &self,
         operation: ExtensionClientOperation,
         access: &Access<'_>,
-        cancellation: &CancellationToken,
+        cancellation: CancellationToken,
     ) -> Result<ExtensionClientResult, HostFailure> {
         cancellation.check().map_err(|_| denied())?;
         if !self.runtime.policy.is_extension_enabled(ID) {
@@ -376,11 +400,9 @@ impl Provider {
                 if Some(&requested) != grant {
                     return Err(denied());
                 }
-                let response = self
-                    .credentials
-                    .as_ref()
-                    .ok_or_else(denied)?
-                    .token(&requested)
+                let credentials = self.credentials.clone().ok_or_else(denied)?;
+                let response = blocking::unblock(move || credentials.token(&requested))
+                    .await
                     .map(|token| GitHubAuthenticationResponse::Token(token.expose().to_vec()));
                 Ok(ExtensionClientResult::Value {
                     value: serde_json::to_value(response).map_err(|_| denied())?,
@@ -421,11 +443,10 @@ impl Provider {
                     .map(|(name, value)| HttpHeader::new(name, value))
                     .collect::<Vec<_>>();
                 if let Some(grant) = grant {
-                    let token = self
-                        .credentials
-                        .as_ref()
-                        .ok_or_else(denied)?
-                        .token(grant)
+                    let credentials = self.credentials.clone().ok_or_else(denied)?;
+                    let grant = grant.clone();
+                    let token = blocking::unblock(move || credentials.token(&grant))
+                        .await
                         .map_err(|_| denied())?;
                     let token = std::str::from_utf8(token.expose()).map_err(|_| denied())?;
                     // Credentials and authority headers are owned by this host binding.
@@ -455,23 +476,41 @@ impl Provider {
                 // Keep the existing per-attempt bound even though the API operation
                 // may make several calls (pagination, review identity checks).
                 let source = cancellation.child_source();
-                let response = std::thread::scope(|scope| {
-                    let (done, completion) = std::sync::mpsc::channel();
-                    let source_ref = &source;
-                    scope.spawn(move || {
-                        if completion.recv_timeout(Duration::from_secs(30))
-                            == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-                        {
-                            source_ref
-                                .cancel_with(ash_async_utils::CancellationReason::DeadlineExceeded);
-                        }
-                    });
-                    let response = self
-                        .http
-                        .execute_with_cancellation(&request, &source.token());
-                    let _ = done.send(());
-                    response
-                })
+                let _cancel = source.cancel_on_drop();
+                let token = source.token();
+                let send = async {
+                    if let Some(client) = self.http.async_client() {
+                        client.send_async(&request, &token, None).await
+                    } else {
+                        let http = self.http.clone();
+                        let token = token.clone();
+                        blocking::unblock(move || http.execute_with_cancellation(&request, &token))
+                            .await
+                    }
+                };
+                let mut send = std::pin::pin!(send);
+                let response = match ash_async_utils::wait_until(
+                    send.as_mut(),
+                    std::time::Instant::now() + Duration::from_secs(30),
+                    &cancellation,
+                )
+                .await
+                {
+                    Ok(ash_async_utils::WaitOutcome::Ready(response)) => response,
+                    Ok(ash_async_utils::WaitOutcome::TimedOut) => {
+                        source.cancel_with(ash_async_utils::CancellationReason::DeadlineExceeded);
+                        let _ = send.await;
+                        Err(ash_http_client::HttpClientError::Connection(
+                            ash_http_client::HttpConnectionFailure::Timeout,
+                        ))
+                    }
+                    Err(_) => {
+                        // The server may already have accepted a write. Preserve a confirmed
+                        // response even when the caller cancelled while it was in flight.
+                        source.cancel();
+                        send.await
+                    }
+                }
                 .map_err(|error| HostFailure {
                     code: if source.token().cancellation().is_some_and(|signal| {
                         *signal.reason() == ash_async_utils::CancellationReason::DeadlineExceeded

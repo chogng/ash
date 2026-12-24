@@ -3,8 +3,8 @@ use std::io::BufReader;
 #[cfg(unix)]
 use std::sync::mpsc;
 
-#[test]
-fn gateway_deletes_local_session_after_its_workspace_disappears() {
+#[tokio::test]
+async fn gateway_deletes_local_session_after_its_workspace_disappears() {
     use crate::server::request_dispatch::tests::Client;
     use ash_app_server_daemon::ConnectionOptions;
     use ash_app_server_daemon::GrantSource;
@@ -99,8 +99,8 @@ fn gateway_deletes_local_session_after_its_workspace_disappears() {
     served.join().unwrap().unwrap();
 }
 
-#[test]
-fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
+#[tokio::test]
+async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
     let profile = tempfile::tempdir().unwrap();
     let old = tempfile::tempdir().unwrap();
     let new = tempfile::tempdir().unwrap();
@@ -201,11 +201,15 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
     let denied = crate::tests::call(&new_server, &mut new_connection, unauthorized);
     assert!(denied.get("error").is_some(), "{denied}");
     assert_ne!(
-        selected_execution_target(&registry, &remotes, &read).unwrap(),
+        selected_execution_target(&registry, &remotes, &read)
+            .await
+            .unwrap(),
         target
     );
     assert_eq!(
-        selected_execution_target(&registry, &remotes, &change).unwrap(),
+        selected_execution_target(&registry, &remotes, &change)
+            .await
+            .unwrap(),
         target
     );
     let mut stale = change.clone();
@@ -214,7 +218,9 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
     let denied = crate::tests::call(&new_server, &mut new_connection, stale);
     assert!(denied.get("error").is_some(), "{denied}");
     assert_ne!(
-        selected_execution_target(&registry, &remotes, &peer_read).unwrap(),
+        selected_execution_target(&registry, &remotes, &peer_read)
+            .await
+            .unwrap(),
         target
     );
     let result = crate::tests::call(&new_server, &mut new_connection, change.clone());
@@ -222,9 +228,13 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
         result["result"]["value"]["session"]["sessionId"], id,
         "{result}"
     );
-    registry.release_previous_session_directories(&session_id, &new_server);
+    registry
+        .release_previous_session_directories(&session_id, &new_server)
+        .await;
     assert_eq!(
-        selected_execution_target(&registry, &remotes, &read).unwrap(),
+        selected_execution_target(&registry, &remotes, &read)
+            .await
+            .unwrap(),
         target
     );
     let mut read_after = read.clone();
@@ -295,7 +305,9 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
 
     let restarted = ProfileAppServerRegistry::open(options(None), crate::TEST_ADAPTERS).unwrap();
     assert_eq!(
-        selected_execution_target(&restarted, &remotes, &read).unwrap(),
+        selected_execution_target(&restarted, &remotes, &read)
+            .await
+            .unwrap(),
         target
     );
     let server = restarted.server_for(options(Some(root.clone()))).unwrap();
@@ -330,7 +342,9 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
         }),
     );
     assert!(switched_back.get("error").is_none(), "{switched_back}");
-    restarted.release_previous_session_directories(&session_id, &original);
+    restarted
+        .release_previous_session_directories(&session_id, &original)
+        .await;
     let recovered = crate::tests::call(
         &original,
         &mut connection,
@@ -357,7 +371,9 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
         }
     });
     assert!(matches!(
-        selected_execution_target(&restarted, &remotes, &clear).unwrap(),
+        selected_execution_target(&restarted, &remotes, &clear)
+            .await
+            .unwrap(),
         Some(SessionExecutionTarget::Local { .. })
     ));
     let cleared = crate::tests::call(&original, &mut connection, clear.clone());
@@ -365,9 +381,13 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
         cleared["result"]["value"]["session"]["sessionId"], id,
         "{cleared}"
     );
-    original.release_switched_session_directory(&session_id);
+    original
+        .release_switched_session_directory(&session_id)
+        .await;
     assert_eq!(
-        selected_execution_target(&restarted, &remotes, &clear).unwrap(),
+        selected_execution_target(&restarted, &remotes, &clear)
+            .await
+            .unwrap(),
         None
     );
     let profile = restarted.server_for(options(None)).unwrap();
@@ -382,7 +402,9 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
         }
     });
     assert_eq!(
-        selected_execution_target(&restarted, &remotes, &stale_clear).unwrap(),
+        selected_execution_target(&restarted, &remotes, &stale_clear)
+            .await
+            .unwrap(),
         None
     );
     let mut bind = serde_json::json!({
@@ -397,7 +419,9 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
     });
     // Both windows can select a destination while the Session is still unbound.
     assert_eq!(
-        selected_execution_target(&restarted, &remotes, &delayed_bind).unwrap(),
+        selected_execution_target(&restarted, &remotes, &delayed_bind)
+            .await
+            .unwrap(),
         target
     );
     let late_server = restarted.server_for(options(Some(root))).unwrap();
@@ -413,7 +437,9 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
         "{delayed}"
     );
     late_server.close_connection(late_connection);
-    let rebound_route = selected_execution_target(&restarted, &remotes, &stale_clear).unwrap();
+    let rebound_route = selected_execution_target(&restarted, &remotes, &stale_clear)
+        .await
+        .unwrap();
     let old_root = ash_file_access::Dir::open_local(old.path()).unwrap();
     assert_eq!(
         rebound_route,
@@ -424,7 +450,9 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
     let stale = crate::tests::call(&profile, &mut profile_connection, stale_clear.clone());
     assert!(stale.get("error").is_some(), "{stale}");
     assert_eq!(
-        selected_execution_target(&restarted, &remotes, &stale_clear).unwrap(),
+        selected_execution_target(&restarted, &remotes, &stale_clear)
+            .await
+            .unwrap(),
         rebound_route
     );
     let cleared_after_rebind = crate::tests::call(&original, &mut connection, stale_clear);
@@ -496,8 +524,8 @@ fn session_git_repository_handles_route_requests_and_notifications() {
     assert_eq!(kind.decode("gateway-git:7:repo_workspace"), None);
 }
 
-#[test]
-fn message_history_keeps_local_profile_authority_with_remote_thread_origins() {
+#[tokio::test]
+async fn message_history_keeps_local_profile_authority_with_remote_thread_origins() {
     let profile = tempfile::tempdir().unwrap();
     let options = ash_app_server_daemon::ConnectionOptions::new(
         profile.path(),
@@ -522,6 +550,7 @@ fn message_history_keeps_local_profile_authority_with_remote_thread_origins() {
                 &remote,
                 &serde_json::json!({"method":method,"params":{"threadId":"remote-thread"}}),
             )
+            .await
             .unwrap(),
             None,
             "{method} must use the local Profile even when its origin is remote"
@@ -529,8 +558,8 @@ fn message_history_keeps_local_profile_authority_with_remote_thread_origins() {
     }
 }
 
-#[test]
-fn session_directory_file_requests_route_to_the_session_execution_authority() {
+#[tokio::test]
+async fn session_directory_file_requests_route_to_the_session_execution_authority() {
     let profile = tempfile::tempdir().unwrap();
     let options = ash_app_server_daemon::ConnectionOptions::new(
         profile.path(),
@@ -554,7 +583,7 @@ fn session_directory_file_requests_route_to_the_session_execution_authority() {
         assert_eq!(
             selected_execution_target(&registry, &remote, &serde_json::json!({
                 "method":method,"params":{"sessionDirectory":{"sessionId":"remote-session","path":"/work/source"}}
-            })).unwrap(),
+            })).await.unwrap(),
             Some(SessionExecutionTarget::Ssh { host: "build-host".into(), root: "/work/source".into() })
         );
     }
@@ -568,7 +597,7 @@ fn session_directory_file_requests_route_to_the_session_execution_authority() {
                     "params": {"target": {"type": "session", "sessionId": "remote-session", "path": "/work/source"}}
                 })
             )
-            .unwrap(),
+            .await.unwrap(),
             Some(SessionExecutionTarget::Ssh {
                 host: "build-host".into(),
                 root: "/work/source".into()
@@ -585,7 +614,7 @@ fn session_directory_file_requests_route_to_the_session_execution_authority() {
                     "params": {"sessionId": "unrelated", "directory": {"sessionId": "remote-session", "path": "/work/source"}}
                 })
             )
-            .unwrap(),
+            .await.unwrap(),
             Some(SessionExecutionTarget::Ssh {
                 host: "build-host".into(),
                 root: "/work/source".into()
@@ -601,6 +630,7 @@ fn session_directory_file_requests_route_to_the_session_execution_authority() {
                 "params": {"directory": {"sessionId": "remote-session", "path": "/work/source"}}
             })
         )
+        .await
         .unwrap(),
         None
     );
@@ -622,6 +652,7 @@ fn session_directory_file_requests_route_to_the_session_execution_authority() {
                     "method":method,"params":{"dirId":"session:remote-session:%2Fwork%2Fsource"}
                 })
             )
+            .await
             .unwrap(),
             Some(SessionExecutionTarget::Ssh {
                 host: "build-host".into(),
@@ -637,12 +668,13 @@ fn session_directory_file_requests_route_to_the_session_execution_authority() {
                 "method":"terminal/create","params":{"dirId":"session:remote-session:relative"}
             })
         )
+        .await
         .is_err()
     );
 }
 
-#[test]
-fn resource_openers_follow_the_session_execution_authority() {
+#[tokio::test]
+async fn resource_openers_follow_the_session_execution_authority() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let options = ash_app_server_daemon::ConnectionOptions::new(
@@ -667,6 +699,7 @@ fn resource_openers_follow_the_session_execution_authority() {
             title: "Resources".into(),
             execution_target: Some(target.clone()),
         })
+        .await
         .unwrap();
     let remote: RemoteSessionIndex = Arc::new(Mutex::new(BTreeMap::from([(
         "remote-resource".into(),
@@ -691,7 +724,7 @@ fn resource_openers_follow_the_session_execution_authority() {
         ] {
             assert_eq!(selected_execution_target(&registry, &remote, &serde_json::json!({
                 "method": method, "params": {"sessionId": session, "resourceId":"connection-owned"}
-            })).unwrap(), Some(expected), "{method} in {session}");
+            })).await.unwrap(), Some(expected), "{method} in {session}");
         }
         assert_eq!(
             selected_execution_target(
@@ -701,6 +734,7 @@ fn resource_openers_follow_the_session_execution_authority() {
                     "method":method, "params":{"resourceId":"connection-owned"}
                 })
             )
+            .await
             .unwrap(),
             None,
             "Profile resource requests retain Profile authority"
@@ -709,15 +743,19 @@ fn resource_openers_follow_the_session_execution_authority() {
 }
 
 #[cfg(unix)]
-#[test]
-fn imported_ssh_history_is_read_by_the_local_gateway_without_opening_a_remote_agent() {
+#[tokio::test]
+async fn imported_ssh_history_is_read_by_the_local_gateway_without_opening_a_remote_agent() {
     use ash_core::ThreadStore;
     let source_profile = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     let source = Arc::new(
-        ash_state::SqliteThreadStore::open(source_profile.path().join("state.sqlite3")).unwrap(),
+        ash_state::SqliteThreadStore::open(source_profile.path().join("state.sqlite3"))
+            .await
+            .unwrap(),
     );
-    let local = ash_state::SqliteThreadStore::open(profile.path().join("state.sqlite3")).unwrap();
+    let local = ash_state::SqliteThreadStore::open(profile.path().join("state.sqlite3"))
+        .await
+        .unwrap();
     let controller = ash_core::ThreadController::with_store(source.clone());
     for (name, root) in [("known", Some("/recorded/remote/root")), ("unknown", None)] {
         controller
@@ -731,19 +769,22 @@ fn imported_ssh_history_is_read_by_the_local_gateway_without_opening_a_remote_ag
                 execution_target: root
                     .map(|root| SessionExecutionTarget::Local { root: root.into() }),
             })
+            .await
             .unwrap();
     }
     let attachments = attachment_store::MemoryAttachmentStore::default();
     let mut archive = Vec::new();
     source
         .export_history(
-            &local.history_identity().unwrap(),
+            &local.history_identity().await.unwrap(),
             &attachments,
             &mut archive,
         )
+        .await
         .unwrap();
     local
         .import_history("history-host", &attachments, archive.as_slice())
+        .await
         .unwrap();
     let remote_profile = ash_remote::RemoteProfile::new(
         ash_remote::SshTarget::new(
@@ -781,6 +822,7 @@ fn imported_ssh_history_is_read_by_the_local_gateway_without_opening_a_remote_ag
             &stale,
             &serde_json::json!({"method":"session/read","params":{"sessionId":"known"}})
         )
+        .await
         .unwrap(),
         None
     );
@@ -790,6 +832,7 @@ fn imported_ssh_history_is_read_by_the_local_gateway_without_opening_a_remote_ag
             &stale,
             &serde_json::json!({"method":"session/thread/read","params":{"threadId":"known"}})
         )
+        .await
         .unwrap(),
         None
     );
@@ -839,7 +882,7 @@ fn imported_ssh_history_is_read_by_the_local_gateway_without_opening_a_remote_ag
     client.close();
     served.join().unwrap();
     assert!(!marker.exists());
-    assert_eq!(local.list_thread_ids().unwrap().len(), 2);
+    assert_eq!(local.list_thread_ids().await.unwrap().len(), 2);
 }
 
 #[cfg(unix)]
@@ -1135,8 +1178,8 @@ fn saturated_ssh_route_rejects_new_work_without_blocking_local_requests() {
     );
 }
 
-#[test]
-fn agents_gateway_serves_the_catalog_while_another_request_is_running() {
+#[tokio::test]
+async fn agents_gateway_serves_the_catalog_while_another_request_is_running() {
     use crate::server::request_dispatch::tests::Client;
     use crate::server::request_dispatch::tests::blocking_catalog_server;
     let root = tempfile::tempdir().unwrap();
@@ -1294,8 +1337,8 @@ fn provider_catalog_and_thread_directories_keep_container_authority() {
     assert_eq!(index.lock().unwrap().get("container-thread"), Some(&key));
 }
 
-#[test]
-fn container_file_search_and_cancellation_use_the_session_route() {
+#[tokio::test]
+async fn container_file_search_and_cancellation_use_the_session_route() {
     let profile = tempfile::tempdir().unwrap();
     let options = ash_app_server_daemon::ConnectionOptions::new(
         profile.path(),
@@ -1319,7 +1362,9 @@ fn container_file_search_and_cancellation_use_the_session_route() {
             "params": { "operationId": "query", "target": { "type": "session", "sessionId": "container-session", "path": "/workspace" } }
         });
         assert_eq!(
-            selected_execution_target(&registry, &sessions, &request).unwrap(),
+            selected_execution_target(&registry, &sessions, &request)
+                .await
+                .unwrap(),
             Some(key.target()),
         );
     }
@@ -2043,8 +2088,8 @@ fn ssh_buffered_response_cannot_complete_an_id_already_finished_by_route_failure
 }
 
 #[cfg(unix)]
-#[test]
-fn gateway_delivers_one_config_change_with_multiple_directory_routes() {
+#[tokio::test]
+async fn gateway_delivers_one_config_change_with_multiple_directory_routes() {
     use std::net::Shutdown;
     use std::os::unix::net::UnixStream;
     use std::time::Duration;
@@ -2619,9 +2664,9 @@ fn voice_media_stays_in_profile_while_the_gateway_resolves_the_original_director
 }
 
 #[cfg(unix)]
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires pinned local Call/LiveKit executables and the explicit AudioHost IPC fixture"]
-fn voice_gateway_real_room_records_directory_speech_and_stops_profile_media() {
+async fn voice_gateway_real_room_records_directory_speech_and_stops_profile_media() {
     use ash_protocol::CommandId;
     use ash_protocol::ModelConnectionId;
     use ash_secrets::SecretStore;
@@ -2637,20 +2682,22 @@ fn voice_gateway_real_room_records_directory_speech_and_stops_profile_media() {
     ] {
         assert!(std::env::var_os(variable).is_some(), "missing {variable}");
     }
-    let model_runtime = tokio::runtime::Runtime::new().unwrap();
-    let listener = model_runtime
-        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
-        .unwrap();
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
-    let model = model_runtime.spawn(async move {
+    let model = tokio::spawn(async move {
         let (tcp, _) = listener.accept().await.unwrap();
         let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
-        let started: Value = serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+        let started: Value =
+            serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
         let selected = started["session"]["model"].clone();
         socket.send(Message::Text(serde_json::json!({"type":"session.started","session":{"id":"gateway-live","model":selected}}).to_string().into())).await.unwrap();
         let mut heard = false;
         while let Some(message) = socket.next().await {
-            let Ok(message) = message else { break }; if message.is_close() { break; }
+            let Ok(message) = message else { break };
+            if message.is_close() {
+                break;
+            }
             let value: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
             match value["type"].as_str().unwrap() {
                 "session.input_audio.append" if !heard => {
@@ -2790,7 +2837,7 @@ fn voice_gateway_real_room_records_directory_speech_and_stops_profile_media() {
     );
     assert_eq!(stop["result"]["state"], "ended", "{stop}");
     assert_eq!(stop["result"]["usageMilliseconds"], 500);
-    model_runtime.block_on(model).unwrap();
+    model.await.unwrap();
     drop(client);
     served.join().unwrap();
 }
@@ -2947,8 +2994,8 @@ fn ide_attachment_follows_one_gateway_connection_across_directory_routes() {
     served.join().unwrap();
 }
 
-#[test]
-fn browser_tcp_routes_every_chunk_to_its_selected_runtime() {
+#[tokio::test]
+async fn browser_tcp_routes_every_chunk_to_its_selected_runtime() {
     let profile = tempfile::tempdir().unwrap();
     let options = ash_app_server_daemon::ConnectionOptions::new(
         profile.path(),
@@ -2975,7 +3022,7 @@ fn browser_tcp_routes_every_chunk_to_its_selected_runtime() {
             "browser/tcp/write",
             "browser/tcp/close",
         ] {
-            assert_eq!(selected_execution_target(&registry, &sessions, &serde_json::json!({"method":method,"params":{"streamId":"stream","executionTarget":target}})).unwrap(), Some(target.clone()));
+            assert_eq!(selected_execution_target(&registry, &sessions, &serde_json::json!({"method":method,"params":{"streamId":"stream","executionTarget":target}})).await.unwrap(), Some(target.clone()));
         }
     }
 }

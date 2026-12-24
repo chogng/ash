@@ -276,6 +276,25 @@ impl<P: ApprovalPolicy, B: SandboxBackend> CommandExecutor<P, B> {
             .await
             .map_err(Into::into)
     }
+    pub async fn read_session_async(
+        &self,
+        owner: &CommandSessionOwner,
+        id: &CommandSessionId,
+        cursor: CommandSessionCursor,
+        wait_budget: Duration,
+        cancellation: &CancellationToken,
+    ) -> Result<CommandSessionUpdate, ExecutionError> {
+        self.execution
+            .read_session_async(
+                &owner.process_owner(),
+                id,
+                cursor,
+                wait_budget,
+                cancellation,
+            )
+            .await
+            .map_err(Into::into)
+    }
     pub fn write_session(
         &self,
         owner: &CommandSessionOwner,

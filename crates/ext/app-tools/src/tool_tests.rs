@@ -3,13 +3,13 @@ use super::*;
 
 struct Host;
 impl AppToolHost for Host {
-    fn execute(
-        &self,
+    fn execute_async<'a>(
+        &'a self,
         _: AppToolOperation,
-        _: &AppToolContext,
-        _: &CancellationToken,
-    ) -> Result<Value, CoreError> {
-        Ok(json!({"executed":true}))
+        _: &'a AppToolContext,
+        _: &'a CancellationToken,
+    ) -> AppToolFuture<'a> {
+        Box::pin(async move { Ok(json!({"executed":true})) })
     }
 }
 fn call(name: &str, arguments: Value) -> ToolCall {

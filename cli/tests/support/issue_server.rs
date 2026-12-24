@@ -241,8 +241,8 @@ peer.close()
         )
     }
 
-    pub fn sessions(&self) -> Vec<ash_protocol::Session> {
-        self.server.threads().list_sessions().unwrap()
+    pub async fn sessions(&self) -> Vec<ash_protocol::Session> {
+        self.server.threads().list_sessions().await.unwrap()
     }
 }
 

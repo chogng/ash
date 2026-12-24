@@ -54,7 +54,7 @@ pub(super) struct DictationRequestProcessor<'a> {
     dictation: &'a realtime_voice::DictationManager,
     dictation_models: &'a realtime_voice::DictationModelManager,
     home: &'a Option<super::Arc<ash_home::AshHome>>,
-    microphone_gate: &'a super::Mutex<()>,
+    microphone_gate: &'a tokio::sync::Mutex<()>,
     provider_runtime: &'a Option<super::Arc<ash_model_provider::ModelProviderRuntime>>,
     updates: &'a super::Arc<super::UpdateBroker>,
 }
@@ -67,7 +67,7 @@ impl<'a> DictationRequestProcessor<'a> {
         dictation: &'a realtime_voice::DictationManager,
         dictation_models: &'a realtime_voice::DictationModelManager,
         home: &'a Option<super::Arc<ash_home::AshHome>>,
-        microphone_gate: &'a super::Mutex<()>,
+        microphone_gate: &'a tokio::sync::Mutex<()>,
         provider_runtime: &'a Option<super::Arc<ash_model_provider::ModelProviderRuntime>>,
         updates: &'a super::Arc<super::UpdateBroker>,
     ) -> Self {
@@ -188,7 +188,7 @@ impl<'a> DictationRequestProcessor<'a> {
         })
     }
 
-    pub(super) fn dictation_start(
+    pub(super) async fn dictation_start(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -211,10 +211,7 @@ impl<'a> DictationRequestProcessor<'a> {
         }
         realtime_voice::DictationManager::validate_resource_id(&params.resource_id)
             .map_err(dictation_error)?;
-        let _microphone = self
-            .microphone_gate
-            .lock()
-            .map_err(|_| dictation_error("Microphone state unavailable".into()))?;
+        let _microphone = self.microphone_gate.lock().await;
         if self.calls.has_active_audio() {
             return Err(dictation_error(
                 "The microphone is already in use for a call".into(),
@@ -510,17 +507,14 @@ impl<'a> DictationRequestProcessor<'a> {
         result(&())
     }
 
-    pub(super) fn dictation_model_delete(
+    pub(super) async fn dictation_model_delete(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         require_product_host(connection)?;
         let params: DictationModelParams = decode(params)?;
-        let _microphone = self
-            .microphone_gate
-            .lock()
-            .map_err(|_| dictation_error("Microphone state unavailable".into()))?;
+        let _microphone = self.microphone_gate.lock().await;
         if self.dictation.is_active() || self.calls.has_active_audio() {
             return Err(dictation_error(
                 "Stop voice input before deleting the model".into(),

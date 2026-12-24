@@ -200,8 +200,9 @@ impl github::GitHubCredentialProvider for CiCredentials {
     }
 }
 struct CiProvider;
+#[async_trait::async_trait]
 impl github::GitHubProvider for CiProvider {
-    fn call(
+    async fn call(
         &self,
         authorization: Option<github::GitHubAuthorization>,
         request: github::GitHubRequest,
@@ -270,56 +271,52 @@ impl github::GitHubProvider for CiProvider {
     }
 }
 
-#[test]
-fn ci_requests_cross_the_real_domain_provider_and_return_generated_dto_fields() {
+#[tokio::test]
+async fn ci_requests_cross_the_real_domain_provider_and_return_generated_dto_fields() {
     let processor = GitHubRequestProcessor::new(Arc::new(CiCredentials), Arc::new(CiProvider));
     let source = ash_async_utils::CancellationSource::new();
     let params = serde_json::json!({"operationId":"ci-fixture","accountId":"42","repository":{"host":"github.com","owner":"team","name":"repo"},"number":7,"commit":"a".repeat(40),"checkId":9});
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap();
-    runtime.block_on(async {
-        let checks_params = serde_json::json!({
-            "operationId": "required-ci", "accountId": "42", "repository": params["repository"],
-            "number": 7, "headCommit": "a".repeat(40),
-        });
-        let checks = processor
-            .request(
-                ClientMethod::GitHubPullRequestChecks,
-                &checks_params,
-                &source.token(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(
-            checks,
-            serde_json::json!({"status":"failure","latestCheckAtUnixMs":1_791_280_800_000_i64,"unreportedRequiredChecks":["gate"]})
-        );
-        let mut details_params = params.clone();
-        details_params["page"] = 2.into();
-        let details = processor
-            .request(
-                ClientMethod::GitHubCheckDetails,
-                &details_params,
-                &source.token(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(details["actionsJob"], true);
-        assert_eq!(details["annotations"][0]["startLine"], 3);
-        assert!(details["annotations"][0].get("start_line").is_none());
-        let logs = processor
-            .request(ClientMethod::GitHubCheckLog, &params, &source.token())
-            .await
-            .unwrap();
-        assert_eq!(
-            logs["url"],
-            "https://productionresults.blob.core.windows.net/logs"
-        );
-        let refusal = processor
-            .request(ClientMethod::GitHubCheckRerun, &params, &source.token())
-            .await
-            .unwrap_err();
-        assert_eq!(refusal.message, AppServerErrorName::GitHubPermissionDenied);
+
+    let checks_params = serde_json::json!({
+        "operationId": "required-ci", "accountId": "42", "repository": params["repository"],
+        "number": 7, "headCommit": "a".repeat(40),
     });
+    let checks = processor
+        .request(
+            ClientMethod::GitHubPullRequestChecks,
+            &checks_params,
+            &source.token(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        checks,
+        serde_json::json!({"status":"failure","latestCheckAtUnixMs":1_791_280_800_000_i64,"unreportedRequiredChecks":["gate"]})
+    );
+    let mut details_params = params.clone();
+    details_params["page"] = 2.into();
+    let details = processor
+        .request(
+            ClientMethod::GitHubCheckDetails,
+            &details_params,
+            &source.token(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(details["actionsJob"], true);
+    assert_eq!(details["annotations"][0]["startLine"], 3);
+    assert!(details["annotations"][0].get("start_line").is_none());
+    let logs = processor
+        .request(ClientMethod::GitHubCheckLog, &params, &source.token())
+        .await
+        .unwrap();
+    assert_eq!(
+        logs["url"],
+        "https://productionresults.blob.core.windows.net/logs"
+    );
+    let refusal = processor
+        .request(ClientMethod::GitHubCheckRerun, &params, &source.token())
+        .await
+        .unwrap_err();
+    assert_eq!(refusal.message, AppServerErrorName::GitHubPermissionDenied);
 }

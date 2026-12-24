@@ -4101,8 +4101,8 @@ fn sync_tag_conflicts_are_structured_and_replacement_is_explicit() {
 }
 
 #[cfg(unix)]
-#[test]
-fn git_version_reports_an_unsupported_installation_and_operations_require_an_upgrade() {
+#[tokio::test]
+async fn git_version_reports_an_unsupported_installation_and_operations_require_an_upgrade() {
     use std::os::unix::fs::PermissionsExt;
     let repository = TestRepository::init();
     let scripts = tempfile::tempdir().unwrap();
@@ -4130,9 +4130,13 @@ fn git_version_reports_an_unsupported_installation_and_operations_require_an_upg
     .unwrap();
     let connection = crate::ConnectionState::default();
     let git = server.git_processor(&connection, None, None);
-    let version =
-        crate::git_service::with_client(client.clone(), || git.git_version(&serde_json::json!({})))
-            .unwrap();
+    let version = crate::git_service::with_invocation(
+        ash_async_utils::CancellationSource::new().token(),
+        Some(client.clone()),
+        git.git_version(&serde_json::json!({})),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         version["installation"],
         serde_json::json!({

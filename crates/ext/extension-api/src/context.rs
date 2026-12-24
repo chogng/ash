@@ -18,8 +18,9 @@ pub struct ContextSourceRequest<'a> {
 /// Implementations own domain reads and consent checks. The host supplies trusted task identities;
 /// Core owns budgeting and places evidence in untrusted user context, never instructions or history.
 /// Each preparation attempt recollects evidence so revocation and deletion remain visible.
+#[async_trait::async_trait]
 pub trait ContextContributor: Send + Sync {
-    fn collect(
+    async fn collect(
         &self,
         request: &ContextSourceRequest<'_>,
         cancellation: &CancellationToken,

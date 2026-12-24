@@ -16,8 +16,8 @@ tools = { package = "ash-tools", path = "../../tools" }
 extension-items = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
 protocol = { package = "ash-protocol", path = "../../protocol" }
-pollster = { workspace = true }
 
 [build-dependencies]
 ash-tool-catalog.workspace = true

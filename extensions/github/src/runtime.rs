@@ -8,7 +8,6 @@ use external_ext_sdk::ExtensionError;
 use github::GitHubInvocation;
 use github::GitHubProvider;
 use std::sync::Arc;
-use std::time::Duration;
 
 /// GitHub API provider; grant-scoped refresh results live for this activation.
 #[derive(Default)]
@@ -20,45 +19,37 @@ impl Extension for GitHubExtension {
     fn activate(&mut self, context: &mut ExtensionContext) -> Result<(), ExtensionError> {
         let client = context.client.clone();
         let managed_settings = Arc::new(ManagedSettingsStore::default());
-        context.data_channels.register(
+        context.data_channels.register_async(
             "github.api.v2",
             move |invocation: GitHubInvocation, token| {
-                token.check_cancelled()?;
-                let services = Arc::new(CoreServices {
-                    client: client.clone(),
-                    token: token.clone(),
-                    authorization: invocation.authorization.clone(),
-                });
-                let provider = ApiProvider::with_managed_settings(
-                    services.clone(),
-                    services,
-                    managed_settings.clone(),
-                );
-                let source = CancellationSource::new();
-                // The HTTP worker and the SDK callback share cancellation. Join the monitor
-                // before returning, including when the API finishes without network IO.
-                let result = std::thread::scope(|scope| {
-                    let (done, receiver) = std::sync::mpsc::channel();
-                    let source_ref = &source;
-                    scope.spawn(move || {
-                        while receiver.recv_timeout(Duration::from_millis(10))
-                            == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-                        {
-                            if token.is_cancellation_requested() {
-                                source_ref.cancel();
-                                break;
-                            }
-                        }
+                let client = client.clone();
+                let managed_settings = managed_settings.clone();
+                async move {
+                    token.check_cancelled()?;
+                    let services = Arc::new(CoreServices {
+                        client,
+                        token: token.clone(),
+                        authorization: invocation.authorization.clone(),
                     });
-                    let result = provider.call(
-                        invocation.authorization,
-                        invocation.request,
-                        &source.token(),
+                    let provider = ApiProvider::with_managed_settings(
+                        services.clone(),
+                        services,
+                        managed_settings,
                     );
-                    let _ = done.send(());
-                    result
-                });
-                Ok(result)
+                    let source = CancellationSource::new();
+                    let cancellation = source.token();
+                    let call =
+                        provider.call(invocation.authorization, invocation.request, &cancellation);
+                    let result =
+                        match futures::future::select(call, Box::pin(token.cancelled())).await {
+                            futures::future::Either::Left((result, _)) => result,
+                            futures::future::Either::Right((_, pending)) => {
+                                source.cancel();
+                                pending.await
+                            }
+                        };
+                    Ok(result)
+                }
             },
         )
     }

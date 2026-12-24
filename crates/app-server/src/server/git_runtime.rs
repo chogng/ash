@@ -946,7 +946,7 @@ impl GitRuntime {
         })
     }
 
-    pub(super) fn initialize(
+    pub(super) async fn initialize(
         &self,
         root: &Path,
         branch: &str,
@@ -960,17 +960,17 @@ impl GitRuntime {
         if !authorized {
             return Err(GitRuntimeError::Service(GitServiceError::Permission));
         }
-        let executor = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
+        let executor = super::request_dispatch::runtime()
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         use ash_async_utils::FutureCancellationExt;
+        use tokio_util::context::RuntimeExt as _;
         executor
-            .block_on(
+            .wrap(
                 crate::git_service::current_client()
                     .initialize_repository(root, branch)
                     .with_cancellation(cancellation.clone()),
             )
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Cancelled))?
             .map_err(|error| GitRuntimeError::Service(GitServiceError::Git(error)))?;
         Ok(())
@@ -1769,7 +1769,7 @@ impl GitRuntime {
         self.repository(repository_id)?.unstage(paths)
     }
 
-    pub(super) fn ai_contribution_for(
+    pub(super) async fn ai_contribution_for(
         &self,
         repository_id: Option<&str>,
         store: Option<&ash_state::SqliteTurnChangeStore>,
@@ -1780,11 +1780,13 @@ impl GitRuntime {
         let _operation = lock_current_operation(&repository.operation)
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         let root = repository.identity.worktree_root().to_owned();
-        let records = store
-            .map(|store| store.list_for_worktree(&root))
-            .transpose()
-            .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?
-            .unwrap_or_default();
+        let records = match store {
+            Some(store) => store
+                .list_for_worktree(&root)
+                .await
+                .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?,
+            None => Vec::new(),
+        };
         let present = repository
             .service
             .has_ai_contribution(&records, scope, editor_evidence)
@@ -1921,14 +1923,17 @@ impl GitRuntime {
         let thread = std::thread::Builder::new()
             .name("ash-git-discovery".into())
             .spawn(move || {
-                watch_repositories(
+                let Ok(executor) = super::request_dispatch::runtime() else {
+                    return;
+                };
+                executor.block_on(watch_repositories(
                     runtime,
                     config,
                     token,
                     shutdown_rx,
                     watch_dirs,
                     worker_registration,
-                )
+                ))
             })
             .inspect_err(|error| log::warn!("Git discovery worker could not start: {error}"))
             .ok();
@@ -2796,7 +2801,12 @@ impl GitRepositoryRuntime {
         let token = cancellation.token();
         let thread = std::thread::Builder::new()
             .name("ash-git-autofetch".into())
-            .spawn(move || run_autofetch(runtime, changes, token))
+            .spawn(move || {
+                let Ok(executor) = super::request_dispatch::runtime() else {
+                    return;
+                };
+                executor.block_on(run_autofetch(runtime, changes, token))
+            })
             .expect("Git automatic-fetch worker starts");
         GitWatcher {
             discovery_registration: None,
@@ -3589,7 +3599,7 @@ impl GitWatcher {
         let thread = std::thread::Builder::new()
             .name("ash-worktree-watcher".into())
             .spawn(move || {
-                let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_time().build() else { return; };
+                let Ok(runtime) = super::request_dispatch::runtime() else { return; };
                 runtime.block_on(async move {
                     let linked_worktrees = repository.common_dir().join("worktrees");
                     let paths = [
@@ -3685,17 +3695,11 @@ impl Drop for GitWatcher {
     }
 }
 
-fn run_autofetch(
+async fn run_autofetch(
     runtime: std::sync::Weak<GitRepositoryRuntime>,
     mut changes: tokio::sync::watch::Receiver<ash_config::ResolvedConfigSnapshot>,
     cancellation: CancellationToken,
 ) {
-    let Ok(executor) = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-    else {
-        return;
-    };
     let mut policy = changes.borrow_and_update().values.git;
     let mut due = Instant::now();
     loop {
@@ -3732,23 +3736,19 @@ fn run_autofetch(
             }
             due = Instant::now() + Duration::from_secs(u64::from(policy.autofetch_period));
         }
-        // Git operations own a runtime and stay outside block_on. Cancellation must
-        // also wake an idle worker immediately when a directory binding joins it.
-        let running = executor.block_on(async {
-            tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => false,
-                changed = changes.changed() => changed.is_ok(),
-                _ = tokio::time::sleep_until(due.into()), if policy.autofetch != GitAutoFetchMode::Off => true,
-            }
-        });
+        let running = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => false,
+            changed = changes.changed() => changed.is_ok(),
+            _ = tokio::time::sleep_until(due.into()), if policy.autofetch != GitAutoFetchMode::Off => true,
+        };
         if !running {
             return;
         }
     }
 }
 
-fn watch_repositories(
+async fn watch_repositories(
     runtime: std::sync::Weak<GitRuntime>,
     config: Option<Arc<ConfigStore>>,
     cancellation: CancellationToken,
@@ -3762,12 +3762,6 @@ fn watch_repositories(
     let Some(runtime) = runtime.upgrade() else {
         return;
     };
-    let Ok(executor) = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-    else {
-        return;
-    };
     let backend = if runtime.dirs.iter().all(|(_, authorization)| {
         authorization.dir().requested_path() == authorization.dir().canonical_path()
     }) {
@@ -3778,7 +3772,6 @@ fn watch_repositories(
         }
     };
     let watcher = {
-        let _entered = executor.enter();
         match FileWatcher::new_with_backend(backend) {
             Ok(watcher) => Arc::new(watcher),
             Err(error) => {
@@ -3867,19 +3860,15 @@ fn watch_repositories(
                 }
             }
         }
-        // Repository owners contain Tokio runtimes. Reconcile and dispose them on this thread,
-        // outside `block_on`, including when a removed repository loses its final reference.
         let changed = loop {
-            let event = executor.block_on(async {
-                tokio::select! {
-                    _ = &mut shutdown => DiscoveryWake::Stopped,
-                    _ = registry_changes.changed() => DiscoveryWake::RegistryChanged,
-                    event = receiver.recv() => match event {
-                        Some(event) => DiscoveryWake::Files(event),
-                        None => DiscoveryWake::Stopped,
-                    },
-                }
-            });
+            let event = tokio::select! {
+                _ = &mut shutdown => DiscoveryWake::Stopped,
+                _ = registry_changes.changed() => DiscoveryWake::RegistryChanged,
+                event = receiver.recv() => match event {
+                    Some(event) => DiscoveryWake::Files(event),
+                    None => DiscoveryWake::Stopped,
+                },
+            };
             match event {
                 DiscoveryWake::RegistryChanged => break true,
                 DiscoveryWake::Files(event) if runtime.discovery_invalidated(&event) => break true,
@@ -3902,16 +3891,7 @@ fn watch_git(
     watch_authorization: Authorization,
     ready: mpsc::Sender<()>,
 ) {
-    // Keep the final strong reference on the watcher thread stack. `GitService` owns a Tokio
-    // runtime, which must not be dropped from inside the async block when the parent runtime is
-    // retired concurrently.
-    let Some(_runtime_lifetime) = runtime.upgrade() else {
-        return;
-    };
-    let Ok(tokio_runtime) = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-    else {
+    let Ok(tokio_runtime) = super::request_dispatch::runtime() else {
         return;
     };
     tokio_runtime.block_on(async move {
@@ -4109,123 +4089,121 @@ fn discover_repository_roots(
             }
         }
     }
-    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    else {
-        return Err(GitRuntimeError::Service(GitServiceError::Runtime));
-    };
-    let client = crate::git_service::current_client();
-    let mut candidates = std::collections::VecDeque::from(candidates);
-    let mut roots = vec![];
-    let mut submodules = 0;
-    let mut worktrees = 0;
-    while let Some(candidate) = candidates.pop_front() {
-        cancellation.check().map_err(cancelled)?;
-        let repository = match scans.opened_repositories.entry(candidate.clone()) {
-            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-            std::collections::hash_map::Entry::Vacant(entry) => {
-                // Dropping an in-flight probe releases its Git process tree on shutdown.
-                let repository = runtime
-                    .block_on(
-                        client
-                            .open_repository(&candidate)
-                            .with_cancellation(cancellation.clone()),
-                    )
-                    .map_err(cancelled)?;
-                let Ok(repository) = repository else {
-                    continue;
-                };
-                entry.insert(repository)
-            }
-        };
-        let root = if strip_native_prefix(repository.worktree_root(), dir_root).is_ok() {
-            repository.worktree_root().to_path_buf()
-        } else {
-            candidate.clone()
-        };
-        if roots.contains(&root) {
-            continue;
-        }
-        if root != dir_root
-            && !explicit_roots.contains(&root)
-            && repository.kind() == ash_git::GitRepositoryKind::LinkedWorktree
-        {
-            if !options.detect_worktrees || worktrees >= options.worktree_limit {
-                continue;
-            }
-            worktrees += 1;
-        }
-        if root != dir_root
-            && repository.worktree_root().join(".git").is_file()
-            && repository.kind() == ash_git::GitRepositoryKind::Standard
-            && runtime
-                .block_on(
-                    client
-                        .is_submodule(repository)
-                        .with_cancellation(cancellation.clone()),
-                )
-                .map_err(cancelled)?
-                .unwrap_or(false)
-        {
-            if !options.detect_submodules || submodules >= options.submodule_limit {
-                continue;
-            }
-            submodules += 1;
-        }
-        roots.push(root);
-        if options.detect_submodules {
-            for path in runtime
-                .block_on(
-                    client
-                        .submodule_paths(repository)
-                        .with_cancellation(cancellation.clone()),
-                )
-                .map_err(cancelled)?
-                .unwrap_or_default()
-            {
-                if submodules >= options.submodule_limit {
-                    break;
+    let runtime = super::request_dispatch::runtime()
+        .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
+    crate::git_service::run(runtime, async {
+        let client = crate::git_service::current_client();
+        let mut candidates = std::collections::VecDeque::from(candidates);
+        let mut roots = vec![];
+        let mut submodules = 0;
+        let mut worktrees = 0;
+        while let Some(candidate) = candidates.pop_front() {
+            cancellation.check().map_err(cancelled)?;
+            let repository = match scans.opened_repositories.entry(candidate.clone()) {
+                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    // Dropping an in-flight probe releases its Git process tree on shutdown.
+                    let repository = client
+                        .open_repository(&candidate)
+                        .with_cancellation(cancellation.clone())
+                        .await
+                        .map_err(cancelled)?;
+                    let Ok(repository) = repository else {
+                        continue;
+                    };
+                    entry.insert(repository)
                 }
-                if let Ok(path) = ash_utils_absolute_path::canonicalize_native(
-                    repository.worktree_root().join(path),
-                ) {
-                    if strip_native_prefix(&path, dir_root).is_ok() && path.join(".git").exists() {
-                        candidates.push_back(path);
+            };
+            let root = if strip_native_prefix(repository.worktree_root(), dir_root).is_ok() {
+                repository.worktree_root().to_path_buf()
+            } else {
+                candidate.clone()
+            };
+            if roots.contains(&root) {
+                continue;
+            }
+            if root != dir_root
+                && !explicit_roots.contains(&root)
+                && repository.kind() == ash_git::GitRepositoryKind::LinkedWorktree
+            {
+                if !options.detect_worktrees || worktrees >= options.worktree_limit {
+                    continue;
+                }
+                worktrees += 1;
+            }
+            if root != dir_root
+                && repository.worktree_root().join(".git").is_file()
+                && repository.kind() == ash_git::GitRepositoryKind::Standard
+                && client
+                    .is_submodule(repository)
+                    .with_cancellation(cancellation.clone())
+                    .await
+                    .map_err(cancelled)?
+                    .unwrap_or(false)
+            {
+                if !options.detect_submodules || submodules >= options.submodule_limit {
+                    continue;
+                }
+                submodules += 1;
+            }
+            roots.push(root);
+            if options.detect_submodules {
+                for path in client
+                    .submodule_paths(repository)
+                    .with_cancellation(cancellation.clone())
+                    .await
+                    .map_err(cancelled)?
+                    .unwrap_or_default()
+                {
+                    if submodules >= options.submodule_limit {
+                        break;
+                    }
+                    if let Ok(path) = ash_utils_absolute_path::canonicalize_native(
+                        repository.worktree_root().join(path),
+                    ) {
+                        if strip_native_prefix(&path, dir_root).is_ok()
+                            && path.join(".git").exists()
+                        {
+                            candidates.push_back(path);
+                        }
                     }
                 }
             }
-        }
-        if options.detect_worktrees {
-            for worktree in runtime
-                .block_on(
-                    client
-                        .worktrees(repository)
-                        .with_cancellation(cancellation.clone()),
-                )
-                .map_err(cancelled)?
-                .unwrap_or_default()
-            {
-                if worktrees >= options.worktree_limit {
-                    break;
-                }
-                if strip_native_prefix(worktree.checkout_root(), dir_root).is_ok()
-                    && worktree.checkout_root() != repository.worktree_root()
+            if options.detect_worktrees {
+                for worktree in client
+                    .worktrees(repository)
+                    .with_cancellation(cancellation.clone())
+                    .await
+                    .map_err(cancelled)?
+                    .unwrap_or_default()
                 {
-                    candidates.push_back(worktree.checkout_root().to_path_buf());
+                    if worktrees >= options.worktree_limit {
+                        break;
+                    }
+                    if strip_native_prefix(worktree.checkout_root(), dir_root).is_ok()
+                        && worktree.checkout_root() != repository.worktree_root()
+                    {
+                        candidates.push_back(worktree.checkout_root().to_path_buf());
+                    }
                 }
             }
+            if roots.len() >= MAX_REPOSITORIES {
+                break;
+            }
         }
-        if roots.len() >= MAX_REPOSITORIES {
-            break;
-        }
+        roots.sort();
+        roots.dedup();
+        roots.truncate(MAX_REPOSITORIES);
+        cancellation.check().map_err(cancelled)?;
+        scans.roots_by_policy.insert(scan_key, roots.clone());
+        Ok(roots)
+    })
+}
+
+impl crate::git_service::InvocationCancelled for GitRuntimeError {
+    fn cancelled() -> Self {
+        Self::Service(GitServiceError::Cancelled)
     }
-    roots.sort();
-    roots.dedup();
-    roots.truncate(MAX_REPOSITORIES);
-    cancellation.check().map_err(cancelled)?;
-    scans.roots_by_policy.insert(scan_key, roots.clone());
-    Ok(roots)
 }
 
 fn repository_descriptor(

@@ -1,5 +1,5 @@
+use async_lock::Mutex;
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::RwLock;
 
 use ash_codebase::Codebase;
@@ -32,12 +32,13 @@ pub(super) struct SymbolIndexRuntime {
 }
 
 impl SymbolIndexRuntime {
-    pub fn open(
+    pub async fn open(
         source_index: Arc<Codebase>,
         store: Arc<CodebaseStore>,
     ) -> Result<Arc<Self>, SymbolIndexError> {
-        let index =
-            store.open_symbol_index(Arc::clone(&source_index), SymbolIndexLimits::default())?;
+        let index = store
+            .open_symbol_index(Arc::clone(&source_index), SymbolIndexLimits::default())
+            .await?;
         let index = Arc::new(index);
         let snapshot = index.snapshot()?;
         let state = if snapshot.generation == 0 {
@@ -68,11 +69,8 @@ impl SymbolIndexRuntime {
         Arc::clone(&self.index)
     }
 
-    pub fn reconcile(&self) -> Result<SymbolIndexSnapshot, SymbolIndexError> {
-        let _operation = self
-            .operation
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+    pub async fn reconcile(&self) -> Result<SymbolIndexSnapshot, SymbolIndexError> {
+        let _operation = self.operation.lock().await;
         let last_ready = ready_snapshot(&self.state());
         *self
             .state
@@ -80,10 +78,11 @@ impl SymbolIndexRuntime {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = SymbolIndexRuntimeState::Indexing {
             last_ready: last_ready.clone(),
         };
-        let result = self.index.reconcile().and_then(|outcome| match outcome {
-            SymbolIndexRefreshOutcome::NoChange => self.index.snapshot(),
-            SymbolIndexRefreshOutcome::Published(snapshot) => Ok(snapshot),
-        });
+        let result = match self.index.reconcile().await {
+            Ok(SymbolIndexRefreshOutcome::NoChange) => self.index.snapshot(),
+            Ok(SymbolIndexRefreshOutcome::Published(snapshot)) => Ok(snapshot),
+            Err(error) => Err(error),
+        };
         match result {
             Ok(snapshot) => {
                 self.publish_ready(snapshot.clone());
@@ -103,11 +102,11 @@ impl SymbolIndexRuntime {
         }
     }
 
-    pub fn search(
+    pub async fn search(
         &self,
         query: &SymbolIndexQuery,
     ) -> Result<Vec<SymbolSearchHit>, SymbolIndexRuntimeError> {
-        self.observe_source_generation()?;
+        self.observe_source_generation().await?;
         match self.state() {
             SymbolIndexRuntimeState::Ready(_) | SymbolIndexRuntimeState::Stale(_) => self
                 .index
@@ -129,10 +128,11 @@ impl SymbolIndexRuntime {
         self.index.reconcile_overlay()
     }
 
-    fn observe_source_generation(&self) -> Result<(), SymbolIndexRuntimeError> {
+    async fn observe_source_generation(&self) -> Result<(), SymbolIndexRuntimeError> {
         let source_generation = self
             .source_index
             .snapshot()
+            .await
             .map_err(SymbolIndexRuntimeError::SourceIndex)?
             .generation;
         let symbol_snapshot = self

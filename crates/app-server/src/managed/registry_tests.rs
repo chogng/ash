@@ -185,8 +185,8 @@ fn open_rejects_invalid_product_services_before_managed_endpoint_startup() {
     assert!(error.contains("product services configuration is invalid"));
 }
 
-#[test]
-fn opening_one_directory_leaves_other_directories_and_profile_checks_available() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn opening_one_directory_leaves_other_directories_and_profile_checks_available() {
     let profile = tempfile::tempdir().unwrap();
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
@@ -233,16 +233,16 @@ fn opening_one_directory_leaves_other_directories_and_profile_checks_available()
         GrantSource::HostConfiguration,
         None,
     );
-    let lookup = thread::spawn(move || {
+    let lookup = tokio::spawn(async move {
         let found = second_registry.server_for(second_options).unwrap();
         assert_eq!(second_registry.active_terminal_count(), 0);
-        assert!(!second_registry.queue_needs_host().unwrap());
+        assert!(!second_registry.queue_needs_host().await.unwrap());
         done.send(found).unwrap();
     });
     let found = completed.recv_timeout(Duration::from_secs(3));
     drop(held);
     assert!(Arc::ptr_eq(&found.unwrap(), &server));
-    lookup.join().unwrap();
+    lookup.await.unwrap();
     first_open.join().unwrap().unwrap();
 }
 
@@ -647,8 +647,8 @@ fn gateway_directory_startup_failure_completes_requests_and_preserves_the_connec
     assert!(response["result"].is_object());
 }
 
-#[test]
-fn cancelling_one_directory_waiter_preserves_initialization_for_another_waiter() {
+#[tokio::test]
+async fn cancelling_one_directory_waiter_preserves_initialization_for_another_waiter() {
     use ash_async_utils::CancellationSource;
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -670,12 +670,8 @@ fn cancelling_one_directory_waiter_preserves_initialization_for_another_waiter()
     );
     let first = CancellationSource::new();
     let second = CancellationSource::new();
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
     let held = opening.opening.lock().unwrap();
-    runtime.block_on(async {
+    {
         let first_token = first.token();
         let second_token = second.token();
         let first_wait = registry.open_local_session(directory.path(), &first_token);
@@ -684,17 +680,27 @@ fn cancelling_one_directory_waiter_preserves_initialization_for_another_waiter()
         // Poll both submissions before cancelling, ensuring the second has a live request.
         tokio::select! { _ = &mut first_wait => panic!("startup gate was bypassed"), _ = &mut second_wait => panic!("startup gate was bypassed"), _ = tokio::time::sleep(Duration::from_millis(30)) => {} }
         first.cancel();
-        assert!(tokio::time::timeout(Duration::from_secs(3), first_wait).await.unwrap().is_err());
+        assert!(
+            tokio::time::timeout(Duration::from_secs(3), first_wait)
+                .await
+                .unwrap()
+                .is_err()
+        );
         drop(held);
-        let server = tokio::time::timeout(Duration::from_secs(3), second_wait).await.unwrap().unwrap();
-        let found = registry.server_for(registry.local_options(directory.path())).unwrap();
+        let server = tokio::time::timeout(Duration::from_secs(3), second_wait)
+            .await
+            .unwrap()
+            .unwrap();
+        let found = registry
+            .server_for(registry.local_options(directory.path()))
+            .unwrap();
         assert!(Arc::ptr_eq(&server, &found));
         assert_eq!(registry.ready_servers().unwrap().len(), 1);
-    });
+    }
 }
 
-#[test]
-fn shared_directory_waiters_do_not_occupy_workers_needed_by_other_directories() {
+#[tokio::test]
+async fn shared_directory_waiters_do_not_occupy_workers_needed_by_other_directories() {
     use ash_async_utils::CancellationSource;
     let profile = tempfile::tempdir().unwrap();
     let blocked = tempfile::tempdir().unwrap();
@@ -707,25 +713,40 @@ fn shared_directory_waiters_do_not_occupy_workers_needed_by_other_directories() 
     let shared = blocked_directory(&registry, blocked.path());
     let cancellation = CancellationSource::new();
     let token = cancellation.token();
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    runtime.block_on(async {
+    {
         let waits = (0..8).map(|_| registry.open_local_session(blocked.path(), &token));
         let waits = futures::future::join_all(waits);
         tokio::pin!(waits);
         tokio::select! { _ = &mut waits => panic!("shared initialization is pending"), _ = tokio::time::sleep(Duration::from_millis(30)) => {} }
         // Startup includes real profile and filesystem services. The deadline guards
         // starvation while the first directory stays blocked, rather than cold-start latency.
-        let found = tokio::time::timeout(Duration::from_secs(30), registry.open_local_session(other.path(), &token)).await.unwrap().unwrap();
+        let found = tokio::time::timeout(
+            Duration::from_secs(30),
+            registry.open_local_session(other.path(), &token),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(registry.ready_servers().unwrap().len(), 1);
         cancellation.cancel();
-        assert!(tokio::time::timeout(Duration::from_secs(3), waits).await.unwrap().iter().all(Result::is_err));
+        assert!(
+            tokio::time::timeout(Duration::from_secs(3), waits)
+                .await
+                .unwrap()
+                .iter()
+                .all(Result::is_err)
+        );
         assert_eq!(registry.startup.waiters.load(Ordering::Acquire), 0);
-        assert!(matches!(&*shared.opening.lock().unwrap(), DirectoryOpening::Running { waiters } if waiters.is_empty()));
-        assert!(Arc::ptr_eq(&found, &registry.server_for(registry.local_options(other.path())).unwrap()));
-    });
+        assert!(
+            matches!(&*shared.opening.lock().unwrap(), DirectoryOpening::Running { waiters } if waiters.is_empty())
+        );
+        assert!(Arc::ptr_eq(
+            &found,
+            &registry
+                .server_for(registry.local_options(other.path()))
+                .unwrap()
+        ));
+    }
     assert!(finish_directory(&shared, Err("fixture initialization finished".into())).is_err());
 }
 
@@ -864,8 +885,8 @@ async fn failed_directory_initialization_completes_waiters_and_allows_a_new_atte
     assert_eq!(registry.ready_servers().unwrap().len(), 1);
 }
 
-#[test]
-fn ide_windows_are_discovered_across_real_profile_directory_runtimes() {
+#[tokio::test]
+async fn ide_windows_are_discovered_across_real_profile_directory_runtimes() {
     let profile = tempfile::tempdir().unwrap();
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir_in(first.path()).unwrap();
@@ -948,6 +969,7 @@ fn ide_windows_are_discovered_across_real_profile_directory_runtimes() {
     let thread_id = tui_server
         .threads()
         .list_threads()
+        .await
         .unwrap()
         .into_iter()
         .find(|thread| thread.session_id.as_str() == session_id)

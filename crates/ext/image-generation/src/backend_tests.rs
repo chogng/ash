@@ -37,7 +37,7 @@ fn json_image_adapter_preserves_edit_inputs_and_never_replays_generation() {
         prompt: "edit".into(),
         reference_images: vec!["data:image/png;base64,AA==".into()],
     };
-    let response = backend.generate(&request, &source.token()).unwrap();
+    let response = async_utils::block_on(backend.generate(&request, &source.token())).unwrap();
     assert_eq!(response.revised_prompt, "edited");
     let calls = client.calls.lock().unwrap();
     assert_eq!(calls.len(), 1);
@@ -48,7 +48,7 @@ fn json_image_adapter_preserves_edit_inputs_and_never_replays_generation() {
     );
     drop(calls);
     source.cancel();
-    assert!(backend.generate(&request, &source.token()).is_err());
+    assert!(async_utils::block_on(backend.generate(&request, &source.token())).is_err());
     assert_eq!(client.calls.lock().unwrap().len(), 1);
 }
 #[test]
@@ -66,16 +66,15 @@ fn image_service_failures_are_reported_without_implicit_retry() {
     )
     .unwrap();
     assert!(
-        backend
-            .generate(
-                &ImageGenerationRequest {
-                    prompt: "new image".into(),
-                    reference_images: vec![]
-                },
-                &CancellationSource::new().token()
-            )
-            .unwrap_err()
-            .contains("429")
+        async_utils::block_on(backend.generate(
+            &ImageGenerationRequest {
+                prompt: "new image".into(),
+                reference_images: vec![]
+            },
+            &CancellationSource::new().token()
+        ))
+        .unwrap_err()
+        .contains("429")
     );
     assert_eq!(client.calls.lock().unwrap().len(), 1);
 }

@@ -20,11 +20,32 @@ pub enum FileDeleteOutcome {
     },
 }
 
+pub type FileSystemFuture<'a, T> =
+    std::pin::Pin<Box<dyn Future<Output = Result<T, FileSystemError>> + Send + 'a>>;
+
 /// Directory-scoped filesystem access used by both client adapters and Agent tools.
 ///
 /// Implementations must resolve every relative input beneath their configured authority root and
 /// must reject absolute paths, parent traversal, and symlink escapes before performing I/O.
 pub trait FileSystem: Send + Sync {
+    fn read_file_with_revision_async<'a>(
+        &'a self,
+        path: &'a Path,
+        maximum_bytes: usize,
+        cancellation: &'a ash_async_utils::CancellationToken,
+    ) -> FileSystemFuture<'a, FileContent>;
+
+    /// The exact revision comparison and atomic replacement share one admission.
+    /// Once publication starts its outcome must be observed even after cancellation.
+    fn write_file_with_condition_async(
+        self: std::sync::Arc<Self>,
+        path: PathBuf,
+        content: Vec<u8>,
+        maximum_bytes: usize,
+        condition: FileWriteCondition,
+        cancellation: ash_async_utils::CancellationToken,
+    ) -> FileSystemFuture<'static, FileMetadata>;
+
     /// Checks the requested action against this service's subject and directory grant.
     /// Every I/O entry must also validate its exact permission under the revocation lease.
     fn ensure_permission(

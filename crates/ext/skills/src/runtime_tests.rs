@@ -140,8 +140,8 @@ fn enablement_overlay_changes_projection_without_changing_content() {
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn extension_owns_explicit_activation_and_model_fragment_contribution() {
+#[tokio::test]
+async fn extension_owns_explicit_activation_and_model_fragment_contribution() {
     let root = test_directory("extension-flow");
     write_skill(&root, "skill-creator", "Create skills");
     let runtime = runtime(
@@ -163,6 +163,7 @@ fn extension_owns_explicit_activation_and_model_fragment_contribution() {
 
     let initial = registry
         .contribute_turn_input(TurnInputContext::for_environment())
+        .await
         .unwrap();
     assert_eq!(initial.len(), 1);
     assert!(initial[0].body().contains("<available-skills"));
@@ -179,6 +180,7 @@ fn extension_owns_explicit_activation_and_model_fragment_contribution() {
             &TurnId::new("turn").unwrap(),
             &activations,
         ))
+        .await
         .unwrap();
     assert_eq!(fragments.len(), 2);
     assert_eq!(
@@ -199,13 +201,14 @@ fn extension_owns_explicit_activation_and_model_fragment_contribution() {
                 &TurnId::new("turn").unwrap(),
                 &activations,
             ))
+            .await
             .is_err()
     );
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn automatic_and_explicit_use_the_same_injection_path_with_distinct_retention() {
+#[tokio::test]
+async fn automatic_and_explicit_use_the_same_injection_path_with_distinct_retention() {
     let root = test_directory("activation-retention");
     write_skill(&root, "skill-creator", "Create skills");
     let runtime = runtime(
@@ -227,6 +230,7 @@ fn automatic_and_explicit_use_the_same_injection_path_with_distinct_retention() 
             &TurnId::new("turn").unwrap(),
             std::slice::from_ref(explicit.activation()),
         ))
+        .await
         .unwrap();
     let automatic_fragment = registry
         .contribute_turn_input(TurnInputContext::new(
@@ -234,6 +238,7 @@ fn automatic_and_explicit_use_the_same_injection_path_with_distinct_retention() 
             &TurnId::new("turn").unwrap(),
             &[automatic],
         ))
+        .await
         .unwrap();
 
     assert_eq!(
@@ -247,8 +252,8 @@ fn automatic_and_explicit_use_the_same_injection_path_with_distinct_retention() 
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn catalog_prompt_is_metadata_only_bounded_and_filters_disabled_skills() {
+#[tokio::test]
+async fn catalog_prompt_is_metadata_only_bounded_and_filters_disabled_skills() {
     let root = test_directory("catalog-prompt");
     write_skill(&root, "enabled", &"a".repeat(700));
     write_skill(&root, "disabled", "Do not expose this entry");
@@ -267,6 +272,7 @@ fn catalog_prompt_is_metadata_only_bounded_and_filters_disabled_skills() {
             &TurnId::new("turn").unwrap(),
             &[],
         ))
+        .await
         .unwrap();
 
     assert_eq!(fragments.len(), 1);
@@ -279,8 +285,8 @@ fn catalog_prompt_is_metadata_only_bounded_and_filters_disabled_skills() {
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn skills_read_tool_loads_exact_enabled_skill_body_for_the_model() {
+#[tokio::test]
+async fn skills_read_tool_loads_exact_enabled_skill_body_for_the_model() {
     let root = test_directory("skills-read");
     write_skill(&root, "review", "Review code");
     let runtime = runtime(
@@ -329,7 +335,7 @@ fn skills_read_tool_loads_exact_enabled_skill_body_for_the_model() {
         ),
     );
 
-    let outcome = pollster::block_on(executor.execute(invocation));
+    let outcome = executor.execute(invocation).await;
 
     let ToolExecutionOutcome::Returned(output) = outcome else {
         panic!("skills-read did not return a model-visible output");
@@ -343,8 +349,8 @@ fn skills_read_tool_loads_exact_enabled_skill_body_for_the_model() {
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn skills_read_tool_rejects_disabled_or_unknown_catalog_identity() {
+#[tokio::test]
+async fn skills_read_tool_rejects_disabled_or_unknown_catalog_identity() {
     let root = test_directory("skills-read-policy");
     write_skill(&root, "disabled", "Disabled Skill");
     let config = Arc::new(TestConfig::new());
@@ -359,7 +365,7 @@ fn skills_read_tool_rejects_disabled_or_unknown_catalog_identity() {
         .remove(0);
 
     for name in ["disabled", "unknown"] {
-        let outcome = execute_skill_read(executor.as_ref(), name);
+        let outcome = execute_skill_read(executor.as_ref(), name).await;
         let ToolExecutionOutcome::Returned(output) = outcome else {
             panic!("skills-read did not return a bounded error");
         };
@@ -372,8 +378,8 @@ fn skills_read_tool_rejects_disabled_or_unknown_catalog_identity() {
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn skills_read_tool_uses_pinned_identity_for_text_package_resources() {
+#[tokio::test]
+async fn skills_read_tool_uses_pinned_identity_for_text_package_resources() {
     let root = test_directory("skills-read-resource");
     write_skill(&root, "review", "Review code");
     fs::create_dir_all(root.join("review/references/guides")).unwrap();
@@ -424,7 +430,7 @@ fn skills_read_tool_uses_pinned_identity_for_text_package_resources() {
         ),
     );
 
-    let outcome = pollster::block_on(executor.execute(invocation));
+    let outcome = executor.execute(invocation).await;
 
     let ToolExecutionOutcome::Returned(output) = outcome else {
         panic!("skills-read resource did not return a model-visible output");
@@ -440,8 +446,8 @@ fn skills_read_tool_uses_pinned_identity_for_text_package_resources() {
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn skills_read_tool_rejects_binary_resources_without_exposing_bytes_as_text() {
+#[tokio::test]
+async fn skills_read_tool_rejects_binary_resources_without_exposing_bytes_as_text() {
     let root = test_directory("skills-read-binary-resource");
     write_skill(&root, "review", "Review code");
     fs::create_dir_all(root.join("review/assets")).unwrap();
@@ -488,7 +494,7 @@ fn skills_read_tool_rejects_binary_resources_without_exposing_bytes_as_text() {
         ),
     );
 
-    let outcome = pollster::block_on(executor.execute(invocation));
+    let outcome = executor.execute(invocation).await;
 
     let ToolExecutionOutcome::Returned(output) = outcome else {
         panic!("skills-read binary resource did not return a model-visible output");
@@ -503,8 +509,8 @@ fn skills_read_tool_rejects_binary_resources_without_exposing_bytes_as_text() {
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn skills_read_tool_keeps_skill_md_on_the_instruction_target() {
+#[tokio::test]
+async fn skills_read_tool_keeps_skill_md_on_the_instruction_target() {
     let root = test_directory("skills-read-instructions-target");
     write_skill(&root, "review", "Review code");
     let skill_body = fs::read(root.join("review/SKILL.md")).unwrap();
@@ -549,7 +555,7 @@ fn skills_read_tool_keeps_skill_md_on_the_instruction_target() {
         ),
     );
 
-    let outcome = pollster::block_on(executor.execute(invocation));
+    let outcome = executor.execute(invocation).await;
 
     let ToolExecutionOutcome::NotStarted(error) = outcome else {
         panic!("SKILL.md resource target should be rejected before execution");
@@ -763,7 +769,10 @@ pub(crate) fn write_skill(root: &Path, name: &str, description: &str) {
     .unwrap();
 }
 
-fn execute_skill_read(executor: &dyn ash_tools::ToolExecutor, name: &str) -> ToolExecutionOutcome {
+async fn execute_skill_read(
+    executor: &dyn ash_tools::ToolExecutor,
+    name: &str,
+) -> ToolExecutionOutcome {
     let definition = executor.definition();
     let binding = ToolBinding::new(
         ToolRegistryGeneration::new(1),
@@ -788,7 +797,7 @@ fn execute_skill_read(executor: &dyn ash_tools::ToolExecutor, name: &str) -> Too
             ToolRuntimeAuthority::Unrestricted,
         ),
     );
-    pollster::block_on(executor.execute(invocation))
+    executor.execute(invocation).await
 }
 
 #[test]

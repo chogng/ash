@@ -31,6 +31,18 @@ impl AttachmentModelService {
         selection: ModelSelection<'_>,
         request: &ModelRequest,
     ) -> Result<ModelRequest, CoreError> {
+        ash_async_utils::block_on(self.materialize_async(
+            selection,
+            request,
+            &ash_async_utils::CancellationSource::new().token(),
+        ))
+    }
+    async fn materialize_async(
+        &self,
+        selection: ModelSelection<'_>,
+        request: &ModelRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<ModelRequest, CoreError> {
         let policy = self.inner.image_input_policy(selection)?;
         let mut materialized = request.clone();
         for item in &mut materialized.input {
@@ -40,24 +52,32 @@ impl AttachmentModelService {
                 InputItem::Reasoning(_) => continue,
             };
             for part in content {
+                cancellation
+                    .check()
+                    .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
                 let replacement = match part {
                     ContentPart::AudioAttachment { attachment } => Some(ContentPart::AudioUrl {
                         url: self
                             .attachments
-                            .materialize_audio_data_url(attachment)
+                            .materialize_audio_data_url_async(attachment)
+                            .await
                             .map_err(|error| CoreError::Context(error.to_string()))?,
                     }),
                     ContentPart::AudioUrl { url } => Some(ContentPart::AudioUrl {
-                        url: self
-                            .attachments
-                            .prepare_audio_data_url(url)
-                            .map_err(|error| CoreError::Context(error.to_string()))?,
+                        url: {
+                            self.attachments
+                                .clone()
+                                .prepare_inline_audio(std::mem::take(url))
+                                .await
+                                .map_err(|error| CoreError::Context(error.to_string()))?
+                        },
                     }),
                     ContentPart::ImageAttachment { attachment, detail } => {
                         let limits = image_limits(policy, *detail);
                         let data_url = self
                             .attachments
-                            .materialize_data_url_with_limits(attachment, limits)
+                            .materialize_data_url_async(attachment, limits)
+                            .await
                             .map_err(|error| CoreError::Context(error.to_string()))?;
                         Some(ContentPart::ImageUrl {
                             url: data_url,
@@ -66,10 +86,13 @@ impl AttachmentModelService {
                     }
                     ContentPart::ImageUrl { url, detail } if is_data_url(url) => {
                         let limits = image_limits(policy, *detail);
-                        let data_url = self
-                            .attachments
-                            .prepare_data_url_with_limits(url, limits)
-                            .map_err(|error| CoreError::Context(error.to_string()))?;
+                        let data_url = {
+                            self.attachments
+                                .clone()
+                                .prepare_inline_image(std::mem::take(url), limits)
+                                .await
+                                .map_err(|error| CoreError::Context(error.to_string()))?
+                        };
                         Some(ContentPart::ImageUrl {
                             url: data_url,
                             detail: *detail,
@@ -85,6 +108,9 @@ impl AttachmentModelService {
                 }
             }
         }
+        cancellation
+            .check()
+            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
         Ok(materialized)
     }
 }
@@ -107,6 +133,33 @@ fn is_data_url(url: &str) -> bool {
 }
 
 impl ModelService for AttachmentModelService {
+    fn supports_async(&self) -> bool {
+        self.inner.supports_async()
+    }
+    fn execute_async<'a>(
+        &'a self,
+        selection: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut dyn ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let request = self
+                .materialize_async(selection, request, cancellation)
+                .await?;
+            if let Some(sink) = sink {
+                sink.request_prepared(&request);
+                self.inner
+                    .execute_async(selection, &request, cancellation, Some(sink))
+                    .await
+            } else {
+                self.inner
+                    .execute_async(selection, &request, cancellation, None)
+                    .await
+            }
+        })
+    }
+
     fn approval_review_model(
         &self,
     ) -> Result<Option<(ash_protocol::ModelRef, Arc<dyn ModelService>)>, CoreError> {
@@ -168,6 +221,21 @@ impl ModelService for AttachmentModelService {
         self.inner.reasoning_config(selection, requested)
     }
 
+    fn measure_input_async<'a>(
+        &'a self,
+        selection: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::MeasurementFuture<'a> {
+        Box::pin(async move {
+            let request = self
+                .materialize_async(selection, request, cancellation)
+                .await?;
+            self.inner
+                .measure_input_async(selection, &request, cancellation)
+                .await
+        })
+    }
     fn measure_input(
         &self,
         selection: ModelSelection<'_>,

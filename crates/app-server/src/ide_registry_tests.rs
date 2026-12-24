@@ -40,8 +40,8 @@ fn ide_discovery_across_directory_hosts_does_not_merge_equal_connection_ids() {
     assert!(registry.get(&b.id).is_ok());
 }
 
-#[test]
-fn ide_turn_binding_keeps_initiator_and_selected_window_when_selection_changes() {
+#[tokio::test]
+async fn ide_turn_binding_keeps_initiator_and_selected_window_when_selection_changes() {
     let registry = IdeRegistry::default();
     let tui = Arc::new(ClientHost::default());
     let profile_peer = Arc::new(ClientHost::default());
@@ -83,13 +83,14 @@ fn ide_turn_binding_keeps_initiator_and_selected_window_when_selection_changes()
         Some(1),
         TextDocumentMode::Client,
         Some(&a.id),
-        || {
+        async || {
             Ok(TurnReceipt {
                 turn_id: turn.clone(),
                 sequence: 1,
             })
         },
     )
+    .await
     .unwrap();
     profile_peer
         .select_ide(8, Some(registry.get(&b.id).unwrap()))
@@ -107,8 +108,9 @@ fn ide_turn_binding_keeps_initiator_and_selected_window_when_selection_changes()
             Some(1),
             TextDocumentMode::Client,
             Some(&a.id),
-            || panic!("stale context must not start a turn")
+            async || panic!("stale context must not start a turn")
         )
+        .await
         .is_err()
     );
     registry.unregister(&editor, 1);
@@ -208,8 +210,8 @@ fn ide_requests_return_only_from_the_owning_connection_and_disconnect_wakes_wait
     });
 }
 
-#[test]
-fn ide_window_on_the_same_directory_host_can_be_pinned_without_recursive_locking() {
+#[tokio::test]
+async fn ide_window_on_the_same_directory_host_can_be_pinned_without_recursive_locking() {
     let registry = IdeRegistry::default();
     let host = Arc::new(ClientHost::default());
     host.register(1, false, NotificationQueue::default());
@@ -226,13 +228,14 @@ fn ide_window_on_the_same_directory_host_can_be_pinned_without_recursive_locking
         Some(1),
         TextDocumentMode::Client,
         Some(&window.id),
-        || {
+        async || {
             Ok(TurnReceipt {
                 turn_id: turn.clone(),
                 sequence: 1,
             })
         },
     )
+    .await
     .unwrap();
     let binding = host.binding(&thread, &turn).unwrap().unwrap();
     assert_eq!(binding.connection_id, 1);
@@ -325,8 +328,9 @@ fn ide_terminal_origin_survives_reconnect_without_retargeting_old_turns() {
     );
 }
 
-#[test]
-fn ide_desktop_handoff_observes_turn_bindings_in_other_directory_peers_and_isolates_clients() {
+#[tokio::test]
+async fn ide_desktop_handoff_observes_turn_bindings_in_other_directory_peers_and_isolates_clients()
+{
     let first = Arc::new(ClientHost::default());
     let second = Arc::new(ClientHost::default());
     let unrelated = Arc::new(ClientHost::default());
@@ -339,12 +343,19 @@ fn ide_desktop_handoff_observes_turn_bindings_in_other_directory_peers_and_isola
     let thread = ThreadId::new("background-other-session").unwrap();
     let turn = TurnId::new("background-turn").unwrap();
     second
-        .submit_turn_with_ide(&thread, Some(1), TextDocumentMode::FileSystem, None, || {
-            Ok(TurnReceipt {
-                turn_id: turn.clone(),
-                sequence: 1,
-            })
-        })
+        .submit_turn_with_ide(
+            &thread,
+            Some(1),
+            TextDocumentMode::FileSystem,
+            None,
+            async || {
+                Ok(TurnReceipt {
+                    turn_id: turn.clone(),
+                    sequence: 1,
+                })
+            },
+        )
+        .await
         .unwrap();
     assert!(first.has_pending_turns(1).unwrap());
     assert!(second.has_pending_turns(1).unwrap());
@@ -359,13 +370,14 @@ fn ide_desktop_handoff_observes_turn_bindings_in_other_directory_peers_and_isola
             Some(2),
             TextDocumentMode::FileSystem,
             None,
-            || {
+            async || {
                 Ok(TurnReceipt {
                     turn_id: TurnId::new("another-client-turn").unwrap(),
                     sequence: 1,
                 })
             },
         )
+        .await
         .unwrap();
     second.finish_turn(
         &thread,

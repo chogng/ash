@@ -14,6 +14,7 @@ use ash_symphony::Workflow;
 use github::IssueSyncData;
 use github::IssueSyncQuery;
 use std::collections::BTreeMap;
+use tokio_util::context::RuntimeExt as _;
 
 /// Coordinates the existing owners needed by the symphony tracker adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
@@ -45,7 +46,7 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
 impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
     SymphonyTrackerRequestProcessor<'ctx, C>
 {
-    pub(super) fn create_issue(
+    pub(super) async fn create_issue(
         &self,
         repo: &str,
         title: &str,
@@ -85,7 +86,8 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
             ))
         })?;
         let issue = runtime
-            .block_on(github.create_issue(&repository, request))
+            .wrap(github.create_issue(&repository, request))
+            .await
             .map_err(|err| match err {
                 github::Error::SubmissionUncertain => PublishError::Uncertain,
                 err => PublishError::Rejected(github_error(err)),
@@ -93,7 +95,7 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
         Ok(tracked_issue(repo, issue))
     }
 
-    pub(crate) fn poll_symphony(
+    pub(crate) async fn poll_symphony(
         &self,
         workflow: &Workflow,
         input: &SyncInput,
@@ -104,10 +106,11 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
         };
         self.read_tracker(repo, cancellation, async |reader, repository| {
             poll_issues(reader, repository, repo, workflow, input, cancellation).await
-        })?
+        })
+        .await?
     }
 
-    pub(crate) fn refresh_symphony(
+    pub(crate) async fn refresh_symphony(
         &self,
         workflow: &Workflow,
         id: &str,
@@ -119,9 +122,10 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
         self.read_tracker(repo, cancellation, async |reader, repository| {
             refresh_issue(reader, repository, repo, id).await
         })
+        .await
     }
 
-    fn read_tracker<T>(
+    async fn read_tracker<T>(
         &self,
         repo: &str,
         cancellation: &CancellationToken,
@@ -132,7 +136,7 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
         let runtime = super::request_dispatch::runtime().map_err(|_| "symphony.pullUnavailable")?;
         let read = &read;
         runtime
-            .block_on(
+            .wrap(
                 processor.read_repository(None, None, cancellation, |reader| async move {
                     let host = reader
                         .authorization()
@@ -142,6 +146,7 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
                     read(&reader, &repository).await
                 }),
             )
+            .await
             .map_err(pull_error)
     }
 }

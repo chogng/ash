@@ -954,3 +954,81 @@ impl std::error::Error for ToolCompositionError {}
 #[cfg(test)]
 #[path = "tool_composition_tests.rs"]
 mod tests;
+
+/// Isolate host integrations whose SDK still requires synchronous callbacks.
+/// Deliver output in order and return the real consumer error to the producer.
+pub(crate) fn execute_legacy<'a, T: ToolService + 'static>(
+    service: T,
+    call: &'a ash_protocol::ToolCall,
+    authorization: &'a ash_core::ToolAuthorization,
+    cancellation: &'a ash_async_utils::CancellationToken,
+    facts: &'a ash_core::ToolExecutionFacts,
+    interactions: Arc<dyn ash_core::ToolInteractionService>,
+    sink: &'a mut dyn ash_core::ToolOutputSink,
+) -> ash_core::ToolServiceFuture<'a> {
+    Box::pin(async move {
+        if tokio::runtime::Handle::try_current().is_err() {
+            return service.execute_streaming_with_facts_and_interactions(
+                call,
+                authorization,
+                cancellation,
+                facts,
+                interactions,
+                sink,
+            );
+        }
+        let call = call.clone();
+        let authorization = authorization.clone();
+        let facts = facts.clone();
+        let token = cancellation.clone();
+        let (send, mut receive) = tokio::sync::mpsc::channel(1);
+        let task = tokio::task::spawn_blocking(move || {
+            token
+                .check()
+                .map_err(|signal| core_api::CoreError::Cancelled(signal.reason().to_string()))?;
+            service.execute_streaming_with_facts_and_interactions(
+                &call,
+                &authorization,
+                &token,
+                &facts,
+                interactions,
+                &mut LegacyOutput(send),
+            )
+        });
+        while let Some(LegacyChunk {
+            stream,
+            text,
+            reply,
+        }) = receive.recv().await
+        {
+            let _ = reply.send(sink.emit(stream, text));
+        }
+        task.await
+            .map_err(|error| core_api::CoreError::Execution(error.to_string()))?
+    })
+}
+
+struct LegacyChunk {
+    stream: ash_protocol::ToolOutputStream,
+    text: String,
+    reply: tokio::sync::oneshot::Sender<Result<(), core_api::CoreError>>,
+}
+struct LegacyOutput(tokio::sync::mpsc::Sender<LegacyChunk>);
+impl ash_core::ToolOutputSink for LegacyOutput {
+    fn emit(
+        &mut self,
+        stream: ash_protocol::ToolOutputStream,
+        text: String,
+    ) -> Result<(), core_api::CoreError> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        let stopped = || core_api::CoreError::Cancelled("tool output consumer stopped".into());
+        self.0
+            .blocking_send(LegacyChunk {
+                stream,
+                text,
+                reply,
+            })
+            .map_err(|_| stopped())?;
+        result.blocking_recv().map_err(|_| stopped())?
+    }
+}

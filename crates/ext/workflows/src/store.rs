@@ -5,45 +5,44 @@ use crate::parallel::ParallelCommandReceipt;
 use crate::parallel::ParallelDevelopment;
 use crate::parallel::ParallelMutation;
 use crate::parallel::ParallelMutationOutcome;
+use ash_sqlite::Database;
+use ash_sqlite::SqliteDurability;
 use core_api::CoreError;
 use protocol::CommandId;
 use protocol::SessionId;
 use protocol::ThreadId;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::Transaction;
-use rusqlite::TransactionBehavior;
-use rusqlite::params;
+use sqlx::Connection;
+use sqlx::SqliteConnection;
 use std::path::Path;
-use std::sync::Mutex;
 
 /// Durable workflow artifacts and command receipts, separate from model-editable workspace files.
 pub struct Store {
-    database: Mutex<Connection>,
+    database: Database,
 }
 
 impl Store {
-    pub fn open(path: &Path) -> Result<Self, CoreError> {
+    pub async fn open(path: &Path) -> Result<Self, CoreError> {
         Self::initialize(
-            state::open_sqlite_database(path, state::SqliteDurability::Durable)
-                .map_err(CoreError::Journal)?,
+            Database::open(path, SqliteDurability::Durable)
+                .await
+                .map_err(journal)?,
         )
+        .await
     }
-    pub fn in_memory() -> Result<Self, CoreError> {
+    pub async fn in_memory() -> Result<Self, CoreError> {
         Self::initialize(
-            state::open_in_memory_database(state::SqliteDurability::Durable)
-                .map_err(CoreError::Journal)?,
+            Database::memory(SqliteDurability::Durable)
+                .await
+                .map_err(journal)?,
         )
+        .await
     }
-    fn initialize(mut database: Connection) -> Result<Self, CoreError> {
-        migrate(&mut database)?;
-        Ok(Self {
-            database: Mutex::new(database),
-        })
+    async fn initialize(database: Database) -> Result<Self, CoreError> {
+        migrate(&mut *database.lock().await).await?;
+        Ok(Self { database })
     }
-
     /// Reads a completed workflow response without resuming an unfinished launch.
-    pub fn replay_completed(
+    pub async fn replay_completed(
         &self,
         session: &SessionId,
         root: &ThreadId,
@@ -54,19 +53,17 @@ impl Store {
         approval_mode: protocol::ApprovalMode,
         automatic_model: bool,
     ) -> Result<Option<core_api::TurnReceipt>, CoreError> {
-        let database = self
-            .database
-            .lock()
-            .map_err(|_| CoreError::Journal("Workflow store lock poisoned".into()))?;
-        let existing: Option<(String, String)> = database
-            .query_row(
-                "SELECT request, plan FROM agent_workflow_commands
-                 WHERE session=?1 AND root=?2 AND command=?3 AND finished=2",
-                params![session.as_str(), root.as_str(), command.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .map_err(journal)?;
+        let mut database = self.database.lock().await;
+        let existing: Option<(String, String)> = sqlx::query_as::<_, (String, String)>(
+            "SELECT request, plan FROM agent_workflow_commands WHERE session=?1 AND root=?2
+             AND command=?3 AND finished=2",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(command.as_str())
+        .fetch_optional(&mut *database)
+        .await
+        .map_err(journal)?;
         let Some((original, plan)) = existing else {
             return Ok(None);
         };
@@ -96,22 +93,29 @@ impl Store {
         Ok(Some(core_api::TurnReceipt { turn_id, sequence }))
     }
 
-    pub(crate) fn commit(
+    pub(crate) async fn commit(
         &self,
         session: &SessionId,
         root: &ThreadId,
         command: &CommandId,
         request: &str,
-        prepare: impl FnOnce(Option<Work>) -> Result<Plan, CoreError>,
+        prepare: impl AsyncFnOnce(Option<Work>) -> Result<Plan, CoreError>,
     ) -> Result<Plan, CoreError> {
-        let mut database = self
-            .database
-            .lock()
-            .map_err(|_| CoreError::Journal("Workflow store lock poisoned".into()))?;
-        let transaction = database
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        let mut database = self.database.lock().await;
+        let mut transaction = database
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(journal)?;
-        let existing: Option<(String, String)> = transaction.query_row("SELECT request, plan FROM agent_workflow_commands WHERE session=?1 AND root=?2 AND command=?3", params![session.as_str(), root.as_str(), command.as_str()], |row| Ok((row.get(0)?, row.get(1)?))).optional().map_err(journal)?;
+        let existing: Option<(String, String)> = sqlx::query_as::<_, (String, String)>(
+            "SELECT request, plan FROM agent_workflow_commands WHERE session=?1 AND root=?2
+             AND command=?3",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(command.as_str())
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(journal)?;
         if let Some((previous, plan)) = existing {
             if previous != request {
                 return Err(CoreError::CommandConflict);
@@ -120,101 +124,133 @@ impl Store {
         }
         // Only Team work can block or resume a Team command. Other modes may still have
         // historical receipts in this profile, including submissions interrupted at shutdown.
-        let pending: bool = transaction
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM agent_workflow_commands
-             WHERE session=?1 AND root=?2 AND finished<2
-               AND json_extract(plan, '$.transition.work.mode')='team')",
-                params![session.as_str(), root.as_str()],
-                |row| row.get(0),
-            )
-            .map_err(journal)?;
+        let pending: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM agent_workflow_commands WHERE session=?1 AND
+             root=?2 AND finished<2 AND json_extract(plan, '$.transition.work.mode')='team')",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(journal)?;
         if pending {
             return Err(CoreError::InvalidInput("A workflow command is still being committed; resume it before issuing another command".into()));
         }
-        let previous: Option<String> = transaction
-            .query_row(
-                "SELECT state FROM agent_workflows WHERE session=?1 AND root=?2
-                 AND json_extract(state, '$.mode')='team'",
-                params![session.as_str(), root.as_str()],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(journal)?;
+        let previous: Option<String> = sqlx::query_scalar(
+            "SELECT state FROM agent_workflows WHERE session=?1 AND root=?2 AND
+             json_extract(state, '$.mode')='team'",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(journal)?;
         let work = previous
             .map(|previous| serde_json::from_str(&previous))
             .transpose()
             .map_err(journal)?;
-        let plan = prepare(work)?;
-        transaction.execute("INSERT INTO agent_workflow_commands(session, root, command, request, plan) VALUES (?1, ?2, ?3, ?4, ?5)", params![session.as_str(), root.as_str(), command.as_str(), request, serde_json::to_string(&plan).map_err(journal)?]).map_err(journal)?;
-        transaction.commit().map_err(journal)?;
+        let plan = prepare(work).await?;
+        sqlx::query(
+            "INSERT INTO agent_workflow_commands(session, root, command, request, plan)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(command.as_str())
+        .bind(request)
+        .bind(serde_json::to_string(&plan).map_err(journal)?)
+        .execute(&mut *transaction)
+        .await
+        .map_err(journal)?;
+        transaction.commit().await.map_err(journal)?;
         Ok(plan)
     }
-    pub(crate) fn activate(
+    pub(crate) async fn activate(
         &self,
         session: &SessionId,
         root: &ThreadId,
         plan: &Plan,
     ) -> Result<(), CoreError> {
-        let mut database = self
-            .database
-            .lock()
-            .map_err(|_| CoreError::Journal("Workflow store lock poisoned".into()))?;
-        let transaction = database.transaction().map_err(journal)?;
-        transaction.execute("INSERT INTO agent_workflows(session, root, state) VALUES (?1, ?2, ?3) ON CONFLICT(session, root) DO UPDATE SET state=excluded.state", params![session.as_str(), root.as_str(), serde_json::to_string(&plan.transition.work).map_err(journal)?]).map_err(journal)?;
-        transaction.execute("UPDATE agent_workflow_commands SET plan=?3, finished=1 WHERE root=?1 AND command=?2", params![root.as_str(), plan.submission.command_id.as_str(), serde_json::to_string(plan).map_err(journal)?]).map_err(journal)?;
-        transaction.commit().map_err(journal)
+        let mut database = self.database.lock().await;
+        let mut transaction = database.begin().await.map_err(journal)?;
+        sqlx::query(
+            "INSERT INTO agent_workflows(session, root, state) VALUES (?1, ?2, ?3) ON
+             CONFLICT(session, root) DO UPDATE SET state=excluded.state",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(serde_json::to_string(&plan.transition.work).map_err(journal)?)
+        .execute(&mut *transaction)
+        .await
+        .map_err(journal)?;
+        sqlx::query(
+            "UPDATE agent_workflow_commands SET plan=?3, finished=1 WHERE root=?1 AND
+             command=?2",
+        )
+        .bind(root.as_str())
+        .bind(plan.submission.command_id.as_str())
+        .bind(serde_json::to_string(plan).map_err(journal)?)
+        .execute(&mut *transaction)
+        .await
+        .map_err(journal)?;
+        transaction.commit().await.map_err(journal)
     }
-    pub(crate) fn abort(&self, root: &ThreadId, command: &CommandId) -> Result<(), CoreError> {
-        self.database
-            .lock()
-            .map_err(|_| CoreError::Journal("Workflow store lock poisoned".into()))?
-            .execute(
-                "DELETE FROM agent_workflow_commands WHERE root=?1 AND command=?2 AND finished=0",
-                params![root.as_str(), command.as_str()],
-            )
-            .map_err(journal)?;
+    pub(crate) async fn abort(
+        &self,
+        root: &ThreadId,
+        command: &CommandId,
+    ) -> Result<(), CoreError> {
+        sqlx::query(
+            "DELETE FROM agent_workflow_commands WHERE root=?1 AND command=?2 AND finished=0",
+        )
+        .bind(root.as_str())
+        .bind(command.as_str())
+        .execute(&mut *self.database.lock().await)
+        .await
+        .map_err(journal)?;
         Ok(())
     }
-    pub(crate) fn finish(
+    pub(crate) async fn finish(
         &self,
         root: &ThreadId,
         turn: &protocol::TurnId,
         sequence: u64,
     ) -> Result<(), CoreError> {
         let sequence = i64::try_from(sequence).map_err(journal)?;
-        self.database.lock().map_err(|_| CoreError::Journal("Workflow store lock poisoned".into()))?.execute("UPDATE agent_workflow_commands SET finished=2, plan=json_set(plan, '$.response_sequence', ?3) WHERE root=?1 AND json_extract(plan, '$.turn')=?2", params![root.as_str(), turn.as_str(), sequence]).map_err(journal)?;
+        sqlx::query(
+            "UPDATE agent_workflow_commands SET finished=2, plan=json_set(plan,
+             '$.response_sequence', ?3) WHERE root=?1 AND json_extract(plan, '$.turn')=?2",
+        )
+        .bind(root.as_str())
+        .bind(turn.as_str())
+        .bind(sequence)
+        .execute(&mut *self.database.lock().await)
+        .await
+        .map_err(journal)?;
         Ok(())
     }
-    pub(crate) fn pending(&self) -> Result<Vec<(ThreadId, Plan)>, CoreError> {
-        let database = self
-            .database
-            .lock()
-            .map_err(|_| CoreError::Journal("Workflow store lock poisoned".into()))?;
-        let mut statement = database
-            .prepare(
-                "SELECT root, plan FROM agent_workflow_commands
-                 WHERE finished<2 AND json_extract(plan, '$.transition.work.mode')='team'
-                 ORDER BY rowid",
-            )
-            .map_err(journal)?;
-        let rows = statement
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    pub(crate) async fn pending(&self) -> Result<Vec<(ThreadId, Plan)>, CoreError> {
+        let mut database = self.database.lock().await;
+        let rows = sqlx::query_as::<_, (String, String)>(
+            "SELECT root, plan FROM agent_workflow_commands WHERE finished<2 AND
+             json_extract(plan, '$.transition.work.mode')='team' ORDER BY rowid",
+        )
+        .fetch_all(&mut *database)
+        .await
+        .map_err(journal)?;
+        rows.into_iter()
+            .map(|row| {
+                let (root, plan) = row;
+                Ok((
+                    ThreadId::new(root).map_err(journal)?,
+                    serde_json::from_str(&plan).map_err(journal)?,
+                ))
             })
-            .map_err(journal)?;
-        rows.map(|row| {
-            let (root, plan) = row.map_err(journal)?;
-            Ok((
-                ThreadId::new(root).map_err(journal)?,
-                serde_json::from_str(&plan).map_err(journal)?,
-            ))
-        })
-        .collect()
+            .collect()
     }
 
     /// Creates a parallel development run with a durable command receipt.
-    pub fn create_parallel_development(
+    pub async fn create_parallel_development(
         &self,
         session: &SessionId,
         root: &ThreadId,
@@ -224,34 +260,33 @@ impl Store {
         let request_key = development.creation_request_key()?;
         validate_parallel_request(&request_key)?;
         let run_id = development.run_id().to_owned();
-        let mut database = self
-            .database
-            .lock()
-            .map_err(|_| CoreError::Journal("Workflow store lock poisoned".into()))?;
-        let transaction = database
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        let mut database = self.database.lock().await;
+        let mut transaction = database
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(journal)?;
         if let Some(receipt) = parallel_command_receipt(
-            &transaction,
+            &mut transaction,
             session,
             root,
             &run_id,
             command,
             &request_key,
             ParallelCommandKind::Create,
-        )? {
+        )
+        .await?
+        {
             return Ok(receipt);
         }
         let existing_runs: Vec<String> = {
-            let mut statement = transaction
-                .prepare(
-                    "SELECT state FROM agent_parallel_developments WHERE session=?1 AND root=?2",
-                )
-                .map_err(journal)?;
-            let rows = statement
-                .query_map(params![session.as_str(), root.as_str()], |row| row.get(0))
-                .map_err(journal)?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(journal)?
+            sqlx::query_scalar::<_, String>(
+                "SELECT state FROM agent_parallel_developments WHERE session=?1 AND root=?2",
+            )
+            .bind(session.as_str())
+            .bind(root.as_str())
+            .fetch_all(&mut *transaction)
+            .await
+            .map_err(journal)?
         };
         for encoded in existing_runs {
             let previous: ParallelDevelopment = serde_json::from_str(&encoded).map_err(journal)?;
@@ -264,25 +299,30 @@ impl Store {
                 ));
             }
         }
-        let exists: bool = transaction
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM agent_parallel_developments WHERE session=?1 AND root=?2 AND run_id=?3)",
-                params![session.as_str(), root.as_str(), run_id],
-                |row| row.get(0),
-            )
-            .map_err(journal)?;
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM agent_parallel_developments WHERE session=?1 AND
+             root=?2 AND run_id=?3)",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(&run_id)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(journal)?;
         if exists {
             return Err(CoreError::CommandConflict);
         }
         development.set_revision(1);
         development.validate()?;
-        let created_order: i64 = transaction
-            .query_row(
-                "SELECT COALESCE(MAX(created_order), 0) + 1 FROM agent_parallel_developments WHERE session=?1 AND root=?2",
-                params![session.as_str(), root.as_str()],
-                |row| row.get(0),
-            )
-            .map_err(journal)?;
+        let created_order: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(MAX(created_order), 0) + 1 FROM agent_parallel_developments
+             WHERE session=?1 AND root=?2",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(journal)?;
         let encoded = serde_json::to_string(&development).map_err(journal)?;
         let receipt = ParallelCommandReceipt {
             development: development.clone(),
@@ -290,19 +330,32 @@ impl Store {
             replayed: false,
         };
         let stored_receipt = serde_json::to_string(&receipt).map_err(journal)?;
-        transaction
-            .execute(
-                "INSERT INTO agent_parallel_developments(session, root, run_id, created_order, state) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![session.as_str(), root.as_str(), run_id, created_order, encoded],
-            )
-            .map_err(journal)?;
-        transaction
-            .execute(
-                "INSERT INTO agent_parallel_commands(session, root, run_id, command, request, receipt) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![session.as_str(), root.as_str(), run_id, command.as_str(), request_key, stored_receipt],
-            )
-            .map_err(journal)?;
-        transaction.commit().map_err(journal)?;
+        sqlx::query(
+            "INSERT INTO agent_parallel_developments(session, root, run_id, created_order,
+             state) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(&run_id)
+        .bind(created_order)
+        .bind(encoded)
+        .execute(&mut *transaction)
+        .await
+        .map_err(journal)?;
+        sqlx::query(
+            "INSERT INTO agent_parallel_commands(session, root, run_id, command, request,
+             receipt) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(&run_id)
+        .bind(command.as_str())
+        .bind(request_key)
+        .bind(stored_receipt)
+        .execute(&mut *transaction)
+        .await
+        .map_err(journal)?;
+        transaction.commit().await.map_err(journal)?;
         Ok(receipt)
     }
 
@@ -310,7 +363,7 @@ impl Store {
     ///
     /// Applies only the domain mutation while the SQLite write transaction is open. Core, Git,
     /// process, and network side effects need durable intent and receipt reconciliation outside it.
-    pub fn mutate_parallel_development(
+    pub async fn mutate_parallel_development(
         &self,
         session: &SessionId,
         root: &ThreadId,
@@ -322,33 +375,35 @@ impl Store {
         let request_key =
             serde_json::to_string(&(run_id, expected_revision, &mutation)).map_err(journal)?;
         validate_parallel_request(&request_key)?;
-        let mut database = self
-            .database
-            .lock()
-            .map_err(|_| CoreError::Journal("Workflow store lock poisoned".into()))?;
-        let transaction = database
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        let mut database = self.database.lock().await;
+        let mut transaction = database
+            .begin_with("BEGIN IMMEDIATE")
+            .await
             .map_err(journal)?;
         if let Some(receipt) = parallel_command_receipt(
-            &transaction,
+            &mut transaction,
             session,
             root,
             run_id,
             command,
             &request_key,
             ParallelCommandKind::Mutation,
-        )? {
+        )
+        .await?
+        {
             return Ok(receipt);
         }
-        let encoded: String = transaction
-            .query_row(
-                "SELECT state FROM agent_parallel_developments WHERE session=?1 AND root=?2 AND run_id=?3",
-                params![session.as_str(), root.as_str(), run_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(journal)?
-            .ok_or_else(|| CoreError::NotFound("parallel development".into()))?;
+        let encoded: String = sqlx::query_scalar(
+            "SELECT state FROM agent_parallel_developments WHERE session=?1 AND root=?2 AND
+             run_id=?3",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(&run_id)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(journal)?
+        .ok_or_else(|| CoreError::NotFound("parallel development".into()))?;
         let mut development: ParallelDevelopment =
             serde_json::from_str(&encoded).map_err(journal)?;
         if development.revision() != expected_revision {
@@ -368,88 +423,97 @@ impl Store {
             replayed: false,
         };
         let stored_receipt = serde_json::to_string(&receipt).map_err(journal)?;
-        transaction
-            .execute(
-                "UPDATE agent_parallel_developments SET state=?4 WHERE session=?1 AND root=?2 AND run_id=?3",
-                params![session.as_str(), root.as_str(), run_id, encoded],
-            )
-            .map_err(journal)?;
-        transaction
-            .execute(
-                "INSERT INTO agent_parallel_commands(session, root, run_id, command, request, receipt) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![session.as_str(), root.as_str(), run_id, command.as_str(), request_key, stored_receipt],
-            )
-            .map_err(journal)?;
-        transaction.commit().map_err(journal)?;
+        sqlx::query(
+            "UPDATE agent_parallel_developments SET state=?4 WHERE session=?1 AND root=?2
+             AND run_id=?3",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(&run_id)
+        .bind(encoded)
+        .execute(&mut *transaction)
+        .await
+        .map_err(journal)?;
+        sqlx::query(
+            "INSERT INTO agent_parallel_commands(session, root, run_id, command, request,
+             receipt) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(&run_id)
+        .bind(command.as_str())
+        .bind(request_key)
+        .bind(stored_receipt)
+        .execute(&mut *transaction)
+        .await
+        .map_err(journal)?;
+        transaction.commit().await.map_err(journal)?;
         Ok(receipt)
     }
 
-    pub fn read_parallel_development(
+    pub async fn read_parallel_development(
         &self,
         session: &SessionId,
         root: &ThreadId,
         run_id: &str,
     ) -> Result<ParallelDevelopment, CoreError> {
-        let database = self
-            .database
-            .lock()
-            .map_err(|_| CoreError::Journal("Workflow store lock poisoned".into()))?;
-        let encoded: String = database
-            .query_row(
-                "SELECT state FROM agent_parallel_developments WHERE session=?1 AND root=?2 AND run_id=?3",
-                params![session.as_str(), root.as_str(), run_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(journal)?
-            .ok_or_else(|| CoreError::NotFound("parallel development".into()))?;
+        let mut database = self.database.lock().await;
+        let encoded: String = sqlx::query_scalar(
+            "SELECT state FROM agent_parallel_developments WHERE session=?1 AND root=?2 AND
+             run_id=?3",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(&run_id)
+        .fetch_optional(&mut *database)
+        .await
+        .map_err(journal)?
+        .ok_or_else(|| CoreError::NotFound("parallel development".into()))?;
         let development: ParallelDevelopment = serde_json::from_str(&encoded).map_err(journal)?;
         development.validate()?;
         Ok(development)
     }
 
     /// Returns runs in creation order so a reconnecting client can discover the latest run.
-    pub fn list_parallel_developments(
+    pub async fn list_parallel_developments(
         &self,
         session: &SessionId,
         root: &ThreadId,
     ) -> Result<Vec<ParallelDevelopment>, CoreError> {
-        let database = self
-            .database
-            .lock()
-            .map_err(|_| CoreError::Journal("Workflow store lock poisoned".into()))?;
-        let mut statement = database
-            .prepare(
-                "SELECT state FROM agent_parallel_developments WHERE session=?1 AND root=?2 ORDER BY created_order",
-            )
-            .map_err(journal)?;
-        let rows = statement
-            .query_map(params![session.as_str(), root.as_str()], |row| {
-                row.get::<_, String>(0)
+        let mut database = self.database.lock().await;
+        let rows = sqlx::query_scalar::<_, String>(
+            "SELECT state FROM agent_parallel_developments WHERE session=?1 AND root=?2
+             ORDER BY created_order",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .fetch_all(&mut *database)
+        .await
+        .map_err(journal)?;
+        rows.into_iter()
+            .map(|row| {
+                let development: ParallelDevelopment =
+                    serde_json::from_str(&row).map_err(journal)?;
+                development.validate()?;
+                Ok(development)
             })
-            .map_err(journal)?;
-        rows.map(|row| {
-            let development: ParallelDevelopment =
-                serde_json::from_str(&row.map_err(journal)?).map_err(journal)?;
-            development.validate()?;
-            Ok(development)
-        })
-        .collect()
+            .collect()
     }
 
-    pub fn read_latest_parallel_development(
+    pub async fn read_latest_parallel_development(
         &self,
         session: &SessionId,
         root: &ThreadId,
     ) -> Result<ParallelDevelopment, CoreError> {
-        self.list_parallel_developments(session, root)?
+        self.list_parallel_developments(session, root)
+            .await?
             .pop()
             .ok_or_else(|| CoreError::NotFound("parallel development".into()))
     }
 
     /// Persists an immutable source binding before Core creates a delegated Thread.
     /// Replaying the same delegation is safe only when the full intent is identical.
-    pub fn put_parallel_binding_intent(
+    pub async fn put_parallel_binding_intent(
         &self,
         session: &SessionId,
         root: &ThreadId,
@@ -459,18 +523,17 @@ impl Store {
         intent.validate()?;
         validate_parallel_request(&serde_json::to_string(intent).map_err(journal)?)?;
         let encoded = serde_json::to_string(intent).map_err(journal)?;
-        let database = self
-            .database
-            .lock()
-            .map_err(|_| CoreError::Journal("Workflow store lock poisoned".into()))?;
-        let run_state: Option<String> = database
-            .query_row(
-                "SELECT state FROM agent_parallel_developments WHERE session=?1 AND root=?2 AND run_id=?3",
-                params![session.as_str(), root.as_str(), intent.run_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(journal)?;
+        let mut database = self.database.lock().await;
+        let run_state: Option<String> = sqlx::query_scalar(
+            "SELECT state FROM agent_parallel_developments WHERE session=?1 AND root=?2 AND
+             run_id=?3",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(&intent.run_id)
+        .fetch_optional(&mut *database)
+        .await
+        .map_err(journal)?;
         let run_state =
             run_state.ok_or_else(|| CoreError::NotFound("parallel development".into()))?;
         let run: ParallelDevelopment = serde_json::from_str(&run_state).map_err(journal)?;
@@ -500,47 +563,53 @@ impl Store {
                 "parallel binding intent does not match a durable candidate or baseline".into(),
             ));
         }
-        let previous: Option<String> = database
-            .query_row(
-                "SELECT intent FROM agent_parallel_bindings WHERE session=?1 AND root=?2 AND delegation=?3",
-                params![session.as_str(), root.as_str(), delegation.as_str()],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(journal)?;
+        let previous: Option<String> = sqlx::query_scalar(
+            "SELECT intent FROM agent_parallel_bindings WHERE session=?1 AND root=?2 AND
+             delegation=?3",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(delegation.as_str())
+        .fetch_optional(&mut *database)
+        .await
+        .map_err(journal)?;
         if let Some(previous) = previous {
             if previous != encoded {
                 return Err(CoreError::CommandConflict);
             }
             return Ok(());
         }
-        database
-            .execute(
-                "INSERT INTO agent_parallel_bindings(session, root, delegation, intent) VALUES (?1, ?2, ?3, ?4)",
-                params![session.as_str(), root.as_str(), delegation.as_str(), encoded],
-            )
-            .map_err(journal)?;
+        sqlx::query(
+            "INSERT INTO agent_parallel_bindings(session, root, delegation, intent) VALUES
+             (?1, ?2, ?3, ?4)",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(delegation.as_str())
+        .bind(encoded)
+        .execute(&mut *database)
+        .await
+        .map_err(journal)?;
         Ok(())
     }
 
-    pub fn read_parallel_binding_intent(
+    pub async fn read_parallel_binding_intent(
         &self,
         session: &SessionId,
         root: &ThreadId,
         delegation: &protocol::DelegationId,
     ) -> Result<Option<ParallelBindingIntent>, CoreError> {
-        let database = self
-            .database
-            .lock()
-            .map_err(|_| CoreError::Journal("Workflow store lock poisoned".into()))?;
-        let encoded = database
-            .query_row(
-                "SELECT intent FROM agent_parallel_bindings WHERE session=?1 AND root=?2 AND delegation=?3",
-                params![session.as_str(), root.as_str(), delegation.as_str()],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(journal)?;
+        let mut database = self.database.lock().await;
+        let encoded = sqlx::query_scalar::<_, String>(
+            "SELECT intent FROM agent_parallel_bindings WHERE session=?1 AND root=?2 AND
+             delegation=?3",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(delegation.as_str())
+        .fetch_optional(&mut *database)
+        .await
+        .map_err(journal)?;
         encoded
             .map(|encoded| {
                 let intent: ParallelBindingIntent =
@@ -551,43 +620,35 @@ impl Store {
             .transpose()
     }
 
-    pub fn delete_session(&self, session: &SessionId) -> Result<(), CoreError> {
-        let mut database = self
-            .database
-            .lock()
-            .map_err(|_| CoreError::Journal("Workflow store lock poisoned".into()))?;
-        let transaction = database.transaction().map_err(journal)?;
-        transaction
-            .execute(
-                "DELETE FROM agent_workflow_commands WHERE session=?1",
-                [session.as_str()],
-            )
+    pub async fn delete_session(&self, session: &SessionId) -> Result<(), CoreError> {
+        let mut database = self.database.lock().await;
+        let mut transaction = database.begin().await.map_err(journal)?;
+        sqlx::query("DELETE FROM agent_workflow_commands WHERE session=?1")
+            .bind(session.as_str())
+            .execute(&mut *transaction)
+            .await
             .map_err(journal)?;
-        transaction
-            .execute(
-                "DELETE FROM agent_workflows WHERE session=?1",
-                [session.as_str()],
-            )
+        sqlx::query("DELETE FROM agent_workflows WHERE session=?1")
+            .bind(session.as_str())
+            .execute(&mut *transaction)
+            .await
             .map_err(journal)?;
-        transaction
-            .execute(
-                "DELETE FROM agent_parallel_commands WHERE session=?1",
-                [session.as_str()],
-            )
+        sqlx::query("DELETE FROM agent_parallel_commands WHERE session=?1")
+            .bind(session.as_str())
+            .execute(&mut *transaction)
+            .await
             .map_err(journal)?;
-        transaction
-            .execute(
-                "DELETE FROM agent_parallel_bindings WHERE session=?1",
-                [session.as_str()],
-            )
+        sqlx::query("DELETE FROM agent_parallel_bindings WHERE session=?1")
+            .bind(session.as_str())
+            .execute(&mut *transaction)
+            .await
             .map_err(journal)?;
-        transaction
-            .execute(
-                "DELETE FROM agent_parallel_developments WHERE session=?1",
-                [session.as_str()],
-            )
+        sqlx::query("DELETE FROM agent_parallel_developments WHERE session=?1")
+            .bind(session.as_str())
+            .execute(&mut *transaction)
+            .await
             .map_err(journal)?;
-        transaction.commit().map_err(journal)
+        transaction.commit().await.map_err(journal)
     }
 }
 
@@ -618,8 +679,8 @@ enum ParallelCommandKind {
     Mutation,
 }
 
-fn parallel_command_receipt(
-    transaction: &rusqlite::Transaction<'_>,
+async fn parallel_command_receipt(
+    transaction: &mut SqliteConnection,
     session: &SessionId,
     root: &ThreadId,
     run_id: &str,
@@ -630,29 +691,30 @@ fn parallel_command_receipt(
     let previous: Vec<(String, String)> = match kind {
         ParallelCommandKind::Create => {
             // The run id is regenerated by a retried start, so match its canonical request below.
-            let mut statement = transaction
-                .prepare(
-                    "SELECT request, receipt FROM agent_parallel_commands WHERE session=?1 AND root=?2 AND command=?3",
-                )
-                .map_err(journal)?;
-            let rows = statement
-                .query_map(
-                    params![session.as_str(), root.as_str(), command.as_str()],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .map_err(journal)?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(journal)?
-        }
-        ParallelCommandKind::Mutation => transaction
-            .query_row(
-                "SELECT request, receipt FROM agent_parallel_commands WHERE session=?1 AND root=?2 AND run_id=?3 AND command=?4",
-                params![session.as_str(), root.as_str(), run_id, command.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+            sqlx::query_as::<_, (String, String)>(
+                "SELECT request, receipt FROM agent_parallel_commands WHERE session=?1 AND
+                 root=?2 AND command=?3",
             )
-            .optional()
+            .bind(session.as_str())
+            .bind(root.as_str())
+            .bind(command.as_str())
+            .fetch_all(&mut *transaction)
+            .await
             .map_err(journal)?
-            .into_iter()
-            .collect(),
+        }
+        ParallelCommandKind::Mutation => sqlx::query_as::<_, (String, String)>(
+            "SELECT request, receipt FROM agent_parallel_commands WHERE session=?1 AND
+             root=?2 AND run_id=?3 AND command=?4",
+        )
+        .bind(session.as_str())
+        .bind(root.as_str())
+        .bind(&run_id)
+        .bind(command.as_str())
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(journal)?
+        .into_iter()
+        .collect(),
     };
     let matching: Vec<_> = previous
         .iter()
@@ -697,25 +759,26 @@ fn validate_parallel_request(request: &str) -> Result<(), CoreError> {
 // Version 2 is already recorded in current profiles. Only version 1 changed the table layout.
 const WORKFLOW_SCHEMA_VERSION: u32 = 2;
 
-fn migrate(database: &mut Connection) -> Result<(), CoreError> {
-    let transaction = database
-        .transaction_with_behavior(TransactionBehavior::Immediate)
+async fn migrate(database: &mut SqliteConnection) -> Result<(), CoreError> {
+    let mut transaction = database
+        .begin_with("BEGIN IMMEDIATE")
+        .await
         .map_err(journal)?;
-    transaction
-        .execute_batch(
-            "CREATE TABLE IF NOT EXISTS ash_schema_migrations (
+    sqlx::raw_sql(
+        "CREATE TABLE IF NOT EXISTS ash_schema_migrations (
                  component TEXT PRIMARY KEY, version INTEGER NOT NULL
              );",
-        )
-        .map_err(journal)?;
-    let version: Option<u32> = transaction
-        .query_row(
-            "SELECT version FROM ash_schema_migrations WHERE component = 'workflows'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(journal)?;
+    )
+    .execute(&mut *transaction)
+    .await
+    .map(|_| ())
+    .map_err(journal)?;
+    let version: Option<u32> = sqlx::query_scalar(
+        "SELECT version FROM ash_schema_migrations WHERE component = 'workflows'",
+    )
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(journal)?;
     if let Some(version) = version
         && !(1..=WORKFLOW_SCHEMA_VERSION).contains(&version)
     {
@@ -724,65 +787,66 @@ fn migrate(database: &mut Connection) -> Result<(), CoreError> {
         )));
     }
     if version.is_none() {
-        adopt_v1(&transaction)?;
+        adopt_v1(&mut transaction).await?;
     }
     if version != Some(WORKFLOW_SCHEMA_VERSION) {
-        transaction
-            .execute(
-                "INSERT INTO ash_schema_migrations (component, version) VALUES ('workflows', ?1)
-                 ON CONFLICT(component) DO UPDATE SET version = excluded.version",
-                [WORKFLOW_SCHEMA_VERSION],
-            )
-            .map_err(journal)?;
+        sqlx::query(
+            "INSERT INTO ash_schema_migrations (component, version) VALUES ('workflows', ?1)
+             ON CONFLICT(component) DO UPDATE SET version = excluded.version",
+        )
+        .bind(WORKFLOW_SCHEMA_VERSION)
+        .execute(&mut *transaction)
+        .await
+        .map_err(journal)?;
     }
-    transaction.commit().map_err(journal)
+    transaction.commit().await.map_err(journal)
 }
 
-fn adopt_v1(transaction: &Transaction<'_>) -> Result<(), CoreError> {
-    transaction
-        .execute_batch(include_str!("../migrations/0001_workflows.sql"))
+async fn adopt_v1(transaction: &mut SqliteConnection) -> Result<(), CoreError> {
+    sqlx::raw_sql(include_str!("../migrations/0001_workflows.sql"))
+        .execute(&mut *transaction)
+        .await
+        .map(|_| ())
         .map_err(journal)?;
-    migrate_parallel_tables(transaction)?;
-    transaction
-        .execute_batch(include_str!("../migrations/legacy/finish_adoption.sql"))
+    migrate_parallel_tables(transaction).await?;
+    sqlx::raw_sql(include_str!("../migrations/legacy/finish_adoption.sql"))
+        .execute(&mut *transaction)
+        .await
+        .map(|_| ())
         .map_err(journal)
 }
 
 /// Preserve prototype records while adding stable run identity and creation order. Rowid is used
 /// only once to migrate the old table's insertion order; runtime reads use the stored sequence.
-fn migrate_parallel_tables(transaction: &Transaction<'_>) -> Result<(), CoreError> {
-    let has_run_id = table_has_column(transaction, "agent_parallel_developments", "run_id")?;
+async fn migrate_parallel_tables(transaction: &mut SqliteConnection) -> Result<(), CoreError> {
+    let has_run_id = table_has_column(transaction, "agent_parallel_developments", "run_id").await?;
     let has_created_order =
-        table_has_column(transaction, "agent_parallel_developments", "created_order")?;
+        table_has_column(transaction, "agent_parallel_developments", "created_order").await?;
     if !has_run_id || !has_created_order {
         let rows: Vec<(String, String, Option<String>, String)> = if has_run_id {
-            let mut statement = transaction
-                .prepare(
-                    "SELECT session, root, run_id, state FROM agent_parallel_developments ORDER BY rowid",
-                )
-                .map_err(journal)?;
-            let rows = statement
-                .query_map([], |row| {
-                    Ok((row.get(0)?, row.get(1)?, Some(row.get(2)?), row.get(3)?))
-                })
-                .map_err(journal)?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(journal)?
+            sqlx::query_as(
+                "SELECT session, root, run_id, state FROM agent_parallel_developments ORDER
+                 BY rowid",
+            )
+            .fetch_all(&mut *transaction)
+            .await
+            .map_err(journal)?
         } else {
-            let mut statement = transaction
-                .prepare(
-                    "SELECT session, root, state FROM agent_parallel_developments ORDER BY rowid",
-                )
-                .map_err(journal)?;
-            let rows = statement
-                .query_map([], |row| Ok((row.get(0)?, row.get(1)?, None, row.get(2)?)))
-                .map_err(journal)?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(journal)?
+            sqlx::query_as(
+                "SELECT session, root, NULL, state FROM agent_parallel_developments ORDER BY
+                 rowid",
+            )
+            .fetch_all(&mut *transaction)
+            .await
+            .map_err(journal)?
         };
-        transaction
-            .execute_batch(include_str!(
-                "../migrations/legacy/rebuild_developments.sql"
-            ))
-            .map_err(journal)?;
+        sqlx::raw_sql(include_str!(
+            "../migrations/legacy/rebuild_developments.sql"
+        ))
+        .execute(&mut *transaction)
+        .await
+        .map(|_| ())
+        .map_err(journal)?;
         let mut orders = std::collections::HashMap::<(String, String), i64>::new();
         for (session, root, previous_run_id, state) in rows {
             let development: ParallelDevelopment = serde_json::from_str(&state).map_err(journal)?;
@@ -797,87 +861,93 @@ fn migrate_parallel_tables(transaction: &Transaction<'_>) -> Result<(), CoreErro
             *order = order
                 .checked_add(1)
                 .ok_or_else(|| journal("parallel development creation order overflow"))?;
-            transaction
-                .execute(
-                    "INSERT INTO agent_parallel_developments(session, root, run_id, created_order, state) VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![session, root, run_id, *order, state],
-                )
-                .map_err(journal)?;
+            sqlx::query(
+                "INSERT INTO agent_parallel_developments(session, root, run_id,
+                 created_order, state) VALUES (?1, ?2, ?3, ?4, ?5)",
+            )
+            .bind(session)
+            .bind(root)
+            .bind(&run_id)
+            .bind(*order)
+            .bind(state)
+            .execute(&mut *transaction)
+            .await
+            .map_err(journal)?;
         }
-        transaction
-            .execute_batch("DROP TABLE agent_parallel_developments_v1;")
+        sqlx::raw_sql("DROP TABLE agent_parallel_developments_v1;")
+            .execute(&mut *transaction)
+            .await
+            .map(|_| ())
             .map_err(journal)?;
     }
 
-    let has_command_run_id = table_has_column(transaction, "agent_parallel_commands", "run_id")?;
+    let has_command_run_id =
+        table_has_column(transaction, "agent_parallel_commands", "run_id").await?;
     if !has_command_run_id {
         let rows: Vec<(String, String, String, String, String)> = {
-            let mut statement = transaction
-                .prepare(
-                    "SELECT session, root, command, request, receipt FROM agent_parallel_commands ORDER BY rowid",
-                )
-                .map_err(journal)?;
-            let rows = statement
-                .query_map([], |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                })
-                .map_err(journal)?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(journal)?
+            sqlx::query_as(
+                "SELECT session, root, command, request, receipt FROM
+                 agent_parallel_commands ORDER BY rowid",
+            )
+            .fetch_all(&mut *transaction)
+            .await
+            .map_err(journal)?
         };
-        transaction
-            .execute_batch(include_str!("../migrations/legacy/rebuild_commands.sql"))
+        sqlx::raw_sql(include_str!("../migrations/legacy/rebuild_commands.sql"))
+            .execute(&mut *transaction)
+            .await
+            .map(|_| ())
             .map_err(journal)?;
         for (session, root, command, request, receipt) in rows {
             let development = development_from_receipt(&receipt)?;
             let run_id = development.run_id().to_owned();
             let request = normalize_legacy_parallel_request(&request, &run_id)?;
-            transaction
-                .execute(
-                    "INSERT INTO agent_parallel_commands(session, root, run_id, command, request, receipt) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![session, root, run_id, command, request, receipt],
-                )
-                .map_err(journal)?;
+            sqlx::query(
+                "INSERT INTO agent_parallel_commands(session, root, run_id, command,
+                 request, receipt) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )
+            .bind(session)
+            .bind(root)
+            .bind(&run_id)
+            .bind(command)
+            .bind(request)
+            .bind(receipt)
+            .execute(&mut *transaction)
+            .await
+            .map_err(journal)?;
         }
-        transaction
-            .execute_batch("DROP TABLE agent_parallel_commands_v1;")
+        sqlx::raw_sql("DROP TABLE agent_parallel_commands_v1;")
+            .execute(&mut *transaction)
+            .await
+            .map(|_| ())
             .map_err(journal)?;
     } else {
         // Earlier run-keyed versions stored a serialized creation request containing the generated
         // run id. Normalize those keys so a retry using the current canonical key replays its receipt.
         let rows: Vec<(String, String, String, String, String)> = {
-            let mut statement = transaction
-                .prepare(
-                    "SELECT session, root, run_id, command, request FROM agent_parallel_commands ORDER BY rowid",
-                )
-                .map_err(journal)?;
-            let rows = statement
-                .query_map([], |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                })
-                .map_err(journal)?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(journal)?
+            sqlx::query_as(
+                "SELECT session, root, run_id, command, request FROM agent_parallel_commands
+                 ORDER BY rowid",
+            )
+            .fetch_all(&mut *transaction)
+            .await
+            .map_err(journal)?
         };
         for (session, root, run_id, command, request) in rows {
             let normalized = normalize_legacy_parallel_request(&request, &run_id)?;
             if normalized != request {
-                transaction
-                    .execute(
-                        "UPDATE agent_parallel_commands SET request=?5 WHERE session=?1 AND root=?2 AND run_id=?3 AND command=?4",
-                        params![session, root, run_id, command, normalized],
-                    )
-                    .map_err(journal)?;
+                sqlx::query(
+                    "UPDATE agent_parallel_commands SET request=?5 WHERE session=?1 AND
+                     root=?2 AND run_id=?3 AND command=?4",
+                )
+                .bind(session)
+                .bind(root)
+                .bind(&run_id)
+                .bind(command)
+                .bind(normalized)
+                .execute(&mut *transaction)
+                .await
+                .map_err(journal)?;
             }
         }
     }
@@ -911,20 +981,17 @@ fn normalize_legacy_parallel_request(request: &str, run_id: &str) -> Result<Stri
     Ok(request.to_owned())
 }
 
-fn table_has_column(database: &Connection, table: &str, column: &str) -> Result<bool, CoreError> {
-    // Table names are internal constants at each call site, never user input.
-    let mut statement = database
-        .prepare(&format!("PRAGMA table_info({table})"))
-        .map_err(journal)?;
-    let columns = statement
-        .query_map([], |row| row.get::<_, String>(1))
-        .map_err(journal)?;
-    for name in columns {
-        if name.map_err(journal)? == column {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+async fn table_has_column(
+    database: &mut SqliteConnection,
+    table: &str,
+    column: &str,
+) -> Result<bool, CoreError> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)")
+        .bind(table)
+        .bind(column)
+        .fetch_one(database)
+        .await
+        .map_err(journal)
 }
 
 fn invalid_revision() -> CoreError {

@@ -141,8 +141,8 @@ fn symphony_pull_accepts_one_source_and_shares_the_builtin_tracker() {
     assert!(ambiguous.get("error").is_some());
 }
 
-#[test]
-fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
+#[tokio::test]
+async fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("WORKFLOW.md"), "External instructions").unwrap();
@@ -186,14 +186,15 @@ fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
     assert_eq!(updated["result"]["revision"], 1);
     let job = store.reserve(ash_symphony::now()).unwrap().remove(0);
     let token = CancellationSource::new().token();
-    let first = server.advance_symphony(&job, &token).unwrap();
-    let retry = server.advance_symphony(&job, &token).unwrap();
+    let first = server.advance_symphony(&job, &token).await.unwrap();
+    let retry = server.advance_symphony(&job, &token).await.unwrap();
     assert_eq!(first.thread_id, retry.thread_id);
     assert_eq!(first.turn_id, retry.turn_id);
     assert!(first.turn_id.is_some());
     let snapshot = server
         .threads()
         .read_thread(first.thread_id.as_ref().unwrap())
+        .await
         .unwrap();
     assert_eq!(
         snapshot.turns.last().unwrap().approval_mode,
@@ -203,7 +204,7 @@ fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
     let mut observed = retry;
     while observed.status != SymphonyTaskStatus::Completed && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
-        observed = server.advance_symphony(&job, &token).unwrap();
+        observed = server.advance_symphony(&job, &token).await.unwrap();
     }
     assert_eq!(
         observed.status,
@@ -255,7 +256,7 @@ fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
         .control("resume", &job.id, SymphonyControl::Run)
         .unwrap();
     let resumed = store.reserve(ash_symphony::now()).unwrap().remove(0);
-    let observed = server.advance_symphony(&resumed, &token).unwrap();
+    let observed = server.advance_symphony(&resumed, &token).await.unwrap();
     assert_eq!(observed.thread_id, thread_id);
     assert_ne!(observed.turn_id, first.turn_id);
     store
@@ -279,8 +280,8 @@ fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
     );
 }
 
-#[test]
-fn paused_reservation_never_starts_a_thread() {
+#[tokio::test]
+async fn paused_reservation_never_starts_a_thread() {
     let root = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(&root.path().join("state.db")).unwrap());
     let id = store
@@ -299,6 +300,7 @@ fn paused_reservation_never_starts_a_thread() {
     let server = server().with_symphony_store(Arc::clone(&store));
     let observed = server
         .advance_symphony(&original, &CancellationSource::new().token())
+        .await
         .unwrap();
     assert_eq!(observed.status, SymphonyTaskStatus::Paused);
     assert!(observed.thread_id.is_none());
@@ -306,8 +308,8 @@ fn paused_reservation_never_starts_a_thread() {
     assert_eq!(store.job(&id).unwrap().status, SymphonyTaskStatus::Paused);
 }
 
-#[test]
-fn symphony_binds_the_project_or_distinct_worktrees_on_first_dispatch() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn symphony_binds_the_project_or_distinct_worktrees_on_first_dispatch() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     super::run_git(root.path(), &["init", "-q"]);
@@ -337,9 +339,9 @@ fn symphony_binds_the_project_or_distinct_worktrees_on_first_dispatch() {
         .with_symphony_store(Arc::clone(&store));
     let manager =
         worktree::WorktreeManager::new(worktree::WorktreeSettings::defaults(profile.path()));
-    let runtime = tokio::runtime::Runtime::new().unwrap();
+
     let token = CancellationSource::new().token();
-    let dispatch = |command: &str| {
+    let dispatch = async |command: &str| {
         let id = store
             .submit(
                 command,
@@ -357,16 +359,16 @@ fn symphony_binds_the_project_or_distinct_worktrees_on_first_dispatch() {
             .into_iter()
             .find(|job| job.id == id)
             .unwrap();
-        let observation = server.advance_symphony(&job, &token).unwrap();
+        let observation = server.advance_symphony(&job, &token).await.unwrap();
         assert!(observation.turn_id.is_some(), "{observation:?}");
         let owner = worktree::ManagedDirOwner::Thread {
             thread_id: observation.thread_id.unwrap().to_string(),
         };
-        let binding = runtime.block_on(manager.recover_owner(&owner)).unwrap();
+        let binding = manager.recover_owner(&owner).await.unwrap();
         (job, binding)
     };
-    let (_, first) = dispatch("first");
-    let (_, second) = dispatch("second");
+    let (_, first) = dispatch("first").await;
+    let (_, second) = dispatch("second").await;
     assert_eq!(first.kind(), worktree::ManagedDirKind::Git);
     assert_eq!(second.kind(), worktree::ManagedDirKind::Git);
     assert_ne!(first.dir(), second.dir());
@@ -380,7 +382,7 @@ fn symphony_binds_the_project_or_distinct_worktrees_on_first_dispatch() {
             ash_protocol::SymphonyIssueSettingChange::UseIssueWorktrees(false),
         )
         .unwrap();
-    let (job, shared) = dispatch("shared");
+    let (job, shared) = dispatch("shared").await;
     assert_eq!(shared.kind(), worktree::ManagedDirKind::Source);
     assert_eq!(
         shared.dir(),
@@ -394,22 +396,16 @@ fn symphony_binds_the_project_or_distinct_worktrees_on_first_dispatch() {
             ash_protocol::SymphonyIssueSettingChange::UseIssueWorktrees(true),
         )
         .unwrap();
-    let replay = server.advance_symphony(&job, &token).unwrap();
+    let replay = server.advance_symphony(&job, &token).await.unwrap();
     let owner = worktree::ManagedDirOwner::Thread {
         thread_id: replay.thread_id.unwrap().to_string(),
     };
-    assert_eq!(
-        runtime.block_on(manager.recover_owner(&owner)).unwrap(),
-        shared
-    );
-    assert_eq!(
-        runtime.block_on(manager.list(root.path())).unwrap().len(),
-        3
-    );
+    assert_eq!(manager.recover_owner(&owner).await.unwrap(), shared);
+    assert_eq!(manager.list(root.path()).await.unwrap().len(), 3);
 }
 
-#[test]
-fn symphony_dispatch_uses_one_team_run_and_keeps_the_original_members_on_retry() {
+#[tokio::test]
+async fn symphony_dispatch_uses_one_team_run_and_keeps_the_original_members_on_retry() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     let store = Arc::new(
@@ -461,10 +457,11 @@ fn symphony_dispatch_uses_one_team_run_and_keeps_the_original_members_on_retry()
     assert_eq!(submitted["projectId"], "delivery");
     let job = store.reserve(ash_symphony::now()).unwrap().remove(0);
     let token = CancellationSource::new().token();
-    let first = server.advance_symphony(&job, &token).unwrap();
+    let first = server.advance_symphony(&job, &token).await.unwrap();
     let thread = server
         .threads()
         .read_thread(first.thread_id.as_ref().unwrap())
+        .await
         .unwrap();
     assert_eq!(thread.agent_id.as_str(), "lead");
     let runs = request("team/run/list", json!({"teamId":"dev"}));
@@ -483,13 +480,13 @@ fn symphony_dispatch_uses_one_team_run_and_keeps_the_original_members_on_retry()
             "command":{"type":"setCoordinator","agentId":"test"}
         }),
     );
-    let mut replay = server.advance_symphony(&job, &token).unwrap();
+    let mut replay = server.advance_symphony(&job, &token).await.unwrap();
     assert_eq!(first.turn_id, replay.turn_id);
     assert_eq!(first.thread_id, replay.thread_id);
     let deadline = Instant::now() + Duration::from_secs(5);
     while replay.status != SymphonyTaskStatus::Completed && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
-        replay = server.advance_symphony(&job, &token).unwrap();
+        replay = server.advance_symphony(&job, &token).await.unwrap();
     }
     assert_eq!(replay.status, SymphonyTaskStatus::Completed, "{replay:?}");
     // Simulate a recoverable worker failure after the first Turn finished.
@@ -497,11 +494,15 @@ fn symphony_dispatch_uses_one_team_run_and_keeps_the_original_members_on_retry()
     replay.status = SymphonyTaskStatus::Retrying;
     store.observe(&job, replay, now).unwrap();
     let retried = store.reserve(now + 600_000).unwrap().remove(0);
-    let retry = server.advance_symphony(&retried, &token).unwrap();
+    let retry = server.advance_symphony(&retried, &token).await.unwrap();
     assert_eq!(first.thread_id, retry.thread_id);
     assert!(retry.turn_id.is_some(), "{retry:?}");
     assert_ne!(first.turn_id, retry.turn_id);
-    let thread = server.threads().read_thread(&thread.thread_id).unwrap();
+    let thread = server
+        .threads()
+        .read_thread(&thread.thread_id)
+        .await
+        .unwrap();
     assert_eq!(
         thread
             .items
@@ -537,14 +538,14 @@ fn symphony_dispatch_uses_one_team_run_and_keeps_the_original_members_on_retry()
         )
         .unwrap();
     let next = store.reserve(ash_symphony::now()).unwrap().remove(0);
-    let blocked = server.advance_symphony(&next, &token).unwrap();
+    let blocked = server.advance_symphony(&next, &token).await.unwrap();
     assert_eq!(blocked.status, SymphonyTaskStatus::Retrying);
     assert!(blocked.session_id.is_none());
     assert!(blocked.error.unwrap().contains("archived"));
 }
 
-#[test]
-fn symphony_plans_read_only_and_requires_approval_before_implementation_in_same_thread() {
+#[tokio::test]
+async fn symphony_plans_read_only_and_requires_approval_before_implementation_in_same_thread() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(&profile.path().join("state.db")).unwrap());
@@ -562,11 +563,11 @@ fn symphony_plans_read_only_and_requires_approval_before_implementation_in_same_
     assert!(submitted.get("error").is_none(), "{submitted}");
     let token = CancellationSource::new().token();
     let job = store.reserve(1).unwrap().remove(0);
-    let mut observed = server.advance_symphony(&job, &token).unwrap();
+    let mut observed = server.advance_symphony(&job, &token).await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while observed.status != SymphonyTaskStatus::Completed && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
-        observed = server.advance_symphony(&job, &token).unwrap();
+        observed = server.advance_symphony(&job, &token).await.unwrap();
     }
     assert_eq!(
         observed.status,
@@ -576,7 +577,7 @@ fn symphony_plans_read_only_and_requires_approval_before_implementation_in_same_
     let thread = observed.thread_id.clone().unwrap();
     let plan = observed.turn_id.clone().unwrap();
     assert_eq!(
-        server.threads().read_thread(&thread).unwrap().turns[0].execution_approach(),
+        server.threads().read_thread(&thread).await.unwrap().turns[0].execution_approach(),
         ash_protocol::TaskExecution::Plan
     );
     store.observe(&job, observed, 2).unwrap();
@@ -599,9 +600,12 @@ fn symphony_plans_read_only_and_requires_approval_before_implementation_in_same_
     );
     assert!(approved.get("error").is_none(), "{approved}");
     let implementation = store.reserve(4).unwrap().remove(0);
-    let second = server.advance_symphony(&implementation, &token).unwrap();
+    let second = server
+        .advance_symphony(&implementation, &token)
+        .await
+        .unwrap();
     assert_eq!(second.thread_id.as_ref(), Some(&thread));
-    let snapshot = server.threads().read_thread(&thread).unwrap();
+    let snapshot = server.threads().read_thread(&thread).await.unwrap();
     assert_eq!(snapshot.turns.len(), 2);
     assert_eq!(
         snapshot.turns[1].execution_approach(),
@@ -609,8 +613,8 @@ fn symphony_plans_read_only_and_requires_approval_before_implementation_in_same_
     );
 }
 
-#[test]
-fn symphony_project_delete_interrupts_an_accepted_turn_before_forgetting_it() {
+#[tokio::test]
+async fn symphony_project_delete_interrupts_an_accepted_turn_before_forgetting_it() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     let model = Arc::new(super::AppServerSteeringModel::default());
@@ -662,7 +666,7 @@ fn symphony_project_delete_interrupts_an_accepted_turn_before_forgetting_it() {
     );
     let token = CancellationSource::new().token();
     let job = store.reserve(ash_symphony::now()).unwrap().remove(0);
-    let running = server.advance_symphony(&job, &token).unwrap();
+    let running = server.advance_symphony(&job, &token).await.unwrap();
     assert!(running.turn_id.is_some(), "{running:?}");
     let deadline = Instant::now() + Duration::from_secs(10);
     while model.requests().is_empty() && Instant::now() < deadline {
@@ -677,14 +681,14 @@ fn symphony_project_delete_interrupts_an_accepted_turn_before_forgetting_it() {
         json!({"commandId":"delete","projectId":"first","expectedRevision":1}),
     );
     assert!(store.board().unwrap().jobs.is_empty());
-    let stopping = server.advance_symphony(&job, &token).unwrap();
+    let stopping = server.advance_symphony(&job, &token).await.unwrap();
     assert_eq!(stopping.status, SymphonyTaskStatus::Stopping);
     store.observe(&job, stopping, ash_symphony::now()).unwrap();
     model.release_first_call();
     let deadline = Instant::now() + Duration::from_secs(5);
     while !store.jobs().unwrap().is_empty() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
-        let observed = server.advance_symphony(&job, &token).unwrap();
+        let observed = server.advance_symphony(&job, &token).await.unwrap();
         store.observe(&job, observed, ash_symphony::now()).unwrap();
     }
     assert!(store.jobs().unwrap().is_empty());
@@ -692,6 +696,7 @@ fn symphony_project_delete_interrupts_an_accepted_turn_before_forgetting_it() {
         server
             .threads()
             .read_thread(&thread)
+            .await
             .unwrap()
             .turns
             .last()

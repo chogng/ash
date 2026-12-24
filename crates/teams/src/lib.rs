@@ -141,44 +141,50 @@ pub struct TeamMessage {
     pub created_at_unix_ms: u64,
 }
 
+#[async_trait::async_trait]
 pub trait TeamStore: Send + Sync {
-    fn list(&self) -> Result<Vec<Team>, TeamError>;
-    fn read(&self, id: &TeamId) -> Result<Team, TeamError>;
-    fn read_command(&self, id: &CommandId)
-    -> Result<Option<(TeamCommandRequest, Team)>, TeamError>;
-    fn apply(&self, request: &TeamCommandRequest, result: &Team)
-    -> Result<(Team, bool), TeamError>;
-    fn read_run_command(
+    async fn list(&self) -> Result<Vec<Team>, TeamError>;
+    async fn read(&self, id: &TeamId) -> Result<Team, TeamError>;
+    async fn read_command(
+        &self,
+        id: &CommandId,
+    ) -> Result<Option<(TeamCommandRequest, Team)>, TeamError>;
+    async fn apply(
+        &self,
+        request: &TeamCommandRequest,
+        result: &Team,
+    ) -> Result<(Team, bool), TeamError>;
+    async fn read_run_command(
         &self,
         id: &CommandId,
     ) -> Result<Option<(TeamRunRequest, TeamRun)>, TeamError>;
-    fn start_run(
+    async fn start_run(
         &self,
         request: &TeamRunRequest,
         run: &TeamRun,
     ) -> Result<(TeamRun, bool), TeamError>;
-    fn read_run(&self, id: &TeamRunId) -> Result<TeamRun, TeamError>;
-    fn list_runs(&self, id: &TeamId) -> Result<Vec<TeamRun>, TeamError>;
-    fn team_for_thread(
+    async fn read_run(&self, id: &TeamRunId) -> Result<TeamRun, TeamError>;
+    async fn list_runs(&self, id: &TeamId) -> Result<Vec<TeamRun>, TeamError>;
+    async fn team_for_thread(
         &self,
         session_id: &SessionId,
         thread_id: &ThreadId,
     ) -> Result<Option<TeamId>, TeamError>;
-    fn member_for_spawn(
+    async fn member_for_spawn(
         &self,
         run_id: &TeamRunId,
         session_id: &SessionId,
         parent_thread_id: &ThreadId,
         agent_id: &AgentId,
     ) -> Result<TeamMember, TeamError>;
-    fn bind_thread(
+    async fn bind_thread(
         &self,
         run_id: &TeamRunId,
         thread_id: &ThreadId,
         agent_id: &AgentId,
     ) -> Result<(), TeamError>;
-    fn post_message(&self, message: &TeamMessage) -> Result<TeamMessage, TeamError>;
-    fn list_messages(
+    async fn post_message(&self, message: &TeamMessage) -> Result<TeamMessage, TeamError>;
+    async fn list_messages(
         &self,
         team_id: &TeamId,
         reader_id: &AgentId,
@@ -193,32 +199,32 @@ impl TeamCoordinator {
     pub fn new(store: Arc<dyn TeamStore>) -> Self {
         Self { store }
     }
-    pub fn list(&self) -> Result<Vec<Team>, TeamError> {
-        self.store.list()
+    pub async fn list(&self) -> Result<Vec<Team>, TeamError> {
+        self.store.list().await
     }
-    pub fn read(&self, id: &TeamId) -> Result<Team, TeamError> {
-        self.store.read(id)
+    pub async fn read(&self, id: &TeamId) -> Result<Team, TeamError> {
+        self.store.read(id).await
     }
-    pub fn read_run(&self, id: &TeamRunId) -> Result<TeamRun, TeamError> {
-        self.store.read_run(id)
+    pub async fn read_run(&self, id: &TeamRunId) -> Result<TeamRun, TeamError> {
+        self.store.read_run(id).await
     }
-    pub fn list_runs(&self, id: &TeamId) -> Result<Vec<TeamRun>, TeamError> {
-        self.store.list_runs(id)
+    pub async fn list_runs(&self, id: &TeamId) -> Result<Vec<TeamRun>, TeamError> {
+        self.store.list_runs(id).await
     }
-    pub fn team_for_thread(
+    pub async fn team_for_thread(
         &self,
         session_id: &SessionId,
         thread_id: &ThreadId,
     ) -> Result<Option<TeamId>, TeamError> {
-        self.store.team_for_thread(session_id, thread_id)
+        self.store.team_for_thread(session_id, thread_id).await
     }
-    pub fn read_run_command(
+    pub async fn read_run_command(
         &self,
         id: &CommandId,
     ) -> Result<Option<(TeamRunRequest, TeamRun)>, TeamError> {
-        self.store.read_run_command(id)
+        self.store.read_run_command(id).await
     }
-    pub fn member_for_spawn(
+    pub async fn member_for_spawn(
         &self,
         run_id: &TeamRunId,
         session_id: &SessionId,
@@ -227,28 +233,29 @@ impl TeamCoordinator {
     ) -> Result<TeamMember, TeamError> {
         self.store
             .member_for_spawn(run_id, session_id, parent_thread_id, agent_id)
+            .await
     }
-    pub fn bind_thread(
+    pub async fn bind_thread(
         &self,
         run_id: &TeamRunId,
         thread_id: &ThreadId,
         agent_id: &AgentId,
     ) -> Result<(), TeamError> {
-        self.store.bind_thread(run_id, thread_id, agent_id)
+        self.store.bind_thread(run_id, thread_id, agent_id).await
     }
-    pub fn post_message(&self, message: &TeamMessage) -> Result<TeamMessage, TeamError> {
-        self.store.post_message(message)
+    pub async fn post_message(&self, message: &TeamMessage) -> Result<TeamMessage, TeamError> {
+        self.store.post_message(message).await
     }
-    pub fn list_messages(
+    pub async fn list_messages(
         &self,
         team_id: &TeamId,
         reader_id: &AgentId,
     ) -> Result<Vec<TeamMessage>, TeamError> {
-        self.store.list_messages(team_id, reader_id)
+        self.store.list_messages(team_id, reader_id).await
     }
 
-    pub fn apply(&self, request: &TeamCommandRequest) -> Result<(Team, bool), TeamError> {
-        if let Some((existing, result)) = self.store.read_command(&request.command_id)? {
+    pub async fn apply(&self, request: &TeamCommandRequest) -> Result<(Team, bool), TeamError> {
+        if let Some((existing, result)) = self.store.read_command(&request.command_id).await? {
             return if existing == *request {
                 Ok((result, true))
             } else {
@@ -256,7 +263,7 @@ impl TeamCoordinator {
             };
         }
         // The store checks the command receipt again inside its write transaction.
-        let current = match self.store.read(&request.team_id) {
+        let current = match self.store.read(&request.team_id).await {
             Ok(team) => Some(team),
             Err(TeamError::NotFound(_)) => None,
             Err(error) => return Err(error),
@@ -360,11 +367,11 @@ impl TeamCoordinator {
             team.revision += 1;
         }
         team.validate()?;
-        self.store.apply(request, &team)
+        self.store.apply(request, &team).await
     }
 
-    pub fn start_run(&self, request: &TeamRunRequest) -> Result<(TeamRun, bool), TeamError> {
-        if let Some((existing, result)) = self.store.read_run_command(&request.command_id)? {
+    pub async fn start_run(&self, request: &TeamRunRequest) -> Result<(TeamRun, bool), TeamError> {
+        if let Some((existing, result)) = self.store.read_run_command(&request.command_id).await? {
             return if existing == *request {
                 Ok((result, true))
             } else {
@@ -376,7 +383,7 @@ impl TeamCoordinator {
                 "Team task objective must not be empty".into(),
             ));
         }
-        let team = self.store.read(&request.team_id)?;
+        let team = self.store.read(&request.team_id).await?;
         if team.status != TeamStatus::Active {
             return Err(TeamError::InvalidInput(
                 "Archived Team cannot start tasks".into(),
@@ -395,7 +402,7 @@ impl TeamCoordinator {
             coordinator_thread_id: request.coordinator_thread_id.clone(),
             objective: request.objective.clone(),
         };
-        self.store.start_run(request, &run)
+        self.store.start_run(request, &run).await
     }
 }
 

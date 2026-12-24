@@ -28,7 +28,9 @@ impl core_api::HookRunObserver for HookRunUpdates {
             .updates
             .upgrade()
             .ok_or_else(|| core_api::CoreError::Cancelled("Hook delivery owner stopped".into()))?;
-        if let Some(update) = threads.record_hook_run(scope, run, evidence)? {
+        if let Some(update) =
+            ash_async_utils::block_on(threads.record_hook_run(scope, run, evidence))?
+        {
             // A safe-point can run before Core flushes its preceding item facts. Deliver that
             // prefix first so transcript consumers cannot skip it after seeing the Hook sequence.
             let mut published = self
@@ -36,7 +38,9 @@ impl core_api::HookRunObserver for HookRunUpdates {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let sequence = published.entry(update.thread_id.clone()).or_default();
-            for pending in threads.thread_updates_after(&update.thread_id, *sequence)? {
+            for pending in ash_async_utils::block_on(
+                threads.thread_updates_after(&update.thread_id, *sequence),
+            )? {
                 *sequence = pending.durable_sequence;
                 updates.publish_thread_update(pending);
             }

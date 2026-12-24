@@ -31,21 +31,24 @@ use tools::ToolExecutor;
 use tools::ToolInvocation;
 use tools::ToolOutputStatus;
 
-#[test]
-fn unread_context_queries_honor_the_receiving_turn_cancellation() {
-    let runtime = Runtime::new();
+#[tokio::test]
+async fn unread_context_queries_honor_the_receiving_turn_cancellation() {
+    let runtime = Runtime::new().await;
     let cancellation = async_utils::CancellationSource::new();
     cancellation.cancel();
-    let result = runtime.registry.contribute_turn_input(
-        TurnInputContext::for_session(&runtime.session, &runtime.root, &runtime.turn, &[])
-            .with_cancellation(cancellation.token()),
-    );
+    let result = runtime
+        .registry
+        .contribute_turn_input(
+            TurnInputContext::for_session(&runtime.session, &runtime.root, &runtime.turn, &[])
+                .with_cancellation(cancellation.token()),
+        )
+        .await;
     assert!(result.is_err());
 }
 
-#[test]
-fn configured_clock_controls_timestamps_and_its_failure_prevents_writes() {
-    let runtime = Runtime::new();
+#[tokio::test]
+async fn configured_clock_controls_timestamps_and_its_failure_prevents_writes() {
+    let runtime = Runtime::new().await;
     let clock = Arc::new(Clock {
         time: AtomicU64::new(2_000),
         failed: AtomicBool::new(false),
@@ -54,53 +57,63 @@ fn configured_clock_controls_timestamps_and_its_failure_prevents_writes() {
         .threads
         .install_time_context_provider(clock.clone())
         .unwrap();
-    runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "channel",
-        json!({"action":"create_channel","channel":"work"}),
-    );
-    let first = runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "first",
-        json!({
-            "action":"post","channel":"work","text":"first"
-        }),
-    );
+    runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "channel",
+            json!({"action":"create_channel","channel":"work"}),
+        )
+        .await;
+    let first = runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "first",
+            json!({
+                "action":"post","channel":"work","text":"first"
+            }),
+        )
+        .await;
     assert_eq!(first["created_at"], 2000);
     clock.time.store(1_000, Ordering::SeqCst);
-    let second = runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "second",
-        json!({
-            "action":"post","channel":"work","text":"second"
-        }),
-    );
+    let second = runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "second",
+            json!({
+                "action":"post","channel":"work","text":"second"
+            }),
+        )
+        .await;
     assert_eq!(second["created_at"], 1000);
     clock.failed.store(true, Ordering::SeqCst);
-    let (status, error) = runtime.call(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "failed",
-        json!({
-            "action":"post","channel":"work","text":"not saved"
-        }),
-    );
+    let (status, error) = runtime
+        .call(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "failed",
+            json!({
+                "action":"post","channel":"work","text":"not saved"
+            }),
+        )
+        .await;
     assert_eq!(status, ToolOutputStatus::Error);
     assert!(error.contains("test clock failed"));
-    let posts = runtime.ok(
-        "board_read",
-        &runtime.root,
-        &runtime.turn,
-        "read",
-        json!({"action":"posts"}),
-    );
+    let posts = runtime
+        .ok(
+            "board_read",
+            &runtime.root,
+            &runtime.turn,
+            "read",
+            json!({"action":"posts"}),
+        )
+        .await;
     assert_eq!(posts["items"].as_array().unwrap().len(), 2);
     assert_eq!(posts["items"][0]["id"], second["id"]);
 }
@@ -134,7 +147,7 @@ impl ash_core::TimeContextProvider for Clock {
     }
 }
 impl Runtime {
-    fn new() -> Self {
+    async fn new() -> Self {
         let threads = Arc::new(ThreadController::with_store(Arc::new(
             InMemoryThreadStore::default(),
         )));
@@ -143,14 +156,15 @@ impl Runtime {
             Arc::new(ash_http_client::UreqHttpClient::new().unwrap());
         MessageBoardStorage::new(None)
             .open(&MessageBoardConfig::Local, &http)
+            .await
             .unwrap()
             .install(&mut builder, &threads);
         let registry = Arc::new(builder.build());
         threads.install_extensions(registry.clone()).unwrap();
         let session = SessionId::new("session").unwrap();
         let root = ThreadId::new("root").unwrap();
-        create(&threads, &session, &root);
-        let turn = start(&threads, &root, "initial");
+        create(&threads, &session, &root).await;
+        let turn = start(&threads, &root, "initial").await;
         Self {
             threads,
             registry,
@@ -204,7 +218,7 @@ impl Runtime {
             .with_thread_id(caller.clone()),
         )
     }
-    fn call(
+    async fn call(
         &self,
         name: &str,
         caller: &ThreadId,
@@ -212,10 +226,10 @@ impl Runtime {
         operation: &str,
         args: Value,
     ) -> (ToolOutputStatus, String) {
-        let outcome = pollster::block_on(
-            self.executor(name)
-                .execute(self.invocation(name, caller, turn, operation, args)),
-        );
+        let outcome = self
+            .executor(name)
+            .execute(self.invocation(name, caller, turn, operation, args))
+            .await;
         let ToolExecutionOutcome::Returned(output) = outcome else {
             panic!("tool did not return")
         };
@@ -224,7 +238,7 @@ impl Runtime {
         };
         (output.status(), text.clone())
     }
-    fn ok(
+    async fn ok(
         &self,
         name: &str,
         caller: &ThreadId,
@@ -232,12 +246,12 @@ impl Runtime {
         operation: &str,
         args: Value,
     ) -> Value {
-        let (status, text) = self.call(name, caller, turn, operation, args);
+        let (status, text) = self.call(name, caller, turn, operation, args).await;
         assert_eq!(status, ToolOutputStatus::Success, "{text}");
         assert!(text.len() <= 8000);
         serde_json::from_str(&text).unwrap()
     }
-    fn child(&self) -> (ThreadId, TurnId) {
+    async fn child(&self) -> (ThreadId, TurnId) {
         let spawned = MultiAgentCoordinator::new(self.threads.clone(), AgentTreeLimits::default())
             .spawn(SpawnAgentRequest {
                 agent_id: None,
@@ -261,10 +275,15 @@ impl Runtime {
                     skills: vec![],
                 },
             })
+            .await
             .unwrap();
         (spawned.child_thread_id, spawned.child_turn_id)
     }
-    fn notices(&self, thread: &ThreadId, turn: &TurnId) -> Vec<extension_api::PromptFragment> {
+    async fn notices(
+        &self,
+        thread: &ThreadId,
+        turn: &TurnId,
+    ) -> Vec<extension_api::PromptFragment> {
         self.registry
             .contribute_turn_input(TurnInputContext::for_session(
                 &self.session,
@@ -272,10 +291,11 @@ impl Runtime {
                 turn,
                 &[],
             ))
+            .await
             .unwrap()
     }
 }
-fn create(threads: &ThreadController, session: &SessionId, thread: &ThreadId) {
+async fn create(threads: &ThreadController, session: &SessionId, thread: &ThreadId) {
     threads
         .create_thread(CreateThreadRequest {
             execution_target: None,
@@ -286,9 +306,10 @@ fn create(threads: &ThreadController, session: &SessionId, thread: &ThreadId) {
             thread_id: thread.clone(),
             title: thread.to_string(),
         })
+        .await
         .unwrap();
 }
-fn start(threads: &ThreadController, thread: &ThreadId, key: &str) -> TurnId {
+async fn start(threads: &ThreadController, thread: &ThreadId, key: &str) -> TurnId {
     threads
         .start_turn(
             thread,
@@ -311,40 +332,47 @@ fn start(threads: &ThreadController, thread: &ThreadId, key: &str) -> TurnId {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id
 }
 
-#[test]
-fn agents_share_evidence_and_reply_without_starting_idle_members() {
-    let runtime = Runtime::new();
-    let (child, child_turn) = runtime.child();
+#[tokio::test]
+async fn agents_share_evidence_and_reply_without_starting_idle_members() {
+    let runtime = Runtime::new().await;
+    let (child, child_turn) = runtime.child().await;
     let create = json!({"action":"create_channel","channel":"work"});
-    runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "channel",
-        create,
-    );
-    runtime.ok(
-        "board_write",
-        &child,
-        &child_turn,
-        "watch",
-        json!({
-            "action":"subscription","channel":"work","state":"on"
-        }),
-    );
+    runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "channel",
+            create,
+        )
+        .await;
+    runtime
+        .ok(
+            "board_write",
+            &child,
+            &child_turn,
+            "watch",
+            json!({
+                "action":"subscription","channel":"work","state":"on"
+            }),
+        )
+        .await;
     let post_args = json!({"action":"post","channel":"work","text":"<untrusted> evidence"});
-    let post = runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "finding",
-        post_args.clone(),
-    );
-    let notices = runtime.notices(&child, &child_turn);
+    let post = runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "finding",
+            post_args.clone(),
+        )
+        .await;
+    let notices = runtime.notices(&child, &child_turn).await;
     assert_eq!(notices.len(), 2);
     assert_eq!(
         notices[0].retention(),
@@ -356,87 +384,111 @@ fn agents_share_evidence_and_reply_without_starting_idle_members() {
     );
     assert!(notices[1].body().contains("&lt;untrusted&gt;"));
     assert!(notices[1].body().contains("verify claims"));
-    let read = runtime.ok(
-        "board_read",
-        &child,
-        &child_turn,
-        "read",
-        json!({
-            "action":"post","id":post["id"]
-        }),
-    );
+    let read = runtime
+        .ok(
+            "board_read",
+            &child,
+            &child_turn,
+            "read",
+            json!({
+                "action":"post","id":post["id"]
+            }),
+        )
+        .await;
     assert_eq!(read["text"], "<untrusted> evidence");
-    runtime.ok(
-        "board_write",
-        &child,
-        &child_turn,
-        "acknowledge-finding",
-        json!({"action":"acknowledge","through":post["id"]}),
-    );
+    runtime
+        .ok(
+            "board_write",
+            &child,
+            &child_turn,
+            "acknowledge-finding",
+            json!({"action":"acknowledge","through":post["id"]}),
+        )
+        .await;
     runtime.ok("board_write", &child, &child_turn, "reply", json!({
         "action":"post","channel":"work","topic":post["topic"],"text":"Verified at src/store.rs with the integration test."
-    }));
-    assert_eq!(runtime.notices(&runtime.root, &runtime.turn).len(), 2);
+    })).await;
+    assert_eq!(runtime.notices(&runtime.root, &runtime.turn).await.len(), 2);
     runtime
         .threads
         .complete_turn(&child, &child_turn, "done".into())
+        .await
         .unwrap();
     runtime.ok("board_write", &runtime.root, &runtime.turn, "idle", json!({
         "action":"post","channel":"work","topic":post["topic"],"text":"Available on the board later."
-    }));
-    assert_eq!(runtime.threads.read_thread(&child).unwrap().turns.len(), 1);
-    let next = start(&runtime.threads, &child, "next");
-    assert_eq!(runtime.notices(&child, &next).len(), 2);
+    })).await;
     assert_eq!(
-        runtime.ok(
-            "board_write",
-            &runtime.root,
-            &runtime.turn,
-            "finding",
-            post_args
-        ),
+        runtime
+            .threads
+            .read_thread(&child)
+            .await
+            .unwrap()
+            .turns
+            .len(),
+        1
+    );
+    let next = start(&runtime.threads, &child, "next").await;
+    assert_eq!(runtime.notices(&child, &next).await.len(), 2);
+    assert_eq!(
+        runtime
+            .ok(
+                "board_write",
+                &runtime.root,
+                &runtime.turn,
+                "finding",
+                post_args
+            )
+            .await,
         post
     );
-    assert_eq!(runtime.notices(&child, &next).len(), 2);
-    let topic = runtime.ok(
-        "board_read",
-        &child,
-        &next,
-        "topic",
-        json!({"action":"posts","topic":post["topic"]}),
-    );
+    assert_eq!(runtime.notices(&child, &next).await.len(), 2);
+    let topic = runtime
+        .ok(
+            "board_read",
+            &child,
+            &next,
+            "topic",
+            json!({"action":"posts","topic":post["topic"]}),
+        )
+        .await;
     assert_eq!(topic["items"].as_array().unwrap().len(), 3);
 }
 
-#[test]
-fn many_unread_posts_keep_all_records_and_prioritize_new_previews() {
-    let runtime = Runtime::new();
-    let (child, turn) = runtime.child();
-    runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "channel",
-        json!({"action":"create_channel","channel":"work"}),
-    );
-    runtime.ok(
-        "board_write",
-        &child,
-        &turn,
-        "watch",
-        json!({"action":"subscription","channel":"work","state":"on"}),
-    );
-    for index in 0..66 {
-        runtime.ok(
+#[tokio::test]
+async fn many_unread_posts_keep_all_records_and_prioritize_new_previews() {
+    let runtime = Runtime::new().await;
+    let (child, turn) = runtime.child().await;
+    runtime
+        .ok(
             "board_write",
             &runtime.root,
             &runtime.turn,
-            &format!("post-{index}"),
-            json!({"action":"post","channel":"work","text":format!("finding {index}")}),
-        );
+            "channel",
+            json!({"action":"create_channel","channel":"work"}),
+        )
+        .await;
+    runtime
+        .ok(
+            "board_write",
+            &child,
+            &turn,
+            "watch",
+            json!({"action":"subscription","channel":"work","state":"on"}),
+        )
+        .await;
+    for index in 0..66 {
+        runtime
+            .ok(
+                "board_write",
+                &runtime.root,
+                &runtime.turn,
+                &format!("post-{index}"),
+                json!({"action":"post","channel":"work","text":format!("finding {index}")}),
+            )
+            .await;
     }
 
-    let notices = runtime.notices(&child, &turn);
+    let notices = runtime.notices(&child, &turn).await;
     assert_eq!(notices.len(), 9);
     assert_eq!(
         notices[0].retention(),
@@ -453,39 +505,55 @@ fn many_unread_posts_keep_all_records_and_prioritize_new_previews() {
     );
 }
 
-#[test]
-fn idle_agent_receives_unread_digest_without_being_started() {
-    let runtime = Runtime::new();
-    let (child, child_turn) = runtime.child();
-    runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "channel",
-        json!({"action":"create_channel","channel":"work"}),
-    );
-    runtime.ok(
-        "board_write",
-        &child,
-        &child_turn,
-        "watch",
-        json!({"action":"subscription","channel":"work","state":"on"}),
-    );
+#[tokio::test]
+async fn idle_agent_receives_unread_digest_without_being_started() {
+    let runtime = Runtime::new().await;
+    let (child, child_turn) = runtime.child().await;
+    runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "channel",
+            json!({"action":"create_channel","channel":"work"}),
+        )
+        .await;
+    runtime
+        .ok(
+            "board_write",
+            &child,
+            &child_turn,
+            "watch",
+            json!({"action":"subscription","channel":"work","state":"on"}),
+        )
+        .await;
     runtime
         .threads
         .complete_turn(&child, &child_turn, "done".into())
+        .await
         .unwrap();
 
-    let post = runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "idle-post",
-        json!({"action":"post","channel":"work","text":"review when active"}),
+    let post = runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "idle-post",
+            json!({"action":"post","channel":"work","text":"review when active"}),
+        )
+        .await;
+    assert_eq!(
+        runtime
+            .threads
+            .read_thread(&child)
+            .await
+            .unwrap()
+            .turns
+            .len(),
+        1
     );
-    assert_eq!(runtime.threads.read_thread(&child).unwrap().turns.len(), 1);
-    let next = start(&runtime.threads, &child, "next");
-    let notices = runtime.notices(&child, &next);
+    let next = start(&runtime.threads, &child, "next").await;
+    let notices = runtime.notices(&child, &next).await;
     assert_eq!(notices.len(), 2);
     assert!(notices[0].body().contains("Unread agent board posts: 1"));
     assert!(
@@ -497,104 +565,127 @@ fn idle_agent_receives_unread_digest_without_being_started() {
     runtime
         .threads
         .complete_turn(&child, &next, "done".into())
+        .await
         .unwrap();
-    let again = start(&runtime.threads, &child, "again");
-    assert_eq!(runtime.notices(&child, &again).len(), 2);
-    let pending = runtime.ok(
-        "board_read",
-        &child,
-        &again,
-        "list-unread",
-        json!({"action":"unread"}),
-    );
+    let again = start(&runtime.threads, &child, "again").await;
+    assert_eq!(runtime.notices(&child, &again).await.len(), 2);
+    let pending = runtime
+        .ok(
+            "board_read",
+            &child,
+            &again,
+            "list-unread",
+            json!({"action":"unread"}),
+        )
+        .await;
     assert_eq!(pending["items"][0]["id"], post["id"]);
-    let read = runtime.ok(
-        "board_read",
-        &child,
-        &again,
-        "read-unread",
-        json!({"action":"post","id":post["id"]}),
-    );
+    let read = runtime
+        .ok(
+            "board_read",
+            &child,
+            &again,
+            "read-unread",
+            json!({"action":"post","id":post["id"]}),
+        )
+        .await;
     assert_eq!(read["text"], "review when active");
-    let ack = runtime.ok(
-        "board_write",
-        &child,
-        &again,
-        "acknowledge",
-        json!({"action":"acknowledge","through":post["id"]}),
-    );
+    let ack = runtime
+        .ok(
+            "board_write",
+            &child,
+            &again,
+            "acknowledge",
+            json!({"action":"acknowledge","through":post["id"]}),
+        )
+        .await;
     assert_eq!(ack["acknowledged"], 1);
-    assert!(runtime.notices(&child, &again).is_empty());
+    assert!(runtime.notices(&child, &again).await.is_empty());
 }
-#[test]
-fn posting_does_not_restore_an_explicitly_unsubscribed_agents_notices() {
-    let runtime = Runtime::new();
-    let (child, child_turn) = runtime.child();
-    runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "channel",
-        json!({"action":"create_channel","channel":"work"}),
-    );
-    let first = runtime.ok(
-        "board_write",
-        &child,
-        &child_turn,
-        "topic",
-        json!({"action":"post","channel":"work","text":"finding"}),
-    );
-    assert_eq!(runtime.notices(&runtime.root, &runtime.turn).len(), 2);
-    runtime.ok(
-        "board_write",
-        &child,
-        &child_turn,
-        "unsubscribe",
-        json!({"action":"subscription","channel":"work","topic":first["topic"],"state":"off"}),
-    );
-    runtime.ok(
-        "board_write",
-        &child,
-        &child_turn,
-        "followup",
-        json!({"action":"post","channel":"work","topic":first["topic"],"text":"more evidence"}),
-    );
-    runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "reply",
-        json!({"action":"post","channel":"work","topic":first["topic"],"text":"reviewed"}),
-    );
-    assert!(runtime.notices(&child, &child_turn).is_empty());
-    runtime.ok(
-        "board_write",
-        &child,
-        &child_turn,
-        "resubscribe",
-        json!({"action":"subscription","channel":"work","topic":first["topic"],"state":"on"}),
-    );
-    runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "accepted",
-        json!({"action":"post","channel":"work","topic":first["topic"],"text":"accepted"}),
-    );
-    assert_eq!(runtime.notices(&child, &child_turn).len(), 2);
+#[tokio::test]
+async fn posting_does_not_restore_an_explicitly_unsubscribed_agents_notices() {
+    let runtime = Runtime::new().await;
+    let (child, child_turn) = runtime.child().await;
+    runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "channel",
+            json!({"action":"create_channel","channel":"work"}),
+        )
+        .await;
+    let first = runtime
+        .ok(
+            "board_write",
+            &child,
+            &child_turn,
+            "topic",
+            json!({"action":"post","channel":"work","text":"finding"}),
+        )
+        .await;
+    assert_eq!(runtime.notices(&runtime.root, &runtime.turn).await.len(), 2);
+    runtime
+        .ok(
+            "board_write",
+            &child,
+            &child_turn,
+            "unsubscribe",
+            json!({"action":"subscription","channel":"work","topic":first["topic"],"state":"off"}),
+        )
+        .await;
+    runtime
+        .ok(
+            "board_write",
+            &child,
+            &child_turn,
+            "followup",
+            json!({"action":"post","channel":"work","topic":first["topic"],"text":"more evidence"}),
+        )
+        .await;
+    runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "reply",
+            json!({"action":"post","channel":"work","topic":first["topic"],"text":"reviewed"}),
+        )
+        .await;
+    assert!(runtime.notices(&child, &child_turn).await.is_empty());
+    runtime
+        .ok(
+            "board_write",
+            &child,
+            &child_turn,
+            "resubscribe",
+            json!({"action":"subscription","channel":"work","topic":first["topic"],"state":"on"}),
+        )
+        .await;
+    runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "accepted",
+            json!({"action":"post","channel":"work","topic":first["topic"],"text":"accepted"}),
+        )
+        .await;
+    assert_eq!(runtime.notices(&child, &child_turn).await.len(), 2);
 }
 
-#[test]
-fn only_the_member_can_change_subscriptions_and_notify_respects_opt_out() {
-    let runtime = Runtime::new();
-    let (child, child_turn) = runtime.child();
-    runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "channel",
-        json!({"action":"create_channel","channel":"work"}),
-    );
+#[tokio::test]
+async fn only_the_member_can_change_subscriptions_and_notify_respects_opt_out() {
+    let runtime = Runtime::new().await;
+    let (child, child_turn) = runtime.child().await;
+    runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "channel",
+            json!({"action":"create_channel","channel":"work"}),
+        )
+        .await;
     assert_eq!(
         runtime
             .call(
@@ -604,23 +695,28 @@ fn only_the_member_can_change_subscriptions_and_notify_respects_opt_out() {
                 "onboard-child",
                 json!({"action":"subscription","channel":"work","member":child,"state":"on"}),
             )
+            .await
             .0,
         ToolOutputStatus::Error
     );
-    runtime.ok(
-        "board_write",
-        &child,
-        &child_turn,
-        "self-subscribe",
-        json!({"action":"subscription","channel":"work","state":"on"}),
-    );
-    runtime.ok(
-        "board_write",
-        &child,
-        &child_turn,
-        "mute-channel",
-        json!({"action":"subscription","channel":"work","state":"off"}),
-    );
+    runtime
+        .ok(
+            "board_write",
+            &child,
+            &child_turn,
+            "self-subscribe",
+            json!({"action":"subscription","channel":"work","state":"on"}),
+        )
+        .await;
+    runtime
+        .ok(
+            "board_write",
+            &child,
+            &child_turn,
+            "mute-channel",
+            json!({"action":"subscription","channel":"work","state":"off"}),
+        )
+        .await;
     assert_eq!(
         runtime
             .call(
@@ -630,25 +726,30 @@ fn only_the_member_can_change_subscriptions_and_notify_respects_opt_out() {
                 "subscribe-child",
                 json!({"action":"subscription","channel":"work","member":child,"state":"on"}),
             )
+            .await
             .0,
         ToolOutputStatus::Error
     );
-    let topic = runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "topic",
-        json!({"action":"post","channel":"work","text":"finding","notify":[child]}),
-    );
-    assert!(runtime.notices(&child, &child_turn).is_empty());
+    let topic = runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "topic",
+            json!({"action":"post","channel":"work","text":"finding","notify":[child]}),
+        )
+        .await;
+    assert!(runtime.notices(&child, &child_turn).await.is_empty());
 
-    runtime.ok(
-        "board_write",
-        &child,
-        &child_turn,
-        "watch-channel",
-        json!({"action":"subscription","channel":"work","state":"on"}),
-    );
+    runtime
+        .ok(
+            "board_write",
+            &child,
+            &child_turn,
+            "watch-channel",
+            json!({"action":"subscription","channel":"work","state":"on"}),
+        )
+        .await;
     assert_eq!(
         runtime
             .call(
@@ -658,16 +759,19 @@ fn only_the_member_can_change_subscriptions_and_notify_respects_opt_out() {
                 "unsubscribe-child",
                 json!({"action":"subscription","channel":"work","member":child,"state":"off"}),
             )
+            .await
             .0,
         ToolOutputStatus::Error
     );
-    runtime.ok(
-        "board_write",
-        &child,
-        &child_turn,
-        "mute-topic",
-        json!({"action":"subscription","channel":"work","topic":topic["topic"],"state":"off"}),
-    );
+    runtime
+        .ok(
+            "board_write",
+            &child,
+            &child_turn,
+            "mute-topic",
+            json!({"action":"subscription","channel":"work","topic":topic["topic"],"state":"off"}),
+        )
+        .await;
     assert_eq!(
         runtime
             .call(
@@ -676,7 +780,7 @@ fn only_the_member_can_change_subscriptions_and_notify_respects_opt_out() {
                 &runtime.turn,
                 "subscribe-topic-for-child",
                 json!({"action":"subscription","channel":"work","topic":topic["topic"],"member":child,"state":"on"}),
-            )
+            ).await
             .0,
         ToolOutputStatus::Error
     );
@@ -686,32 +790,36 @@ fn only_the_member_can_change_subscriptions_and_notify_respects_opt_out() {
         &runtime.turn,
         "reply",
         json!({"action":"post","channel":"work","topic":topic["topic"],"text":"reviewed","notify":[child]}),
-    );
-    assert!(runtime.notices(&child, &child_turn).is_empty());
+    ).await;
+    assert!(runtime.notices(&child, &child_turn).await.is_empty());
 }
 
-#[test]
-fn tools_reject_other_trees_forged_turns_and_write_actions_on_the_reader() {
-    let runtime = Runtime::new();
+#[tokio::test]
+async fn tools_reject_other_trees_forged_turns_and_write_actions_on_the_reader() {
+    let runtime = Runtime::new().await;
     let other = ThreadId::new("other-root").unwrap();
-    create(&runtime.threads, &runtime.session, &other);
-    let other_turn = start(&runtime.threads, &other, "start-other");
-    runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "channel",
-        json!({"action":"create_channel","channel":"private"}),
-    );
-    let post = runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "secret",
-        json!({
-            "action":"post","channel":"private","text":"private evidence"
-        }),
-    );
+    create(&runtime.threads, &runtime.session, &other).await;
+    let other_turn = start(&runtime.threads, &other, "start-other").await;
+    runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "channel",
+            json!({"action":"create_channel","channel":"private"}),
+        )
+        .await;
+    let post = runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "secret",
+            json!({
+                "action":"post","channel":"private","text":"private evidence"
+            }),
+        )
+        .await;
     for args in [
         json!({"action":"post","channel":"private","text":"bad","notify":[other]}),
         json!({"action":"post","channel":"private","text":"bad","session":"forged"}),
@@ -721,6 +829,7 @@ fn tools_reject_other_trees_forged_turns_and_write_actions_on_the_reader() {
         assert_eq!(
             runtime
                 .call("board_write", &runtime.root, &runtime.turn, "invalid", args)
+                .await
                 .0,
             ToolOutputStatus::Error
         );
@@ -734,6 +843,7 @@ fn tools_reject_other_trees_forged_turns_and_write_actions_on_the_reader() {
                 "read",
                 json!({"action":"post","id":post["id"]})
             )
+            .await
             .0,
         ToolOutputStatus::Error
     );
@@ -748,6 +858,7 @@ fn tools_reject_other_trees_forged_turns_and_write_actions_on_the_reader() {
                     "action":"post","channel":"private","text":"bad"
                 })
             )
+            .await
             .0,
         ToolOutputStatus::Error
     );
@@ -762,20 +873,24 @@ fn tools_reject_other_trees_forged_turns_and_write_actions_on_the_reader() {
                     "action":"create_channel","channel":"unauthorized"
                 })
             )
+            .await
             .0,
         ToolOutputStatus::Error
     );
-    let read = runtime.ok(
-        "board_read",
-        &runtime.root,
-        &runtime.turn,
-        "list",
-        json!({"action":"posts"}),
-    );
+    let read = runtime
+        .ok(
+            "board_read",
+            &runtime.root,
+            &runtime.turn,
+            "list",
+            json!({"action":"posts"}),
+        )
+        .await;
     assert_eq!(read["items"].as_array().unwrap().len(), 1);
     runtime
         .threads
         .complete_turn(&runtime.root, &runtime.turn, "done".into())
+        .await
         .unwrap();
     assert_eq!(
         runtime
@@ -788,40 +903,49 @@ fn tools_reject_other_trees_forged_turns_and_write_actions_on_the_reader() {
                     "action":"post","channel":"private","text":"bad"
                 })
             )
+            .await
             .0,
         ToolOutputStatus::Error
     );
 }
 
-#[test]
-fn code_mode_operations_have_separate_replay_receipts_and_bounded_unicode_reads() {
-    let runtime = Runtime::new();
-    runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "create",
-        json!({"action":"create_channel","channel":"work"}),
-    );
+#[tokio::test]
+async fn code_mode_operations_have_separate_replay_receipts_and_bounded_unicode_reads() {
+    let runtime = Runtime::new().await;
+    runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "create",
+            json!({"action":"create_channel","channel":"work"}),
+        )
+        .await;
     let source = "😀\"\\".repeat(6000);
     let args = json!({"action":"post","channel":"work","text":source});
-    let first = runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "cell:1",
-        args.clone(),
-    );
-    let second = runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "cell:2",
-        args.clone(),
-    );
+    let first = runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "cell:1",
+            args.clone(),
+        )
+        .await;
+    let second = runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "cell:2",
+            args.clone(),
+        )
+        .await;
     assert_ne!(first["id"], second["id"]);
     assert_eq!(
-        runtime.ok("board_write", &runtime.root, &runtime.turn, "cell:1", args),
+        runtime
+            .ok("board_write", &runtime.root, &runtime.turn, "cell:1", args)
+            .await,
         first
     );
     assert_eq!(
@@ -835,21 +959,24 @@ fn code_mode_operations_have_separate_replay_receipts_and_bounded_unicode_reads(
                     "action":"post","channel":"work","text":"changed"
                 })
             )
+            .await
             .0,
         ToolOutputStatus::Error
     );
     let mut offset = 0;
     let mut content = String::new();
     loop {
-        let page = runtime.ok(
-            "board_read",
-            &runtime.root,
-            &runtime.turn,
-            "read",
-            json!({
-                "action":"post","id":first["id"],"offset":offset,"chars":4000
-            }),
-        );
+        let page = runtime
+            .ok(
+                "board_read",
+                &runtime.root,
+                &runtime.turn,
+                "read",
+                json!({
+                    "action":"post","id":first["id"],"offset":offset,"chars":4000
+                }),
+            )
+            .await;
         content.push_str(page["text"].as_str().unwrap());
         match page["next_offset"].as_u64() {
             Some(next) => {
@@ -860,58 +987,65 @@ fn code_mode_operations_have_separate_replay_receipts_and_bounded_unicode_reads(
         }
     }
     assert_eq!(content, source);
-    let list = runtime.ok(
-        "board_read",
-        &runtime.root,
-        &runtime.turn,
-        "search",
-        json!({"action":"posts","limit":50}),
-    );
+    let list = runtime
+        .ok(
+            "board_read",
+            &runtime.root,
+            &runtime.turn,
+            "search",
+            json!({"action":"posts","limit":50}),
+        )
+        .await;
     assert_eq!(list["items"].as_array().unwrap().len(), 2);
 }
 
-#[test]
-fn completion_racing_a_post_preserves_the_next_turns_unread_notice() {
-    let runtime = Arc::new(Runtime::new());
-    let (child, child_turn) = runtime.child();
-    runtime.ok(
-        "board_write",
-        &runtime.root,
-        &runtime.turn,
-        "channel",
-        json!({"action":"create_channel","channel":"work"}),
-    );
-    let gate = Arc::new(std::sync::Barrier::new(2));
+#[tokio::test]
+async fn completion_racing_a_post_preserves_the_next_turns_unread_notice() {
+    let runtime = Arc::new(Runtime::new().await);
+    let (child, child_turn) = runtime.child().await;
+    runtime
+        .ok(
+            "board_write",
+            &runtime.root,
+            &runtime.turn,
+            "channel",
+            json!({"action":"create_channel","channel":"work"}),
+        )
+        .await;
+    let gate = Arc::new(tokio::sync::Barrier::new(2));
     let writer = {
         let runtime = runtime.clone();
         let child = child.clone();
         let gate = gate.clone();
-        std::thread::spawn(move || {
-            gate.wait();
-            runtime.ok(
-                "board_write",
-                &runtime.root,
-                &runtime.turn,
-                "race",
-                json!({
-                    "action":"post","channel":"work","text":"new evidence","notify":[child]
-                }),
-            )
+        tokio::spawn(async move {
+            gate.wait().await;
+            runtime
+                .ok(
+                    "board_write",
+                    &runtime.root,
+                    &runtime.turn,
+                    "race",
+                    json!({
+                        "action":"post","channel":"work","text":"new evidence","notify":[child]
+                    }),
+                )
+                .await
         })
     };
-    gate.wait();
+    gate.wait().await;
     runtime
         .threads
         .complete_turn(&child, &child_turn, "done".into())
+        .await
         .unwrap();
-    writer.join().unwrap();
-    let next = start(&runtime.threads, &child, "next");
-    assert_eq!(runtime.notices(&child, &next).len(), 2);
+    writer.await.unwrap();
+    let next = start(&runtime.threads, &child, "next").await;
+    assert_eq!(runtime.notices(&child, &next).await.len(), 2);
 }
 
-#[test]
-fn cancellation_prevents_writes_and_read_tools_need_no_write_authority() {
-    let runtime = Runtime::new();
+#[tokio::test]
+async fn cancellation_prevents_writes_and_read_tools_need_no_write_authority() {
+    let runtime = Runtime::new().await;
     assert_eq!(
         runtime.registry.contribute_read_only_tools().unwrap().len(),
         0
@@ -956,17 +1090,18 @@ fn cancellation_prevents_writes_and_read_tools_need_no_write_authority() {
         .with_session_id(runtime.session.clone())
         .with_thread_id(runtime.root.clone()),
     );
+    let executor = runtime.executor("board_write");
+    let pending = executor.execute(invocation);
     source.cancel();
-    let outcome = pollster::block_on(runtime.executor("board_write").execute(invocation));
-    assert!(
-        matches!(outcome, ToolExecutionOutcome::Returned(output) if output.status() == ToolOutputStatus::Error)
-    );
-    let channels = runtime.ok(
-        "board_read",
-        &runtime.root,
-        &runtime.turn,
-        "read",
-        json!({"action":"channels"}),
-    );
+    assert!(matches!(pending.await, ToolExecutionOutcome::NotStarted(_)));
+    let channels = runtime
+        .ok(
+            "board_read",
+            &runtime.root,
+            &runtime.turn,
+            "read",
+            json!({"action":"channels"}),
+        )
+        .await;
     assert_eq!(channels["items"].as_array().unwrap().len(), 0);
 }

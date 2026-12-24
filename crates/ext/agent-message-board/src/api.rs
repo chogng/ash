@@ -17,50 +17,53 @@ use std::collections::BTreeSet;
 use std::sync::Mutex;
 
 /// Supplies membership and scopes transient state to a live Turn under the owner lock.
+#[async_trait::async_trait]
 pub trait BoardTurnHost: Send + Sync {
-    fn tree_members(&self, caller: &ThreadId) -> Result<(Scope, Vec<ThreadId>)>;
-    fn with_active_turn(
+    async fn tree_members(&self, caller: &ThreadId) -> Result<(Scope, Vec<ThreadId>)>;
+    async fn with_active_turn(
         &self,
         caller: &ThreadId,
         session: &SessionId,
         turn: &TurnId,
-        update: &mut dyn FnMut(),
+        update: &mut (dyn FnMut() + Send),
     ) -> Result<()>;
 }
 
 /// Supplies board access facts from the runtime that owns Threads and Turns.
+#[async_trait::async_trait]
 pub trait MessageBoardHost: BoardTurnHost {
-    fn require_running_turn(
+    async fn require_running_turn(
         &self,
         caller: &ThreadId,
         session: &SessionId,
         turn: &TurnId,
     ) -> Result<()>;
-    fn scope(&self, caller: &ThreadId) -> Result<Scope>;
+    async fn scope(&self, caller: &ThreadId) -> Result<Scope>;
     fn current_time(&self) -> Result<i64>;
 }
 
 /// Board operations shared by SQLite and remote service implementations.
 /// The host owns tree membership and the configured clock. Each backend preserves
 /// operation receipts and unread acknowledgements; a transport error must remain an error.
+#[async_trait::async_trait]
 pub trait BoardBackend: Send + Sync {
     /// Publishes the host-validated members of this tree before accessing it.
     /// Registration is additive so newly delegated members join the existing board.
-    fn register_members(
+    async fn register_members(
         &self,
         scope: &Scope,
         members: &[ThreadId],
         cancellation: &CancellationToken,
     ) -> Result<()>;
-    fn read(
-        &self,
+    async fn read(
+        self: std::sync::Arc<Self>,
         scope: &Scope,
         member: &ThreadId,
         request: &ReadRequest,
         cancellation: &CancellationToken,
     ) -> Result<Value>;
-    fn write(
-        &self,
+    async fn write(
+        self: std::sync::Arc<Self>,
         scope: &Scope,
         member: &ThreadId,
         operation: &str,
@@ -68,17 +71,18 @@ pub trait BoardBackend: Send + Sync {
         request: &WriteRequest,
         cancellation: &CancellationToken,
     ) -> Result<Commit>;
-    fn unread(
+    async fn unread(
         &self,
         scope: &Scope,
         member: &ThreadId,
         cancellation: &CancellationToken,
     ) -> Result<Unread>;
-    fn delete_session(&self, session: &SessionId) -> Result<()>;
+    async fn delete_session(&self, session: &SessionId) -> Result<()>;
 }
 
+#[async_trait::async_trait]
 impl BoardBackend for Store {
-    fn register_members(
+    async fn register_members(
         &self,
         scope: &Scope,
         members: &[ThreadId],
@@ -96,8 +100,8 @@ impl BoardBackend for Store {
         // does not maintain a second copy of its mutable runtime authority.
         Ok(())
     }
-    fn read(
-        &self,
+    async fn read(
+        self: std::sync::Arc<Self>,
         scope: &Scope,
         member: &ThreadId,
         request: &ReadRequest,
@@ -106,10 +110,10 @@ impl BoardBackend for Store {
         cancellation
             .check()
             .map_err(|error| crate::Error::Runtime(error.to_string()))?;
-        Store::read(self, scope, member, request)
+        Store::read(&self, scope, member, request).await
     }
-    fn write(
-        &self,
+    async fn write(
+        self: std::sync::Arc<Self>,
         scope: &Scope,
         member: &ThreadId,
         operation: &str,
@@ -121,9 +125,9 @@ impl BoardBackend for Store {
             .check()
             .map_err(|error| crate::Error::Runtime(error.to_string()))?;
         request.validate()?;
-        Store::write(self, scope, member, operation, time, request)
+        Store::write(&self, scope, member, operation, time, request).await
     }
-    fn unread(
+    async fn unread(
         &self,
         scope: &Scope,
         member: &ThreadId,
@@ -132,10 +136,10 @@ impl BoardBackend for Store {
         cancellation
             .check()
             .map_err(|error| crate::Error::Runtime(error.to_string()))?;
-        Store::unread(self, scope, member)
+        Store::unread(self, scope, member).await
     }
-    fn delete_session(&self, session: &SessionId) -> Result<()> {
-        Store::delete_session(self, session)
+    async fn delete_session(&self, session: &SessionId) -> Result<()> {
+        Store::close_session(self, session, None).await.map(|_| ())
     }
 }
 

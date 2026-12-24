@@ -15,7 +15,7 @@ use ash_protocol::UserInput;
 use ash_thread_store::ThreadStore;
 use std::sync::Arc;
 
-fn fixture() -> (Arc<InMemoryThreadStore>, ThreadController, ThreadSnapshot) {
+async fn fixture() -> (Arc<InMemoryThreadStore>, ThreadController, ThreadSnapshot) {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
     let root = threads
@@ -32,15 +32,16 @@ fn fixture() -> (Arc<InMemoryThreadStore>, ThreadController, ThreadSnapshot) {
                 title: "Root".into(),
             },
         )
+        .await
         .unwrap();
     (store, threads, root)
 }
 
-#[test]
-fn side_chat_pins_running_context_without_transferring_or_interrupting_execution() {
-    let (store, threads, root) = fixture();
-    let active = turn(&threads, &root.thread_id, "side-source-running");
-    let before = threads.read_thread(&root.thread_id).unwrap();
+#[tokio::test]
+async fn side_chat_pins_running_context_without_transferring_or_interrupting_execution() {
+    let (store, threads, root) = fixture().await;
+    let active = turn(&threads, &root.thread_id, "side-source-running").await;
+    let before = threads.read_thread(&root.thread_id).await.unwrap();
     let request = || core_api::CreateSideChatRequest {
         command_id: CommandId::new("side-running").unwrap(),
         source_thread_id: root.thread_id.clone(),
@@ -51,8 +52,9 @@ fn side_chat_pins_running_context_without_transferring_or_interrupting_execution
     };
     let branch = threads
         .create_side_chat(&NoThreadWorktreeBinder, request())
+        .await
         .unwrap();
-    assert_eq!(threads.read_thread(&root.thread_id).unwrap(), before);
+    assert_eq!(threads.read_thread(&root.thread_id).await.unwrap(), before);
     assert_eq!(branch.session_id, root.session_id);
     assert_eq!(branch.agent_id, before.agent_id);
     assert!(
@@ -68,14 +70,19 @@ fn side_chat_pins_running_context_without_transferring_or_interrupting_execution
     assert_eq!(
         threads
             .create_side_chat(&NoThreadWorktreeBinder, request())
+            .await
             .unwrap(),
         branch
     );
     let restarted = ThreadController::with_store(store);
-    assert_eq!(restarted.read_thread(&branch.thread_id).unwrap(), branch);
+    assert_eq!(
+        restarted.read_thread(&branch.thread_id).await.unwrap(),
+        branch
+    );
     assert_eq!(
         restarted
             .read_session_catalog(&root.session_id)
+            .await
             .unwrap()
             .unwrap()
             .threads
@@ -84,18 +91,22 @@ fn side_chat_pins_running_context_without_transferring_or_interrupting_execution
             .and_then(|thread| thread.origin),
         Some(branch.origin.clone())
     );
-    turn(&restarted, &branch.thread_id, "independent-side-question");
-    assert_eq!(restarted.read_thread(&root.thread_id).unwrap(), before);
+    turn(&restarted, &branch.thread_id, "independent-side-question").await;
+    assert_eq!(
+        restarted.read_thread(&root.thread_id).await.unwrap(),
+        before
+    );
 }
 
-#[test]
-fn side_chat_branches_at_an_earlier_turn_including_retained_cross_session_history() {
-    let (_store, threads, root) = fixture();
-    let first = turn(&threads, &root.thread_id, "side-history-first");
+#[tokio::test]
+async fn side_chat_branches_at_an_earlier_turn_including_retained_cross_session_history() {
+    let (_store, threads, root) = fixture().await;
+    let first = turn(&threads, &root.thread_id, "side-history-first").await;
     threads
         .complete_turn(&root.thread_id, &first, "first answer".into())
+        .await
         .unwrap();
-    let source = threads.read_thread(&root.thread_id).unwrap();
+    let source = threads.read_thread(&root.thread_id).await.unwrap();
     threads
         .commit_context_checkpoint(
             &root.thread_id,
@@ -117,10 +128,12 @@ fn side_chat_branches_at_an_earlier_turn_including_retained_cross_session_histor
                 generator_model: None,
             },
         )
+        .await
         .unwrap();
-    let second = turn(&threads, &root.thread_id, "side-history-second");
+    let second = turn(&threads, &root.thread_id, "side-history-second").await;
     threads
         .complete_turn(&root.thread_id, &second, "later answer".into())
+        .await
         .unwrap();
     let copied = threads
         .fork_session(
@@ -131,6 +144,7 @@ fn side_chat_branches_at_an_earlier_turn_including_retained_cross_session_histor
                 title: "Copied conversation".into(),
             },
         )
+        .await
         .unwrap();
     let branch = threads
         .create_side_chat(
@@ -144,6 +158,7 @@ fn side_chat_branches_at_an_earlier_turn_including_retained_cross_session_histor
                 selection: None,
             },
         )
+        .await
         .unwrap();
     assert_eq!(branch.session_id, copied.session_id);
     assert!(branch.turns.iter().any(|turn| turn.turn_id == first));
@@ -152,8 +167,8 @@ fn side_chat_branches_at_an_earlier_turn_including_retained_cross_session_histor
         matches!(&branch.origin, ash_protocol::ThreadOrigin::SideChat { parent_thread_id, context_thread_id, .. }
         if parent_thread_id == &copied.thread_id && context_thread_id == &root.thread_id)
     );
-    let local = turn(&threads, &branch.thread_id, "side question");
-    let request = assemble_request(&threads, &branch.thread_id, &local);
+    let local = turn(&threads, &branch.thread_id, "side question").await;
+    let request = assemble_request(&threads, &branch.thread_id, &local).await;
     let input = serde_json::to_string(&request.input).unwrap();
     assert!(input.contains("This checkpoint summarizes the source conversation."));
     assert!(
@@ -162,16 +177,17 @@ fn side_chat_branches_at_an_earlier_turn_including_retained_cross_session_histor
     );
 }
 
-#[test]
-fn history_cursor_undo_redo_survives_restart_and_new_requests_clear_redo() {
-    let (store, threads, root) = fixture();
+#[tokio::test]
+async fn history_cursor_undo_redo_survives_restart_and_new_requests_clear_redo() {
+    let (store, threads, root) = fixture().await;
     for input in ["first", "second"] {
-        let id = turn(&threads, &root.thread_id, input);
+        let id = turn(&threads, &root.thread_id, input).await;
         threads
             .complete_turn(&root.thread_id, &id, format!("{input} answer"))
+            .await
             .unwrap();
     }
-    let original = threads.read_thread(&root.thread_id).unwrap();
+    let original = threads.read_thread(&root.thread_id).await.unwrap();
     let request = |command: &str, direction, sequence| core_api::MoveThreadHistoryRequest {
         command_id: CommandId::new(command).unwrap(),
         thread_id: root.thread_id.clone(),
@@ -184,6 +200,7 @@ fn history_cursor_undo_redo_survives_restart_and_new_requests_clear_redo() {
             ash_protocol::HistoryDirection::Undo,
             original.sequence,
         ))
+        .await
         .unwrap();
     assert_eq!(undone.thread_id, root.thread_id);
     assert_eq!(undone.turns.len(), 1);
@@ -195,6 +212,7 @@ fn history_cursor_undo_redo_survives_restart_and_new_requests_clear_redo() {
                 ash_protocol::HistoryDirection::Undo,
                 original.sequence
             ))
+            .await
             .unwrap(),
         undone
     );
@@ -205,11 +223,18 @@ fn history_cursor_undo_redo_survives_restart_and_new_requests_clear_redo() {
                 ash_protocol::HistoryDirection::Undo,
                 original.sequence
             ))
+            .await
             .is_err()
     );
     let restarted = ThreadController::with_store(store.clone());
-    assert_eq!(restarted.read_thread(&root.thread_id).unwrap(), undone);
-    let state = restarted.thread_history_state(&root.thread_id).unwrap();
+    assert_eq!(
+        restarted.read_thread(&root.thread_id).await.unwrap(),
+        undone
+    );
+    let state = restarted
+        .thread_history_state(&root.thread_id)
+        .await
+        .unwrap();
     assert!(state.can_undo && state.can_redo);
     let empty = restarted
         .move_thread_history(request(
@@ -217,11 +242,13 @@ fn history_cursor_undo_redo_survives_restart_and_new_requests_clear_redo() {
             ash_protocol::HistoryDirection::Undo,
             state.sequence,
         ))
+        .await
         .unwrap();
     assert!(empty.turns.is_empty());
     assert!(
         !restarted
             .thread_history_state(&root.thread_id)
+            .await
             .unwrap()
             .can_undo
     );
@@ -231,6 +258,7 @@ fn history_cursor_undo_redo_survives_restart_and_new_requests_clear_redo() {
             ash_protocol::HistoryDirection::Redo,
             empty.sequence,
         ))
+        .await
         .unwrap();
     let final_state = restarted
         .move_thread_history(request(
@@ -238,6 +266,7 @@ fn history_cursor_undo_redo_survives_restart_and_new_requests_clear_redo() {
             ash_protocol::HistoryDirection::Redo,
             first.sequence,
         ))
+        .await
         .unwrap();
     assert_eq!(final_state.items, original.items);
     assert_eq!(final_state.usage, original.usage);
@@ -247,18 +276,21 @@ fn history_cursor_undo_redo_survives_restart_and_new_requests_clear_redo() {
             ash_protocol::HistoryDirection::Undo,
             final_state.sequence,
         ))
+        .await
         .unwrap();
-    let branch = turn(&restarted, &root.thread_id, "new request");
+    let branch = turn(&restarted, &root.thread_id, "new request").await;
     assert!(
         !restarted
             .thread_history_state(&root.thread_id)
+            .await
             .unwrap()
             .can_redo
     );
     restarted
         .complete_turn(&root.thread_id, &branch, "new answer".into())
+        .await
         .unwrap();
-    let after_branch = restarted.read_thread(&root.thread_id).unwrap();
+    let after_branch = restarted.read_thread(&root.thread_id).await.unwrap();
     assert_eq!(after_branch.turns.len(), undone.turns.len() + 1);
     assert!(
         after_branch
@@ -267,14 +299,17 @@ fn history_cursor_undo_redo_survives_restart_and_new_requests_clear_redo() {
             .all(|item| !matches!(item, ThreadItem::UserMessage { text, .. } if text == "second"))
     );
     let reopened = ThreadController::with_store(store);
-    assert_eq!(reopened.read_thread(&root.thread_id).unwrap(), after_branch);
+    assert_eq!(
+        reopened.read_thread(&root.thread_id).await.unwrap(),
+        after_branch
+    );
 }
 
-#[test]
-fn running_turn_prevents_history_movement() {
-    let (_, threads, root) = fixture();
-    let id = turn(&threads, &root.thread_id, "running");
-    let state = threads.thread_history_state(&root.thread_id).unwrap();
+#[tokio::test]
+async fn running_turn_prevents_history_movement() {
+    let (_, threads, root) = fixture().await;
+    let id = turn(&threads, &root.thread_id, "running").await;
+    let state = threads.thread_history_state(&root.thread_id).await.unwrap();
     assert!(!state.can_undo && !state.can_redo);
     assert!(
         threads
@@ -284,15 +319,16 @@ fn running_turn_prevents_history_movement() {
                 expected_sequence: state.sequence,
                 direction: ash_protocol::HistoryDirection::Undo,
             })
+            .await
             .is_err()
     );
     assert_eq!(
-        threads.read_thread(&root.thread_id).unwrap().turns[0].turn_id,
+        threads.read_thread(&root.thread_id).await.unwrap().turns[0].turn_id,
         id
     );
 }
 
-fn turn(threads: &ThreadController, thread: &ThreadId, text: &str) -> TurnId {
+async fn turn(threads: &ThreadController, thread: &ThreadId, text: &str) -> TurnId {
     threads
         .start_turn(
             thread,
@@ -313,11 +349,12 @@ fn turn(threads: &ThreadController, thread: &ThreadId, text: &str) -> TurnId {
                 input: vec![UserInput::Text { text: text.into() }],
             },
         )
+        .await
         .unwrap()
         .turn_id
 }
 
-fn restore(
+async fn restore(
     threads: &ThreadController,
     source: &ThreadId,
     item: &ItemId,
@@ -335,27 +372,31 @@ fn restore(
                 title: command.into(),
             },
         )
+        .await
         .unwrap()
 }
 
-#[test]
-fn before_and_after_a_message_restore_exact_content_and_terminal_state() {
-    let (store, threads, root) = fixture();
-    let first = turn(&threads, &root.thread_id, "first request");
+#[tokio::test]
+async fn before_and_after_a_message_restore_exact_content_and_terminal_state() {
+    let (store, threads, root) = fixture().await;
+    let first = turn(&threads, &root.thread_id, "first request").await;
     threads
         .complete_turn(&root.thread_id, &first, "first answer".into())
+        .await
         .unwrap();
     let point = threads
         .read_thread(&root.thread_id)
+        .await
         .unwrap()
         .items
         .last()
         .unwrap()
         .item_id()
         .clone();
-    let second = turn(&threads, &root.thread_id, "future request");
+    let second = turn(&threads, &root.thread_id, "future request").await;
     threads
         .complete_turn(&root.thread_id, &second, "future answer".into())
+        .await
         .unwrap();
     let before = restore(
         &threads,
@@ -363,20 +404,22 @@ fn before_and_after_a_message_restore_exact_content_and_terminal_state() {
         &point,
         MessageBoundary::Before,
         "before",
-    );
+    )
+    .await;
     let after = restore(
         &threads,
         &root.thread_id,
         &point,
         MessageBoundary::After,
         "after",
-    );
+    )
+    .await;
     assert_eq!(before.items.len(), 1);
     assert_eq!(after.items.len(), 2);
     assert_eq!(after.turns.len(), 1);
     assert_eq!(after.turns[0].status, TurnStatus::Completed);
     assert_eq!(after.agent_id, root.agent_id);
-    assert_eq!(store.load(&after.thread_id).unwrap().len(), 2);
+    assert_eq!(store.load(&after.thread_id).await.unwrap().len(), 2);
     assert_eq!(
         restore(
             &threads,
@@ -384,33 +427,40 @@ fn before_and_after_a_message_restore_exact_content_and_terminal_state() {
             &point,
             MessageBoundary::After,
             "after"
-        ),
+        )
+        .await,
         after
     );
     let restarted = ThreadController::with_store(store);
-    assert_eq!(restarted.read_thread(&after.thread_id).unwrap(), after);
+    assert_eq!(
+        restarted.read_thread(&after.thread_id).await.unwrap(),
+        after
+    );
 }
 
-#[test]
-fn restoration_never_inherits_a_summary_containing_future_messages() {
-    let (_, threads, root) = fixture();
-    let first = turn(&threads, &root.thread_id, "public request");
+#[tokio::test]
+async fn restoration_never_inherits_a_summary_containing_future_messages() {
+    let (_, threads, root) = fixture().await;
+    let first = turn(&threads, &root.thread_id, "public request").await;
     threads
         .complete_turn(&root.thread_id, &first, "public answer".into())
+        .await
         .unwrap();
     let point = threads
         .read_thread(&root.thread_id)
+        .await
         .unwrap()
         .items
         .last()
         .unwrap()
         .item_id()
         .clone();
-    let second = turn(&threads, &root.thread_id, "future secret");
+    let second = turn(&threads, &root.thread_id, "future secret").await;
     threads
         .complete_turn(&root.thread_id, &second, "secret answer".into())
+        .await
         .unwrap();
-    let source = threads.read_thread(&root.thread_id).unwrap();
+    let source = threads.read_thread(&root.thread_id).await.unwrap();
     threads
         .commit_context_checkpoint(
             &root.thread_id,
@@ -432,6 +482,7 @@ fn restoration_never_inherits_a_summary_containing_future_messages() {
                 generator_model: None,
             },
         )
+        .await
         .unwrap();
     let restored = restore(
         &threads,
@@ -439,21 +490,24 @@ fn restoration_never_inherits_a_summary_containing_future_messages() {
         &point,
         MessageBoundary::After,
         "past",
-    );
+    )
+    .await;
     assert!(restored.context_checkpoints.is_empty());
     assert_eq!(restored.items.len(), 2);
     assert!(!format!("{:?}", restored.items).contains("secret"));
 }
 
-#[test]
-fn inherited_messages_remain_restorable_without_the_original_thread_rows() {
-    let (store, threads, root) = fixture();
-    let first = turn(&threads, &root.thread_id, "source request");
+#[tokio::test]
+async fn inherited_messages_remain_restorable_without_the_original_thread_rows() {
+    let (store, threads, root) = fixture().await;
+    let first = turn(&threads, &root.thread_id, "source request").await;
     threads
         .complete_turn(&root.thread_id, &first, "source answer".into())
+        .await
         .unwrap();
     let point = threads
         .read_thread(&root.thread_id)
+        .await
         .unwrap()
         .items
         .last()
@@ -466,7 +520,8 @@ fn inherited_messages_remain_restorable_without_the_original_thread_rows() {
         &point,
         MessageBoundary::After,
         "branch",
-    );
+    )
+    .await;
     let nested = threads
         .fork_thread(
             &NoThreadWorktreeBinder,
@@ -476,6 +531,7 @@ fn inherited_messages_remain_restorable_without_the_original_thread_rows() {
                 title: "nested".into(),
             },
         )
+        .await
         .unwrap();
     {
         let mut state = store.0.lock().unwrap();
@@ -489,15 +545,16 @@ fn inherited_messages_remain_restorable_without_the_original_thread_rows() {
         &point,
         MessageBoundary::After,
         "again",
-    );
+    )
+    .await;
     assert_eq!(restored.items, branch.items);
     assert_eq!(restored.agent_id, branch.agent_id);
 }
 
-#[test]
-fn a_tool_call_at_the_branch_point_is_closed_without_replaying_it() {
-    let (_, threads, root) = fixture();
-    let first = turn(&threads, &root.thread_id, "run a tool");
+#[tokio::test]
+async fn a_tool_call_at_the_branch_point_is_closed_without_replaying_it() {
+    let (_, threads, root) = fixture().await;
+    let first = turn(&threads, &root.thread_id, "run a tool").await;
     let call = threads
         .record_tool_call(
             &root.thread_id,
@@ -509,6 +566,7 @@ fn a_tool_call_at_the_branch_point_is_closed_without_replaying_it() {
                 binding: None,
             },
         )
+        .await
         .unwrap();
     let restored = restore(
         &threads,
@@ -516,7 +574,8 @@ fn a_tool_call_at_the_branch_point_is_closed_without_replaying_it() {
         call.item.item_id(),
         MessageBoundary::After,
         "tool-boundary",
-    );
+    )
+    .await;
     assert!(
         matches!(restored.items.last(), Some(ThreadItem::ToolResult { tool_call_id, is_error: true, text, .. })
         if tool_call_id == &call.tool_call_id && text.contains("Interrupted"))
@@ -526,6 +585,7 @@ fn a_tool_call_at_the_branch_point_is_closed_without_replaying_it() {
     assert!(
         !threads
             .read_thread(&root.thread_id)
+            .await
             .unwrap()
             .items
             .iter()
@@ -533,13 +593,14 @@ fn a_tool_call_at_the_branch_point_is_closed_without_replaying_it() {
     );
 }
 
-#[test]
-fn one_shared_prefix_can_be_compacted_in_separate_message_ranges() {
-    let (_, threads, root) = fixture();
+#[tokio::test]
+async fn one_shared_prefix_can_be_compacted_in_separate_message_ranges() {
+    let (_, threads, root) = fixture().await;
     for text in ["first", "second"] {
-        let id = turn(&threads, &root.thread_id, text);
+        let id = turn(&threads, &root.thread_id, text).await;
         threads
             .complete_turn(&root.thread_id, &id, text.repeat(100))
+            .await
             .unwrap();
     }
     let child = threads
@@ -551,9 +612,10 @@ fn one_shared_prefix_can_be_compacted_in_separate_message_ranges() {
                 title: "fork".into(),
             },
         )
+        .await
         .unwrap();
     for count in [2, 4] {
-        let current = threads.read_thread(&child.thread_id).unwrap();
+        let current = threads.read_thread(&child.thread_id).await.unwrap();
         threads
             .commit_context_checkpoint(
                 &child.thread_id,
@@ -576,26 +638,29 @@ fn one_shared_prefix_can_be_compacted_in_separate_message_ranges() {
                     generator_model: None,
                 },
             )
+            .await
             .unwrap();
     }
-    let child = threads.read_thread(&child.thread_id).unwrap();
+    let child = threads.read_thread(&child.thread_id).await.unwrap();
     assert_eq!(child.context_checkpoints[0].referenced_items.len(), 2);
     assert_eq!(child.context_checkpoints[1].referenced_items.len(), 4);
     assert!(
         threads
             .read_thread(&root.thread_id)
+            .await
             .unwrap()
             .context_checkpoints
             .is_empty()
     );
 }
 
-#[test]
-fn fork_continuations_keep_identical_model_input_prefixes() {
-    let (_, threads, root) = fixture();
-    let first = turn(&threads, &root.thread_id, "shared request");
+#[tokio::test]
+async fn fork_continuations_keep_identical_model_input_prefixes() {
+    let (_, threads, root) = fixture().await;
+    let first = turn(&threads, &root.thread_id, "shared request").await;
     threads
         .complete_turn(&root.thread_id, &first, "shared answer".into())
+        .await
         .unwrap();
     let fork = threads
         .fork_thread(
@@ -606,14 +671,15 @@ fn fork_continuations_keep_identical_model_input_prefixes() {
                 title: "fork".into(),
             },
         )
+        .await
         .unwrap();
     let mut requests = Vec::new();
     for (thread, text) in [
         (&root.thread_id, "parent continuation"),
         (&fork.thread_id, "fork continuation"),
     ] {
-        let current = turn(&threads, thread, text);
-        requests.push(assemble_request(&threads, thread, &current));
+        let current = turn(&threads, thread, text).await;
+        requests.push(assemble_request(&threads, thread, &current).await);
     }
     let [parent, fork] = requests.as_slice() else {
         unreachable!()
@@ -628,7 +694,7 @@ fn fork_continuations_keep_identical_model_input_prefixes() {
     assert_ne!(parent.input[boundary + 1..], fork.input[boundary + 1..]);
 }
 
-fn assemble_request(
+async fn assemble_request(
     threads: &ThreadController,
     thread: &ash_protocol::ThreadId,
     turn: &TurnId,
@@ -645,6 +711,7 @@ fn assemble_request(
                 budget: crate::ContextBudget::provider_managed(),
             },
         )
+        .await
         .unwrap()
     else {
         panic!("context must fit");
@@ -652,12 +719,13 @@ fn assemble_request(
     crate::context::ContextAssembler::assemble(invocation.context()).unwrap()
 }
 
-#[test]
-fn in_memory_environment_ids_share_a_session_and_follow_its_fork() {
-    let (_, threads, root) = fixture();
+#[tokio::test]
+async fn in_memory_environment_ids_share_a_session_and_follow_its_fork() {
+    let (_, threads, root) = fixture().await;
     let registered = [ash_environment_id::RegisteredEnvironmentId::new("worker").unwrap()];
     let ids = threads
         .environment_ids(&root.session_id, &registered)
+        .await
         .unwrap();
     let branch = threads
         .fork_thread(
@@ -668,10 +736,12 @@ fn in_memory_environment_ids_share_a_session_and_follow_its_fork() {
                 title: "Branch".into(),
             },
         )
+        .await
         .unwrap();
     assert_eq!(
         threads
             .environment_ids(&branch.session_id, &registered)
+            .await
             .unwrap(),
         ids
     );
@@ -679,6 +749,7 @@ fn in_memory_environment_ids_share_a_session_and_follow_its_fork() {
     assert!(
         threads
             .environment_ids(&invalid_session, &registered)
+            .await
             .is_err()
     );
     let fork = threads
@@ -690,29 +761,36 @@ fn in_memory_environment_ids_share_a_session_and_follow_its_fork() {
                 title: "Fork".into(),
             },
         )
+        .await
         .unwrap();
-    threads.delete_session_threads(&root.session_id).unwrap();
+    threads
+        .delete_session_threads(&root.session_id)
+        .await
+        .unwrap();
     assert!(
         threads
             .environment_ids(&root.session_id, &registered)
+            .await
             .is_err()
     );
     assert_eq!(
         threads
             .environment_ids(&fork.session_id, &registered)
+            .await
             .unwrap(),
         ids
     );
 }
 
-#[test]
-fn fork_session_copies_history_and_keeps_future_turns_independent() {
-    let (store, threads, root) = fixture();
-    let first = turn(&threads, &root.thread_id, "original request");
+#[tokio::test]
+async fn fork_session_copies_history_and_keeps_future_turns_independent() {
+    let (store, threads, root) = fixture().await;
+    let first = turn(&threads, &root.thread_id, "original request").await;
     threads
         .complete_turn(&root.thread_id, &first, "original answer".into())
+        .await
         .unwrap();
-    let source = threads.read_thread(&root.thread_id).unwrap();
+    let source = threads.read_thread(&root.thread_id).await.unwrap();
     let request = || crate::ForkThreadRequest {
         command_id: CommandId::new("independent").unwrap(),
         source_thread_id: root.thread_id.clone(),
@@ -720,6 +798,7 @@ fn fork_session_copies_history_and_keeps_future_turns_independent() {
     };
     let copied = threads
         .fork_session(&NoThreadWorktreeBinder, request())
+        .await
         .unwrap();
     assert_ne!(copied.session_id, source.session_id);
     assert_eq!(copied.thread_id.as_str(), copied.session_id.as_str());
@@ -730,23 +809,29 @@ fn fork_session_copies_history_and_keeps_future_turns_independent() {
     assert_eq!(
         threads
             .fork_session(&NoThreadWorktreeBinder, request())
+            .await
             .unwrap()
             .thread_id,
         copied.thread_id
     );
-    let background = turn(&threads, &copied.thread_id, "background request");
+    let background = turn(&threads, &copied.thread_id, "background request").await;
     threads
         .complete_turn(&copied.thread_id, &background, "background answer".into())
+        .await
         .unwrap();
     assert_eq!(
-        threads.read_thread(&root.thread_id).unwrap().items,
+        threads.read_thread(&root.thread_id).await.unwrap().items,
         source.items
     );
-    threads.delete_session_threads(&source.session_id).unwrap();
+    threads
+        .delete_session_threads(&source.session_id)
+        .await
+        .unwrap();
     let restarted = ThreadController::with_store(store);
     assert_eq!(
         restarted
             .list_session_threads(&copied.session_id)
+            .await
             .unwrap()
             .len(),
         1
@@ -754,6 +839,7 @@ fn fork_session_copies_history_and_keeps_future_turns_independent() {
     assert_eq!(
         restarted
             .read_thread(&copied.thread_id)
+            .await
             .unwrap()
             .turns
             .len(),
@@ -761,15 +847,17 @@ fn fork_session_copies_history_and_keeps_future_turns_independent() {
     );
 }
 
-#[test]
-fn fork_cannot_import_into_an_unrelated_session_branch() {
-    let (_, threads, root) = fixture();
-    let result = threads.create_forked_thread(crate::CreateForkedThreadRequest {
-        session_id: ash_protocol::SessionId::new("another-session").unwrap(),
-        thread_id: ThreadId::new("unrelated-branch").unwrap(),
-        title: "Invalid".into(),
-        source_thread_id: root.thread_id,
-        source_sequence: root.sequence,
-    });
+#[tokio::test]
+async fn fork_cannot_import_into_an_unrelated_session_branch() {
+    let (_, threads, root) = fixture().await;
+    let result = threads
+        .create_forked_thread(crate::CreateForkedThreadRequest {
+            session_id: ash_protocol::SessionId::new("another-session").unwrap(),
+            thread_id: ThreadId::new("unrelated-branch").unwrap(),
+            title: "Invalid".into(),
+            source_thread_id: root.thread_id,
+            source_sequence: root.sequence,
+        })
+        .await;
     assert!(matches!(result, Err(CoreError::InvalidInput(_))));
 }

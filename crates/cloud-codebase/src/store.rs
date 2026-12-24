@@ -1,13 +1,9 @@
-use std::sync::Mutex;
-
-use ash_state::{SqliteDurability, open_in_memory_database, open_sqlite_database};
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::Transaction;
-use rusqlite::TransactionBehavior;
-use rusqlite::params;
+use ash_sqlite::Database;
+use ash_sqlite::SqliteDurability;
 use serde::Deserialize;
 use serde::Serialize;
+use sqlx::Connection;
+use sqlx::SqliteConnection;
 
 use crate::CloudCodebaseDestination;
 use crate::CloudCodebaseError;
@@ -19,8 +15,6 @@ use crate::CloudCodebaseState;
 use crate::CloudCodebaseStorage;
 
 const BASELINE_VERSION: u32 = 3;
-type Migration = fn(&Transaction<'_>, Option<u32>) -> Result<(), CloudCodebaseError>;
-const MIGRATIONS: &[Migration] = &[adopt_v3];
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -84,49 +78,52 @@ impl Default for DurableCloudState {
 }
 
 pub(crate) struct CloudStateStore {
-    connection: Mutex<Connection>,
+    connection: Database,
 }
-
 impl CloudStateStore {
-    pub fn open(storage: &CloudCodebaseStorage, root_id: &str) -> Result<Self, CloudCodebaseError> {
-        let mut connection = match storage {
-            CloudCodebaseStorage::Memory => open_in_memory_database(SqliteDurability::Durable)
-                .map_err(CloudCodebaseError::DatabaseRuntime)?,
-            CloudCodebaseStorage::Persistent(path) => {
-                open_sqlite_database(path, SqliteDurability::Durable)
-                    .map_err(CloudCodebaseError::DatabaseRuntime)?
+    pub async fn open(
+        storage: &CloudCodebaseStorage,
+        root_id: &str,
+    ) -> Result<Self, CloudCodebaseError> {
+        {
+            let connection = match storage {
+                CloudCodebaseStorage::Memory => Database::memory(SqliteDurability::Durable).await,
+                CloudCodebaseStorage::Persistent(path) => {
+                    Database::open(path, SqliteDurability::Durable).await
+                }
             }
-        };
-        initialize(&mut connection, root_id)?;
-        Ok(Self {
-            connection: Mutex::new(connection),
-        })
+            .map_err(CloudCodebaseError::DatabaseRuntime)?;
+            initialize(&mut *connection.lock().await, root_id).await?;
+            Ok(Self { connection })
+        }
     }
-
-    pub fn load(&self) -> Result<DurableCloudState, CloudCodebaseError> {
-        let connection = self.connection.lock().expect("cloud index store poisoned");
-        let state =
-            metadata(&connection, "state")?.ok_or(CloudCodebaseError::IncompatibleStorage)?;
+    pub async fn load(&self) -> Result<DurableCloudState, CloudCodebaseError> {
+        let state = { metadata(&mut *self.connection.lock().await, "state").await }?
+            .ok_or(CloudCodebaseError::IncompatibleStorage)?;
         Ok(serde_json::from_str(&state)?)
     }
-
-    pub fn save(&self, state: &DurableCloudState) -> Result<(), CloudCodebaseError> {
-        let connection = self.connection.lock().expect("cloud index store poisoned");
-        set_metadata(&connection, "state", &serde_json::to_string(state)?)?;
+    pub async fn save(&self, state: &DurableCloudState) -> Result<(), CloudCodebaseError> {
+        let json = serde_json::to_string(state)?;
+        { set_metadata(&mut *self.connection.lock().await, "state", &json).await }?;
         Ok(())
     }
 }
-
-fn initialize(connection: &mut Connection, root_id: &str) -> Result<(), CloudCodebaseError> {
-    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    transaction.execute_batch(include_str!("../migrations/0003_metadata.sql"))?;
-    match metadata(&transaction, "root_id")? {
+async fn initialize(
+    connection: &mut SqliteConnection,
+    root_id: &str,
+) -> Result<(), CloudCodebaseError> {
+    let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::raw_sql(include_str!("../migrations/0003_metadata.sql"))
+        .execute(&mut *transaction)
+        .await?;
+    match metadata(&mut transaction, "root_id").await? {
         Some(stored) if stored != root_id => return Err(CloudCodebaseError::StorageRootMismatch),
         Some(_) => {}
-        None => set_metadata(&transaction, "root_id", root_id)?,
+        None => set_metadata(&mut transaction, "root_id", root_id).await?,
     }
-    let latest = BASELINE_VERSION + MIGRATIONS.len() as u32 - 1;
-    let version = metadata(&transaction, "schema_version")?
+    let latest = BASELINE_VERSION;
+    let version = metadata(&mut transaction, "schema_version")
+        .await?
         .map(|stored| {
             stored
                 .parse::<u32>()
@@ -135,29 +132,32 @@ fn initialize(connection: &mut Connection, root_id: &str) -> Result<(), CloudCod
                 .ok_or(CloudCodebaseError::IncompatibleStorage)
         })
         .transpose()?;
-    for (target, migration) in (BASELINE_VERSION..)
-        .zip(MIGRATIONS)
-        .filter(|(target, _)| version.is_none_or(|version| *target > version))
-    {
-        migration(&transaction, version)?;
-        set_metadata(&transaction, "schema_version", &target.to_string())?;
+    if version != Some(latest) {
+        adopt_v3(&mut transaction, version).await?;
+        set_metadata(&mut transaction, "schema_version", &latest.to_string()).await?;
     }
-    if metadata(&transaction, "state")?.is_none() {
+    if metadata(&mut transaction, "state").await?.is_none() {
         set_metadata(
-            &transaction,
+            &mut transaction,
             "state",
             &serde_json::to_string(&DurableCloudState::default())?,
-        )?;
+        )
+        .await?;
     }
-    transaction.commit()?;
+    transaction.commit().await?;
     Ok(())
 }
 
-fn adopt_v3(transaction: &Transaction<'_>, version: Option<u32>) -> Result<(), CloudCodebaseError> {
+async fn adopt_v3(
+    transaction: &mut SqliteConnection,
+    version: Option<u32>,
+) -> Result<(), CloudCodebaseError> {
     let Some(version) = version else {
         return Ok(());
     };
-    let state = metadata(transaction, "state")?.ok_or(CloudCodebaseError::IncompatibleStorage)?;
+    let state = metadata(transaction, "state")
+        .await?
+        .ok_or(CloudCodebaseError::IncompatibleStorage)?;
     let current = if version == 1 {
         let legacy = serde_json::from_str::<LegacyDurableCloudState>(&state)?;
         let managed_grant = legacy
@@ -209,25 +209,31 @@ fn adopt_v3(transaction: &Transaction<'_>, version: Option<u32>) -> Result<(), C
             remote_generation: legacy.remote_generation,
         }
     };
-    set_metadata(transaction, "state", &serde_json::to_string(&current)?)?;
+    set_metadata(transaction, "state", &serde_json::to_string(&current)?).await?;
     Ok(())
 }
 
-fn metadata(connection: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
-    connection
-        .query_row(
-            "SELECT value FROM cloud_codebase_metadata WHERE key = ?1",
-            [key],
-            |row| row.get(0),
-        )
-        .optional()
+async fn metadata(
+    connection: &mut SqliteConnection,
+    key: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT value FROM cloud_codebase_metadata WHERE key = ?1")
+        .bind(key)
+        .fetch_optional(connection)
+        .await
 }
-
-fn set_metadata(connection: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
-    connection.execute(
+async fn set_metadata(
+    connection: &mut SqliteConnection,
+    key: &str,
+    value: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
         "INSERT INTO cloud_codebase_metadata(key, value) VALUES (?1, ?2)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        params![key, value],
-    )?;
+ ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(key)
+    .bind(value)
+    .execute(connection)
+    .await?;
     Ok(())
 }

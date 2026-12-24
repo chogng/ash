@@ -40,13 +40,10 @@ use ash_protocol::UserInput;
 use ash_protocol::UserInputQuestion;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::Condvar;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc;
-use std::thread;
 use std::time::Duration;
 
 struct OneShotActivation {
@@ -112,7 +109,7 @@ fn automatic_test_activation() -> ash_protocol::FrozenSkillActivation {
     }
 }
 
-pub(super) fn create_thread(controller: &ThreadController, title: &str) -> ThreadId {
+pub(super) async fn create_thread(controller: &ThreadController, title: &str) -> ThreadId {
     let thread_id = ThreadId::new(format!(
         "thread_{}",
         NEXT_THREAD.fetch_add(1, Ordering::Relaxed)
@@ -128,6 +125,7 @@ pub(super) fn create_thread(controller: &ThreadController, title: &str) -> Threa
             thread_id: thread_id.clone(),
             title: title.into(),
         })
+        .await
         .unwrap();
     thread_id
 }
@@ -145,13 +143,14 @@ fn root_request(command_id: &CommandId) -> StartThreadRequest {
     }
 }
 
-#[test]
-fn root_thread_uuid_survives_deferred_creation_and_replay() {
+#[tokio::test]
+async fn root_thread_uuid_survives_deferred_creation_and_replay() {
     let store = Arc::new(InMemoryThreadStore::default());
     let command = CommandId::new("desktop-session-11111111-2222-4333-8444-555555555555").unwrap();
     let threads = ThreadController::with_store(store.clone());
     let root = threads
         .prepare_session_thread(&NoThreadWorktreeBinder, root_request(&command))
+        .await
         .unwrap();
     // This mapping is durable even when the caller only has the creation command.
     assert_eq!(
@@ -164,23 +163,30 @@ fn root_thread_uuid_survives_deferred_creation_and_replay() {
 
     let reopened = ThreadController::with_store(store);
     assert_eq!(
-        reopened.read_started_thread(&command).unwrap().unwrap(),
+        reopened
+            .read_started_thread(&command)
+            .await
+            .unwrap()
+            .unwrap(),
         root
     );
     let replay = reopened
         .start_thread(&NoThreadWorktreeBinder, root_request(&command))
+        .await
         .unwrap();
     assert_eq!(replay, root);
     let mut conflict = root_request(&command);
     conflict.title = "Other".into();
     assert!(matches!(
-        reopened.start_thread(&NoThreadWorktreeBinder, conflict),
+        reopened
+            .start_thread(&NoThreadWorktreeBinder, conflict)
+            .await,
         Err(CoreError::CommandConflict)
     ));
 }
 
-#[test]
-fn root_thread_replay_preserves_legacy_ids() {
+#[tokio::test]
+async fn root_thread_replay_preserves_legacy_ids() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
     let command = CommandId::new("desktop-session-11111111-2222-4333-8444-555555555555").unwrap();
     let legacy = format!("thread:{command}");
@@ -194,25 +200,32 @@ fn root_thread_replay_preserves_legacy_ids() {
             title: "Root".into(),
             execution_target: None,
         })
+        .await
         .unwrap();
     assert_eq!(
-        threads.read_started_thread(&command).unwrap().unwrap(),
+        threads
+            .read_started_thread(&command)
+            .await
+            .unwrap()
+            .unwrap(),
         root
     );
     assert_eq!(
         threads
             .start_thread(&NoThreadWorktreeBinder, root_request(&command))
+            .await
             .unwrap(),
         root
     );
 }
 
-#[test]
-fn automation_root_keeps_its_source() {
+#[tokio::test]
+async fn automation_root_keeps_its_source() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
     let command = CommandId::new(format!("automation-session-sha256-{}", "a".repeat(64))).unwrap();
     let root = threads
         .start_thread(&NoThreadWorktreeBinder, root_request(&command))
+        .await
         .unwrap();
     assert_eq!(
         ash_protocol::SessionSource::from_session_id(&root.session_id),
@@ -220,8 +233,8 @@ fn automation_root_keeps_its_source() {
     );
 }
 
-#[test]
-fn session_execution_target_survives_catalog_reload() {
+#[tokio::test]
+async fn session_execution_target_survives_catalog_reload() {
     let store = Arc::new(InMemoryThreadStore::default());
     let target = ash_protocol::SessionExecutionTarget::Local {
         root: std::path::PathBuf::from("/workspace/project"),
@@ -238,6 +251,7 @@ fn session_execution_target_survives_catalog_reload() {
             title: "Workspace session".into(),
             execution_target: Some(target.clone()),
         })
+        .await
         .unwrap();
     drop(threads);
 
@@ -245,6 +259,7 @@ fn session_execution_target_survives_catalog_reload() {
     assert_eq!(
         reopened
             .read_session_catalog(&session_id)
+            .await
             .unwrap()
             .unwrap()
             .execution_target,
@@ -252,8 +267,8 @@ fn session_execution_target_survives_catalog_reload() {
     );
 }
 
-#[test]
-fn restoring_a_session_replays_durably_without_reopening_children() {
+#[tokio::test]
+async fn restoring_a_session_replays_durably_without_reopening_children() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
     let session_id = SessionId::new("restore-session").unwrap();
@@ -270,10 +285,12 @@ fn restoring_a_session_replays_durably_without_reopening_children() {
                 thread_id: id.clone(),
                 title: id.to_string(),
             })
+            .await
             .unwrap();
     }
     threads
         .start_turn(&root, start_request("before-archive"))
+        .await
         .unwrap();
     threads
         .archive_session_threads(
@@ -281,41 +298,43 @@ fn restoring_a_session_replays_durably_without_reopening_children() {
             &CommandId::new("archive").unwrap(),
             ash_protocol::ThreadArchiveReason::Completed,
         )
+        .await
         .unwrap();
-    let before = threads.read_thread(&root).unwrap();
-    let restored = threads.restore_session(&session_id).unwrap();
+    let before = threads.read_thread(&root).await.unwrap();
+    let restored = threads.restore_session(&session_id).await.unwrap();
     assert_eq!(restored.status, ash_protocol::ThreadStatus::Active);
     assert_eq!(restored.turns, before.turns);
     assert_eq!(restored.archived_at_unix_ms, None);
     assert_eq!(restored.archive_reason, None);
     assert_eq!(
-        threads.restore_session(&session_id).unwrap().sequence,
+        threads.restore_session(&session_id).await.unwrap().sequence,
         restored.sequence
     );
     drop(threads);
     let reopened = ThreadController::with_store(store);
     assert_eq!(
-        reopened.read_thread(&root).unwrap().status,
+        reopened.read_thread(&root).await.unwrap().status,
         ash_protocol::ThreadStatus::Active
     );
     assert_eq!(
-        reopened.read_thread(&child).unwrap().status,
+        reopened.read_thread(&child).await.unwrap().status,
         ash_protocol::ThreadStatus::Archived
     );
     assert!(
         reopened
             .start_turn(&root, start_request("after-restore"))
+            .await
             .is_ok()
     );
 }
 
-#[test]
-fn deleting_a_session_forgets_loaded_threads_and_keeps_other_sessions() {
+#[tokio::test]
+async fn deleting_a_session_forgets_loaded_threads_and_keeps_other_sessions() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store);
     let deleted_session = SessionId::new("session_1").unwrap();
-    let first = create_thread(&threads, "First");
-    let second = create_thread(&threads, "Second");
+    let first = create_thread(&threads, "First").await;
+    let second = create_thread(&threads, "Second").await;
     let kept_session = SessionId::new("session_2").unwrap();
     let kept = ThreadId::new("thread_kept").unwrap();
     threads
@@ -328,32 +347,40 @@ fn deleting_a_session_forgets_loaded_threads_and_keeps_other_sessions() {
             thread_id: kept.clone(),
             title: "Kept".into(),
         })
+        .await
         .unwrap();
-    threads.read_thread(&first).unwrap();
+    threads.read_thread(&first).await.unwrap();
     threads
         .archive_session_threads(
             &deleted_session,
             &CommandId::new("archive-before-delete").unwrap(),
             ash_protocol::ThreadArchiveReason::Stopped,
         )
+        .await
         .unwrap();
 
     let mut expected = vec![first.clone(), second.clone()];
     expected.sort();
     assert_eq!(
-        threads.delete_session_threads(&deleted_session).unwrap(),
+        threads
+            .delete_session_threads(&deleted_session)
+            .await
+            .unwrap(),
         expected
     );
 
     assert!(matches!(
-        threads.read_thread(&first),
+        threads.read_thread(&first).await,
         Err(CoreError::NotFound(_))
     ));
     assert!(matches!(
-        threads.read_thread(&second),
+        threads.read_thread(&second).await,
         Err(CoreError::NotFound(_))
     ));
-    assert_eq!(threads.read_thread(&kept).unwrap().session_id, kept_session);
+    assert_eq!(
+        threads.read_thread(&kept).await.unwrap().session_id,
+        kept_session
+    );
     assert!(
         threads
             .list_loaded_threads()
@@ -363,9 +390,10 @@ fn deleting_a_session_forgets_loaded_threads_and_keeps_other_sessions() {
     );
 }
 
-fn start_turn(threads: &ThreadController, thread: &ThreadId, key: &str) -> TurnId {
+async fn start_turn(threads: &ThreadController, thread: &ThreadId, key: &str) -> TurnId {
     threads
         .start_turn(thread, start_request(key))
+        .await
         .unwrap()
         .turn_id
 }
@@ -423,16 +451,17 @@ fn approval_response(decision: ActionApprovalDecision) -> AgentResponse {
     }
 }
 
-#[test]
-fn completion_is_durable_before_snapshot_exposes_it() {
+#[tokio::test]
+async fn completion_is_durable_before_snapshot_exposes_it() {
     let journal = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(journal.clone());
-    let thread = create_thread(&threads, "test");
-    let turn = start_turn(&threads, &thread, "completion");
+    let thread = create_thread(&threads, "test").await;
+    let turn = start_turn(&threads, &thread, "completion").await;
     threads
         .complete_turn(&thread, &turn, "answer".into())
+        .await
         .unwrap();
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     assert_eq!(snapshot.turns[0].turn_id, turn);
     assert_eq!(snapshot.turns[0].status, TurnStatus::Completed);
     assert_eq!(
@@ -441,55 +470,64 @@ fn completion_is_durable_before_snapshot_exposes_it() {
     );
 }
 
-#[test]
-fn thread_catalog_marks_only_unfinished_work_for_startup_recovery() {
+#[tokio::test]
+async fn thread_catalog_marks_only_unfinished_work_for_startup_recovery() {
     let journal = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(journal);
-    let thread = create_thread(&threads, "catalog");
+    let thread = create_thread(&threads, "catalog").await;
     assert!(
         !threads
             .thread_catalog_record(&thread)
+            .await
             .unwrap()
             .requires_startup_recovery
     );
 
-    let turn = start_turn(&threads, &thread, "catalog-turn");
+    let turn = start_turn(&threads, &thread, "catalog-turn").await;
     assert!(
         threads
             .thread_catalog_record(&thread)
+            .await
             .unwrap()
             .requires_startup_recovery
     );
 
     threads
         .complete_turn(&thread, &turn, "done".into())
+        .await
         .unwrap();
     assert!(
         !threads
             .thread_catalog_record(&thread)
+            .await
             .unwrap()
             .requires_startup_recovery
     );
 }
 
-#[test]
-fn catalog_activity_tracks_turns_and_survives_organization_and_reload() {
+#[tokio::test]
+async fn catalog_activity_tracks_turns_and_survives_organization_and_reload() {
     let journal = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(journal.clone());
-    let id = create_thread(&threads, "activity");
-    let created = threads.read_thread(&id).unwrap().created_at_unix_ms;
+    let id = create_thread(&threads, "activity").await;
+    let created = threads.read_thread(&id).await.unwrap().created_at_unix_ms;
     assert_eq!(
         threads
             .thread_catalog_record(&id)
+            .await
             .unwrap()
             .thread
             .last_activity_at_unix_ms,
         Some(created)
     );
-    let turn = start_turn(&threads, &id, "activity-turn");
-    threads.complete_turn(&id, &turn, "done".into()).unwrap();
+    let turn = start_turn(&threads, &id, "activity-turn").await;
+    threads
+        .complete_turn(&id, &turn, "done".into())
+        .await
+        .unwrap();
     let last_turn = threads
         .read_thread(&id)
+        .await
         .unwrap()
         .turns
         .last()
@@ -503,11 +541,13 @@ fn catalog_activity_tracks_turns_and_survives_organization_and_reload() {
             "Renamed".into(),
             ash_protocol::ThreadTitleSource::Manual,
         )
+        .await
         .unwrap();
-    threads.archive_thread(&id).unwrap();
+    threads.archive_thread(&id).await.unwrap();
     assert_eq!(
         threads
             .thread_catalog_record(&id)
+            .await
             .unwrap()
             .thread
             .last_activity_at_unix_ms,
@@ -516,23 +556,24 @@ fn catalog_activity_tracks_turns_and_survives_organization_and_reload() {
     drop(threads);
     let reopened = ThreadController::with_store(journal);
     assert_eq!(
-        reopened.list_thread_catalog().unwrap()[0]
+        reopened.list_thread_catalog().await.unwrap()[0]
             .thread
             .last_activity_at_unix_ms,
         activity
     );
 }
 
-#[test]
-fn failure_is_durable_before_snapshot_exposes_it() {
+#[tokio::test]
+async fn failure_is_durable_before_snapshot_exposes_it() {
     let journal = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(journal.clone());
-    let thread = create_thread(&threads, "test");
-    let turn = start_turn(&threads, &thread, "failure");
+    let thread = create_thread(&threads, "test").await;
+    let turn = start_turn(&threads, &thread, "failure").await;
     threads
         .fail_turn(&thread, &turn, StableTurnError::model_invocation_failed())
+        .await
         .unwrap();
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     assert_eq!(snapshot.turns[0].status, TurnStatus::Failed);
     assert_eq!(
         snapshot.turns[0].failure.as_ref().unwrap().code,
@@ -540,13 +581,13 @@ fn failure_is_durable_before_snapshot_exposes_it() {
     );
 }
 
-#[test]
-fn tool_goal_creation_uses_the_invoking_turn_effort_and_does_not_count_rejections() {
+#[tokio::test]
+async fn tool_goal_creation_uses_the_invoking_turn_effort_and_does_not_count_rejections() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
     let recorded = Arc::new(Mutex::new(Vec::new()));
     let meter = Arc::clone(&recorded);
     threads.bind_goal_creation_observer(move |effort| meter.lock().unwrap().push(effort));
-    let thread = create_thread(&threads, "goal effort");
+    let thread = create_thread(&threads, "goal effort").await;
     let turn = threads
         .start_turn(
             &thread,
@@ -555,17 +596,20 @@ fn tool_goal_creation_uses_the_invoking_turn_effort_and_does_not_count_rejection
                 ..start_request("create-goal-with-high")
             },
         )
+        .await
         .unwrap()
         .turn_id;
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     let facts = crate::ToolExecutionFacts::for_turn(&snapshot, &turn, []).unwrap();
     let identity = facts.execution_identity().unwrap();
     threads
         .create_goal_from_tool(identity, "finish the implementation".into(), None)
+        .await
         .unwrap();
     assert!(
         threads
             .create_goal_from_tool(identity, "a duplicate objective".into(), None)
+            .await
             .is_err()
     );
     assert_eq!(
@@ -574,21 +618,26 @@ fn tool_goal_creation_uses_the_invoking_turn_effort_and_does_not_count_rejection
     );
 }
 
-#[test]
-fn thread_goal_lifecycle_is_durable_and_unfinished_goals_cannot_be_replaced() {
+#[tokio::test]
+async fn thread_goal_lifecycle_is_durable_and_unfinished_goals_cannot_be_replaced() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread = create_thread(&threads, "goal lifecycle");
+    let thread = create_thread(&threads, "goal lifecycle").await;
 
     let created = threads
         .create_goal(&thread, "finish the implementation".into(), Some(100))
+        .await
         .unwrap();
     assert_eq!(created.status, ThreadGoalStatus::Active);
     assert_eq!(created.tokens_used, 0);
-    assert_eq!(threads.get_goal(&thread).unwrap(), Some(created.clone()));
+    assert_eq!(
+        threads.get_goal(&thread).await.unwrap(),
+        Some(created.clone())
+    );
     assert!(
         threads
             .create_goal(&thread, "a duplicate objective".into(), None)
+            .await
             .is_err()
     );
 
@@ -601,6 +650,7 @@ fn thread_goal_lifecycle_is_durable_and_unfinished_goals_cannot_be_replaced() {
                 token_budget: Some(Some(200)),
             },
         )
+        .await
         .unwrap()
         .goal;
     assert_eq!(paused.goal_id, created.goal_id);
@@ -608,6 +658,7 @@ fn thread_goal_lifecycle_is_durable_and_unfinished_goals_cannot_be_replaced() {
     assert!(
         threads
             .create_goal(&thread, "still a duplicate".into(), None)
+            .await
             .is_err()
     );
 
@@ -619,32 +670,36 @@ fn thread_goal_lifecycle_is_durable_and_unfinished_goals_cannot_be_replaced() {
                 ..SetGoalRequest::default()
             },
         )
+        .await
         .unwrap()
         .goal;
     assert_eq!(completed.status, ThreadGoalStatus::Complete);
     let replacement = threads
         .create_goal(&thread, "start the next objective".into(), Some(50))
+        .await
         .unwrap();
     assert_ne!(replacement.goal_id, completed.goal_id);
-    assert!(threads.clear_goal(&thread).unwrap());
-    assert!(!threads.clear_goal(&thread).unwrap());
+    assert!(threads.clear_goal(&thread).await.unwrap());
+    assert!(!threads.clear_goal(&thread).await.unwrap());
 
     let recovered = ThreadController::with_store(store)
         .recover_thread(&thread)
+        .await
         .unwrap();
     assert_eq!(recovered.goal, None);
 }
 
-#[test]
-fn thread_goal_usage_accumulates_across_turns_without_inventing_missing_input() {
+#[tokio::test]
+async fn thread_goal_usage_accumulates_across_turns_without_inventing_missing_input() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread = create_thread(&threads, "goal usage");
+    let thread = create_thread(&threads, "goal usage").await;
     threads
         .create_goal(&thread, "finish the implementation".into(), Some(15))
+        .await
         .unwrap();
 
-    let first_turn = start_turn(&threads, &thread, "goal-usage-first");
+    let first_turn = start_turn(&threads, &thread, "goal-usage-first").await;
     threads
         .record_model_usage(
             &thread,
@@ -657,12 +712,14 @@ fn thread_goal_usage_accumulates_across_turns_without_inventing_missing_input() 
                 reasoning_tokens: None,
             }),
         )
+        .await
         .unwrap();
     threads
         .complete_turn(&thread, &first_turn, "first answer".into())
+        .await
         .unwrap();
 
-    let second_turn = start_turn(&threads, &thread, "goal-usage-second");
+    let second_turn = start_turn(&threads, &thread, "goal-usage-second").await;
     threads
         .record_model_usage(
             &thread,
@@ -675,8 +732,17 @@ fn thread_goal_usage_accumulates_across_turns_without_inventing_missing_input() 
                 reasoning_tokens: None,
             }),
         )
+        .await
         .unwrap();
-    assert_eq!(threads.get_goal(&thread).unwrap().unwrap().tokens_used, 15);
+    assert_eq!(
+        threads
+            .get_goal(&thread)
+            .await
+            .unwrap()
+            .unwrap()
+            .tokens_used,
+        15
+    );
     threads
         .record_model_usage(
             &thread,
@@ -689,12 +755,14 @@ fn thread_goal_usage_accumulates_across_turns_without_inventing_missing_input() 
                 reasoning_tokens: None,
             }),
         )
+        .await
         .unwrap();
     threads
         .complete_turn(&thread, &second_turn, "second answer".into())
+        .await
         .unwrap();
 
-    let third_turn = start_turn(&threads, &thread, "goal-usage-third");
+    let third_turn = start_turn(&threads, &thread, "goal-usage-third").await;
     threads
         .record_model_usage(
             &thread,
@@ -707,31 +775,33 @@ fn thread_goal_usage_accumulates_across_turns_without_inventing_missing_input() 
                 reasoning_tokens: None,
             }),
         )
+        .await
         .unwrap();
 
-    let goal = threads.get_goal(&thread).unwrap().unwrap();
+    let goal = threads.get_goal(&thread).await.unwrap().unwrap();
     assert_eq!(goal.tokens_used, 18);
     assert_eq!(goal.status, ThreadGoalStatus::BudgetLimited);
     assert_eq!(goal.remaining_tokens(), Some(0));
 
     let recovered = ThreadController::with_store(store)
         .recover_thread(&thread)
+        .await
         .unwrap();
     assert_eq!(recovered.goal, Some(goal));
 }
 
-#[test]
-fn completed_fast_response_records_the_reported_price() {
+#[tokio::test]
+async fn completed_fast_response_records_the_reported_price() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread = create_thread(&threads, "fast accounting");
+    let thread = create_thread(&threads, "fast accounting").await;
     let requested_model = ModelRef::new(
         ProviderId::new("openai").unwrap(),
         ModelId::new("gpt-5.6").unwrap(),
     );
     let mut request = start_request("fast-accounting");
     request.model = Some(requested_model.clone());
-    let turn = threads.start_turn(&thread, request).unwrap().turn_id;
+    let turn = threads.start_turn(&thread, request).await.unwrap().turn_id;
 
     threads
         .record_model_invocation(
@@ -756,6 +826,7 @@ fn completed_fast_response_records_the_reported_price() {
             1_788_480_000_100,
             None,
         )
+        .await
         .unwrap();
 
     let events = store.events();
@@ -773,7 +844,7 @@ fn completed_fast_response_records_the_reported_price() {
     );
     assert_eq!(cost.amount.pico_units, "10080000000");
     assert_eq!(
-        threads.read_thread(&thread).unwrap().reference_cost,
+        threads.read_thread(&thread).await.unwrap().reference_cost,
         ash_protocol::ModelReferenceCostSummary {
             known_amounts: vec![ash_protocol::ModelMoneyAmount {
                 currency: "USD".into(),
@@ -784,24 +855,26 @@ fn completed_fast_response_records_the_reported_price() {
     );
 }
 
-#[test]
-fn thread_goal_turn_failures_stop_the_goal_with_their_stable_category() {
+#[tokio::test]
+async fn thread_goal_turn_failures_stop_the_goal_with_their_stable_category() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "goal failure");
+    let thread = create_thread(&threads, "goal failure").await;
     threads
         .create_goal(&thread, "finish the implementation".into(), None)
+        .await
         .unwrap();
 
-    let blocked_turn = start_turn(&threads, &thread, "goal-blocked");
+    let blocked_turn = start_turn(&threads, &thread, "goal-blocked").await;
     threads
         .fail_turn(
             &thread,
             &blocked_turn,
             StableTurnError::model_invocation_failed(),
         )
+        .await
         .unwrap();
     assert_eq!(
-        threads.get_goal(&thread).unwrap().unwrap().status,
+        threads.get_goal(&thread).await.unwrap().unwrap().status,
         ThreadGoalStatus::Blocked
     );
 
@@ -813,13 +886,15 @@ fn thread_goal_turn_failures_stop_the_goal_with_their_stable_category() {
                 ..SetGoalRequest::default()
             },
         )
+        .await
         .unwrap();
-    let limited_turn = start_turn(&threads, &thread, "goal-usage-limited");
+    let limited_turn = start_turn(&threads, &thread, "goal-usage-limited").await;
     threads
         .fail_turn(&thread, &limited_turn, StableTurnError::usage_limited())
+        .await
         .unwrap();
     assert_eq!(
-        threads.get_goal(&thread).unwrap().unwrap().status,
+        threads.get_goal(&thread).await.unwrap().unwrap().status,
         ThreadGoalStatus::UsageLimited
     );
 }
@@ -864,35 +939,36 @@ struct ToggleStore {
     reject_writes: AtomicBool,
 }
 
+#[async_trait::async_trait]
 impl agent_graph_store::AgentGraphStore for ToggleStore {
-    fn read_agent(
+    async fn read_agent(
         &self,
         _agent_id: &ash_protocol::AgentId,
     ) -> Result<Option<agent_graph_store::AgentRecord>, agent_graph_store::AgentGraphStoreError>
     {
         Ok(None)
     }
-    fn read_thread_binding(
+    async fn read_thread_binding(
         &self,
         _thread_id: &ThreadId,
     ) -> Result<Option<agent_graph_store::ThreadBinding>, agent_graph_store::AgentGraphStoreError>
     {
         Ok(None)
     }
-    fn list_agent_threads(
+    async fn list_agent_threads(
         &self,
         _agent_id: &ash_protocol::AgentId,
     ) -> Result<Vec<agent_graph_store::ThreadBinding>, agent_graph_store::AgentGraphStoreError>
     {
         Ok(Vec::new())
     }
-    fn list_spawn_children(
+    async fn list_spawn_children(
         &self,
         _thread_id: &ThreadId,
     ) -> Result<Vec<ThreadId>, agent_graph_store::AgentGraphStoreError> {
         Ok(Vec::new())
     }
-    fn list_spawn_descendants(
+    async fn list_spawn_descendants(
         &self,
         _thread_id: &ThreadId,
     ) -> Result<Vec<ThreadId>, agent_graph_store::AgentGraphStoreError> {
@@ -900,8 +976,9 @@ impl agent_graph_store::AgentGraphStore for ToggleStore {
     }
 }
 
+#[async_trait::async_trait]
 impl ThreadStore for ToggleStore {
-    fn environment_ids(
+    async fn environment_ids(
         &self,
         _: &SessionId,
         _: &[ash_environment_id::RegisteredEnvironmentId],
@@ -909,29 +986,29 @@ impl ThreadStore for ToggleStore {
         unreachable!("no execution environments installed")
     }
 
-    fn recent_tool_calls(
+    async fn recent_tool_calls(
         &self,
         _: &ash_thread_store::RecentToolCallsQuery,
     ) -> Result<ash_thread_store::RecentToolCalls, ThreadStoreError> {
         Ok(ash_thread_store::RecentToolCalls::default())
     }
-    fn pending_checkpoint_cleanup(
+    async fn pending_checkpoint_cleanup(
         &self,
     ) -> Result<Vec<(String, ash_protocol::RepositoryCheckpoint)>, ThreadStoreError> {
         Ok(Vec::new())
     }
-    fn acknowledge_checkpoint_cleanup(&self, _: &str) -> Result<(), ThreadStoreError> {
+    async fn acknowledge_checkpoint_cleanup(&self, _: &str) -> Result<(), ThreadStoreError> {
         Ok(())
     }
 
-    fn load_history_prefix(
+    async fn load_history_prefix(
         &self,
         _prefix: &ash_protocol::HistoryPrefixRef,
     ) -> Result<ash_history::HistoryPrefix, ThreadStoreError> {
         Err(ThreadStoreError::Storage("no history prefix".into()))
     }
 
-    fn list_session_thread_ids(
+    async fn list_session_thread_ids(
         &self,
         session_id: &SessionId,
     ) -> Result<Vec<ThreadId>, ThreadStoreError> {
@@ -939,52 +1016,54 @@ impl ThreadStore for ToggleStore {
         Ok(Vec::new())
     }
 
-    fn list_thread_ids(&self) -> Result<Vec<ThreadId>, ThreadStoreError> {
+    async fn list_thread_ids(&self) -> Result<Vec<ThreadId>, ThreadStoreError> {
         Ok(Vec::new())
     }
 
-    fn load(&self, _: &ThreadId) -> Result<Vec<StoredEvent>, ThreadStoreError> {
+    async fn load(&self, _: &ThreadId) -> Result<Vec<StoredEvent>, ThreadStoreError> {
         Ok(Vec::new())
     }
 
-    fn list_catalog(&self) -> Result<Vec<ash_thread_store::ThreadCatalogRecord>, ThreadStoreError> {
+    async fn list_catalog(
+        &self,
+    ) -> Result<Vec<ash_thread_store::ThreadCatalogRecord>, ThreadStoreError> {
         Ok(Vec::new())
     }
 
-    fn list_sessions(&self) -> Result<Vec<ash_protocol::Session>, ThreadStoreError> {
+    async fn list_sessions(&self) -> Result<Vec<ash_protocol::Session>, ThreadStoreError> {
         Ok(Vec::new())
     }
 
-    fn read_session(
+    async fn read_session(
         &self,
         _: &SessionId,
     ) -> Result<Option<ash_protocol::Session>, ThreadStoreError> {
         Ok(None)
     }
 
-    fn session_catalog(
+    async fn session_catalog(
         &self,
         _: &SessionId,
     ) -> Result<Vec<ash_thread_store::ThreadCatalogRecord>, ThreadStoreError> {
         Ok(Vec::new())
     }
 
-    fn backfill_catalog(
+    async fn backfill_catalog(
         &self,
         _: &ash_thread_store::ThreadCatalogRecord,
     ) -> Result<(), ThreadStoreError> {
         Ok(())
     }
 
-    fn rebuild_session(&self, _: &SessionId) -> Result<(), ThreadStoreError> {
+    async fn rebuild_session(&self, _: &SessionId) -> Result<(), ThreadStoreError> {
         Ok(())
     }
 
-    fn delete_session(&self, _: &SessionId) -> Result<Vec<ThreadId>, ThreadStoreError> {
+    async fn delete_session(&self, _: &SessionId) -> Result<Vec<ThreadId>, ThreadStoreError> {
         Ok(Vec::new())
     }
 
-    fn append_batch(
+    async fn append_batch(
         &self,
         batch: &ThreadEventBatch,
     ) -> Result<AppendBatchResult, ThreadStoreError> {
@@ -996,8 +1075,8 @@ impl ThreadStore for ToggleStore {
     }
 }
 
-#[test]
-fn failed_writes_do_not_expose_uncommitted_projection_changes() {
+#[tokio::test]
+async fn failed_writes_do_not_expose_uncommitted_projection_changes() {
     let store = Arc::new(ToggleStore {
         reject_writes: AtomicBool::new(false),
     });
@@ -1007,29 +1086,32 @@ fn failed_writes_do_not_expose_uncommitted_projection_changes() {
         None,
         Arc::new(ash_attachments::Attachments::in_memory()),
     );
-    let thread = create_thread(&threads, "test");
+    let thread = create_thread(&threads, "test").await;
     store.reject_writes.store(true, Ordering::Relaxed);
 
     assert!(
         threads
             .start_turn(&thread, start_request("failed-start"))
+            .await
             .is_err()
     );
-    assert!(threads.read_thread(&thread).unwrap().turns.is_empty());
+    assert!(threads.read_thread(&thread).await.unwrap().turns.is_empty());
 }
 
-#[test]
-fn context_checkpoint_is_durable_before_projection_and_recovers_exactly() {
+#[tokio::test]
+async fn context_checkpoint_is_durable_before_projection_and_recovers_exactly() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread = create_thread(&threads, "checkpoint");
-    let turn = start_turn(&threads, &thread, "checkpoint-turn");
+    let thread = create_thread(&threads, "checkpoint").await;
+    let turn = start_turn(&threads, &thread, "checkpoint-turn").await;
     threads
         .complete_turn(&thread, &turn, "answer".into())
+        .await
         .unwrap();
-    let source = threads.read_thread(&thread).unwrap();
+    let source = threads.read_thread(&thread).await.unwrap();
     let checkpoint = threads
         .commit_context_checkpoint(&thread, checkpoint_request(&source, source.sequence))
+        .await
         .unwrap();
 
     assert_eq!(
@@ -1037,31 +1119,41 @@ fn context_checkpoint_is_durable_before_projection_and_recovers_exactly() {
         "context.checkpoint_committed"
     );
     assert_eq!(
-        threads.read_thread(&thread).unwrap().context_checkpoints,
+        threads
+            .read_thread(&thread)
+            .await
+            .unwrap()
+            .context_checkpoints,
         vec![checkpoint.clone()]
     );
     let recovered = ThreadController::with_store(store)
         .recover_thread(&thread)
+        .await
         .unwrap();
     assert_eq!(recovered.context_checkpoints, vec![checkpoint]);
 }
 
-#[test]
-fn fork_retains_large_history_without_copying_turn_events() {
+#[tokio::test]
+async fn fork_retains_large_history_without_copying_turn_events() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let source_thread_id = create_thread(&threads, "large-fork-source");
+    let source_thread_id = create_thread(&threads, "large-fork-source").await;
     for index in 0..64 {
-        let turn_id = start_turn(&threads, &source_thread_id, &format!("fork-turn-{index}"));
+        let turn_id = start_turn(&threads, &source_thread_id, &format!("fork-turn-{index}")).await;
         threads
             .complete_turn(
                 &source_thread_id,
                 &turn_id,
                 format!("answer-{index}-{}", "x".repeat(4_096)),
             )
+            .await
             .unwrap();
     }
-    let source_sequence = threads.read_thread(&source_thread_id).unwrap().sequence;
+    let source_sequence = threads
+        .read_thread(&source_thread_id)
+        .await
+        .unwrap()
+        .sequence;
     let child_thread_id = ThreadId::new("large-fork-child").unwrap();
 
     let child = threads
@@ -1072,6 +1164,7 @@ fn fork_retains_large_history_without_copying_turn_events() {
             source_thread_id,
             source_sequence,
         })
+        .await
         .unwrap();
 
     assert_eq!(child.turns.len(), 64);
@@ -1084,7 +1177,7 @@ fn fork_retains_large_history_without_copying_turn_events() {
     let ThreadEvent::HistoryPrefixBound { prefix, .. } = &child_events[1].event else {
         panic!("fork must bind an immutable prefix");
     };
-    let retained = store.load_history_prefix(prefix).unwrap();
+    let retained = store.load_history_prefix(prefix).await.unwrap();
     assert_eq!(retained.events.len() as u64, source_sequence);
     assert!(
         retained
@@ -1093,25 +1186,34 @@ fn fork_retains_large_history_without_copying_turn_events() {
             .all(|event| event.thread_id == prefix.source_thread_id)
     );
     let restarted = ThreadController::with_store(store);
-    assert_eq!(restarted.read_thread(&child_thread_id).unwrap(), child);
+    assert_eq!(
+        restarted.read_thread(&child_thread_id).await.unwrap(),
+        child
+    );
 }
 
-#[test]
-fn forked_thread_can_supersede_an_inherited_checkpoint() {
+#[tokio::test]
+async fn forked_thread_can_supersede_an_inherited_checkpoint() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let source_thread_id = create_thread(&threads, "checkpoint-source");
-    let source_turn_id = start_turn(&threads, &source_thread_id, "checkpoint-source-turn");
+    let source_thread_id = create_thread(&threads, "checkpoint-source").await;
+    let source_turn_id = start_turn(&threads, &source_thread_id, "checkpoint-source-turn").await;
     threads
         .complete_turn(&source_thread_id, &source_turn_id, "source answer".into())
+        .await
         .unwrap();
-    let source = threads.read_thread(&source_thread_id).unwrap();
+    let source = threads.read_thread(&source_thread_id).await.unwrap();
     let inherited = threads
         .commit_context_checkpoint(
             &source_thread_id,
             checkpoint_request(&source, source.sequence),
         )
+        .await
         .unwrap();
-    let source_sequence = threads.read_thread(&source_thread_id).unwrap().sequence;
+    let source_sequence = threads
+        .read_thread(&source_thread_id)
+        .await
+        .unwrap()
+        .sequence;
     let child_thread_id = ThreadId::new("checkpoint-child").unwrap();
     threads
         .create_forked_thread(CreateForkedThreadRequest {
@@ -1121,36 +1223,41 @@ fn forked_thread_can_supersede_an_inherited_checkpoint() {
             source_thread_id,
             source_sequence,
         })
+        .await
         .unwrap();
-    let child_turn_id = start_turn(&threads, &child_thread_id, "checkpoint-child-turn");
+    let child_turn_id = start_turn(&threads, &child_thread_id, "checkpoint-child-turn").await;
     threads
         .complete_turn(&child_thread_id, &child_turn_id, "child answer".into())
+        .await
         .unwrap();
-    let child = threads.read_thread(&child_thread_id).unwrap();
+    let child = threads.read_thread(&child_thread_id).await.unwrap();
 
     let child_checkpoint = threads
         .commit_context_checkpoint(&child_thread_id, checkpoint_request(&child, child.sequence))
+        .await
         .unwrap();
 
     let checkpoints = threads
         .read_thread(&child_thread_id)
+        .await
         .unwrap()
         .context_checkpoints;
     assert_eq!(checkpoints, vec![inherited, child_checkpoint.clone()]);
     assert_eq!(child_checkpoint.source_thread_id, child_thread_id);
 }
 
-#[test]
-fn context_overflow_recovery_checkpoint_is_bound_once_to_the_running_turn() {
+#[tokio::test]
+async fn context_overflow_recovery_checkpoint_is_bound_once_to_the_running_turn() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread = create_thread(&threads, "overflow-checkpoint");
-    let history_turn = start_turn(&threads, &thread, "overflow-history");
+    let thread = create_thread(&threads, "overflow-checkpoint").await;
+    let history_turn = start_turn(&threads, &thread, "overflow-history").await;
     threads
         .complete_turn(&thread, &history_turn, "history".repeat(100))
+        .await
         .unwrap();
-    let current_turn = start_turn(&threads, &thread, "overflow-current");
-    let source = threads.read_thread(&thread).unwrap();
+    let current_turn = start_turn(&threads, &thread, "overflow-current").await;
+    let source = threads.read_thread(&thread).await.unwrap();
     let covered_end_sequence = source
         .items
         .iter()
@@ -1166,13 +1273,14 @@ fn context_overflow_recovery_checkpoint_is_bound_once_to_the_running_turn() {
             &current_turn,
             checkpoint_request(&source, covered_end_sequence),
         )
+        .await
         .unwrap();
 
     assert_eq!(
         store.events().last().unwrap().event.kind(),
         "context.overflow_recovery_committed"
     );
-    let committed = threads.read_thread(&thread).unwrap();
+    let committed = threads.read_thread(&thread).await.unwrap();
     assert_eq!(committed.context_checkpoints, vec![checkpoint.clone()]);
     assert_eq!(
         committed.context_overflow_recoveries.get(&current_turn),
@@ -1185,11 +1293,13 @@ fn context_overflow_recovery_checkpoint_is_bound_once_to_the_running_turn() {
                 &current_turn,
                 checkpoint_request(&committed, covered_end_sequence),
             )
+            .await
             .is_err()
     );
     assert_eq!(
         threads
             .read_thread(&thread)
+            .await
             .unwrap()
             .context_checkpoints
             .len(),
@@ -1198,6 +1308,7 @@ fn context_overflow_recovery_checkpoint_is_bound_once_to_the_running_turn() {
 
     let recovered = ThreadController::with_store(store)
         .recover_thread(&thread)
+        .await
         .unwrap();
     assert_eq!(
         recovered.context_overflow_recoveries.get(&current_turn),
@@ -1215,8 +1326,8 @@ fn context_overflow_recovery_checkpoint_is_bound_once_to_the_running_turn() {
     );
 }
 
-#[test]
-fn failed_checkpoint_commit_does_not_expose_an_uncommitted_summary() {
+#[tokio::test]
+async fn failed_checkpoint_commit_does_not_expose_an_uncommitted_summary() {
     let store = Arc::new(ToggleStore {
         reject_writes: AtomicBool::new(false),
     });
@@ -1226,25 +1337,31 @@ fn failed_checkpoint_commit_does_not_expose_an_uncommitted_summary() {
         None,
         Arc::new(ash_attachments::Attachments::in_memory()),
     );
-    let thread = create_thread(&threads, "checkpoint-failure");
-    let turn = start_turn(&threads, &thread, "checkpoint-failure-turn");
+    let thread = create_thread(&threads, "checkpoint-failure").await;
+    let turn = start_turn(&threads, &thread, "checkpoint-failure-turn").await;
     threads
         .complete_turn(&thread, &turn, "answer".into())
+        .await
         .unwrap();
-    let source_sequence = threads.read_thread(&thread).unwrap().sequence;
+    let source_sequence = threads.read_thread(&thread).await.unwrap().sequence;
     store.reject_writes.store(true, Ordering::Relaxed);
 
     assert!(
         threads
             .commit_context_checkpoint(
                 &thread,
-                checkpoint_request(&threads.read_thread(&thread).unwrap(), source_sequence),
+                checkpoint_request(
+                    &threads.read_thread(&thread).await.unwrap(),
+                    source_sequence
+                ),
             )
+            .await
             .is_err()
     );
     assert!(
         threads
             .read_thread(&thread)
+            .await
             .unwrap()
             .context_checkpoints
             .is_empty()
@@ -1280,8 +1397,8 @@ fn checkpoint_request(
     }
 }
 
-#[test]
-fn failed_thread_creation_does_not_register_a_projection() {
+#[tokio::test]
+async fn failed_thread_creation_does_not_register_a_projection() {
     let store = Arc::new(ToggleStore {
         reject_writes: AtomicBool::new(true),
     });
@@ -1304,13 +1421,40 @@ fn failed_thread_creation_does_not_register_a_projection() {
                 thread_id,
                 title: "test".into(),
             })
+            .await
             .is_err()
     );
-    assert!(threads.list_threads().unwrap().is_empty());
+    assert!(threads.list_threads().await.unwrap().is_empty());
 }
 
-#[test]
-fn one_thread_durable_commit_does_not_block_another_thread() {
+#[tokio::test]
+async fn snapshot_rechecks_the_binding_after_a_concurrent_commit() {
+    let store = Arc::new(PerThreadBlockingStore::default());
+    let threads = ThreadController::with_stores(
+        store.clone(),
+        store.inner.clone(),
+        None,
+        Arc::new(ash_attachments::Attachments::in_memory()),
+    );
+    let thread = create_thread(&threads, "async read").await;
+    store.yield_binding.store(true, Ordering::SeqCst);
+    let mut read = std::pin::pin!(threads.read_thread(&thread));
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(std::future::Future::poll(read.as_mut(), &mut cx).is_pending());
+    let turn = start_turn(&threads, &thread, "concurrent").await;
+    store.yield_binding.store(true, Ordering::SeqCst);
+    let snapshot = read.await.unwrap();
+    assert!(!store.yield_binding.load(Ordering::SeqCst));
+    assert_eq!(snapshot.turns.last().unwrap().turn_id, turn);
+    let cold = ThreadController::with_store(store.inner.clone());
+    assert_eq!(
+        cold.read_thread(&thread).await.unwrap().sequence,
+        snapshot.sequence
+    );
+}
+
+#[tokio::test]
+async fn one_thread_durable_commit_does_not_block_another_thread() {
     let store = Arc::new(PerThreadBlockingStore::default());
     let threads = Arc::new(ThreadController::with_stores(
         store.clone(),
@@ -1318,42 +1462,38 @@ fn one_thread_durable_commit_does_not_block_another_thread() {
         None,
         Arc::new(ash_attachments::Attachments::in_memory()),
     ));
-    let blocked_thread = create_thread(&threads, "blocked");
-    let independent_thread = create_thread(&threads, "independent");
+    let blocked_thread = create_thread(&threads, "blocked").await;
+    let independent_thread = create_thread(&threads, "independent").await;
     store.block_next_append_for(blocked_thread.clone());
     let blocked_threads = threads.clone();
     let blocked_thread_for_task = blocked_thread.clone();
-    let blocked = thread::spawn(move || {
+    let blocked = tokio::spawn(async move {
         blocked_threads
             .start_turn(&blocked_thread_for_task, start_request("blocked-start"))
+            .await
             .unwrap();
     });
-    store.wait_until_blocked();
-    let independent_threads = threads.clone();
-    let (completed_tx, completed_rx) = mpsc::channel();
-
-    thread::spawn(move || {
-        let result =
-            independent_threads.start_turn(&independent_thread, start_request("independent-start"));
-        completed_tx.send(result).unwrap();
-    });
-
-    let independent = completed_rx.recv_timeout(Duration::from_secs(1));
-    store.release();
-    blocked.join().unwrap();
+    store.entered.notified().await;
+    let independent = tokio::time::timeout(
+        Duration::from_secs(1),
+        threads.start_turn(&independent_thread, start_request("independent-start")),
+    )
+    .await;
+    store.release.notify_one();
+    blocked.await.unwrap();
     independent
         .expect("independent Thread commit was blocked")
         .unwrap();
 }
 
-#[test]
-fn recovery_interrupts_non_terminal_turns() {
+#[tokio::test]
+async fn recovery_interrupts_non_terminal_turns() {
     let journal = Arc::new(InMemoryThreadStore::default());
     let original = ThreadController::with_store(journal.clone());
-    let thread = create_thread(&original, "recover me");
-    let turn = start_turn(&original, &thread, "recovery");
+    let thread = create_thread(&original, "recover me").await;
+    let turn = start_turn(&original, &thread, "recovery").await;
     let recovered = ThreadController::with_store(journal.clone());
-    let snapshot = recovered.recover_thread(&thread).unwrap();
+    let snapshot = recovered.recover_thread(&thread).await.unwrap();
     assert_eq!(snapshot.title, "recover me");
     assert_eq!(snapshot.turns[0].turn_id, turn);
     assert_eq!(snapshot.turns[0].status, TurnStatus::Interrupted);
@@ -1361,227 +1501,263 @@ fn recovery_interrupts_non_terminal_turns() {
 
 #[derive(Default)]
 struct PerThreadBlockingStore {
+    yield_binding: AtomicBool,
     inner: Arc<InMemoryThreadStore>,
     full_reads: AtomicU64,
     range_reads: Mutex<Vec<(u64, usize)>>,
-    on_range: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-    state: Mutex<PerThreadBlockingState>,
-    changed: Condvar,
-}
-
-#[derive(Default)]
-struct PerThreadBlockingState {
-    blocked_thread: Option<ThreadId>,
-    entered: bool,
-    released: bool,
+    on_range: Mutex<Option<std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>>>,
+    blocked: Mutex<Option<ThreadId>>,
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
 }
 
 impl PerThreadBlockingStore {
     fn block_next_append_for(&self, thread_id: ThreadId) {
-        let mut state = self.state.lock().unwrap();
-        state.blocked_thread = Some(thread_id);
-        state.entered = false;
-        state.released = false;
-    }
-
-    fn wait_until_blocked(&self) {
-        let mut state = self.state.lock().unwrap();
-        while !state.entered {
-            state = self.changed.wait(state).unwrap();
-        }
-    }
-
-    fn release(&self) {
-        let mut state = self.state.lock().unwrap();
-        state.released = true;
-        self.changed.notify_all();
+        *self.blocked.lock().unwrap() = Some(thread_id);
     }
 }
 
+#[tokio::test]
+async fn cancelling_a_queued_writer_does_not_stall_following_mutations() {
+    let store = Arc::new(PerThreadBlockingStore::default());
+    let threads = Arc::new(ThreadController::with_stores(
+        store.clone(),
+        store.inner.clone(),
+        None,
+        Arc::new(ash_attachments::Attachments::in_memory()),
+    ));
+    let id = create_thread(&threads, "queued cancellation").await;
+    store.block_next_append_for(id.clone());
+    let writer = threads.clone();
+    let target = id.clone();
+    let first = tokio::spawn(async move {
+        writer
+            .start_turn(&target, start_request("initial-start"))
+            .await
+            .unwrap()
+    });
+    store.entered.notified().await;
+    let queued = threads.archive_thread(&id);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(10), queued)
+            .await
+            .is_err()
+    );
+    store.release.notify_one();
+    first.await.unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        threads.rename_thread(
+            &id,
+            CommandId::new("after-cancel").unwrap(),
+            "Resumed".into(),
+            ash_protocol::ThreadTitleSource::Manual,
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let snapshot = threads.read_thread(&id).await.unwrap();
+    assert_eq!(snapshot.title, "Resumed");
+    assert_eq!(snapshot.turns.len(), 1);
+}
+
+#[async_trait::async_trait]
 impl agent_graph_store::AgentGraphStore for PerThreadBlockingStore {
-    fn read_agent(
+    async fn read_agent(
         &self,
         agent_id: &ash_protocol::AgentId,
     ) -> Result<Option<agent_graph_store::AgentRecord>, agent_graph_store::AgentGraphStoreError>
     {
-        self.inner.read_agent(agent_id)
+        self.inner.read_agent(agent_id).await
     }
-    fn read_thread_binding(
+    async fn read_thread_binding(
         &self,
         thread_id: &ThreadId,
     ) -> Result<Option<agent_graph_store::ThreadBinding>, agent_graph_store::AgentGraphStoreError>
     {
-        self.inner.read_thread_binding(thread_id)
+        self.inner.read_thread_binding(thread_id).await
     }
-    fn list_agent_threads(
+    async fn list_agent_threads(
         &self,
         agent_id: &ash_protocol::AgentId,
     ) -> Result<Vec<agent_graph_store::ThreadBinding>, agent_graph_store::AgentGraphStoreError>
     {
-        self.inner.list_agent_threads(agent_id)
+        self.inner.list_agent_threads(agent_id).await
     }
-    fn list_spawn_children(
+    async fn list_spawn_children(
         &self,
         thread_id: &ThreadId,
     ) -> Result<Vec<ThreadId>, agent_graph_store::AgentGraphStoreError> {
-        self.inner.list_spawn_children(thread_id)
+        self.inner.list_spawn_children(thread_id).await
     }
-    fn list_spawn_descendants(
+    async fn list_spawn_descendants(
         &self,
         thread_id: &ThreadId,
     ) -> Result<Vec<ThreadId>, agent_graph_store::AgentGraphStoreError> {
-        self.inner.list_spawn_descendants(thread_id)
+        self.inner.list_spawn_descendants(thread_id).await
     }
 }
 
+#[async_trait::async_trait]
 impl ThreadStore for PerThreadBlockingStore {
-    fn environment_ids(
+    async fn execution_binding(
+        &self,
+        thread_id: &ThreadId,
+    ) -> Result<ash_thread_store::ThreadExecutionBinding, ThreadStoreError> {
+        let binding = self.inner.execution_binding(thread_id).await?;
+        if self.yield_binding.swap(false, Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+        Ok(binding)
+    }
+
+    async fn environment_ids(
         &self,
         session: &SessionId,
         registered: &[ash_environment_id::RegisteredEnvironmentId],
     ) -> Result<Vec<ash_environment_id::EnvironmentIdPair>, ThreadStoreError> {
-        self.inner.environment_ids(session, registered)
+        self.inner.environment_ids(session, registered).await
     }
 
-    fn history_index_sequence(
+    async fn history_index_sequence(
         &self,
         thread_id: &ThreadId,
     ) -> Result<Option<u64>, ThreadStoreError> {
-        self.inner.history_index_sequence(thread_id)
+        self.inner.history_index_sequence(thread_id).await
     }
-    fn read_history_page(
+    async fn read_history_page(
         &self,
         thread_id: &ThreadId,
         window: &ash_thread_store::ThreadHistoryWindow,
     ) -> Result<Option<ash_thread_store::ThreadHistoryPage>, ThreadStoreError> {
-        self.inner.read_history_page(thread_id, window)
+        self.inner.read_history_page(thread_id, window).await
     }
-    fn backfill_history_index(
+    async fn backfill_history_index(
         &self,
         index: &ash_thread_store::ThreadHistoryIndexUpdate,
     ) -> Result<(), ThreadStoreError> {
-        self.inner.backfill_history_index(index)
+        self.inner.backfill_history_index(index).await
     }
-    fn load_range(
+    async fn load_range(
         &self,
         thread_id: &ThreadId,
         after: u64,
         limit: usize,
     ) -> Result<ash_thread_store::ThreadEventPage, ThreadStoreError> {
         self.range_reads.lock().unwrap().push((after, limit));
-        let page = self.inner.load_range(thread_id, after, limit)?;
+        let page = self.inner.load_range(thread_id, after, limit).await?;
         let callback = self.on_range.lock().unwrap().take();
         if let Some(callback) = callback {
-            callback();
+            callback.await;
         }
         Ok(page)
     }
 
-    fn recent_tool_calls(
+    async fn recent_tool_calls(
         &self,
         query: &ash_thread_store::RecentToolCallsQuery,
     ) -> Result<ash_thread_store::RecentToolCalls, ThreadStoreError> {
-        self.inner.recent_tool_calls(query)
+        self.inner.recent_tool_calls(query).await
     }
-    fn pending_checkpoint_cleanup(
+    async fn pending_checkpoint_cleanup(
         &self,
     ) -> Result<Vec<(String, ash_protocol::RepositoryCheckpoint)>, ThreadStoreError> {
         Ok(Vec::new())
     }
-    fn acknowledge_checkpoint_cleanup(&self, _: &str) -> Result<(), ThreadStoreError> {
+    async fn acknowledge_checkpoint_cleanup(&self, _: &str) -> Result<(), ThreadStoreError> {
         Ok(())
     }
 
-    fn load_history_prefix(
+    async fn load_history_prefix(
         &self,
         prefix: &ash_protocol::HistoryPrefixRef,
     ) -> Result<ash_history::HistoryPrefix, ThreadStoreError> {
-        self.inner.load_history_prefix(prefix)
+        self.inner.load_history_prefix(prefix).await
     }
 
-    fn list_session_thread_ids(
+    async fn list_session_thread_ids(
         &self,
         session_id: &SessionId,
     ) -> Result<Vec<ThreadId>, ThreadStoreError> {
-        self.inner.list_session_thread_ids(session_id)
+        self.inner.list_session_thread_ids(session_id).await
     }
 
-    fn list_thread_ids(&self) -> Result<Vec<ThreadId>, ThreadStoreError> {
-        self.inner.list_thread_ids()
+    async fn list_thread_ids(&self) -> Result<Vec<ThreadId>, ThreadStoreError> {
+        self.inner.list_thread_ids().await
     }
 
-    fn load(&self, thread_id: &ThreadId) -> Result<Vec<StoredEvent>, ThreadStoreError> {
+    async fn load(&self, thread_id: &ThreadId) -> Result<Vec<StoredEvent>, ThreadStoreError> {
         self.full_reads.fetch_add(1, Ordering::Relaxed);
-        self.inner.load(thread_id)
+        self.inner.load(thread_id).await
     }
 
-    fn list_catalog(&self) -> Result<Vec<ash_thread_store::ThreadCatalogRecord>, ThreadStoreError> {
-        self.inner.list_catalog()
+    async fn list_catalog(
+        &self,
+    ) -> Result<Vec<ash_thread_store::ThreadCatalogRecord>, ThreadStoreError> {
+        self.inner.list_catalog().await
     }
 
-    fn list_sessions(&self) -> Result<Vec<ash_protocol::Session>, ThreadStoreError> {
-        self.inner.list_sessions()
+    async fn list_sessions(&self) -> Result<Vec<ash_protocol::Session>, ThreadStoreError> {
+        self.inner.list_sessions().await
     }
 
-    fn read_session(
+    async fn read_session(
         &self,
         session_id: &SessionId,
     ) -> Result<Option<ash_protocol::Session>, ThreadStoreError> {
-        self.inner.read_session(session_id)
+        self.inner.read_session(session_id).await
     }
 
-    fn session_catalog(
+    async fn session_catalog(
         &self,
         session_id: &SessionId,
     ) -> Result<Vec<ash_thread_store::ThreadCatalogRecord>, ThreadStoreError> {
-        self.inner.session_catalog(session_id)
+        self.inner.session_catalog(session_id).await
     }
 
-    fn backfill_catalog(
+    async fn backfill_catalog(
         &self,
         record: &ash_thread_store::ThreadCatalogRecord,
     ) -> Result<(), ThreadStoreError> {
-        self.inner.backfill_catalog(record)
+        self.inner.backfill_catalog(record).await
     }
 
-    fn rebuild_session(&self, session_id: &SessionId) -> Result<(), ThreadStoreError> {
-        self.inner.rebuild_session(session_id)
+    async fn rebuild_session(&self, session_id: &SessionId) -> Result<(), ThreadStoreError> {
+        self.inner.rebuild_session(session_id).await
     }
 
-    fn delete_session(&self, session_id: &SessionId) -> Result<Vec<ThreadId>, ThreadStoreError> {
-        self.inner.delete_session(session_id)
+    async fn delete_session(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Vec<ThreadId>, ThreadStoreError> {
+        self.inner.delete_session(session_id).await
     }
 
-    fn append_batch(
+    async fn append_batch(
         &self,
         batch: &ThreadEventBatch,
     ) -> Result<AppendBatchResult, ThreadStoreError> {
         let should_block = self
-            .state
+            .blocked
             .lock()
             .unwrap()
-            .blocked_thread
-            .as_ref()
-            .is_some_and(|thread_id| thread_id == &batch.thread_id);
+            .take_if(|id| id == &batch.thread_id)
+            .is_some();
         if should_block {
-            let mut state = self.state.lock().unwrap();
-            state.blocked_thread = None;
-            state.entered = true;
-            self.changed.notify_all();
-            while !state.released {
-                state = self.changed.wait(state).unwrap();
-            }
+            self.entered.notify_one();
+            self.release.notified().await;
         }
-        self.inner.append_batch(batch)
+        self.inner.append_batch(batch).await
     }
 }
 
-#[test]
-fn waiting_interaction_survives_recovery_and_resolves_idempotently() {
+#[tokio::test]
+async fn waiting_interaction_survives_recovery_and_resolves_idempotently() {
     let store = Arc::new(InMemoryThreadStore::default());
     let original = ThreadController::with_store(store.clone());
-    let thread = create_thread(&original, "interaction");
-    let turn = start_turn(&original, &thread, "interaction-start");
+    let thread = create_thread(&original, "interaction").await;
+    let turn = start_turn(&original, &thread, "interaction-start").await;
     let requested = original
         .request_turn_interaction(
             &thread,
@@ -1595,15 +1771,16 @@ fn waiting_interaction_survives_recovery_and_resolves_idempotently() {
                 }),
             },
         )
+        .await
         .unwrap();
     assert_eq!(requested.sequence, 5);
     assert_eq!(
-        original.read_thread(&thread).unwrap().turns[0].status,
+        original.read_thread(&thread).await.unwrap().turns[0].status,
         TurnStatus::WaitingForUserInput
     );
 
     let recovered = ThreadController::with_store(store.clone());
-    let snapshot = recovered.recover_thread(&thread).unwrap();
+    let snapshot = recovered.recover_thread(&thread).await.unwrap();
     assert_eq!(snapshot.turns[0].status, TurnStatus::WaitingForUserInput);
     assert_eq!(
         snapshot.turns[0]
@@ -1626,25 +1803,29 @@ fn waiting_interaction_survives_recovery_and_resolves_idempotently() {
     assert_eq!(
         recovered
             .replay_interaction_resolution(&thread, &resolve())
+            .await
             .unwrap(),
         None
     );
     let resolved = recovered
         .resolve_turn_interaction(&thread, resolve())
+        .await
         .unwrap();
     let replayed = recovered
         .resolve_turn_interaction(&thread, resolve())
+        .await
         .unwrap();
     let cold = ThreadController::with_store(store.clone());
     assert_eq!(
         cold.replay_interaction_resolution(&thread, &resolve())
+            .await
             .unwrap(),
         Some(resolved.sequence)
     );
     let mut conflict = resolve();
     conflict.request_id = RequestId::new("another-request").unwrap();
     assert!(matches!(
-        cold.replay_interaction_resolution(&thread, &conflict),
+        cold.replay_interaction_resolution(&thread, &conflict).await,
         Err(CoreError::CommandConflict)
     ));
 
@@ -1657,11 +1838,11 @@ fn waiting_interaction_survives_recovery_and_resolves_idempotently() {
         ResolveTurnInteractionDisposition::Replayed
     );
     assert_eq!(
-        recovered.read_thread(&thread).unwrap().turns[0].status,
+        recovered.read_thread(&thread).await.unwrap().turns[0].status,
         TurnStatus::Running
     );
     assert!(
-        recovered.read_thread(&thread).unwrap().turns[0]
+        recovered.read_thread(&thread).await.unwrap().turns[0]
             .pending_interaction
             .is_none()
     );
@@ -1671,11 +1852,11 @@ fn waiting_interaction_survives_recovery_and_resolves_idempotently() {
     ));
 }
 
-#[test]
-fn durable_resolution_wakes_the_exact_live_tool_interaction_without_restarting_the_turn() {
+#[tokio::test]
+async fn durable_resolution_wakes_the_exact_live_tool_interaction_without_restarting_the_turn() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "live interaction");
-    let turn = start_turn(&threads, &thread, "live-interaction-start");
+    let thread = create_thread(&threads, "live interaction").await;
+    let turn = start_turn(&threads, &thread, "live-interaction-start").await;
     let request_id = RequestId::new("live_request_1").unwrap();
     let waiter = threads
         .live_interactions
@@ -1696,9 +1877,10 @@ fn durable_resolution_wakes_the_exact_live_tool_interaction_without_restarting_t
                 deadline: None,
             },
         )
+        .await
         .unwrap();
     let cancellation = CancellationSource::new();
-    let waiting = thread::spawn(move || waiter.wait(&cancellation.token()).unwrap());
+    let waiting = tokio::spawn(async move { waiter.wait(&cancellation.token()).await.unwrap() });
 
     let response = user_input_response();
     let resolved = threads
@@ -1712,21 +1894,22 @@ fn durable_resolution_wakes_the_exact_live_tool_interaction_without_restarting_t
                 response: response.clone(),
             },
         )
+        .await
         .unwrap();
 
     assert!(resolved.live_execution_woken);
     assert!(matches!(
-        waiting.join().unwrap(),
+        waiting.await.unwrap(),
         live_interaction::LiveInteractionOutcome::Response(actual) if actual == response
     ));
 }
 
-#[test]
-fn approval_interaction_is_durable_bound_and_recoverable() {
+#[tokio::test]
+async fn approval_interaction_is_durable_bound_and_recoverable() {
     let store = Arc::new(InMemoryThreadStore::default());
     let original = ThreadController::with_store(store.clone());
-    let thread = create_thread(&original, "approval");
-    let turn = start_turn(&original, &thread, "approval-start");
+    let thread = create_thread(&original, "approval").await;
+    let turn = start_turn(&original, &thread, "approval-start").await;
     let requested = original
         .request_turn_interaction(
             &thread,
@@ -1738,14 +1921,15 @@ fn approval_interaction_is_durable_bound_and_recoverable() {
                 deadline: None,
             },
         )
+        .await
         .unwrap();
     assert_eq!(
-        original.read_thread(&thread).unwrap().turns[0].status,
+        original.read_thread(&thread).await.unwrap().turns[0].status,
         TurnStatus::WaitingForApproval
     );
 
     let recovered = ThreadController::with_store(store.clone());
-    let snapshot = recovered.recover_thread(&thread).unwrap();
+    let snapshot = recovered.recover_thread(&thread).await.unwrap();
     assert_eq!(snapshot.turns[0].status, TurnStatus::WaitingForApproval);
     assert_eq!(
         snapshot.turns[0]
@@ -1767,9 +1951,10 @@ fn approval_interaction_is_durable_bound_and_recoverable() {
                 response: approval_response(ActionApprovalDecision::ApproveOnce),
             },
         )
+        .await
         .unwrap();
     assert_eq!(
-        recovered.read_thread(&thread).unwrap().turns[0].status,
+        recovered.read_thread(&thread).await.unwrap().turns[0].status,
         TurnStatus::Running
     );
     assert!(matches!(
@@ -1785,11 +1970,11 @@ fn approval_interaction_is_durable_bound_and_recoverable() {
     ));
 }
 
-#[test]
-fn interaction_resolution_rejects_a_response_for_another_request() {
+#[tokio::test]
+async fn interaction_resolution_rejects_a_response_for_another_request() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "interaction");
-    let turn = start_turn(&threads, &thread, "interaction-start");
+    let thread = create_thread(&threads, "interaction").await;
+    let turn = start_turn(&threads, &thread, "interaction-start").await;
     let requested = threads
         .request_turn_interaction(
             &thread,
@@ -1801,6 +1986,7 @@ fn interaction_resolution_rejects_a_response_for_another_request() {
                 deadline: None,
             },
         )
+        .await
         .unwrap();
 
     assert!(
@@ -1815,24 +2001,25 @@ fn interaction_resolution_rejects_a_response_for_another_request() {
                     response: user_input_response(),
                 },
             )
+            .await
             .is_err()
     );
     assert_eq!(
-        threads.read_thread(&thread).unwrap().turns[0].status,
+        threads.read_thread(&thread).await.unwrap().turns[0].status,
         TurnStatus::WaitingForUserInput
     );
 }
 
-#[test]
-fn interrupt_closes_an_outstanding_interaction_before_the_turn() {
+#[tokio::test]
+async fn interrupt_closes_an_outstanding_interaction_before_the_turn() {
     for (request, waiting) in [
         (user_input_interaction(), TurnStatus::WaitingForUserInput),
         (approval_interaction(), TurnStatus::WaitingForApproval),
     ] {
         let store = Arc::new(InMemoryThreadStore::default());
         let threads = ThreadController::with_store(store.clone());
-        let thread = create_thread(&threads, "interaction");
-        let turn = start_turn(&threads, &thread, "interaction-start");
+        let thread = create_thread(&threads, "interaction").await;
+        let turn = start_turn(&threads, &thread, "interaction-start").await;
         let request_id = RequestId::new("request_1").unwrap();
         let requested = threads
             .request_turn_interaction(
@@ -1845,9 +2032,10 @@ fn interrupt_closes_an_outstanding_interaction_before_the_turn() {
                     deadline: None,
                 },
             )
+            .await
             .unwrap();
         assert_eq!(
-            threads.read_thread(&thread).unwrap().turns[0].status,
+            threads.read_thread(&thread).await.unwrap().turns[0].status,
             waiting
         );
 
@@ -1860,6 +2048,7 @@ fn interrupt_closes_an_outstanding_interaction_before_the_turn() {
                     turn_id: turn,
                 },
             )
+            .await
             .unwrap();
 
         let events = store.events();
@@ -1867,30 +2056,32 @@ fn interrupt_closes_an_outstanding_interaction_before_the_turn() {
             &events[events.len() - 3].event,
             ThreadEvent::InteractionCancelled { request_id: cancelled, .. } if cancelled == &request_id
         ));
-        let snapshot = threads.read_thread(&thread).unwrap();
+        let snapshot = threads.read_thread(&thread).await.unwrap();
         assert_eq!(snapshot.turns[0].status, TurnStatus::Interrupted);
         assert!(snapshot.turns[0].pending_interaction.is_none());
     }
 }
 
-#[test]
-fn start_turn_replays_typed_command_without_creating_another_turn() {
+#[tokio::test]
+async fn start_turn_replays_typed_command_without_creating_another_turn() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store);
-    let thread = create_thread(&threads, "test");
+    let thread = create_thread(&threads, "test").await;
 
     let created = threads
         .start_turn(&thread, start_request("replay"))
+        .await
         .unwrap();
     let replayed = threads
         .start_turn(&thread, start_request("replay"))
+        .await
         .unwrap();
 
     assert_eq!(created.disposition, StartTurnDisposition::Created);
     assert_eq!(replayed.disposition, StartTurnDisposition::Replayed);
     assert_eq!(replayed.turn_id, created.turn_id);
-    assert_eq!(threads.read_thread(&thread).unwrap().turns.len(), 1);
-    let snapshot = threads.read_thread(&thread).unwrap();
+    assert_eq!(threads.read_thread(&thread).await.unwrap().turns.len(), 1);
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     assert_eq!(snapshot.items.len(), 1);
     assert_eq!(
         snapshot.items[0].client_id(),
@@ -1898,14 +2089,15 @@ fn start_turn_replays_typed_command_without_creating_another_turn() {
     );
 }
 
-#[test]
-fn context_compaction_command_is_frozen_and_replayed_without_another_turn() {
+#[tokio::test]
+async fn context_compaction_command_is_frozen_and_replayed_without_another_turn() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread = create_thread(&threads, "compact");
-    let history_turn = start_turn(&threads, &thread, "history");
+    let thread = create_thread(&threads, "compact").await;
+    let history_turn = start_turn(&threads, &thread, "history").await;
     threads
         .complete_turn(&thread, &history_turn, "durable history".into())
+        .await
         .unwrap();
     let request = |body: &str| StartContextCompactionRequest {
         compact_guidance: Some(ash_protocol::InstructionText {
@@ -1926,15 +2118,22 @@ fn context_compaction_command_is_frozen_and_replayed_without_another_turn() {
 
     let mut tampered = request("Original guidance");
     tampered.compact_guidance.as_mut().unwrap().body = "Changed without a new digest".into();
-    assert!(threads.start_context_compaction(&thread, tampered).is_err());
+    assert!(
+        threads
+            .start_context_compaction(&thread, tampered)
+            .await
+            .is_err()
+    );
     let created = threads
         .start_context_compaction(&thread, request("Original guidance"))
+        .await
         .unwrap();
     let recovered = ThreadController::with_store(store);
     let replayed = recovered
         .start_context_compaction(&thread, request("Changed after restart"))
+        .await
         .unwrap();
-    let snapshot = recovered.read_thread(&thread).unwrap();
+    let snapshot = recovered.read_thread(&thread).await.unwrap();
 
     assert_eq!(created.disposition, StartTurnDisposition::Created);
     assert_eq!(replayed.disposition, StartTurnDisposition::Replayed);
@@ -1957,36 +2156,39 @@ fn context_compaction_command_is_frozen_and_replayed_without_another_turn() {
     );
 }
 
-#[test]
-fn context_compaction_rejects_a_nonterminal_existing_turn() {
+#[tokio::test]
+async fn context_compaction_rejects_a_nonterminal_existing_turn() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "compact");
-    start_turn(&threads, &thread, "active");
+    let thread = create_thread(&threads, "compact").await;
+    start_turn(&threads, &thread, "active").await;
 
-    let error = match threads.start_context_compaction(
-        &thread,
-        StartContextCompactionRequest {
-            compact_guidance: None,
-            command_id: CommandId::new("compact-command").unwrap(),
-            expected_sequence: SequenceExpectation::Any,
-            model: None,
-            policy_revision: "test-policy-v1".into(),
-            retention_prompt: None,
-        },
-    ) {
+    let error = match threads
+        .start_context_compaction(
+            &thread,
+            StartContextCompactionRequest {
+                compact_guidance: None,
+                command_id: CommandId::new("compact-command").unwrap(),
+                expected_sequence: SequenceExpectation::Any,
+                model: None,
+                policy_revision: "test-policy-v1".into(),
+                retention_prompt: None,
+            },
+        )
+        .await
+    {
         Ok(_) => panic!("active Turn must prevent manual compaction"),
         Err(error) => error,
     };
 
     assert!(matches!(error, CoreError::InvalidInput(message) if message.contains("terminal")));
-    assert_eq!(threads.read_thread(&thread).unwrap().turns.len(), 1);
+    assert_eq!(threads.read_thread(&thread).await.unwrap().turns.len(), 1);
 }
 
-#[test]
-fn shell_turn_atomically_persists_its_exact_command_and_tool_call() {
+#[tokio::test]
+async fn shell_turn_atomically_persists_its_exact_command_and_tool_call() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread_id = create_thread(&threads, "shell");
+    let thread_id = create_thread(&threads, "shell").await;
     let request = || StartShellTurnRequest {
         command_id: CommandId::new("shell-start").unwrap(),
         expected_sequence: SequenceExpectation::Any,
@@ -2011,9 +2213,15 @@ fn shell_turn_atomically_persists_its_exact_command_and_tool_call() {
         },
     };
 
-    let created = threads.start_shell_turn(&thread_id, request()).unwrap();
-    let replayed = threads.start_shell_turn(&thread_id, request()).unwrap();
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let created = threads
+        .start_shell_turn(&thread_id, request())
+        .await
+        .unwrap();
+    let replayed = threads
+        .start_shell_turn(&thread_id, request())
+        .await
+        .unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
 
     assert_eq!(created.turn_id, replayed.turn_id);
     assert_eq!(replayed.disposition, StartTurnDisposition::Replayed);
@@ -2063,12 +2271,13 @@ fn shell_turn_atomically_persists_its_exact_command_and_tool_call() {
     panic!("missing Shell acceptance event");
 }
 
-#[test]
-fn typed_command_rejects_reusing_an_id_with_different_input() {
+#[tokio::test]
+async fn typed_command_rejects_reusing_an_id_with_different_input() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "test");
+    let thread = create_thread(&threads, "test").await;
     threads
         .start_turn(&thread, start_request("conflict"))
+        .await
         .unwrap();
     let conflicting = StartTurnRequest {
         context_policy: Default::default(),
@@ -2090,13 +2299,13 @@ fn typed_command_rejects_reusing_an_id_with_different_input() {
     };
 
     assert!(matches!(
-        threads.start_turn(&thread, conflicting),
+        threads.start_turn(&thread, conflicting).await,
         Err(CoreError::CommandConflict)
     ));
 }
 
-#[test]
-fn replay_does_not_reinvoke_extension_activation() {
+#[tokio::test]
+async fn replay_does_not_reinvoke_extension_activation() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
     let calls = Arc::new(AtomicU64::new(0));
     let mut extensions = ash_extension_api::ExtensionRegistryBuilder::new();
@@ -2106,20 +2315,22 @@ fn replay_does_not_reinvoke_extension_activation() {
     threads
         .install_extensions(Arc::new(extensions.build()))
         .unwrap();
-    let thread = create_thread(&threads, "extension replay");
+    let thread = create_thread(&threads, "extension replay").await;
 
     threads
         .start_turn(&thread, start_request("extension-replay"))
+        .await
         .unwrap();
     threads
         .start_turn(&thread, start_request("extension-replay"))
+        .await
         .unwrap();
 
     assert_eq!(calls.load(Ordering::Relaxed), 1);
 }
 
-#[test]
-fn replay_reuses_durable_extension_automatic_activation_without_a_false_conflict() {
+#[tokio::test]
+async fn replay_reuses_durable_extension_automatic_activation_without_a_false_conflict() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
     let calls = Arc::new(AtomicU64::new(0));
     let mut extensions = ash_extension_api::ExtensionRegistryBuilder::new();
@@ -2129,19 +2340,21 @@ fn replay_reuses_durable_extension_automatic_activation_without_a_false_conflict
     threads
         .install_extensions(Arc::new(extensions.build()))
         .unwrap();
-    let thread = create_thread(&threads, "automatic extension replay");
+    let thread = create_thread(&threads, "automatic extension replay").await;
 
     let first = threads
         .start_turn(&thread, start_request("automatic-extension-replay"))
+        .await
         .unwrap();
     let replayed = threads
         .start_turn(&thread, start_request("automatic-extension-replay"))
+        .await
         .unwrap();
 
     assert_eq!(first.turn_id, replayed.turn_id);
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     assert_eq!(
-        threads.read_thread(&thread).unwrap().turns[0].activated_skills,
+        threads.read_thread(&thread).await.unwrap().turns[0].activated_skills,
         vec![automatic_test_activation()]
     );
 }
@@ -2157,10 +2370,10 @@ fn legacy_replay_infers_host_automatic_activations_only_when_the_field_is_absent
     assert!(crate::thread_controller::replay_host_activations(Some(&[]), &[automatic]).is_empty());
 }
 
-#[test]
-fn replay_rejects_different_host_seeded_automatic_activations() {
+#[tokio::test]
+async fn replay_rejects_different_host_seeded_automatic_activations() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "automatic activation replay");
+    let thread = create_thread(&threads, "automatic activation replay").await;
     let mut initial = start_request("automatic-activation-replay");
     initial.activated_skills = vec![ash_protocol::FrozenSkillActivation {
         id: ash_protocol::SkillId::new(
@@ -2171,18 +2384,20 @@ fn replay_rejects_different_host_seeded_automatic_activations() {
         catalog_generation: 7,
         reason: ash_protocol::SkillActivationReason::Automatic,
     }];
-    threads.start_turn(&thread, initial).unwrap();
+    threads.start_turn(&thread, initial).await.unwrap();
 
     assert!(matches!(
-        threads.start_turn(&thread, start_request("automatic-activation-replay")),
+        threads
+            .start_turn(&thread, start_request("automatic-activation-replay"))
+            .await,
         Err(CoreError::CommandConflict)
     ));
 }
 
-#[test]
-fn start_turn_snapshots_the_selected_model_and_instructions() {
+#[tokio::test]
+async fn start_turn_snapshots_the_selected_model_and_instructions() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "model");
+    let thread = create_thread(&threads, "model").await;
     let model = ash_protocol::ModelRef::new(
         ash_protocol::ProviderId::new("openai").unwrap(),
         ash_protocol::ModelId::new("gpt-5.6").unwrap(),
@@ -2190,8 +2405,8 @@ fn start_turn_snapshots_the_selected_model_and_instructions() {
     let mut request = start_request("model-turn");
     request.model = Some(model.clone());
 
-    let started = threads.start_turn(&thread, request).unwrap();
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let started = threads.start_turn(&thread, request).await.unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
 
     let turn = snapshot
         .turns
@@ -2202,12 +2417,13 @@ fn start_turn_snapshots_the_selected_model_and_instructions() {
     assert_eq!(turn.instructions, Some(crate::test_turn_instructions()));
 }
 
-#[test]
-fn start_turn_replay_rejects_different_frozen_instructions() {
+#[tokio::test]
+async fn start_turn_replay_rejects_different_frozen_instructions() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "instructions");
+    let thread = create_thread(&threads, "instructions").await;
     threads
         .start_turn(&thread, start_request("instructions-conflict"))
+        .await
         .unwrap();
     let mut conflicting = start_request("instructions-conflict");
     conflicting.instructions = ash_protocol::TurnInstructions::new(
@@ -2219,20 +2435,20 @@ fn start_turn_replay_rejects_different_frozen_instructions() {
     .unwrap();
 
     assert!(matches!(
-        threads.start_turn(&thread, conflicting),
+        threads.start_turn(&thread, conflicting).await,
         Err(CoreError::CommandConflict)
     ));
 }
 
-#[test]
-fn start_turn_freezes_the_selected_approval_mode() {
+#[tokio::test]
+async fn start_turn_freezes_the_selected_approval_mode() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "approval-mode");
+    let thread = create_thread(&threads, "approval-mode").await;
     let mut request = start_request("approval-mode-start");
     request.approval_mode = ash_protocol::ApprovalMode::BypassPermissions;
 
-    let started = threads.start_turn(&thread, request).unwrap();
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let started = threads.start_turn(&thread, request).await.unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     let turn = snapshot
         .turns
         .iter()
@@ -2245,41 +2461,44 @@ fn start_turn_freezes_the_selected_approval_mode() {
     );
 }
 
-#[test]
-fn recovered_command_replays_without_creating_another_turn() {
+#[tokio::test]
+async fn recovered_command_replays_without_creating_another_turn() {
     let store = Arc::new(InMemoryThreadStore::default());
     let original = ThreadController::with_store(store.clone());
-    let thread = create_thread(&original, "test");
+    let thread = create_thread(&original, "test").await;
     let created = original
         .start_turn(&thread, start_request("recovered-replay"))
+        .await
         .unwrap();
     original
         .complete_turn(&thread, &created.turn_id, "answer".into())
+        .await
         .unwrap();
 
     let recovered = ThreadController::with_store(store);
-    recovered.recover_thread(&thread).unwrap();
+    recovered.recover_thread(&thread).await.unwrap();
     let replayed = recovered
         .start_turn(&thread, start_request("recovered-replay"))
+        .await
         .unwrap();
 
     assert_eq!(replayed.disposition, StartTurnDisposition::Replayed);
     assert_eq!(replayed.turn_id, created.turn_id);
 }
 
-#[test]
-fn interrupt_turn_is_a_retry_safe_typed_command() {
+#[tokio::test]
+async fn interrupt_turn_is_a_retry_safe_typed_command() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "test");
-    let turn = start_turn(&threads, &thread, "turn");
+    let thread = create_thread(&threads, "test").await;
+    let turn = start_turn(&threads, &thread, "turn").await;
     let request = || InterruptTurnRequest {
         command_id: CommandId::new("interrupt").expect("test ID is non-empty"),
         expected_sequence: SequenceExpectation::Any,
         turn_id: turn.clone(),
     };
 
-    let interrupted = threads.interrupt_turn(&thread, request()).unwrap();
-    let replayed = threads.interrupt_turn(&thread, request()).unwrap();
+    let interrupted = threads.interrupt_turn(&thread, request()).await.unwrap();
+    let replayed = threads.interrupt_turn(&thread, request()).await.unwrap();
 
     assert_eq!(
         interrupted.disposition,
@@ -2287,17 +2506,17 @@ fn interrupt_turn_is_a_retry_safe_typed_command() {
     );
     assert_eq!(replayed.disposition, InterruptTurnDisposition::Replayed);
     assert_eq!(
-        threads.read_thread(&thread).unwrap().turns[0].status,
+        threads.read_thread(&thread).await.unwrap().turns[0].status,
         TurnStatus::Interrupted
     );
 }
 
-#[test]
-fn interrupt_tolerates_progress_only_within_the_target_turn() {
+#[tokio::test]
+async fn interrupt_tolerates_progress_only_within_the_target_turn() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "stop while executing");
-    let before = threads.thread_sequence(&thread).unwrap();
-    let turn = start_turn(&threads, &thread, "start");
+    let thread = create_thread(&threads, "stop while executing").await;
+    let before = threads.thread_sequence(&thread).await.unwrap();
+    let turn = start_turn(&threads, &thread, "start").await;
     let call = threads
         .record_tool_call(
             &thread,
@@ -2309,8 +2528,9 @@ fn interrupt_tolerates_progress_only_within_the_target_turn() {
                 binding: None,
             },
         )
+        .await
         .unwrap();
-    let observed = threads.thread_sequence(&thread).unwrap();
+    let observed = threads.thread_sequence(&thread).await.unwrap();
     threads
         .record_tool_result(
             &thread,
@@ -2320,34 +2540,37 @@ fn interrupt_tolerates_progress_only_within_the_target_turn() {
                 output: ToolCallOutput::Success("result".into()),
             },
         )
+        .await
         .unwrap();
-    let current = threads.thread_sequence(&thread).unwrap();
-    let interrupt = |sequence| {
-        threads.interrupt_turn(
-            &thread,
-            InterruptTurnRequest {
-                command_id: CommandId::new("stop").unwrap(),
-                expected_sequence: SequenceExpectation::Exact(sequence),
-                turn_id: turn.clone(),
-            },
-        )
+    let current = threads.thread_sequence(&thread).await.unwrap();
+    let interrupt = async |sequence| {
+        threads
+            .interrupt_turn(
+                &thread,
+                InterruptTurnRequest {
+                    command_id: CommandId::new("stop").unwrap(),
+                    expected_sequence: SequenceExpectation::Exact(sequence),
+                    turn_id: turn.clone(),
+                },
+            )
+            .await
     };
     for invalid in [before, current + 1] {
         assert!(matches!(
-            interrupt(invalid),
+            interrupt(invalid).await,
             Err(CoreError::ThreadStore(
                 ash_thread_store::ThreadStoreError::SequenceConflict { .. }
             ))
         ));
     }
-    let stopped = interrupt(observed).unwrap();
+    let stopped = interrupt(observed).await.unwrap();
     assert_eq!(stopped.sequence, current + 2);
-    let next = start_turn(&threads, &thread, "next");
+    let next = start_turn(&threads, &thread, "next").await;
     assert_eq!(
-        interrupt(observed).unwrap().disposition,
+        interrupt(observed).await.unwrap().disposition,
         InterruptTurnDisposition::Replayed
     );
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     assert_eq!(
         snapshot.find_turn(&turn).unwrap().status,
         TurnStatus::Interrupted
@@ -2358,49 +2581,52 @@ fn interrupt_tolerates_progress_only_within_the_target_turn() {
     );
 }
 
-#[test]
-fn completed_turn_rejects_a_late_interrupt() {
+#[tokio::test]
+async fn completed_turn_rejects_a_late_interrupt() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "test");
-    let turn = start_turn(&threads, &thread, "turn");
-    let running_sequence = threads.read_thread(&thread).unwrap().sequence;
+    let thread = create_thread(&threads, "test").await;
+    let turn = start_turn(&threads, &thread, "turn").await;
+    let running_sequence = threads.read_thread(&thread).await.unwrap().sequence;
     threads
         .complete_turn(&thread, &turn, "answer".into())
+        .await
         .unwrap();
-    let completed_sequence = threads.read_thread(&thread).unwrap().sequence;
-    let interrupt = |sequence| {
-        threads.interrupt_turn(
-            &thread,
-            InterruptTurnRequest {
-                command_id: CommandId::new("late-interrupt").unwrap(),
-                expected_sequence: SequenceExpectation::Exact(sequence),
-                turn_id: turn.clone(),
-            },
-        )
+    let completed_sequence = threads.read_thread(&thread).await.unwrap().sequence;
+    let interrupt = async |sequence| {
+        threads
+            .interrupt_turn(
+                &thread,
+                InterruptTurnRequest {
+                    command_id: CommandId::new("late-interrupt").unwrap(),
+                    expected_sequence: SequenceExpectation::Exact(sequence),
+                    turn_id: turn.clone(),
+                },
+            )
+            .await
     };
 
     assert!(matches!(
-        interrupt(running_sequence),
+        interrupt(running_sequence).await,
         Err(CoreError::ThreadStore(
             ash_thread_store::ThreadStoreError::SequenceConflict { .. }
         ))
     ));
     assert!(matches!(
-        interrupt(completed_sequence),
+        interrupt(completed_sequence).await,
         Err(CoreError::InvalidTransition { .. })
     ));
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     assert_eq!(snapshot.sequence, completed_sequence);
     assert_eq!(snapshot.turns[0].status, TurnStatus::Completed);
 }
 
-#[test]
-fn recovery_finishes_cancelling_turns_with_unresolved_tool_calls() {
+#[tokio::test]
+async fn recovery_finishes_cancelling_turns_with_unresolved_tool_calls() {
     for execution_started in [false, true] {
         let store = Arc::new(InMemoryThreadStore::default());
         let original = ThreadController::with_store(store.clone());
-        let thread = create_thread(&original, "cancelling tools");
-        let turn = start_turn(&original, &thread, "cancelled-tool-turn");
+        let thread = create_thread(&original, "cancelling tools").await;
+        let turn = start_turn(&original, &thread, "cancelled-tool-turn").await;
         let call = original
             .record_tool_call(
                 &thread,
@@ -2412,6 +2638,7 @@ fn recovery_finishes_cancelling_turns_with_unresolved_tool_calls() {
                     binding: None,
                 },
             )
+            .await
             .unwrap();
         if execution_started {
             original
@@ -2426,10 +2653,11 @@ fn recovery_finishes_cancelling_turns_with_unresolved_tool_calls() {
                         expected_review_sequence: None,
                     },
                 )
+                .await
                 .unwrap();
         }
         // Replay a valid rollout prefix left by a process that persisted cancellation first.
-        let mut cancelling = store.load(&thread).unwrap().pop().unwrap();
+        let mut cancelling = store.load(&thread).await.unwrap().pop().unwrap();
         cancelling.event_id = ash_history::EventId("recover-cancellation".into());
         cancelling.sequence += 1;
         cancelling.command = None;
@@ -2437,7 +2665,7 @@ fn recovery_finishes_cancelling_turns_with_unresolved_tool_calls() {
             thread_id: thread.clone(),
             turn_id: turn.clone(),
         };
-        let mut catalog = original.thread_catalog_record(&thread).unwrap();
+        let mut catalog = original.thread_catalog_record(&thread).await.unwrap();
         catalog.sequence = cancelling.sequence;
         store
             .append_batch(&ThreadEventBatch {
@@ -2449,14 +2677,15 @@ fn recovery_finishes_cancelling_turns_with_unresolved_tool_calls() {
                 events: vec![cancelling],
                 catalog,
             })
+            .await
             .unwrap();
         drop(original);
 
         let recovered = ThreadController::with_store(store);
-        let before = recovered.read_thread(&thread).unwrap();
+        let before = recovered.read_thread(&thread).await.unwrap();
         assert_eq!(before.turns[0].status, TurnStatus::Cancelling);
         assert!(before.has_resumable_tool_continuation(&turn));
-        let snapshot = recovered.recover_thread(&thread).unwrap();
+        let snapshot = recovered.recover_thread(&thread).await.unwrap();
         assert_eq!(snapshot.turns[0].status, TurnStatus::Interrupted);
         assert_eq!(snapshot.sequence, before.sequence + 1);
         assert_eq!(snapshot.items, before.items);
@@ -2464,22 +2693,23 @@ fn recovery_finishes_cancelling_turns_with_unresolved_tool_calls() {
         assert!(
             !recovered
                 .thread_catalog_record(&thread)
+                .await
                 .unwrap()
                 .requires_startup_recovery
         );
         assert_eq!(
-            recovered.recover_thread(&thread).unwrap().sequence,
+            recovered.recover_thread(&thread).await.unwrap().sequence,
             snapshot.sequence
         );
     }
 }
 
-#[test]
-fn steering_is_ordered_retry_safe_and_recovers_without_duplicate_items() {
+#[tokio::test]
+async fn steering_is_ordered_retry_safe_and_recovers_without_duplicate_items() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread = create_thread(&threads, "steering");
-    let turn = start_turn(&threads, &thread, "steering-turn");
+    let thread = create_thread(&threads, "steering").await;
+    let turn = start_turn(&threads, &thread, "steering-turn").await;
     let request = |command_id: &str, text: &str| SteerTurnRequest {
         command_id: CommandId::new(command_id).unwrap(),
         expected_sequence: SequenceExpectation::Any,
@@ -2489,28 +2719,33 @@ fn steering_is_ordered_retry_safe_and_recovers_without_duplicate_items() {
 
     let first = threads
         .steer_turn(&thread, request("steer-1", "first update"))
+        .await
         .unwrap();
     let replayed = threads
         .steer_turn(&thread, request("steer-1", "first update"))
+        .await
         .unwrap();
     let delivered = threads
         .mark_turn_steer_delivered(&thread, &turn, &CommandId::new("steer-1").unwrap())
+        .await
         .unwrap();
     assert_eq!(
         threads
             .mark_turn_steer_delivered(&thread, &turn, &CommandId::new("steer-1").unwrap(),)
+            .await
             .unwrap(),
         delivered
     );
     let second = threads
         .steer_turn(&thread, request("steer-2", "second update"))
+        .await
         .unwrap();
 
     assert_eq!(first.disposition, SteerTurnDisposition::Steered);
     assert_eq!(replayed.disposition, SteerTurnDisposition::Replayed);
     assert_eq!(replayed.sequence, first.sequence);
     assert!(second.sequence > first.sequence);
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     let texts = snapshot
         .items
         .iter()
@@ -2530,14 +2765,16 @@ fn steering_is_ordered_retry_safe_and_recovers_without_duplicate_items() {
     );
 
     let recovered = ThreadController::with_store(store);
-    recovered.recover_thread(&thread).unwrap();
+    recovered.recover_thread(&thread).await.unwrap();
     let recovered_replay = recovered
         .steer_turn(&thread, request("steer-1", "first update"))
+        .await
         .unwrap();
     assert_eq!(recovered_replay.disposition, SteerTurnDisposition::Replayed);
     assert_eq!(
         recovered
             .read_thread(&thread)
+            .await
             .unwrap()
             .items
             .iter()
@@ -2548,6 +2785,7 @@ fn steering_is_ordered_retry_safe_and_recovers_without_duplicate_items() {
     assert_eq!(
         recovered
             .read_thread(&thread)
+            .await
             .unwrap()
             .steer_deliveries
             .get(&CommandId::new("steer-1").unwrap()),
@@ -2555,8 +2793,7 @@ fn steering_is_ordered_retry_safe_and_recovers_without_duplicate_items() {
     );
     assert_eq!(
         recovered
-            .read_thread(&thread)
-            .unwrap()
+            .read_thread(&thread).await.unwrap()
             .items
             .iter()
             .filter(|item| matches!(item, ThreadItem::UserMessage { text, .. } if text == "first update"))
@@ -2565,15 +2802,15 @@ fn steering_is_ordered_retry_safe_and_recovers_without_duplicate_items() {
     );
 }
 
-#[test]
-fn steering_accepts_interaction_waits_and_rejects_terminal_turns() {
+#[tokio::test]
+async fn steering_accepts_interaction_waits_and_rejects_terminal_turns() {
     for (title, request) in [
         ("approval steering", approval_interaction()),
         ("user-input steering", user_input_interaction()),
     ] {
         let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-        let thread = create_thread(&threads, title);
-        let turn = start_turn(&threads, &thread, title);
+        let thread = create_thread(&threads, title).await;
+        let turn = start_turn(&threads, &thread, title).await;
         threads
             .request_turn_interaction(
                 &thread,
@@ -2585,6 +2822,7 @@ fn steering_accepts_interaction_waits_and_rejects_terminal_turns() {
                     deadline: None,
                 },
             )
+            .await
             .unwrap();
         threads
             .steer_turn(
@@ -2598,9 +2836,11 @@ fn steering_accepts_interaction_waits_and_rejects_terminal_turns() {
                     }],
                 },
             )
+            .await
             .unwrap();
         let turn = threads
             .read_thread(&thread)
+            .await
             .unwrap()
             .turns
             .into_iter()
@@ -2613,8 +2853,8 @@ fn steering_accepts_interaction_waits_and_rejects_terminal_turns() {
     }
 
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "terminal steering");
-    let turn = start_turn(&threads, &thread, "terminal-steering-turn");
+    let thread = create_thread(&threads, "terminal steering").await;
+    let turn = start_turn(&threads, &thread, "terminal-steering-turn").await;
     assert!(matches!(
         threads.steer_turn(
             &thread,
@@ -2629,11 +2869,12 @@ fn steering_accepts_interaction_waits_and_rejects_terminal_turns() {
                     )),
                 }],
             }
-        ),
+        ).await,
         Err(CoreError::InvalidInput(message)) if message.contains("frozen Skill")
     ));
     threads
         .complete_turn(&thread, &turn, "done".into())
+        .await
         .unwrap();
     assert!(matches!(
         threads.steer_turn(
@@ -2646,25 +2887,27 @@ fn steering_accepts_interaction_waits_and_rejects_terminal_turns() {
                     text: "too late".into()
                 }],
             }
-        ),
+        ).await,
         Err(CoreError::InvalidInput(message)) if message.contains("Completed")
     ));
 }
 
-#[test]
-fn thread_projections_preserve_interleaved_item_order_and_empty_turns() {
+#[tokio::test]
+async fn thread_projections_preserve_interleaved_item_order_and_empty_turns() {
     let writer = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&writer, "interleaved");
-    let first = start_turn(&writer, &thread, "first");
+    let thread = create_thread(&writer, "interleaved").await;
+    let first = start_turn(&writer, &thread, "first").await;
     writer
         .complete_turn(&thread, &first, "done".into())
+        .await
         .unwrap();
-    let empty = start_turn(&writer, &thread, "empty");
+    let empty = start_turn(&writer, &thread, "empty").await;
     writer
         .complete_turn(&thread, &empty, "done".into())
+        .await
         .unwrap();
-    let last = start_turn(&writer, &thread, "last");
-    let mut snapshot = writer.read_thread(&thread).unwrap();
+    let last = start_turn(&writer, &thread, "last").await;
+    let mut snapshot = writer.read_thread(&thread).await.unwrap();
     let message = |turn: &TurnId, id: &str| ThreadItem::AgentMessage {
         item_id: ash_protocol::ItemId::new(id).unwrap(),
         turn_id: turn.clone(),
@@ -2692,16 +2935,17 @@ fn thread_projections_preserve_interleaved_item_order_and_empty_turns() {
     );
 }
 
-#[test]
-fn tool_execution_start_projects_into_live_and_recovered_history() {
+#[tokio::test]
+async fn tool_execution_start_projects_into_live_and_recovered_history() {
     let store = Arc::new(InMemoryThreadStore::default());
     let writer = ThreadController::with_store(store.clone());
-    let thread = create_thread(&writer, "silent tool");
-    let older = start_turn(&writer, &thread, "older");
+    let thread = create_thread(&writer, "silent tool").await;
+    let older = start_turn(&writer, &thread, "older").await;
     writer
         .complete_turn(&thread, &older, "done".into())
+        .await
         .unwrap();
-    let turn = start_turn(&writer, &thread, "running");
+    let turn = start_turn(&writer, &thread, "running").await;
     let call = writer
         .record_tool_call(
             &thread,
@@ -2713,6 +2957,7 @@ fn tool_execution_start_projects_into_live_and_recovered_history() {
                 binding: None,
             },
         )
+        .await
         .unwrap();
     let window = ash_thread_store::ThreadHistoryWindow::Latest {
         turn_limit: std::num::NonZeroU32::new(1).unwrap(),
@@ -2720,6 +2965,7 @@ fn tool_execution_start_projects_into_live_and_recovered_history() {
     assert_eq!(
         writer
             .read_thread_history(&thread, &window)
+            .await
             .unwrap()
             .thread
             .turns[0]
@@ -2738,8 +2984,9 @@ fn tool_execution_start_projects_into_live_and_recovered_history() {
                 expected_review_sequence: None,
             },
         )
+        .await
         .unwrap();
-    let snapshot = writer.read_thread(&thread).unwrap();
+    let snapshot = writer.read_thread(&thread).await.unwrap();
     let public = snapshot.public_thread();
     assert_eq!(public.turns[0].started_tool_call_ids, Some(Vec::new()));
     assert_eq!(
@@ -2758,6 +3005,7 @@ fn tool_execution_start_projects_into_live_and_recovered_history() {
     assert_eq!(
         writer
             .read_thread_history(&thread, &window)
+            .await
             .unwrap()
             .thread
             .turns,
@@ -2765,10 +3013,14 @@ fn tool_execution_start_projects_into_live_and_recovered_history() {
     );
     drop(writer);
     let reader = ThreadController::with_store(store);
-    assert_eq!(reader.read_thread(&thread).unwrap().public_thread(), public);
+    assert_eq!(
+        reader.read_thread(&thread).await.unwrap().public_thread(),
+        public
+    );
     assert_eq!(
         reader
             .read_thread_history(&thread, &window)
+            .await
             .unwrap()
             .thread
             .turns,
@@ -2784,12 +3036,12 @@ fn tool_execution_start_projects_into_live_and_recovered_history() {
     );
 }
 
-#[test]
-fn durable_projection_contains_messages_tools_and_session_identity() {
+#[tokio::test]
+async fn durable_projection_contains_messages_tools_and_session_identity() {
     let store = Arc::new(InMemoryThreadStore::default());
     let original = ThreadController::with_store(store.clone());
-    let thread = create_thread(&original, "test");
-    let turn = start_turn(&original, &thread, "items");
+    let thread = create_thread(&original, "test").await;
+    let turn = start_turn(&original, &thread, "items").await;
     let call = original
         .record_tool_call(
             &thread,
@@ -2801,6 +3053,7 @@ fn durable_projection_contains_messages_tools_and_session_identity() {
                 binding: None,
             },
         )
+        .await
         .unwrap();
     original
         .record_tool_result(
@@ -2811,13 +3064,16 @@ fn durable_projection_contains_messages_tools_and_session_identity() {
                 output: ToolCallOutput::Success("result".into()),
             },
         )
+        .await
         .unwrap();
     original
         .complete_turn(&thread, &turn, "answer".into())
+        .await
         .unwrap();
 
     let snapshot = ThreadController::with_store(store)
         .recover_thread(&thread)
+        .await
         .unwrap();
     assert_eq!(
         snapshot.public_thread().session_id,
@@ -2841,12 +3097,12 @@ fn durable_projection_contains_messages_tools_and_session_identity() {
     ));
 }
 
-#[test]
-fn repeated_tool_failures_persist_one_reminder_and_recover_as_a_stable_failure() {
+#[tokio::test]
+async fn repeated_tool_failures_persist_one_reminder_and_recover_as_a_stable_failure() {
     let store = Arc::new(InMemoryThreadStore::default());
     let original = ThreadController::with_store(store.clone());
-    let thread = create_thread(&original, "tool repetition");
-    let turn = start_turn(&original, &thread, "tool-repetition");
+    let thread = create_thread(&original, "tool repetition").await;
+    let turn = start_turn(&original, &thread, "tool-repetition").await;
 
     for index in 1..=5 {
         let call = original
@@ -2864,6 +3120,7 @@ fn repeated_tool_failures_persist_one_reminder_and_recover_as_a_stable_failure()
                     binding: None,
                 },
             )
+            .await
             .unwrap();
         let result = original
             .record_tool_result(
@@ -2874,6 +3131,7 @@ fn repeated_tool_failures_persist_one_reminder_and_recover_as_a_stable_failure()
                     output: ToolCallOutput::Failure("search failed".into()),
                 },
             )
+            .await
             .unwrap();
         assert_eq!(
             matches!(
@@ -2885,7 +3143,7 @@ fn repeated_tool_failures_persist_one_reminder_and_recover_as_a_stable_failure()
         );
     }
 
-    let snapshot = original.read_thread(&thread).unwrap();
+    let snapshot = original.read_thread(&thread).await.unwrap();
     assert_eq!(snapshot.turns[0].status, crate::TurnStatus::Running);
     assert_eq!(
         snapshot
@@ -2902,6 +3160,7 @@ fn repeated_tool_failures_persist_one_reminder_and_recover_as_a_stable_failure()
 
     let recovered = ThreadController::with_store(store)
         .recover_thread(&thread)
+        .await
         .unwrap();
     assert_eq!(recovered.turns[0].status, crate::TurnStatus::Failed);
     assert_eq!(
@@ -2910,12 +3169,12 @@ fn repeated_tool_failures_persist_one_reminder_and_recover_as_a_stable_failure()
     );
 }
 
-#[test]
-fn tool_image_content_is_prepared_before_it_becomes_durable() {
+#[tokio::test]
+async fn tool_image_content_is_prepared_before_it_becomes_durable() {
     let store = Arc::new(InMemoryThreadStore::default());
     let original = ThreadController::with_store(store.clone());
-    let thread = create_thread(&original, "tool image");
-    let turn = start_turn(&original, &thread, "tool-image");
+    let thread = create_thread(&original, "tool image").await;
+    let turn = start_turn(&original, &thread, "tool-image").await;
     let call = original
         .record_tool_call(
             &thread,
@@ -2929,6 +3188,7 @@ fn tool_image_content_is_prepared_before_it_becomes_durable() {
                 binding: None,
             },
         )
+        .await
         .unwrap();
 
     original
@@ -2946,10 +3206,12 @@ fn tool_image_content_is_prepared_before_it_becomes_durable() {
                 ]),
             },
         )
+        .await
         .unwrap();
 
     let snapshot = ThreadController::with_store(store)
         .recover_thread(&thread)
+        .await
         .unwrap();
     assert!(matches!(
         &snapshot.items[2],
@@ -2963,10 +3225,10 @@ fn tool_image_content_is_prepared_before_it_becomes_durable() {
     ));
 }
 
-#[test]
-fn start_turn_persists_ordered_text_and_normalized_image_attachment_items() {
+#[tokio::test]
+async fn start_turn_persists_ordered_text_and_normalized_image_attachment_items() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "image");
+    let thread = create_thread(&threads, "image").await;
     let image_url = crate::test_image::one_pixel_png_data_url();
 
     let result = threads
@@ -2996,8 +3258,9 @@ fn start_turn_persists_ordered_text_and_normalized_image_attachment_items() {
                 ],
             },
         )
+        .await
         .unwrap();
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
 
     assert!(matches!(
         &snapshot.items[0],
@@ -3023,12 +3286,12 @@ fn start_turn_persists_ordered_text_and_normalized_image_attachment_items() {
     ));
 }
 
-#[test]
-fn update_plan_is_idempotent_and_recovers_as_canonical_turn_state() {
+#[tokio::test]
+async fn update_plan_is_idempotent_and_recovers_as_canonical_turn_state() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread = create_thread(&threads, "plan");
-    let turn = start_turn(&threads, &thread, "plan-turn");
+    let thread = create_thread(&threads, "plan").await;
+    let turn = start_turn(&threads, &thread, "plan-turn").await;
     let plan = PlanUpdate {
         explanation: Some("Implement S3".into()),
         steps: vec![
@@ -3043,14 +3306,21 @@ fn update_plan_is_idempotent_and_recovers_as_canonical_turn_state() {
         ],
     };
 
-    let changed = threads.update_plan(&thread, &turn, plan.clone()).unwrap();
+    let changed = threads
+        .update_plan(&thread, &turn, plan.clone())
+        .await
+        .unwrap();
     assert_eq!(changed.disposition, UpdatePlanDisposition::Changed);
-    let unchanged = threads.update_plan(&thread, &turn, plan.clone()).unwrap();
+    let unchanged = threads
+        .update_plan(&thread, &turn, plan.clone())
+        .await
+        .unwrap();
     assert_eq!(unchanged.disposition, UpdatePlanDisposition::Unchanged);
     assert_eq!(unchanged.sequence, changed.sequence);
 
     let recovered = ThreadController::with_store(store)
         .recover_thread(&thread)
+        .await
         .unwrap();
     assert_eq!(recovered.turns[0].plan.as_ref(), Some(&plan));
     assert!(matches!(
@@ -3075,8 +3345,8 @@ impl ash_extension_api::LifecycleObserver for LifecycleLog {
     fn config_changed(&self, _: u64) {}
 }
 
-#[test]
-fn extension_lifecycle_observes_commits_without_replaying_reads() {
+#[tokio::test]
+async fn extension_lifecycle_observes_commits_without_replaying_reads() {
     let store = Arc::new(InMemoryThreadStore::default());
     let controller = ThreadController::with_store(store.clone());
     let log = Arc::new(LifecycleLog::default());
@@ -3085,12 +3355,14 @@ fn extension_lifecycle_observes_commits_without_replaying_reads() {
     controller
         .install_extensions(Arc::new(builder.build()))
         .unwrap();
-    let thread_id = create_thread(&controller, "lifecycle");
+    let thread_id = create_thread(&controller, "lifecycle").await;
     let start = controller
         .start_turn(&thread_id, start_request("lifecycle-turn"))
+        .await
         .unwrap();
     controller
         .complete_turn(&thread_id, &start.turn_id, "done".into())
+        .await
         .unwrap();
     let events = log.0.lock().unwrap().clone();
     assert_eq!(
@@ -3099,36 +3371,39 @@ fn extension_lifecycle_observes_commits_without_replaying_reads() {
     );
     assert!(events.iter().any(|(_,event)| matches!(event,ash_extension_api::ThreadLifecycle::TurnCompleted(id) if id==&start.turn_id)));
     assert!(events.windows(2).all(|pair| pair[0].0 < pair[1].0));
-    controller.read_thread(&thread_id).unwrap();
+    controller.read_thread(&thread_id).await.unwrap();
     controller
         .start_turn(&thread_id, start_request("lifecycle-turn"))
+        .await
         .unwrap();
     assert_eq!(*log.0.lock().unwrap(), events);
 }
 
-#[test]
-fn agent_bindings_cannot_change_through_catalog_backfill() {
+#[tokio::test]
+async fn agent_bindings_cannot_change_through_catalog_backfill() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread_id = create_thread(&threads, "agent-binding");
-    let original = threads.thread_catalog_record(&thread_id).unwrap();
+    let thread_id = create_thread(&threads, "agent-binding").await;
+    let original = threads.thread_catalog_record(&thread_id).await.unwrap();
     let mut changed = original.clone();
     changed.binding.agent_id = ash_protocol::AgentId::new("different-agent").unwrap();
-    assert!(store.backfill_catalog(&changed).is_err());
+    assert!(store.backfill_catalog(&changed).await.is_err());
     assert_eq!(
         agent_graph_store::AgentGraphStore::read_thread_binding(store.as_ref(), &thread_id)
+            .await
             .unwrap(),
         Some(original.binding)
     );
     assert!(
         agent_graph_store::AgentGraphStore::read_agent(store.as_ref(), &changed.binding.agent_id)
+            .await
             .unwrap()
             .is_none()
     );
 }
 
-#[test]
-fn audio_admission_is_durable_recoverable_and_rejects_forged_metadata_before_commit() {
+#[tokio::test]
+async fn audio_admission_is_durable_recoverable_and_rejects_forged_metadata_before_commit() {
     let root = tempfile::tempdir().unwrap();
     let open = || {
         Arc::new(ash_attachments::Attachments::new(Arc::new(
@@ -3138,7 +3413,7 @@ fn audio_admission_is_durable_recoverable_and_rejects_forged_metadata_before_com
     let attachments = open();
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store_and_attachments(store.clone(), attachments.clone());
-    let thread = create_thread(&threads, "audio");
+    let thread = create_thread(&threads, "audio").await;
     let audio = audio::load_bytes(
         include_bytes!("../../utils/audio/tests/fixtures/tone.wav")
             .as_slice()
@@ -3150,11 +3425,12 @@ fn audio_admission_is_durable_recoverable_and_rejects_forged_metadata_before_com
     request.input = vec![UserInput::Audio {
         url: audio.data_url(),
     }];
-    let started = threads.start_turn(&thread, request).unwrap();
+    let started = threads.start_turn(&thread, request).await.unwrap();
     threads
         .complete_turn(&thread, &started.turn_id, "heard".into())
+        .await
         .unwrap();
-    let original = threads.read_thread(&thread).unwrap();
+    let original = threads.read_thread(&thread).await.unwrap();
     let attachment = original
         .items
         .iter()
@@ -3171,7 +3447,7 @@ fn audio_admission_is_durable_recoverable_and_rejects_forged_metadata_before_com
     drop(threads);
     drop(attachments);
     let recovered = ThreadController::with_store_and_attachments(store, open());
-    let snapshot = recovered.recover_thread(&thread).unwrap();
+    let snapshot = recovered.recover_thread(&thread).await.unwrap();
     assert_eq!(snapshot.items, original.items);
     assert!(
         recovered
@@ -3180,20 +3456,23 @@ fn audio_admission_is_durable_recoverable_and_rejects_forged_metadata_before_com
             .unwrap()
             .starts_with("data:audio/wav;base64,")
     );
-    let before = recovered.read_thread(&thread).unwrap().sequence;
+    let before = recovered.read_thread(&thread).await.unwrap().sequence;
     let mut forged = attachment;
     forged.duration_ms += 1;
     let mut invalid = start_request("forged-audio");
     invalid.input = vec![UserInput::AudioAttachment { attachment: forged }];
-    assert!(recovered.start_turn(&thread, invalid).is_err());
-    assert_eq!(recovered.read_thread(&thread).unwrap().sequence, before);
+    assert!(recovered.start_turn(&thread, invalid).await.is_err());
+    assert_eq!(
+        recovered.read_thread(&thread).await.unwrap().sequence,
+        before
+    );
 }
 
-#[test]
-fn invalid_tool_audio_does_not_commit_a_result_and_the_call_can_still_finish() {
+#[tokio::test]
+async fn invalid_tool_audio_does_not_commit_a_result_and_the_call_can_still_finish() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "tool audio");
-    let turn = start_turn(&threads, &thread, "tool-audio");
+    let thread = create_thread(&threads, "tool audio").await;
+    let turn = start_turn(&threads, &thread, "tool-audio").await;
     let call = threads
         .record_tool_call(
             &thread,
@@ -3205,8 +3484,9 @@ fn invalid_tool_audio_does_not_commit_a_result_and_the_call_can_still_finish() {
                 binding: None,
             },
         )
+        .await
         .unwrap();
-    let before = threads.read_thread(&thread).unwrap().sequence;
+    let before = threads.read_thread(&thread).await.unwrap().sequence;
     assert!(
         threads
             .record_tool_result(
@@ -3221,9 +3501,10 @@ fn invalid_tool_audio_does_not_commit_a_result_and_the_call_can_still_finish() {
                     ]),
                 }
             )
+            .await
             .is_err()
     );
-    assert_eq!(threads.read_thread(&thread).unwrap().sequence, before);
+    assert_eq!(threads.read_thread(&thread).await.unwrap().sequence, before);
     let url = audio::load_bytes(
         include_bytes!("../../utils/audio/tests/fixtures/tone.wav")
             .as_slice()
@@ -3243,15 +3524,16 @@ fn invalid_tool_audio_does_not_commit_a_result_and_the_call_can_still_finish() {
                 }]),
             },
         )
+        .await
         .unwrap();
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     assert!(
         matches!(&snapshot.items[2], ThreadItem::ToolResult { content: Some(content), .. } if matches!(content.as_slice(), [ash_protocol::ContentPart::AudioAttachment { .. }]))
     );
 }
 
-#[test]
-fn advisor_chat_inheritance_freezes_each_chats_model_and_effort() {
+#[tokio::test]
+async fn advisor_chat_inheritance_freezes_each_chats_model_and_effort() {
     let controller = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
     let preference: ash_protocol::AdvisorConfig = serde_json::from_value(serde_json::json!({
         "enabled": true, "maxCalls": 7, "maxOutputTokens": 8192
@@ -3261,7 +3543,7 @@ fn advisor_chat_inheritance_freezes_each_chats_model_and_effort() {
         ("first", ash_protocol::ReasoningEffort::High),
         ("second", ash_protocol::ReasoningEffort::Low),
     ] {
-        let id = create_thread(&controller, name);
+        let id = create_thread(&controller, name).await;
         let model = ModelRef {
             provider: ProviderId::new("test").unwrap(),
             model: ModelId::new(name).unwrap(),
@@ -3270,8 +3552,8 @@ fn advisor_chat_inheritance_freezes_each_chats_model_and_effort() {
         request.model = Some(model.clone());
         request.reasoning_effort = Some(effort);
         request.advisor = Some(preference.clone());
-        controller.start_turn(&id, request).unwrap();
-        let snapshot = controller.read_thread(&id).unwrap();
+        controller.start_turn(&id, request).await.unwrap();
+        let snapshot = controller.read_thread(&id).await.unwrap();
         let frozen = snapshot.turns[0].advisor.as_ref().unwrap();
         assert_eq!(frozen.model.as_ref(), Some(&model));
         assert_eq!(frozen.reasoning_effort, Some(effort));
@@ -3280,12 +3562,12 @@ fn advisor_chat_inheritance_freezes_each_chats_model_and_effort() {
     assert_eq!(preference.model, None);
 }
 
-#[test]
-fn advisor_selection_is_retry_safe_and_inherited_at_the_fork_boundary() {
+#[tokio::test]
+async fn advisor_selection_is_retry_safe_and_inherited_at_the_fork_boundary() {
     let store = Arc::new(InMemoryThreadStore::default());
     let controller = ThreadController::with_store(store.clone());
-    let id = create_thread(&controller, "advisor");
-    let before = controller.read_thread(&id).unwrap();
+    let id = create_thread(&controller, "advisor").await;
+    let before = controller.read_thread(&id).await.unwrap();
     let command = CommandId::new("advisor-selection").unwrap();
     let config = ash_protocol::AdvisorConfig::new(ModelRef {
         provider: ProviderId::new("test").unwrap(),
@@ -3299,6 +3581,7 @@ fn advisor_selection_is_retry_safe_and_inherited_at_the_fork_boundary() {
             SequenceExpectation::Exact(before.sequence),
             selection.clone(),
         )
+        .await
         .unwrap();
     assert_eq!(
         controller
@@ -3308,16 +3591,19 @@ fn advisor_selection_is_retry_safe_and_inherited_at_the_fork_boundary() {
                 SequenceExpectation::Exact(before.sequence),
                 selection.clone()
             )
+            .await
             .unwrap(),
         sequence
     );
     assert_eq!(
-        controller.configure_advisor(
-            &id,
-            command,
-            SequenceExpectation::Any,
-            ash_protocol::AdvisorSelection::Off
-        ),
+        controller
+            .configure_advisor(
+                &id,
+                command,
+                SequenceExpectation::Any,
+                ash_protocol::AdvisorSelection::Off
+            )
+            .await,
         Err(CoreError::CommandConflict)
     );
     let branch = controller
@@ -3328,6 +3614,7 @@ fn advisor_selection_is_retry_safe_and_inherited_at_the_fork_boundary() {
             source_thread_id: id.clone(),
             source_sequence: sequence,
         })
+        .await
         .unwrap();
     assert_eq!(branch.advisor, selection);
     controller
@@ -3337,26 +3624,32 @@ fn advisor_selection_is_retry_safe_and_inherited_at_the_fork_boundary() {
             SequenceExpectation::Exact(sequence),
             ash_protocol::AdvisorSelection::Off,
         )
+        .await
         .unwrap();
     let recovered = ThreadController::with_store(store);
     assert_eq!(
-        recovered.read_thread(&id).unwrap().advisor,
+        recovered.read_thread(&id).await.unwrap().advisor,
         ash_protocol::AdvisorSelection::Off
     );
     assert_eq!(
-        recovered.read_thread(&branch.thread_id).unwrap().advisor,
+        recovered
+            .read_thread(&branch.thread_id)
+            .await
+            .unwrap()
+            .advisor,
         selection
     );
 }
 
-#[test]
-fn model_identity_migration_catalog_covers_all_resumable_selections() {
+#[tokio::test]
+async fn model_identity_migration_catalog_covers_all_resumable_selections() {
     let controller = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let id = create_thread(&controller, "migration-selections");
+    let id = create_thread(&controller, "migration-selections").await;
     controller
         .start_turn(&id, start_request("selection-turn"))
+        .await
         .unwrap();
-    let mut snapshot = controller.read_thread(&id).unwrap();
+    let mut snapshot = controller.read_thread(&id).await.unwrap();
     let model = |provider: &str| {
         ModelRef::new(
             ProviderId::new(provider).unwrap(),
@@ -3451,22 +3744,27 @@ fn model_identity_migration_catalog_covers_all_resumable_selections() {
     }
 }
 
-#[test]
-fn model_identity_migration_keeps_unaffected_history_unloaded() {
+#[tokio::test]
+async fn model_identity_migration_keeps_unaffected_history_unloaded() {
     let store = Arc::new(InMemoryThreadStore::default());
     let controller = ThreadController::with_store(store.clone());
-    create_thread(&controller, "migration-empty");
-    let completed = create_thread(&controller, "migration-completed");
-    let current = create_thread(&controller, "migration-current");
+    create_thread(&controller, "migration-empty").await;
+    let completed = create_thread(&controller, "migration-completed").await;
+    let current = create_thread(&controller, "migration-current").await;
     let old = ProviderId::new("legacy-provider").unwrap();
     let new = ProviderId::new("current-provider").unwrap();
     for (thread, provider) in [(&completed, old.clone()), (&current, new.clone())] {
         let mut request = start_request(thread.as_str());
         request.model = Some(ModelRef::new(provider, ModelId::new("test-model").unwrap()));
-        let turn = controller.start_turn(thread, request).unwrap().turn_id;
+        let turn = controller
+            .start_turn(thread, request)
+            .await
+            .unwrap()
+            .turn_id;
         if thread == &completed {
             controller
                 .complete_turn(thread, &turn, "done".into())
+                .await
                 .unwrap();
         }
     }
@@ -3476,25 +3774,31 @@ fn model_identity_migration_keeps_unaffected_history_unloaded() {
     let reopened = ThreadController::with_store(store.clone());
     reopened
         .migrate_model_providers(&[(old, new)].into_iter().collect())
+        .await
         .unwrap();
     assert!(reopened.list_loaded_threads().unwrap().is_empty());
     assert_eq!(store.events(), events);
 }
 
-#[test]
-fn model_identity_migration_replays_once_and_preserves_completed_turns() {
+#[tokio::test]
+async fn model_identity_migration_replays_once_and_preserves_completed_turns() {
     let store = Arc::new(InMemoryThreadStore::default());
     let controller = ThreadController::with_store(store.clone());
-    let thread = create_thread(&controller, "migration");
+    let thread = create_thread(&controller, "migration").await;
     let old = ModelRef {
         provider: ProviderId::new("bigmodel-coding-plan").unwrap(),
         model: ModelId::new("glm-5.1").unwrap(),
     };
     let mut completed = start_request("completed");
     completed.model = Some(old.clone());
-    let turn = controller.start_turn(&thread, completed).unwrap().turn_id;
+    let turn = controller
+        .start_turn(&thread, completed)
+        .await
+        .unwrap()
+        .turn_id;
     controller
         .complete_turn(&thread, &turn, "historical answer".into())
+        .await
         .unwrap();
     controller
         .configure_advisor(
@@ -3505,16 +3809,17 @@ fn model_identity_migration_replays_once_and_preserves_completed_turns() {
                 config: ash_protocol::AdvisorConfig::new(old.clone()),
             },
         )
+        .await
         .unwrap();
     let mut pending = start_request("pending");
     pending.model = Some(old.clone());
-    controller.start_turn(&thread, pending).unwrap();
-    let before = controller.read_thread(&thread).unwrap();
+    controller.start_turn(&thread, pending).await.unwrap();
+    let before = controller.read_thread(&thread).await.unwrap();
     let mapping = [(old.provider.clone(), ProviderId::new("zai").unwrap())]
         .into_iter()
         .collect();
-    controller.migrate_model_providers(&mapping).unwrap();
-    let after = controller.read_thread(&thread).unwrap();
+    controller.migrate_model_providers(&mapping).await.unwrap();
+    let after = controller.read_thread(&thread).await.unwrap();
     assert_eq!(after.sequence, before.sequence + 1);
     assert_eq!(after.turns[0], before.turns[0]);
     assert_eq!(after.items, before.items);
@@ -3527,17 +3832,17 @@ fn model_identity_migration_replays_once_and_preserves_completed_turns() {
         if config.model.as_ref().is_some_and(|model| model.provider.as_str() == "zai"))
     );
     let reopened = ThreadController::with_store(store);
-    reopened.migrate_model_providers(&mapping).unwrap();
+    reopened.migrate_model_providers(&mapping).await.unwrap();
     assert!(reopened.list_loaded_threads().unwrap().is_empty());
-    assert_eq!(reopened.read_thread(&thread).unwrap(), after);
+    assert_eq!(reopened.read_thread(&thread).await.unwrap(), after);
     assert_eq!(
-        reopened.read_thread(&thread).unwrap().sequence,
+        reopened.read_thread(&thread).await.unwrap().sequence,
         after.sequence
     );
 }
 
-#[test]
-fn session_catalog_uses_root_model_even_when_a_child_uses_a_different_model() {
+#[tokio::test]
+async fn session_catalog_uses_root_model_even_when_a_child_uses_a_different_model() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
     let session_id = SessionId::new("model-session").unwrap();
@@ -3554,6 +3859,7 @@ fn session_catalog_uses_root_model_even_when_a_child_uses_a_different_model() {
                 thread_id: thread_id.clone(),
                 title: thread_id.to_string(),
             })
+            .await
             .unwrap();
     }
     let model = ash_protocol::ModelRef::new(
@@ -3566,13 +3872,14 @@ fn session_catalog_uses_root_model_even_when_a_child_uses_a_different_model() {
             ash_protocol::ProviderId::new("openai").unwrap(),
             ash_protocol::ModelId::new(name).unwrap(),
         ));
-        let turn = threads.start_turn(thread_id, request).unwrap();
+        let turn = threads.start_turn(thread_id, request).await.unwrap();
         threads
             .complete_turn(thread_id, &turn.turn_id, "done".into())
+            .await
             .unwrap();
     }
     assert_eq!(
-        threads.list_sessions().unwrap()[0].model,
+        threads.list_sessions().await.unwrap()[0].model,
         Some(model.clone())
     );
     drop(threads);
@@ -3580,6 +3887,7 @@ fn session_catalog_uses_root_model_even_when_a_child_uses_a_different_model() {
     assert_eq!(
         reopened
             .read_session_catalog(&session_id)
+            .await
             .unwrap()
             .unwrap()
             .model,
@@ -3587,22 +3895,26 @@ fn session_catalog_uses_root_model_even_when_a_child_uses_a_different_model() {
     );
 }
 
-#[test]
-fn passive_branch_management_follows_wait_stop_completion_and_failure() {
+#[tokio::test]
+async fn passive_branch_management_follows_wait_stop_completion_and_failure() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread = create_thread(&threads, "branch management");
+    let thread = create_thread(&threads, "branch management").await;
     let session_id = SessionId::new("session_1").unwrap();
-    let assert_status = |status| {
-        let record = threads.thread_catalog_record(&thread).unwrap();
-        let session = threads.read_session_catalog(&session_id).unwrap().unwrap();
+    let assert_status = async |status| {
+        let record = threads.thread_catalog_record(&thread).await.unwrap();
+        let session = threads
+            .read_session_catalog(&session_id)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(record.manager.status, status);
         assert_eq!(record.thread.manager, None);
         assert_eq!(session.threads[0].manager, Some(record.manager));
     };
-    assert_status(ash_protocol::SessionManagerStatus::Idle);
-    let turn = start_turn(&threads, &thread, "management-wait");
-    assert_status(ash_protocol::SessionManagerStatus::Working);
+    assert_status(ash_protocol::SessionManagerStatus::Idle).await;
+    let turn = start_turn(&threads, &thread, "management-wait").await;
+    assert_status(ash_protocol::SessionManagerStatus::Working).await;
     threads
         .request_turn_interaction(
             &thread,
@@ -3614,8 +3926,9 @@ fn passive_branch_management_follows_wait_stop_completion_and_failure() {
                 deadline: None,
             },
         )
+        .await
         .unwrap();
-    assert_status(ash_protocol::SessionManagerStatus::NeedsInput);
+    assert_status(ash_protocol::SessionManagerStatus::NeedsInput).await;
     threads
         .interrupt_turn(
             &thread,
@@ -3625,31 +3938,34 @@ fn passive_branch_management_follows_wait_stop_completion_and_failure() {
                 turn_id: turn,
             },
         )
+        .await
         .unwrap();
-    assert_status(ash_protocol::SessionManagerStatus::Stopped);
-    let turn = start_turn(&threads, &thread, "management-complete");
+    assert_status(ash_protocol::SessionManagerStatus::Stopped).await;
+    let turn = start_turn(&threads, &thread, "management-complete").await;
     threads
         .complete_turn(&thread, &turn, "done".into())
+        .await
         .unwrap();
-    assert_status(ash_protocol::SessionManagerStatus::ReadyForReview);
-    let turn = start_turn(&threads, &thread, "management-fail");
+    assert_status(ash_protocol::SessionManagerStatus::ReadyForReview).await;
+    let turn = start_turn(&threads, &thread, "management-fail").await;
     threads
         .fail_turn(&thread, &turn, StableTurnError::model_invocation_failed())
+        .await
         .unwrap();
-    assert_status(ash_protocol::SessionManagerStatus::Failed);
+    assert_status(ash_protocol::SessionManagerStatus::Failed).await;
     let reopened = ThreadController::with_store(store);
     assert_eq!(
-        reopened.read_session_catalog(&session_id).unwrap(),
-        threads.read_session_catalog(&session_id).unwrap()
+        reopened.read_session_catalog(&session_id).await.unwrap(),
+        threads.read_session_catalog(&session_id).await.unwrap()
     );
 }
 
-#[test]
-fn hook_observations_recover_without_execution_or_model_visible_items() {
+#[tokio::test]
+async fn hook_observations_recover_without_execution_or_model_visible_items() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread = create_thread(&threads, "Hooks");
-    let turn = start_turn(&threads, &thread, "hook-turn");
+    let thread = create_thread(&threads, "Hooks").await;
+    let turn = start_turn(&threads, &thread, "hook-turn").await;
     let scope = core_api::HookEventScope::Turn {
         session_id: SessionId::new("session_1").unwrap(),
         thread_id: thread.clone(),
@@ -3666,18 +3982,18 @@ fn hook_observations_recover_without_execution_or_model_visible_items() {
         tool_call_id: Some(ToolCallId::new("tool").unwrap()),
         tool_name: Some("shell-command".into()),
     };
-    let before = threads.read_thread(&thread).unwrap().items;
+    let before = threads.read_thread(&thread).await.unwrap().items;
     let mut mismatched = run.clone();
     mismatched.turn_id = None;
     assert!(matches!(
-        threads.record_hook_run(&scope, &mismatched, None),
+        threads.record_hook_run(&scope, &mismatched, None).await,
         Err(CoreError::InvalidInput(_))
     ));
-    threads.record_hook_run(&scope, &run, None).unwrap();
-    assert_eq!(threads.read_thread(&thread).unwrap().items, before);
+    threads.record_hook_run(&scope, &run, None).await.unwrap();
+    assert_eq!(threads.read_thread(&thread).await.unwrap().items, before);
     drop(threads);
     let restored = ThreadController::with_store(store);
-    let recovered = restored.recover_thread(&thread).unwrap();
+    let recovered = restored.recover_thread(&thread).await.unwrap();
     assert_eq!(recovered.hook_runs[0].run_id, run.run_id);
     assert!(matches!(
         recovered.hook_runs[0].status,
@@ -3685,20 +4001,24 @@ fn hook_observations_recover_without_execution_or_model_visible_items() {
     ));
     assert_eq!(recovered.items, before);
     let sequence = recovered.sequence;
-    assert_eq!(restored.recover_thread(&thread).unwrap().sequence, sequence);
+    assert_eq!(
+        restored.recover_thread(&thread).await.unwrap().sequence,
+        sequence
+    );
     assert!(
         !restored
             .thread_catalog_record(&thread)
+            .await
             .unwrap()
             .requires_startup_recovery
     );
 }
 
-#[test]
-fn session_hook_without_a_turn_requires_recovery_until_its_completion() {
+#[tokio::test]
+async fn session_hook_without_a_turn_requires_recovery_until_its_completion() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread = create_thread(&threads, "Session Hooks");
+    let thread = create_thread(&threads, "Session Hooks").await;
     let scope = core_api::HookEventScope::Session {
         session_id: SessionId::new("session_1").unwrap(),
     };
@@ -3713,33 +4033,35 @@ fn session_hook_without_a_turn_requires_recovery_until_its_completion() {
         tool_call_id: None,
         tool_name: None,
     };
-    threads.record_hook_run(&scope, &run, None).unwrap();
+    threads.record_hook_run(&scope, &run, None).await.unwrap();
     assert!(
         threads
             .thread_catalog_record(&thread)
+            .await
             .unwrap()
             .requires_startup_recovery
     );
     drop(threads);
     let restored = ThreadController::with_store(store);
     assert!(matches!(
-        restored.recover_thread(&thread).unwrap().hook_runs[0].status,
+        restored.recover_thread(&thread).await.unwrap().hook_runs[0].status,
         ash_protocol::HookRunStatus::Cancelled { .. }
     ));
     assert!(
         !restored
             .thread_catalog_record(&thread)
+            .await
             .unwrap()
             .requires_startup_recovery
     );
 }
 
-#[test]
-fn hook_logs_do_not_invalidate_auto_review_but_concurrent_execution_facts_do() {
+#[tokio::test]
+async fn hook_logs_do_not_invalidate_auto_review_but_concurrent_execution_facts_do() {
     for changed in [false, true] {
         let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-        let thread = create_thread(&threads, "review");
-        let turn = start_turn(&threads, &thread, "review-turn");
+        let thread = create_thread(&threads, "review").await;
+        let turn = start_turn(&threads, &thread, "review-turn").await;
         let call = threads
             .record_tool_call(
                 &thread,
@@ -3751,8 +4073,9 @@ fn hook_logs_do_not_invalidate_auto_review_but_concurrent_execution_facts_do() {
                     binding: None,
                 },
             )
+            .await
             .unwrap();
-        let reviewed_sequence = threads.read_thread(&thread).unwrap().sequence;
+        let reviewed_sequence = threads.read_thread(&thread).await.unwrap().sequence;
         let scope = core_api::HookEventScope::Turn {
             session_id: SessionId::new("session_1").unwrap(),
             thread_id: thread.clone(),
@@ -3769,27 +4092,30 @@ fn hook_logs_do_not_invalidate_auto_review_but_concurrent_execution_facts_do() {
             tool_call_id: Some(call.tool_call_id.clone()),
             tool_name: Some("shell-command".into()),
         };
-        threads.record_hook_run(&scope, &run, None).unwrap();
+        threads.record_hook_run(&scope, &run, None).await.unwrap();
         run.status = ash_protocol::HookRunStatus::Continued;
-        threads.record_hook_run(&scope, &run, None).unwrap();
+        threads.record_hook_run(&scope, &run, None).await.unwrap();
         if changed {
             threads
                 .record_agent_message(&thread, &turn, "concurrent execution fact".into())
+                .await
                 .unwrap();
         }
-        let result = threads.record_tool_execution_started(
-            &thread,
-            &turn,
-            RecordToolExecutionStart {
-                tool_call_id: call.tool_call_id.clone(),
-                action_digest: "action".into(),
-                policy_revision: "policy".into(),
-                authority: ash_protocol::ToolExecutionAuthority::AutoReviewed {
-                    assessment_id: "review".into(),
+        let result = threads
+            .record_tool_execution_started(
+                &thread,
+                &turn,
+                RecordToolExecutionStart {
+                    tool_call_id: call.tool_call_id.clone(),
+                    action_digest: "action".into(),
+                    policy_revision: "policy".into(),
+                    authority: ash_protocol::ToolExecutionAuthority::AutoReviewed {
+                        assessment_id: "review".into(),
+                    },
+                    expected_review_sequence: Some(reviewed_sequence),
                 },
-                expected_review_sequence: Some(reviewed_sequence),
-            },
-        );
+            )
+            .await;
         if changed {
             assert!(matches!(result, Err(CoreError::ReviewContextChanged)));
         } else {
@@ -3797,6 +4123,7 @@ fn hook_logs_do_not_invalidate_auto_review_but_concurrent_execution_facts_do() {
             assert!(
                 threads
                     .read_thread(&thread)
+                    .await
                     .unwrap()
                     .started_tool_calls
                     .contains(&call.tool_call_id)
@@ -3805,8 +4132,8 @@ fn hook_logs_do_not_invalidate_auto_review_but_concurrent_execution_facts_do() {
     }
 }
 
-#[test]
-fn thread_history_replay_uses_bounded_ranges_and_a_fixed_tail() {
+#[tokio::test]
+async fn thread_history_replay_uses_bounded_ranges_and_a_fixed_tail() {
     let store = Arc::new(PerThreadBlockingStore::default());
     let writer = Arc::new(ThreadController::with_store(store.inner.clone()));
     let thread_id = ThreadId::new("history-replay").unwrap();
@@ -3821,10 +4148,11 @@ fn thread_history_replay_uses_bounded_ranges_and_a_fixed_tail() {
             title: "Replay".into(),
             execution_target: None,
         })
+        .await
         .unwrap();
     for _ in 0..300 {
-        writer.archive_thread(&thread_id).unwrap();
-        writer.restore_session(&session_id).unwrap();
+        writer.archive_thread(&thread_id).await.unwrap();
+        writer.restore_session(&session_id).await.unwrap();
     }
     let events = store.inner.events();
     let tail = events.last().unwrap().sequence;
@@ -3842,8 +4170,8 @@ fn thread_history_replay_uses_bounded_ranges_and_a_fixed_tail() {
         .collect::<Vec<_>>();
     let advancing = writer.clone();
     let advancing_id = thread_id.clone();
-    *store.on_range.lock().unwrap() = Some(Box::new(move || {
-        advancing.archive_thread(&advancing_id).unwrap();
+    *store.on_range.lock().unwrap() = Some(Box::pin(async move {
+        advancing.archive_thread(&advancing_id).await.unwrap();
     }));
     let reader = ThreadController::with_stores(
         store.clone(),
@@ -3852,7 +4180,7 @@ fn thread_history_replay_uses_bounded_ranges_and_a_fixed_tail() {
         Arc::new(ash_attachments::Attachments::in_memory()),
     );
     assert_eq!(
-        reader.thread_updates_after(&thread_id, 1).unwrap(),
+        reader.thread_updates_after(&thread_id, 1).await.unwrap(),
         expected
     );
     assert_eq!(
@@ -3860,7 +4188,7 @@ fn thread_history_replay_uses_bounded_ranges_and_a_fixed_tail() {
         vec![(1, 500), (501, 100)]
     );
     assert_eq!(store.full_reads.load(Ordering::Relaxed), 0);
-    let next = reader.thread_updates_after(&thread_id, tail).unwrap();
+    let next = reader.thread_updates_after(&thread_id, tail).await.unwrap();
     assert_eq!(next.len(), 1);
     assert_eq!(next[0].durable_sequence, tail + 1);
     assert!(matches!(
@@ -3869,12 +4197,17 @@ fn thread_history_replay_uses_bounded_ranges_and_a_fixed_tail() {
             event: ThreadEvent::ThreadArchived { .. }
         }
     ));
-    assert!(reader.thread_updates_after(&thread_id, tail + 2).is_err());
+    assert!(
+        reader
+            .thread_updates_after(&thread_id, tail + 2)
+            .await
+            .is_err()
+    );
     assert_eq!(store.full_reads.load(Ordering::Relaxed), 0);
 }
 
-#[test]
-fn thread_history_window_selects_before_cloning_the_execution_snapshot() {
+#[tokio::test]
+async fn thread_history_window_selects_before_cloning_the_execution_snapshot() {
     let store = Arc::new(PerThreadBlockingStore::default());
     let writer = ThreadController::with_stores(
         store.clone(),
@@ -3882,15 +4215,16 @@ fn thread_history_window_selects_before_cloning_the_execution_snapshot() {
         None,
         Arc::new(ash_attachments::Attachments::in_memory()),
     );
-    let thread_id = create_thread(&writer, "History window");
+    let thread_id = create_thread(&writer, "History window").await;
     for index in 0..5 {
-        let turn = start_turn(&writer, &thread_id, &format!("history-{index}"));
+        let turn = start_turn(&writer, &thread_id, &format!("history-{index}")).await;
         writer
             .complete_turn(&thread_id, &turn, "x".repeat(32 * 1024))
+            .await
             .unwrap();
     }
     let expected =
-        core_api::ThreadView::from(writer.read_thread(&thread_id).unwrap()).public_thread();
+        core_api::ThreadView::from(writer.read_thread(&thread_id).await.unwrap()).public_thread();
     store.full_reads.store(0, Ordering::Relaxed);
     let reader = ThreadController::with_stores(
         store.clone(),
@@ -3905,13 +4239,14 @@ fn thread_history_window_selects_before_cloning_the_execution_snapshot() {
                 turn_limit: std::num::NonZeroU32::new(2).unwrap(),
             },
         )
+        .await
         .unwrap();
     assert_eq!(page.thread.turns, expected.turns[3..]);
     assert_eq!(page.thread.sequence, expected.sequence);
     assert!(page.has_older_turns);
     assert_eq!(store.full_reads.load(Ordering::Relaxed), 0);
 
-    let metadata = reader.read_transcript_metadata(&page.thread).unwrap();
+    let metadata = reader.read_transcript_metadata(&page.thread).await.unwrap();
     let recorded_times = store
         .inner
         .events()
@@ -3932,10 +4267,10 @@ fn thread_history_window_selects_before_cloning_the_execution_snapshot() {
     }
 }
 
-#[test]
-fn tool_turn_persists_one_bound_call_and_replays_only_the_same_invocation() {
+#[tokio::test]
+async fn tool_turn_persists_one_bound_call_and_replays_only_the_same_invocation() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "app");
+    let thread = create_thread(&threads, "app").await;
     let request = |value| crate::StartToolTurnRequest {
         command_id: CommandId::new("app-call").unwrap(),
         expected_sequence: SequenceExpectation::Any,
@@ -3960,33 +4295,35 @@ fn tool_turn_persists_one_bound_call_and_replays_only_the_same_invocation() {
             caller: ash_protocol::ToolCallCaller::Direct,
         },
     };
-    let created = threads.start_tool_turn(&thread, request(7)).unwrap();
-    let replayed = threads.start_tool_turn(&thread, request(7)).unwrap();
+    let created = threads.start_tool_turn(&thread, request(7)).await.unwrap();
+    let replayed = threads.start_tool_turn(&thread, request(7)).await.unwrap();
     assert_eq!(created.turn_id, replayed.turn_id);
     assert_eq!(replayed.disposition, StartTurnDisposition::Replayed);
     assert!(matches!(
-        threads.start_tool_turn(&thread, request(8)),
+        threads.start_tool_turn(&thread, request(8)).await,
         Err(CoreError::CommandConflict)
     ));
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     assert_eq!(snapshot.turns.len(), 1);
     assert_eq!(snapshot.turns[0].kind, ash_protocol::TurnKind::Tool);
     assert!(matches!(
-        threads.steer_turn(
-            &thread,
-            crate::SteerTurnRequest {
-                command_id: CommandId::new("message-during-tool").unwrap(),
-                expected_sequence: SequenceExpectation::Exact(snapshot.sequence),
-                turn_id: created.turn_id,
-                input: vec![UserInput::Text {
-                    text: "Answer this follow-up".into()
-                }],
-            }
-        ),
+        threads
+            .steer_turn(
+                &thread,
+                crate::SteerTurnRequest {
+                    command_id: CommandId::new("message-during-tool").unwrap(),
+                    expected_sequence: SequenceExpectation::Exact(snapshot.sequence),
+                    turn_id: created.turn_id,
+                    input: vec![UserInput::Text {
+                        text: "Answer this follow-up".into()
+                    }],
+                }
+            )
+            .await,
         Err(CoreError::InvalidInput(_))
     ));
     assert_eq!(
-        threads.read_thread(&thread).unwrap().sequence,
+        threads.read_thread(&thread).await.unwrap().sequence,
         snapshot.sequence
     );
     assert!(
@@ -3997,13 +4334,13 @@ fn tool_turn_persists_one_bound_call_and_replays_only_the_same_invocation() {
     );
 }
 
-#[test]
-fn voice_transcripts_merge_in_the_original_thread_without_starting_or_steering_a_turn() {
+#[tokio::test]
+async fn voice_transcripts_merge_in_the_original_thread_without_starting_or_steering_a_turn() {
     let store = Arc::new(InMemoryThreadStore::default());
     let controller = ThreadController::with_store(store.clone());
-    let thread = create_thread(&controller, "Voice");
-    start_turn(&controller, &thread, "coding");
-    let before = controller.read_thread(&thread).unwrap();
+    let thread = create_thread(&controller, "Voice").await;
+    start_turn(&controller, &thread, "coding").await;
+    let before = controller.read_thread(&thread).await.unwrap();
     let request = |speaker, text: &str, epoch, end_ms| crate::RecordVoiceTranscriptRequest {
         voice_session_id: "voice-source".into(),
         media_epoch: epoch,
@@ -4022,6 +4359,7 @@ fn voice_transcripts_merge_in_the_original_thread_without_starting_or_steering_a
                 100,
             ),
         )
+        .await
         .unwrap();
     let second = controller
         .record_voice_transcript(
@@ -4033,6 +4371,7 @@ fn voice_transcripts_merge_in_the_original_thread_without_starting_or_steering_a
                 200,
             ),
         )
+        .await
         .unwrap();
     assert_eq!(first.transcript.item_id, second.transcript.item_id);
     assert_eq!(second.transcript.text, "Review these changes");
@@ -4050,6 +4389,7 @@ fn voice_transcripts_merge_in_the_original_thread_without_starting_or_steering_a
                 300,
             ),
         )
+        .await
         .unwrap();
     assert_ne!(output.transcript.item_id, second.transcript.item_id);
     let restarted = controller
@@ -4062,9 +4402,10 @@ fn voice_transcripts_merge_in_the_original_thread_without_starting_or_steering_a
                 100,
             ),
         )
+        .await
         .unwrap();
     assert_ne!(restarted.transcript.item_id, second.transcript.item_id);
-    let after = controller.read_thread(&thread).unwrap();
+    let after = controller.read_thread(&thread).await.unwrap();
     assert_eq!(after.turns, before.turns);
     assert_eq!(after.items, before.items);
     assert_eq!(after.commands, before.commands);
@@ -4074,6 +4415,7 @@ fn voice_transcripts_merge_in_the_original_thread_without_starting_or_steering_a
     assert_eq!(
         controller
             .read_transcript_metadata(&first_history)
+            .await
             .unwrap()
             .voice_transcripts[0]
             .text,
@@ -4088,15 +4430,24 @@ fn voice_transcripts_merge_in_the_original_thread_without_starting_or_steering_a
             source_thread_id: thread.clone(),
             source_sequence: first.sequence,
         })
+        .await
         .unwrap();
     assert_eq!(fork.voice_transcripts, vec![first.transcript.clone()]);
     let reopened = ThreadController::with_store(store);
     assert_eq!(
-        reopened.read_thread(&child).unwrap().voice_transcripts,
+        reopened
+            .read_thread(&child)
+            .await
+            .unwrap()
+            .voice_transcripts,
         fork.voice_transcripts
     );
     assert_eq!(
-        reopened.read_thread(&thread).unwrap().voice_transcripts,
+        reopened
+            .read_thread(&thread)
+            .await
+            .unwrap()
+            .voice_transcripts,
         after.voice_transcripts
     );
     controller
@@ -4105,8 +4456,9 @@ fn voice_transcripts_merge_in_the_original_thread_without_starting_or_steering_a
             &before.turns[0].turn_id,
             "Execution continued".into(),
         )
+        .await
         .unwrap();
-    let current = controller.read_thread(&thread).unwrap();
+    let current = controller.read_thread(&thread).await.unwrap();
     let next = controller
         .record_voice_transcript(
             &thread,
@@ -4117,6 +4469,7 @@ fn voice_transcripts_merge_in_the_original_thread_without_starting_or_steering_a
                 200,
             ),
         )
+        .await
         .unwrap();
     assert_ne!(next.transcript.item_id, restarted.transcript.item_id);
     assert_eq!(
@@ -4134,16 +4487,17 @@ fn voice_transcripts_merge_in_the_original_thread_without_starting_or_steering_a
                     200
                 )
             )
+            .await
             .is_err()
     );
 }
 
-#[test]
-fn speech_committed_during_a_model_request_does_not_supersede_the_original_response() {
+#[tokio::test]
+async fn speech_committed_during_a_model_request_does_not_supersede_the_original_response() {
     let controller = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&controller, "Concurrent voice");
-    let turn = start_turn(&controller, &thread, "original-coding");
-    let requested = controller.read_thread(&thread).unwrap();
+    let thread = create_thread(&controller, "Concurrent voice").await;
+    let turn = start_turn(&controller, &thread, "original-coding").await;
+    let requested = controller.read_thread(&thread).await.unwrap();
     controller
         .record_voice_transcript(
             &thread,
@@ -4156,6 +4510,7 @@ fn speech_committed_during_a_model_request_does_not_supersede_the_original_respo
                 end_ms: 100,
             },
         )
+        .await
         .unwrap();
     let result = controller
         .commit_model_response(
@@ -4178,12 +4533,13 @@ fn speech_committed_during_a_model_request_does_not_supersede_the_original_respo
             },
             None,
         )
+        .await
         .unwrap();
     assert!(matches!(
         result,
         crate::thread_controller::CommitModelResponseResult::Completed(_)
     ));
-    let completed = controller.read_thread(&thread).unwrap();
+    let completed = controller.read_thread(&thread).await.unwrap();
     assert_eq!(completed.turns.len(), 1);
     assert_eq!(
         completed.turns[0].status,
@@ -4194,11 +4550,11 @@ fn speech_committed_during_a_model_request_does_not_supersede_the_original_respo
     assert!(completed.items.iter().any(|item| matches!(item, ThreadItem::AgentMessage { text, .. } if text == "The original answer")));
 }
 
-#[test]
-fn thread_names_are_retry_safe_and_manual_names_win_after_recovery() {
+#[tokio::test]
+async fn thread_names_are_retry_safe_and_manual_names_win_after_recovery() {
     let store = Arc::new(InMemoryThreadStore::default());
     let controller = ThreadController::with_store(store.clone());
-    let id = create_thread(&controller, "New Chat");
+    let id = create_thread(&controller, "New Chat").await;
     let seed = CommandId::new("initial-title").unwrap();
     let sequence = controller
         .rename_thread(
@@ -4207,6 +4563,7 @@ fn thread_names_are_retry_safe_and_manual_names_win_after_recovery() {
             "Fix the parser".into(),
             ash_protocol::ThreadTitleSource::Automatic,
         )
+        .await
         .unwrap();
     assert_eq!(
         controller
@@ -4216,16 +4573,19 @@ fn thread_names_are_retry_safe_and_manual_names_win_after_recovery() {
                 "Fix the parser".into(),
                 ash_protocol::ThreadTitleSource::Automatic
             )
+            .await
             .unwrap(),
         sequence
     );
     assert_eq!(
-        controller.rename_thread(
-            &id,
-            seed,
-            "Changed input".into(),
-            ash_protocol::ThreadTitleSource::Automatic
-        ),
+        controller
+            .rename_thread(
+                &id,
+                seed,
+                "Changed input".into(),
+                ash_protocol::ThreadTitleSource::Automatic
+            )
+            .await,
         Err(CoreError::CommandConflict)
     );
     // Marking the same visible title as manual still changes future authority.
@@ -4236,23 +4596,27 @@ fn thread_names_are_retry_safe_and_manual_names_win_after_recovery() {
             "Fix the parser".into(),
             ash_protocol::ThreadTitleSource::Manual,
         )
+        .await
         .unwrap();
     let reopened = ThreadController::with_store(store);
     assert_eq!(
-        reopened.rename_thread(
-            &id,
-            CommandId::new("late-title").unwrap(),
-            "Stale automatic name".into(),
-            ash_protocol::ThreadTitleSource::Automatic
-        ),
+        reopened
+            .rename_thread(
+                &id,
+                CommandId::new("late-title").unwrap(),
+                "Stale automatic name".into(),
+                ash_protocol::ThreadTitleSource::Automatic
+            )
+            .await,
         Err(CoreError::CommandConflict)
     );
-    let snapshot = reopened.read_thread(&id).unwrap();
+    let snapshot = reopened.read_thread(&id).await.unwrap();
     assert_eq!(snapshot.title, "Fix the parser");
     assert!(snapshot.turns.is_empty());
     assert_eq!(
         reopened
             .read_session_catalog(&snapshot.session_id)
+            .await
             .unwrap()
             .unwrap()
             .title,
@@ -4266,12 +4630,13 @@ fn thread_names_are_retry_safe_and_manual_names_win_after_recovery() {
                 "  ".into(),
                 ash_protocol::ThreadTitleSource::Manual
             )
+            .await
             .is_err()
     );
 }
 
-#[test]
-fn artifact_target_and_narrowed_selection_survive_steering_and_replay() {
+#[tokio::test]
+async fn artifact_target_and_narrowed_selection_survive_steering_and_replay() {
     use ash_protocol::ArtifactIntent;
     use ash_protocol::ArtifactKind;
     use ash_protocol::ArtifactOrigin;
@@ -4279,7 +4644,7 @@ fn artifact_target_and_narrowed_selection_survive_steering_and_replay() {
 
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread = create_thread(&threads, "two documents");
+    let thread = create_thread(&threads, "two documents").await;
     let mut start = start_request("artifact-turn");
     let read = ToolName::new("read_bound_artifact").unwrap();
     let mut profile = crate::tool_profile::snapshot_tool_profile(&[]).unwrap();
@@ -4296,7 +4661,7 @@ fn artifact_target_and_narrowed_selection_survive_steering_and_replay() {
         allowed: None,
     };
     start.input.push(selection("first"));
-    let turn_id = threads.start_turn(&thread, start).unwrap().turn_id;
+    let turn_id = threads.start_turn(&thread, start).await.unwrap().turn_id;
     let steer = |id: &str| SteerTurnRequest {
         command_id: CommandId::new(id).unwrap(),
         expected_sequence: SequenceExpectation::Any,
@@ -4309,14 +4674,14 @@ fn artifact_target_and_narrowed_selection_survive_steering_and_replay() {
         ],
     };
     assert!(matches!(
-        threads.steer_turn(&thread, steer("second")),
+        threads.steer_turn(&thread, steer("second")).await,
         Err(CoreError::InvalidInput(reason)) if reason.contains("steering cannot change")
     ));
-    threads.steer_turn(&thread, steer("first")).unwrap();
+    threads.steer_turn(&thread, steer("first")).await.unwrap();
 
     let recovered = ThreadController::with_store(store);
-    recovered.recover_thread(&thread).unwrap();
-    let snapshot = recovered.read_thread(&thread).unwrap();
+    recovered.recover_thread(&thread).await.unwrap();
+    let snapshot = recovered.read_thread(&thread).await.unwrap();
     let frozen = snapshot
         .turns
         .last()
@@ -4327,20 +4692,20 @@ fn artifact_target_and_narrowed_selection_survive_steering_and_replay() {
     assert_eq!(frozen.artifact(), Some(&target("first")));
     assert!(frozen.allows_tool(&read));
     assert!(!frozen.allows_tool(&ToolName::new("exec").unwrap()));
-    let replay = recovered.steer_turn(&thread, steer("first")).unwrap();
+    let replay = recovered.steer_turn(&thread, steer("first")).await.unwrap();
     assert_eq!(replay.disposition, SteerTurnDisposition::Replayed);
 }
 
-#[test]
-fn steering_preserves_frozen_context_and_tool_selection_through_replay() {
+#[tokio::test]
+async fn steering_preserves_frozen_context_and_tool_selection_through_replay() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread = create_thread(&threads, "steering frozen inputs");
+    let thread = create_thread(&threads, "steering frozen inputs").await;
     let mut start = start_request("steering-frozen-turn");
     let mut profile = crate::tool_profile::snapshot_tool_profile(&[]).unwrap();
     profile.allowed_tools = Some(vec![]);
     start.tool_profile = Some(profile);
-    let turn = threads.start_turn(&thread, start).unwrap().turn_id;
+    let turn = threads.start_turn(&thread, start).await.unwrap().turn_id;
     let command = CommandId::new("steer-frozen-inputs").unwrap();
     let request = || SteerTurnRequest {
         command_id: command.clone(),
@@ -4363,8 +4728,8 @@ fn steering_preserves_frozen_context_and_tool_selection_through_replay() {
             },
         ],
     };
-    let first = threads.steer_turn(&thread, request()).unwrap();
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let first = threads.steer_turn(&thread, request()).await.unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     assert_eq!(
         snapshot
             .items
@@ -4375,12 +4740,12 @@ fn steering_preserves_frozen_context_and_tool_selection_through_replay() {
     );
     assert!(snapshot.items.iter().any(|item| matches!(item, ThreadItem::UserContext { name, content, .. } if name == "frozen" && content == "Captured original bytes")));
     let recovered = ThreadController::with_store(store);
-    recovered.recover_thread(&thread).unwrap();
-    let replay = recovered.steer_turn(&thread, request()).unwrap();
+    recovered.recover_thread(&thread).await.unwrap();
+    let replay = recovered.steer_turn(&thread, request()).await.unwrap();
     assert_eq!(replay.disposition, SteerTurnDisposition::Replayed);
     assert_eq!(replay.sequence, first.sequence);
     assert_eq!(
-        recovered.read_thread(&thread).unwrap().items,
+        recovered.read_thread(&thread).await.unwrap().items,
         snapshot.items
     );
     let mut changed = request();
@@ -4390,32 +4755,33 @@ fn steering_preserves_frozen_context_and_tool_selection_through_replay() {
         disabled: vec![],
         allowed: None,
     };
-    assert!(recovered.steer_turn(&thread, changed).is_err());
+    assert!(recovered.steer_turn(&thread, changed).await.is_err());
     assert_eq!(
-        recovered.read_thread(&thread).unwrap().items,
+        recovered.read_thread(&thread).await.unwrap().items,
         snapshot.items
     );
 }
 
-#[test]
-fn steering_chat_references_preserve_the_admitted_excerpt_and_check_the_source_session() {
+#[tokio::test]
+async fn steering_chat_references_preserve_the_admitted_excerpt_and_check_the_source_session() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let source = create_thread(&threads, "source");
-    let destination = create_thread(&threads, "destination");
-    let first = start_turn(&threads, &source, "first-source");
+    let source = create_thread(&threads, "source").await;
+    let destination = create_thread(&threads, "destination").await;
+    let first = start_turn(&threads, &source, "first-source").await;
     threads
         .complete_turn(&source, &first, "First source reply".into())
+        .await
         .unwrap();
-    let active = start_turn(&threads, &destination, "destination-turn");
-    let request = || SteerTurnRequest {
+    let active = start_turn(&threads, &destination, "destination-turn").await;
+    let request = async || SteerTurnRequest {
         command_id: CommandId::new("steer-references").unwrap(),
         expected_sequence: SequenceExpectation::Any,
         turn_id: active.clone(),
         input: vec![
             UserInput::ChatReference {
                 name: "source".into(),
-                session_id: threads.read_thread(&source).unwrap().session_id,
+                session_id: threads.read_thread(&source).await.unwrap().session_id,
                 thread_id: source.clone(),
             },
             UserInput::ChatReference {
@@ -4425,8 +4791,11 @@ fn steering_chat_references_preserve_the_admitted_excerpt_and_check_the_source_s
             },
         ],
     };
-    let sent = threads.steer_turn(&destination, request()).unwrap();
-    let items = threads.read_thread(&destination).unwrap().items;
+    let sent = threads
+        .steer_turn(&destination, request().await)
+        .await
+        .unwrap();
+    let items = threads.read_thread(&destination).await.unwrap().items;
     assert!(items.iter().any(|item| matches!(item,
         ThreadItem::UserContext { name, content, .. }
             if name == "source" && content.contains("First source reply")
@@ -4435,26 +4804,34 @@ fn steering_chat_references_preserve_the_admitted_excerpt_and_check_the_source_s
         ThreadItem::UserContext { name, content, .. }
             if name == "wrong session" && content.ends_with("The referenced conversation is unavailable.")
     )));
-    let second = start_turn(&threads, &source, "second-source");
+    let second = start_turn(&threads, &source, "second-source").await;
     threads
         .complete_turn(&source, &second, "New source reply".into())
+        .await
         .unwrap();
     let recovered = ThreadController::with_store(store);
-    recovered.recover_thread(&destination).unwrap();
-    let replayed = recovered.steer_turn(&destination, request()).unwrap();
+    recovered.recover_thread(&destination).await.unwrap();
+    let replayed = recovered
+        .steer_turn(&destination, request().await)
+        .await
+        .unwrap();
     assert_eq!(replayed.disposition, SteerTurnDisposition::Replayed);
     assert_eq!(replayed.sequence, sent.sequence);
-    assert_eq!(recovered.read_thread(&destination).unwrap().items, items);
+    assert_eq!(
+        recovered.read_thread(&destination).await.unwrap().items,
+        items
+    );
 }
 
-#[test]
-fn thread_recap_persists_without_blocking_the_next_turn_or_overwriting_newer_history() {
+#[tokio::test]
+async fn thread_recap_persists_without_blocking_the_next_turn_or_overwriting_newer_history() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread_id = create_thread(&threads, "recap");
-    let first = start_turn(&threads, &thread_id, "recap-first");
+    let thread_id = create_thread(&threads, "recap").await;
+    let first = start_turn(&threads, &thread_id, "recap-first").await;
     let completed = threads
         .complete_turn(&thread_id, &first, "First reply".into())
+        .await
         .unwrap();
     let source_item = completed.item.item_id();
     let first_item_sequence = completed.sequence - 1;
@@ -4467,6 +4844,7 @@ fn thread_recap_persists_without_blocking_the_next_turn_or_overwriting_newer_his
             None,
             "First task is complete.".into(),
         )
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(recap_sequence, completed.sequence + 1);
@@ -4480,6 +4858,7 @@ fn thread_recap_persists_without_blocking_the_next_turn_or_overwriting_newer_his
                 None,
                 "Duplicate".into(),
             )
+            .await
             .unwrap(),
         None
     );
@@ -4489,12 +4868,14 @@ fn thread_recap_persists_without_blocking_the_next_turn_or_overwriting_newer_his
     second_request.expected_sequence = SequenceExpectation::Exact(completed.sequence);
     let second = threads
         .start_turn(&thread_id, second_request)
+        .await
         .unwrap()
         .turn_id;
     let second_completion = threads
         .complete_turn(&thread_id, &second, "Second reply".into())
+        .await
         .unwrap();
-    start_turn(&threads, &thread_id, "recap-third");
+    start_turn(&threads, &thread_id, "recap-third").await;
     assert_eq!(
         threads
             .save_thread_recap(
@@ -4505,44 +4886,47 @@ fn thread_recap_persists_without_blocking_the_next_turn_or_overwriting_newer_his
                 Some(recap_sequence),
                 "Stale recap".into(),
             )
+            .await
             .unwrap(),
         None
     );
 
     let reopened = ThreadController::with_store(store);
-    let snapshot = reopened.read_thread(&thread_id).unwrap();
+    let snapshot = reopened.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.recap.unwrap().text, "First task is complete.");
 }
 
-#[test]
-fn automatic_recap_requires_three_completed_turns_then_two_new_turns() {
+#[tokio::test]
+async fn automatic_recap_requires_three_completed_turns_then_two_new_turns() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "recap-thresholds");
-    let complete = |index: u32| {
+    let thread = create_thread(&threads, "recap-thresholds").await;
+    let complete = async |index: u32| {
         let mut request = start_request(&format!("recap-turn-{index}"));
         request.model = Some(ModelRef::new(
             ProviderId::new("openai").unwrap(),
             ModelId::new("gpt-6-luna").unwrap(),
         ));
-        let turn = threads.start_turn(&thread, request).unwrap().turn_id;
+        let turn = threads.start_turn(&thread, request).await.unwrap().turn_id;
         let completed = threads
             .complete_turn(&thread, &turn, format!("Reply {index}"))
+            .await
             .unwrap();
         (turn, completed)
     };
-    let eligible = |automatic| {
+    let eligible = async |automatic| {
         crate::ThreadRecapRequest::prepare(&threads, &thread, automatic)
+            .await
             .unwrap()
             .is_some()
     };
 
-    complete(1);
-    assert!(eligible(false));
-    assert!(!eligible(true));
-    complete(2);
-    assert!(!eligible(true));
-    let (third, completed) = complete(3);
-    assert!(eligible(true));
+    complete(1).await;
+    assert!(eligible(false).await);
+    assert!(!eligible(true).await);
+    complete(2).await;
+    assert!(!eligible(true).await);
+    let (third, completed) = complete(3).await;
+    assert!(eligible(true).await);
     threads
         .save_thread_recap(
             &thread,
@@ -4552,22 +4936,23 @@ fn automatic_recap_requires_three_completed_turns_then_two_new_turns() {
             None,
             "First recap".into(),
         )
+        .await
         .unwrap()
         .unwrap();
-    assert!(!eligible(true));
-    assert!(eligible(false));
-    complete(4);
-    assert!(eligible(false));
-    assert!(!eligible(true));
-    complete(5);
-    assert!(eligible(true));
-    start_turn(&threads, &thread, "running-after-five");
-    assert!(!eligible(true));
-    assert!(!eligible(false));
+    assert!(!eligible(true).await);
+    assert!(eligible(false).await);
+    complete(4).await;
+    assert!(eligible(false).await);
+    assert!(!eligible(true).await);
+    complete(5).await;
+    assert!(eligible(true).await);
+    start_turn(&threads, &thread, "running-after-five").await;
+    assert!(!eligible(true).await);
+    assert!(!eligible(false).await);
 }
 
-#[test]
-fn voice_write_failure_keeps_the_projection_unchanged_and_retryable() {
+#[tokio::test]
+async fn voice_write_failure_keeps_the_projection_unchanged_and_retryable() {
     let store = Arc::new(ToggleStore {
         reject_writes: AtomicBool::new(false),
     });
@@ -4577,8 +4962,8 @@ fn voice_write_failure_keeps_the_projection_unchanged_and_retryable() {
         None,
         Arc::new(ash_attachments::Attachments::in_memory()),
     );
-    let thread = create_thread(&threads, "voice");
-    let before = threads.read_thread(&thread).unwrap();
+    let thread = create_thread(&threads, "voice").await;
+    let before = threads.read_thread(&thread).await.unwrap();
     let request = || crate::RecordVoiceTranscriptRequest {
         voice_session_id: "call".into(),
         media_epoch: 1,
@@ -4588,30 +4973,43 @@ fn voice_write_failure_keeps_the_projection_unchanged_and_retryable() {
         end_ms: 10,
     };
     store.reject_writes.store(true, Ordering::SeqCst);
-    assert!(threads.record_voice_transcript(&thread, request()).is_err());
-    assert_eq!(threads.read_thread(&thread).unwrap(), before);
+    assert!(
+        threads
+            .record_voice_transcript(&thread, request())
+            .await
+            .is_err()
+    );
+    assert_eq!(threads.read_thread(&thread).await.unwrap(), before);
     store.reject_writes.store(false, Ordering::SeqCst);
-    let receipt = threads.record_voice_transcript(&thread, request()).unwrap();
+    let receipt = threads
+        .record_voice_transcript(&thread, request())
+        .await
+        .unwrap();
     assert_eq!(receipt.sequence, before.sequence + 1);
     assert_eq!(
-        threads.read_thread(&thread).unwrap().voice_transcripts,
+        threads
+            .read_thread(&thread)
+            .await
+            .unwrap()
+            .voice_transcripts,
         [receipt.transcript]
     );
 }
 
-#[test]
-fn observation_time_floor_survives_clock_rollback_compaction_and_recovery() {
+#[tokio::test]
+async fn observation_time_floor_survives_clock_rollback_compaction_and_recovery() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
-    let thread = create_thread(&threads, "clock");
+    let thread = create_thread(&threads, "clock").await;
     // Model a history written while the host clock was ahead of today's wall clock.
     let future = ash_history::Timestamp(4_000_000_000_000);
-    let mut events = store.load(&thread).unwrap();
+    let mut events = store.load(&thread).await.unwrap();
     for event in &mut events {
         event.recorded_at = future;
     }
     let catalog = store
         .list_catalog()
+        .await
         .unwrap()
         .into_iter()
         .find(|record| record.thread.thread_id == thread)
@@ -4628,15 +5026,18 @@ fn observation_time_floor_survives_clock_rollback_compaction_and_recovery() {
             events,
             catalog,
         })
+        .await
         .unwrap();
     let threads = ThreadController::with_store(store.clone());
-    let turn = start_turn(&threads, &thread, "after-rollback");
+    let turn = start_turn(&threads, &thread, "after-rollback").await;
     threads
         .complete_turn(&thread, &turn, "answer".into())
+        .await
         .unwrap();
-    let snapshot = threads.read_thread(&thread).unwrap();
+    let snapshot = threads.read_thread(&thread).await.unwrap();
     threads
         .commit_context_checkpoint(&thread, checkpoint_request(&snapshot, snapshot.sequence))
+        .await
         .unwrap();
     drop(threads);
     let threads = ThreadController::with_store(store.clone());
@@ -4652,6 +5053,7 @@ fn observation_time_floor_survives_clock_rollback_compaction_and_recovery() {
                 end_ms: 10,
             },
         )
+        .await
         .unwrap();
     let events = store.events();
     assert!(events.iter().all(|event| event.recorded_at >= future));
@@ -4662,8 +5064,8 @@ fn observation_time_floor_survives_clock_rollback_compaction_and_recovery() {
     );
 }
 
-#[test]
-fn daily_model_usage_groups_by_completion_across_threads_and_retains_missing_reports() {
+#[tokio::test]
+async fn daily_model_usage_groups_by_completion_across_threads_and_retains_missing_reports() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
     let day = 86_400_000;
     for label in ["first", "second"] {
@@ -4671,8 +5073,8 @@ fn daily_model_usage_groups_by_completion_across_threads_and_retains_missing_rep
             ProviderId::new(label).unwrap(),
             ModelId::new("shared").unwrap(),
         );
-        let thread = create_thread(&threads, label);
-        let turn = start_turn(&threads, &thread, label);
+        let thread = create_thread(&threads, label).await;
+        let turn = start_turn(&threads, &thread, label).await;
         for (time, input_tokens) in [
             (day - 1, Some(7)),
             (day, Some(4)),
@@ -4696,6 +5098,7 @@ fn daily_model_usage_groups_by_completion_across_threads_and_retains_missing_rep
                     time,
                     None,
                 )
+                .await
                 .unwrap();
         }
     }
@@ -4704,6 +5107,7 @@ fn daily_model_usage_groups_by_completion_across_threads_and_retains_missing_rep
         &[0, day, 2 * day, 3 * day],
         None,
     )
+    .await
     .unwrap();
     assert_eq!(days[0].len(), 2);
     assert_eq!(days[0][0].provider.as_ref().unwrap().as_str(), "first");
@@ -4721,8 +5125,8 @@ fn daily_model_usage_groups_by_completion_across_threads_and_retains_missing_rep
     assert!(days[2].is_empty());
 }
 
-#[test]
-fn background_usage_counts_responses_without_changing_turn_context_or_journal() {
+#[tokio::test]
+async fn background_usage_counts_responses_without_changing_turn_context_or_journal() {
     use ash_protocol::ModelUsagePurpose;
     struct BackgroundModel;
     impl core_api::ModelService for BackgroundModel {
@@ -4750,8 +5154,8 @@ fn background_usage_counts_responses_without_changing_turn_context_or_journal() 
         }
     }
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
-    let thread = create_thread(&threads, "background");
-    let turn = start_turn(&threads, &thread, "conversation");
+    let thread = create_thread(&threads, "background").await;
+    let turn = start_turn(&threads, &thread, "conversation").await;
     let model = ModelRef::new(
         ProviderId::new("test").unwrap(),
         ModelId::new("actual").unwrap(),
@@ -4778,8 +5182,9 @@ fn background_usage_counts_responses_without_changing_turn_context_or_journal() 
             now,
             None,
         )
+        .await
         .unwrap();
-    let before = threads.read_thread(&thread).unwrap();
+    let before = threads.read_thread(&thread).await.unwrap();
     let selected = crate::LightweightModelService::new(
         &BackgroundModel,
         ModelRef::new(model.provider.clone(), ModelId::new("alias").unwrap()),
@@ -4803,6 +5208,7 @@ fn background_usage_counts_responses_without_changing_turn_context_or_journal() 
                     120,
                     &cancellation.token()
                 )
+                .await
                 .unwrap()
                 .is_none()
         );
@@ -4819,15 +5225,17 @@ fn background_usage_counts_responses_without_changing_turn_context_or_journal() 
                 120,
                 &cancellation.token()
             )
+            .await
             .unwrap()
             .is_none()
     );
-    assert_eq!(threads.read_thread(&thread).unwrap(), before);
+    assert_eq!(threads.read_thread(&thread).await.unwrap(), before);
     let days = crate::model_usage::daily_model_usage(
         threads.usage.as_ref(),
         &[now, now + 86_400_000],
         None,
     )
+    .await
     .unwrap();
     let groups = &days[0];
     assert_eq!(groups.len(), 4);
@@ -4843,24 +5251,28 @@ fn background_usage_counts_responses_without_changing_turn_context_or_journal() 
         assert_eq!(group.usage.cached_input_tokens.reported, 4);
         assert_eq!(group.usage.reasoning_tokens.reported, 2);
     }
-    let by_session = || {
+    let by_session = async || {
         crate::model_usage::session_usage(
             threads.usage.as_ref(),
             &[now, now + 86_400_000],
             Some(before.access),
         )
+        .await
         .unwrap()
     };
-    let report = by_session();
+    let report = by_session().await;
     assert_eq!(report.len(), 1);
     assert_eq!(report[0].usage.model_invocations, 4);
     assert_eq!(report[0].usage.input_tokens.reported, 80);
     assert!(!report[0].reference_cost.complete);
     let label = report[0].label.as_ref().unwrap();
     assert_eq!(label.status, ash_protocol::ModelUsageSessionStatus::Active);
-    threads.delete_session_threads(&before.session_id).unwrap();
-    assert!(threads.read_thread(&thread).is_err());
-    let deleted = by_session();
+    threads
+        .delete_session_threads(&before.session_id)
+        .await
+        .unwrap();
+    assert!(threads.read_thread(&thread).await.is_err());
+    let deleted = by_session().await;
     assert_eq!(deleted.len(), 1);
     assert_eq!(report[0].usage, deleted[0].usage);
     let deleted_label = deleted[0].label.as_ref().unwrap();
@@ -4876,6 +5288,7 @@ fn background_usage_counts_responses_without_changing_turn_context_or_journal() 
             &[now, now + 86_400_000],
             Some(before.access)
         )
+        .await
         .unwrap(),
         days
     );

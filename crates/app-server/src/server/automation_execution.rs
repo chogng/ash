@@ -22,11 +22,15 @@ use core_api::AgentRuntime;
 use core_api::CoreError;
 use core_api::StartThreadRequest;
 use thread_store::ThreadEventPrecondition;
+use tokio_util::context::RuntimeExt as _;
 
 impl AppServer {
     /// Called after archiving has committed the Session's terminal events and before deleting
     /// its Threads. Finish durable runs first so concurrent observations cannot revive them.
-    pub(super) fn stop_session_automations(&self, session_id: &SessionId) -> Result<(), RpcError> {
+    pub(super) async fn stop_session_automations(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<(), RpcError> {
         let Some(store) = self.automation_processor.store() else {
             return Ok(());
         };
@@ -69,6 +73,7 @@ impl AppServer {
                             .map_err(|error| core_error(CoreError::Execution(error)))?;
                         self.agent_runtime()
                             .read_started_thread(&command)
+                            .await
                             .map_err(core_error)?
                             .map(|thread| thread.session_id)
                     }
@@ -91,7 +96,7 @@ impl AppServer {
 
     /// Stops are driven by the request thread as well as the scheduler: an unrelated slow
     /// Provider observation must not delay interruption of an already accepted Turn.
-    pub(super) fn advance_stopping_automations(&self) -> Result<(), RpcError> {
+    pub(super) async fn advance_stopping_automations(&self) -> Result<(), RpcError> {
         let Some(store) = self.automation_processor.store() else {
             return Ok(());
         };
@@ -103,6 +108,7 @@ impl AppServer {
             }
             let observed = self
                 .advance_automation_run(&run, now)
+                .await
                 .unwrap_or_else(|error| {
                     let mut observed = run;
                     observed.message = Some(error);
@@ -157,7 +163,7 @@ impl AppServer {
 
     /// Advances one durable automation run through the existing Session and Turn execution path.
     /// The caller supplies the execution host and retains the original run identity.
-    pub fn advance_automation_run(
+    pub async fn advance_automation_run(
         &self,
         run: &AutomationRun,
         now: UnixMillis,
@@ -174,7 +180,7 @@ impl AppServer {
             return Ok(run.clone());
         }
         if run.status != AutomationRunStatus::Stopping
-            && !self.artifact_binding_is_current(&run.definition)?
+            && !self.artifact_binding_is_current(&run.definition).await?
         {
             self.pause_follow_up(run, now)?;
             let store = self
@@ -182,20 +188,21 @@ impl AppServer {
                 .store()
                 .ok_or("Automation store unavailable")?;
             let stopping = store.stop_run(&run.id).map_err(|error| error.to_string())?;
-            return self.advance_automation_run(&stopping, now);
+            return Box::pin(self.advance_automation_run(&stopping, now)).await;
         }
         let mut observed = run.clone();
         observed.message = None;
         let command = command_id(AUTOMATION_START_ACTION, &run.id)?;
         let chat = run.definition.session == AutomationSession::NewChat;
         let snapshot = match &run.thread_id {
-            Some(id) => self.agent_runtime().read_thread(id),
+            Some(id) => self.agent_runtime().read_thread(id).await,
             None => match &run.definition.session {
                 AutomationSession::New | AutomationSession::NewChat => {
                     let session_command = command_id("session", &run.id)?;
                     match self
                         .agent_runtime()
                         .read_started_thread(&session_command)
+                        .await
                         .map_err(|error| error.to_string())?
                     {
                         Some(snapshot) => Ok(snapshot),
@@ -204,24 +211,28 @@ impl AppServer {
                             observed.finished_at = Some(now);
                             return Ok(observed);
                         }
-                        None => match self.agent_runtime().start_thread(StartThreadRequest {
-                            access: if chat {
-                                SessionAccess::Profile
-                            } else {
-                                SessionAccess::Workspace
-                            },
-                            branch_name: None,
-                            worktree_start: None,
-                            agent_id: None,
-                            agent: None,
-                            command_id: session_command.clone(),
-                            title: run.definition.title.clone(),
-                            execution_target: (!run.definition.directory.is_empty()).then(|| {
-                                ash_protocol::SessionExecutionTarget::Local {
-                                    root: run.definition.directory.clone().into(),
-                                }
-                            }),
-                        }) {
+                        None => match self
+                            .agent_runtime()
+                            .start_thread(StartThreadRequest {
+                                access: if chat {
+                                    SessionAccess::Profile
+                                } else {
+                                    SessionAccess::Workspace
+                                },
+                                branch_name: None,
+                                worktree_start: None,
+                                agent_id: None,
+                                agent: None,
+                                command_id: session_command.clone(),
+                                title: run.definition.title.clone(),
+                                execution_target: (!run.definition.directory.is_empty()).then(
+                                    || ash_protocol::SessionExecutionTarget::Local {
+                                        root: run.definition.directory.clone().into(),
+                                    },
+                                ),
+                            })
+                            .await
+                        {
                             Ok(snapshot) => Ok(snapshot),
                             Err(error) => {
                                 // Session creation does not dispatch a Turn. Check durable creation
@@ -229,6 +240,7 @@ impl AppServer {
                                 match self
                                     .agent_runtime()
                                     .read_started_thread(&session_command)
+                                    .await
                                     .map_err(|error| error.to_string())?
                                 {
                                     Some(snapshot) => Ok(snapshot),
@@ -248,7 +260,7 @@ impl AppServer {
                     }
                 }
                 AutomationSession::Continue { thread_id, .. } => {
-                    self.agent_runtime().read_thread(thread_id)
+                    self.agent_runtime().read_thread(thread_id).await
                 }
             },
         };
@@ -273,6 +285,7 @@ impl AppServer {
         let accepted = self
             .agent_runtime()
             .accepted_turn(&snapshot.thread_id, &command)
+            .await
             .map_err(|error| error.to_string())?;
         if accepted.is_none() && run.status == AutomationRunStatus::Stopping {
             observed.status = AutomationRunStatus::Stopped;
@@ -288,7 +301,7 @@ impl AppServer {
             }) {
                 return Ok(observed);
             }
-            match self.prepare_automation_event(run, now)? {
+            match self.prepare_automation_event(run, now).await? {
                 Some(prepared) if prepared.status.is_finished() => return Ok(prepared),
                 Some(prepared) => observed.event = prepared.event,
                 None => {
@@ -311,9 +324,10 @@ impl AppServer {
         self.bind_session_runtime(&snapshot.session_id)
             .map_err(|error| error.to_string())?;
         let snapshot = if accepted.is_none() {
-            let dispatch = || {
+            let dispatch = async || {
                 if !self
                     .artifact_binding_is_current(&run.definition)
+                    .await
                     .map_err(|message| core_error(CoreError::Execution(message)))?
                 {
                     return Err(core_error(CoreError::Execution(
@@ -359,10 +373,12 @@ impl AppServer {
                             },
                         }],
                     )
+                    .await
             };
             let start = if let Some(store) = self.automation_processor.store() {
                 match store
                     .dispatch_if_current(&run.id, dispatch)
+                    .await
                     .map_err(|error| error.to_string())?
                 {
                     Some(result) => result,
@@ -373,15 +389,17 @@ impl AppServer {
                     }
                 }
             } else {
-                dispatch()
+                dispatch().await
             };
             let current = self
                 .agent_runtime()
                 .read_thread(&snapshot.thread_id)
+                .await
                 .map_err(|error| error.to_string())?;
             if self
                 .agent_runtime()
                 .accepted_turn(&current.thread_id, &command)
+                .await
                 .map_err(|error| error.to_string())?
                 .is_none()
             {
@@ -428,6 +446,7 @@ impl AppServer {
         let turn_id = self
             .agent_runtime()
             .accepted_turn(&snapshot.thread_id, &command)
+            .await
             .map_err(|error| error.to_string())?
             .ok_or("Automation command receipt is missing")?;
         let turn = snapshot
@@ -465,18 +484,19 @@ impl AppServer {
                 })
             ) && run.event.is_some()
             {
-                let changed = self
-                    .git_turn_changes
-                    .as_ref()
-                    .and_then(|runtime| {
-                        runtime.list(&snapshot.session_id, &snapshot.thread_id).ok()
+                let changed = match &self.git_turn_changes {
+                    Some(runtime) => runtime
+                        .list(&snapshot.session_id, &snapshot.thread_id)
+                        .await
+                        .ok(),
+                    None => None,
+                }
+                .is_none_or(|changes| {
+                    changes.iter().any(|change| {
+                        change.turn_id == turn_id
+                            && (!change.files.is_empty() || change.attribution_incomplete)
                     })
-                    .is_none_or(|changes| {
-                        changes.iter().any(|change| {
-                            change.turn_id == turn_id
-                                && (!change.files.is_empty() || change.attribution_incomplete)
-                        })
-                    });
+                });
                 if changed {
                     self.demote_agent_merge(run, now)?;
                 }
@@ -500,6 +520,7 @@ impl AppServer {
                     snapshot.thread_id,
                     turn_id,
                 )
+                .await
                 .map_err(|error| format!("Agent stop failed: {:?}", error.message))?;
             observed.status = AutomationRunStatus::Stopping;
         }
@@ -508,7 +529,7 @@ impl AppServer {
 
     /// Keeps recovery admission under the automation store's dispatch guard while the server
     /// assembly owns the concrete turn submission. Accepted commands remain replayable.
-    pub(super) fn with_workflow_recovery_admission<T, F>(
+    pub(super) async fn with_workflow_recovery_admission<T, F>(
         &self,
         thread: &ThreadId,
         command: &CommandId,
@@ -516,21 +537,22 @@ impl AppServer {
         submit: F,
     ) -> Result<T, CoreError>
     where
-        F: FnOnce(Option<&ThreadEventPrecondition>) -> Result<T, CoreError>,
+        F: AsyncFnOnce(Option<&ThreadEventPrecondition>) -> Result<T, CoreError>,
     {
         if !is_automation_start(command) {
-            return submit(precondition);
+            return submit(precondition).await;
         }
 
         let revoked =
             || CoreError::ThreadStore(thread_store::ThreadStoreError::AuthorizationRevoked);
-        let replay_if_accepted = |submit: F| {
+        let replay_if_accepted = async |submit: F| {
             if self
                 .agent_runtime()
-                .accepted_turn(thread, command)?
+                .accepted_turn(thread, command)
+                .await?
                 .is_some()
             {
-                submit(precondition)
+                submit(precondition).await
             } else {
                 Err(revoked())
             }
@@ -538,10 +560,11 @@ impl AppServer {
         // Core replays an accepted receipt before evaluating any admission precondition.
         if self
             .agent_runtime()
-            .accepted_turn(thread, command)?
+            .accepted_turn(thread, command)
+            .await?
             .is_some()
         {
-            return submit(precondition);
+            return submit(precondition).await;
         }
         let store = self.automation_processor.store().ok_or_else(revoked)?;
         let run = store
@@ -550,7 +573,7 @@ impl AppServer {
             .into_iter()
             .find(|run| command_id(AUTOMATION_START_ACTION, &run.id).as_ref() == Ok(command));
         let Some(run) = run else {
-            return replay_if_accepted(submit);
+            return replay_if_accepted(submit).await;
         };
         // Older workflow records omitted the condition. Recover the original binding from the
         // immutable run, since a fresh lookup of the PR could select a replacement artifact.
@@ -560,18 +583,19 @@ impl AppServer {
         }
         let mut submit = Some(submit);
         match store
-            .dispatch_if_current(&run.id, || {
-                submit.take().expect("one admission")(original.as_ref())
+            .dispatch_if_current(&run.id, async || {
+                submit.take().expect("one admission")(original.as_ref()).await
             })
+            .await
             .map_err(|error| CoreError::Journal(error.to_string()))?
         {
             Some(result) => result,
-            None => replay_if_accepted(submit.expect("dispatch skipped")),
+            None => replay_if_accepted(submit.expect("dispatch skipped")).await,
         }
     }
 
     /// The durable record owns the binding. Recreating a PR association cannot revive consent.
-    pub(super) fn artifact_binding_is_current(
+    pub(super) async fn artifact_binding_is_current(
         &self,
         definition: &ash_protocol::AutomationDefinition,
     ) -> Result<bool, String> {
@@ -593,6 +617,7 @@ impl AppServer {
             let source_matches = self
                 .agent_runtime()
                 .has_local_execution_root(thread_id, directory)
+                .await
                 .map_err(|error| error.to_string())?;
             if !source_matches
                 && !matches!(
@@ -626,6 +651,7 @@ impl AppServer {
             .map_err(|error| error.to_string())?;
         Ok(store
             .pull_request_artifact_id(&thread, &repository, *number)
+            .await
             .map_err(|error| error.to_string())?
             .as_ref()
             == Some(expected))
@@ -708,7 +734,7 @@ impl AppServer {
 
     /// The authenticated tool call records its producing Thread and Turn. A URL in model
     /// output or an unrelated PR on the same branch cannot satisfy a pending form request.
-    fn bind_created_pull_request(
+    async fn bind_created_pull_request(
         &self,
         run: &AutomationRun,
         condition: &ash_protocol::AutomationCondition,
@@ -737,6 +763,7 @@ impl AppServer {
         let Some(turn) = self
             .agent_runtime()
             .accepted_turn(thread_id, submitted)
+            .await
             .map_err(|e| e.to_string())?
         else {
             // Recover a queued submission across restarts. A form that closed before sending
@@ -745,23 +772,23 @@ impl AppServer {
                 &run.definition.schedule
                 && now.get().saturating_sub(anchor.get()) > 600_000
             {
-                let queued = self
-                    .queue
-                    .as_ref()
-                    .map(|q| q.list(session_id, thread_id))
-                    .transpose()
-                    .map_err(|e| e.to_string())?
-                    .is_some_and(|items| {
-                        items.iter().any(|item| {
-                            &item.request.command_id == submitted
-                                && matches!(
-                                    item.status,
-                                    queue::QueueStatus::Pending
-                                        | queue::QueueStatus::Paused
-                                        | queue::QueueStatus::Delivering
-                                )
-                        })
-                    });
+                let queued = match &self.queue {
+                    Some(queue) => Some(queue.list(session_id, thread_id).await),
+                    None => None,
+                }
+                .transpose()
+                .map_err(|e| e.to_string())?
+                .is_some_and(|items| {
+                    items.iter().any(|item| {
+                        &item.request.command_id == submitted
+                            && matches!(
+                                item.status,
+                                queue::QueueStatus::Pending
+                                    | queue::QueueStatus::Paused
+                                    | queue::QueueStatus::Delivering
+                            )
+                    })
+                });
                 if !queued {
                     self.pause_follow_up(run, now)?;
                 }
@@ -774,6 +801,7 @@ impl AppServer {
             .as_ref()
             .ok_or("PR artifact store unavailable")?
             .list_pull_requests(&root)
+            .await
             .map_err(|e| e.to_string())?;
         let mut created =
             artifacts
@@ -867,7 +895,7 @@ impl AppServer {
 
     /// Admit the exact commit under the plan and artifact guards, then reconcile the
     /// GitHub response against its durable receipt without holding a database lock.
-    fn merge_ready_pull_request(
+    async fn merge_ready_pull_request(
         &self,
         run: &AutomationRun,
         now: UnixMillis,
@@ -908,8 +936,8 @@ impl AppServer {
         // Stop and detach serialize with this durable admission. Networking runs outside
         // both stores' locks. Losing the write response never admits a second merge.
         let admission = store
-            .dispatch_if_current(&run.id, || {
-                if !self.artifact_binding_is_current(&run.definition)? {
+            .dispatch_if_current(&run.id, async || {
+                if !self.artifact_binding_is_current(&run.definition).await? {
                     return Err("The Agent Merge worktree or artifact changed".to_owned());
                 }
                 actions
@@ -927,8 +955,10 @@ impl AppServer {
                             github::MergeMethod::Rebase => "rebase",
                         },
                     })
+                    .await
                     .map_err(|error| error.to_string())
             })
+            .await
             .map_err(|error| error.to_string())?;
         let Some(admission) = admission else {
             return Ok(None);
@@ -939,43 +969,46 @@ impl AppServer {
         outcome.message = Some(match admission {
             Err(error) => format!("Agent Merge could not admit this commit: {error}"),
             Ok(()) => {
-                let result = super::request_dispatch::runtime()
+                super::request_dispatch::runtime()
                     .map_err(|e| e.to_string())?
-                    .block_on(async {
-                        tokio::time::timeout(
+                    .wrap(async {
+                        let result = tokio::time::timeout(
                             std::time::Duration::from_secs(30),
                             client.merge_pull_request(repository, *number, head, method),
                         )
-                        .await
-                    });
-                match result {
-                    Ok(Ok(result)) => {
-                        actions
-                            .finish_artifact_action(&operation, result.merged)
-                            .map_err(|error| error.to_string())?;
-                        if result.merged {
-                            outcome.status = AutomationRunStatus::Completed;
-                        }
-                        result.message
-                    }
-                    Ok(Err(error)) => {
-                        if matches!(
-                            error,
-                            github::Error::InvalidInput(_)
-                                | github::Error::AuthenticationRequired
-                                | github::Error::PermissionDenied
-                                | github::Error::RateLimited
-                                | github::Error::NotFound
-                                | github::Error::Conflict(_)
-                        ) {
-                            actions
-                                .finish_artifact_action(&operation, false)
-                                .map_err(|e| e.to_string())?;
-                        }
-                        format!("GitHub merge response: {error}")
-                    }
-                    Err(_) => "GitHub merge response was not confirmed".into(),
-                }
+                        .await;
+                        Ok::<_, String>(match result {
+                            Ok(Ok(result)) => {
+                                actions
+                                    .finish_artifact_action(&operation, result.merged)
+                                    .await
+                                    .map_err(|error| error.to_string())?;
+                                if result.merged {
+                                    outcome.status = AutomationRunStatus::Completed;
+                                }
+                                result.message
+                            }
+                            Ok(Err(error)) => {
+                                if matches!(
+                                    error,
+                                    github::Error::InvalidInput(_)
+                                        | github::Error::AuthenticationRequired
+                                        | github::Error::PermissionDenied
+                                        | github::Error::RateLimited
+                                        | github::Error::NotFound
+                                        | github::Error::Conflict(_)
+                                ) {
+                                    actions
+                                        .finish_artifact_action(&operation, false)
+                                        .await
+                                        .map_err(|e| e.to_string())?;
+                                }
+                                format!("GitHub merge response: {error}")
+                            }
+                            Err(_) => "GitHub merge response was not confirmed".into(),
+                        })
+                    })
+                    .await?
             }
         });
         self.pause_follow_up(run, now)?;
@@ -983,7 +1016,7 @@ impl AppServer {
     }
 
     /// Conditions consume optional domain Providers; the automation store owns dispatch and receipts.
-    fn prepare_automation_event(
+    async fn prepare_automation_event(
         &self,
         run: &AutomationRun,
         now: UnixMillis,
@@ -992,7 +1025,7 @@ impl AppServer {
             condition @ ash_protocol::AutomationCondition::GitHubPullRequestCreation { .. },
         ) = &run.definition.condition
         {
-            self.bind_created_pull_request(run, condition, now)?;
+            self.bind_created_pull_request(run, condition, now).await?;
             return Ok(None);
         }
         let Some(ash_protocol::AutomationCondition::GitHubChecks {
@@ -1025,7 +1058,7 @@ impl AppServer {
             .map_err(|error| error.to_string())?;
         let observation = super::request_dispatch::runtime()
             .map_err(|error| error.to_string())?
-            .block_on(async {
+            .wrap(async {
                 tokio::time::timeout(std::time::Duration::from_secs(30), async {
                     match agent_merge {
                         Some(policy) => {
@@ -1044,6 +1077,7 @@ impl AppServer {
                 })
                 .await
             })
+            .await
             .map_err(|_| "PR follow-up observation timed out".to_owned())?
             .map_err(|error| error.to_string())?;
         self.validate_follow_up_account(
@@ -1083,6 +1117,7 @@ impl AppServer {
                     return Ok(None);
                 }
                 self.merge_ready_pull_request(run, now, &client, &repository, &head, method)
+                    .await
             }
             github::PullRequestFollowUp::WaitingFor { reason, .. } => {
                 let mut observed = run.clone();

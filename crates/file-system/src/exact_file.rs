@@ -14,12 +14,14 @@ use ash_file_access::Grant;
 use ash_file_access::PathAccessPolicy;
 use ash_file_access::Permission;
 use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 /// A revocable exact-file proof with read and atomic publication only.
 /// Directory and transfer operations remain unavailable even if the selected file is replaced
 /// by a directory later. A path ceiling alone cannot safely authorize recursive operations.
 pub struct ExactFileSystem {
-    inner: LocalFileSystem,
+    inner: Arc<LocalFileSystem>,
 }
 
 impl ExactFileSystem {
@@ -27,7 +29,7 @@ impl ExactFileSystem {
         let policy = PathAccessPolicy::for_exact_file(relative)
             .map_err(FileSystemError::PermissionDenied)?;
         let files = Self {
-            inner: LocalFileSystem::new(grant.with_path_policy(policy)),
+            inner: Arc::new(LocalFileSystem::new(grant.with_path_policy(policy))),
         };
         files.get_metadata(relative)?;
         Ok(files)
@@ -56,6 +58,51 @@ impl ExactFileSystem {
 }
 
 impl FileSystem for ExactFileSystem {
+    fn read_file_with_revision_async<'a>(
+        &'a self,
+        path: &'a Path,
+        maximum_bytes: usize,
+        cancellation: &'a ash_async_utils::CancellationToken,
+    ) -> crate::FileSystemFuture<'a, FileContent> {
+        Box::pin(async move {
+            let check = Self {
+                inner: self.inner.clone(),
+            };
+            let selected = path.to_owned();
+            blocking::unblock(move || check.ensure_file(&selected)).await?;
+            self.inner
+                .read_file_with_revision_async(path, maximum_bytes, cancellation)
+                .await
+        })
+    }
+
+    fn write_file_with_condition_async(
+        self: Arc<Self>,
+        path: PathBuf,
+        content: Vec<u8>,
+        maximum_bytes: usize,
+        condition: FileWriteCondition,
+        cancellation: ash_async_utils::CancellationToken,
+    ) -> crate::FileSystemFuture<'static, FileMetadata> {
+        Box::pin(async move {
+            if cancellation.is_cancelled() {
+                return Err(FileSystemError::Cancelled);
+            }
+            let check = self.clone();
+            let selected = path.clone();
+            blocking::unblock(move || check.ensure_write_target(&selected)).await?;
+            self.inner
+                .clone()
+                .write_file_with_condition_async(
+                    path,
+                    content,
+                    maximum_bytes,
+                    condition,
+                    cancellation,
+                )
+                .await
+        })
+    }
     fn ensure_permission(&self, permission: Permission) -> Result<(), FileSystemError> {
         self.inner.ensure_permission(permission)
     }

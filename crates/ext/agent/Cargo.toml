@@ -17,7 +17,6 @@ serde_json = { workspace = true }
 action-policy = { package = "ash-action-policy", path = "../../action-policy" }
 async-utils = { package = "ash-async-utils", path = "../../async-utils", features = ["wait"] }
 futures = { workspace = true }
-pollster = { workspace = true }
 ash-core = { workspace = true }
 ash-teams = { workspace = true }
 instructions = { package = "ash-instructions", path = "../../instructions" }
@@ -28,6 +27,8 @@ task-command-templates = { package = "ash-task-command-templates", path = "../..
 protocol = { package = "ash-protocol", path = "../../protocol" }
 
 [dev-dependencies]
+async-trait.workspace = true
+tokio = {workspace = true, features = ["macros","rt"]}
 tempfile = { workspace = true }
 
 [build-dependencies]

@@ -224,6 +224,21 @@ pub(crate) struct ConnectionDocuments {
     turn_id: ash_protocol::TurnId,
 }
 
+struct RenameCommitGuard<'a> {
+    documents: &'a ConnectionDocuments,
+    access: &'a str,
+}
+
+impl Drop for RenameCommitGuard<'_> {
+    fn drop(&mut self) {
+        self.documents
+            .rename_commits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(self.access);
+    }
+}
+
 impl ConnectionDocuments {
     fn lease_read(
         &self,
@@ -250,7 +265,7 @@ impl ConnectionDocuments {
         })
     }
 
-    pub(crate) fn references(
+    pub(crate) async fn references(
         &self,
         path: &Path,
         position: LanguagePositionDto,
@@ -260,7 +275,7 @@ impl ConnectionDocuments {
         let lease = self.lease_read(path, authorization, cancellation)?;
         let result = self
             .clients
-            .request(
+            .request_async(
                 self.owner,
                 host_requests::TextDocumentReferences,
                 &TextDocumentSymbolParams {
@@ -270,6 +285,7 @@ impl ConnectionDocuments {
                 },
                 cancellation,
             )
+            .await
             .map_err(read_error)?;
         authorization
             .ensure_active()
@@ -277,7 +293,7 @@ impl ConnectionDocuments {
         Ok(result)
     }
 
-    pub(crate) fn prepare_rename(
+    pub(crate) async fn prepare_rename(
         &self,
         path: &Path,
         position: LanguagePositionDto,
@@ -287,21 +303,24 @@ impl ConnectionDocuments {
     ) -> Result<(String, TextDocumentPrepareRenameResult), TextDocumentError> {
         let lease = self.lease_read(path, authorization, cancellation)?;
         let snapshot = new_access_id()?;
-        let response = self.clients.request(
-            self.owner,
-            host_requests::TextDocumentPrepareRename,
-            &TextDocumentPrepareRenameParams {
-                snapshot: snapshot.clone(),
-                target: TextDocumentSymbolParams {
-                    path: path.to_string_lossy().into_owned(),
-                    read_access: lease.id.clone(),
-                    position,
+        let response = self
+            .clients
+            .request_async(
+                self.owner,
+                host_requests::TextDocumentPrepareRename,
+                &TextDocumentPrepareRenameParams {
+                    snapshot: snapshot.clone(),
+                    target: TextDocumentSymbolParams {
+                        path: path.to_string_lossy().into_owned(),
+                        read_access: lease.id.clone(),
+                        position,
+                    },
+                    symbol: names.0,
+                    new_name: names.1,
                 },
-                symbol: names.0,
-                new_name: names.1,
-            },
-            cancellation,
-        );
+                cancellation,
+            )
+            .await;
         match response {
             Ok(result) => Ok((snapshot, result)),
             Err(error) => {
@@ -311,7 +330,7 @@ impl ConnectionDocuments {
         }
     }
 
-    pub(crate) fn apply_rename(
+    pub(crate) async fn apply_rename(
         &self,
         snapshot: String,
         targets: Vec<RenameWriteTarget>,
@@ -331,20 +350,24 @@ impl ConnectionDocuments {
                     confirmed: Arc::clone(&confirmed),
                 },
             );
-        let result = self.clients.request_with_timeout(
-            self.owner,
-            host_requests::TextDocumentApplyRename,
-            &TextDocumentApplyRenameParams {
-                snapshot: snapshot.clone(),
-                access: access.clone(),
-            },
-            cancellation,
-            RENAME_PREVIEW_TIMEOUT,
-        );
-        self.rename_commits
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&access);
+        let guard = RenameCommitGuard {
+            documents: self,
+            access: &access,
+        };
+        let result = self
+            .clients
+            .request_with_timeout_async(
+                self.owner,
+                host_requests::TextDocumentApplyRename,
+                &TextDocumentApplyRenameParams {
+                    snapshot: snapshot.clone(),
+                    access: access.clone(),
+                },
+                cancellation,
+                RENAME_PREVIEW_TIMEOUT,
+            )
+            .await;
+        drop(guard);
         let confirmed = confirmed.load(Ordering::Acquire);
         if result.is_err() {
             self.release(vec![snapshot]);
@@ -406,26 +429,40 @@ impl TextDocumentEditor for ConnectionDocuments {
         authorization: &Authorization,
         cancellation: &CancellationToken,
     ) -> Result<Option<TextDocumentSnapshot>, TextDocumentError> {
-        let lease = self.lease_read(path, authorization, cancellation)?;
-        let result: TextDocumentReadResult = self
-            .clients
-            .request(
-                self.owner,
-                host_requests::TextDocumentRead,
-                &TextDocumentReadParams {
-                    path: path.to_string_lossy().into_owned(),
-                    read_access: lease.id.clone(),
-                },
-                cancellation,
-            )
-            .map_err(read_error)?;
-        match result {
-            TextDocumentReadResult::Document { snapshot, text } => {
-                Ok(Some(TextDocumentSnapshot { id: snapshot, text }))
+        ash_async_utils::block_on(self.read_authorized_async(path, authorization, cancellation))
+    }
+
+    fn read_authorized_async<'a>(
+        &'a self,
+        path: &'a Path,
+        authorization: &'a Authorization,
+        cancellation: &'a CancellationToken,
+    ) -> ash_file_system::DocumentFuture<'a, Option<TextDocumentSnapshot>> {
+        Box::pin(async move {
+            let lease = self.lease_read(path, authorization, cancellation)?;
+            let result: TextDocumentReadResult = self
+                .clients
+                .request_async(
+                    self.owner,
+                    host_requests::TextDocumentRead,
+                    &TextDocumentReadParams {
+                        path: path.to_string_lossy().into_owned(),
+                        read_access: lease.id.clone(),
+                    },
+                    cancellation,
+                )
+                .await
+                .map_err(read_error)?;
+            match result {
+                TextDocumentReadResult::Document { snapshot, text } => {
+                    Ok(Some(TextDocumentSnapshot { id: snapshot, text }))
+                }
+                TextDocumentReadResult::NotFound => Ok(None),
+                TextDocumentReadResult::Failed { message } => {
+                    Err(TextDocumentError::Failed(message))
+                }
             }
-            TextDocumentReadResult::NotFound => Ok(None),
-            TextDocumentReadResult::Failed { message } => Err(TextDocumentError::Failed(message)),
-        }
+        })
     }
 
     fn apply_with_policy(
@@ -434,60 +471,74 @@ impl TextDocumentEditor for ConnectionDocuments {
         _policy: &ash_file_access::PathAccessPolicy,
         cancellation: &CancellationToken,
     ) -> Result<(), TextDocumentError> {
-        if cancellation.is_cancelled() {
-            return Err(TextDocumentError::Cancelled);
-        }
-        let changes = changes
-            .into_iter()
-            .map(|change| match change {
-                TextDocumentChange::Create { path, text } => TextDocumentChangeDto::Create {
-                    path: path.to_string_lossy().into_owned(),
-                    text,
-                },
-                TextDocumentChange::Update { snapshot, text } => {
-                    TextDocumentChangeDto::Update { snapshot, text }
-                }
-                TextDocumentChange::Delete { snapshot } => {
-                    TextDocumentChangeDto::Delete { snapshot }
-                }
-                TextDocumentChange::Move {
-                    snapshot,
-                    target,
-                    text,
-                } => TextDocumentChangeDto::Move {
-                    snapshot,
-                    target: target.to_string_lossy().into_owned(),
-                    text,
-                },
-            })
-            .collect();
-        let result: TextDocumentApplyResult = self
-            .clients
-            .request(
-                self.owner,
-                host_requests::TextDocumentApply,
-                &TextDocumentApplyParams {
-                    thread_id: self.thread_id.clone(),
-                    turn_id: self.turn_id.clone(),
-                    changes,
-                },
-                cancellation,
-            )
-            .map_err(|error| {
-                // Once sent, loss of the reply cannot prove that the editor rolled back the changes.
-                TextDocumentError::OutcomeUnknown(format!(
-                    "editor commit response was lost: {error:?}"
-                ))
-            })?;
-        match result {
-            TextDocumentApplyResult::Applied => Ok(()),
-            TextDocumentApplyResult::Conflict => Err(TextDocumentError::Conflict),
-            TextDocumentApplyResult::Cancelled => Err(TextDocumentError::Cancelled),
-            TextDocumentApplyResult::Failed { message } => Err(TextDocumentError::Failed(message)),
-            TextDocumentApplyResult::OutcomeUnknown { message } => {
-                Err(TextDocumentError::OutcomeUnknown(message))
+        ash_async_utils::block_on(self.apply_with_policy_async(changes, _policy, cancellation))
+    }
+
+    fn apply_with_policy_async<'a>(
+        &'a self,
+        changes: Vec<TextDocumentChange>,
+        _policy: &'a ash_file_access::PathAccessPolicy,
+        cancellation: &'a CancellationToken,
+    ) -> ash_file_system::DocumentFuture<'a, ()> {
+        Box::pin(async move {
+            if cancellation.is_cancelled() {
+                return Err(TextDocumentError::Cancelled);
             }
-        }
+            let changes = changes
+                .into_iter()
+                .map(|change| match change {
+                    TextDocumentChange::Create { path, text } => TextDocumentChangeDto::Create {
+                        path: path.to_string_lossy().into_owned(),
+                        text,
+                    },
+                    TextDocumentChange::Update { snapshot, text } => {
+                        TextDocumentChangeDto::Update { snapshot, text }
+                    }
+                    TextDocumentChange::Delete { snapshot } => {
+                        TextDocumentChangeDto::Delete { snapshot }
+                    }
+                    TextDocumentChange::Move {
+                        snapshot,
+                        target,
+                        text,
+                    } => TextDocumentChangeDto::Move {
+                        snapshot,
+                        target: target.to_string_lossy().into_owned(),
+                        text,
+                    },
+                })
+                .collect();
+            let result: TextDocumentApplyResult = self
+                .clients
+                .request_async(
+                    self.owner,
+                    host_requests::TextDocumentApply,
+                    &TextDocumentApplyParams {
+                        thread_id: self.thread_id.clone(),
+                        turn_id: self.turn_id.clone(),
+                        changes,
+                    },
+                    cancellation,
+                )
+                .await
+                .map_err(|error| {
+                    // Once sent, loss of the reply cannot prove that the editor rolled back the changes.
+                    TextDocumentError::OutcomeUnknown(format!(
+                        "editor commit response was lost: {error:?}"
+                    ))
+                })?;
+            match result {
+                TextDocumentApplyResult::Applied => Ok(()),
+                TextDocumentApplyResult::Conflict => Err(TextDocumentError::Conflict),
+                TextDocumentApplyResult::Cancelled => Err(TextDocumentError::Cancelled),
+                TextDocumentApplyResult::Failed { message } => {
+                    Err(TextDocumentError::Failed(message))
+                }
+                TextDocumentApplyResult::OutcomeUnknown { message } => {
+                    Err(TextDocumentError::OutcomeUnknown(message))
+                }
+            }
+        })
     }
 
     fn release(&self, snapshots: Vec<String>) {

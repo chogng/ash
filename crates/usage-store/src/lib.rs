@@ -33,28 +33,29 @@ impl std::error::Error for UsageStoreError {}
 
 /// Profile-scoped accounting for completed calls, including those with no token report.
 /// Access is fixed at invocation time so deleting a Session cannot change visibility.
+#[async_trait::async_trait]
 pub trait UsageStore: Send + Sync {
     /// Capture the opaque label before a background call can outlive the session.
-    fn session_label(
+    async fn session_label(
         &self,
         session: &ash_protocol::SessionId,
     ) -> Result<Option<ash_protocol::ModelUsageLabel>, UsageStoreError>;
 
     /// Clear the Profile ledger without modifying history, goals or context.
-    fn clear_usage(&self) -> Result<u64, UsageStoreError>;
+    async fn clear_usage(&self) -> Result<u64, UsageStoreError>;
 
     /// Record a standalone response that has no conversation event.
-    fn record_usage(
+    async fn record_usage(
         &self,
         access: SessionAccess,
         event: ModelUsageEvent,
     ) -> Result<(), UsageStoreError>;
 
     /// Visit each call once in the half-open time range without loading conversations.
-    fn visit_model_usage(
+    async fn visit_model_usage(
         &self,
         range: std::ops::Range<u64>,
         access: Option<SessionAccess>,
-        visit: &mut dyn FnMut(ModelUsageEvent) -> Result<(), UsageStoreError>,
+        visit: &mut (dyn FnMut(ModelUsageEvent) -> Result<(), UsageStoreError> + Send),
     ) -> Result<(), UsageStoreError>;
 }

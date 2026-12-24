@@ -51,7 +51,7 @@ use std::path::Path;
 /// Coordinates the existing owners needed by the extension configuration adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait ExtensionConfigRequestProcessorContext: Send + Sync {
-    fn hook_session_grants(
+    async fn hook_session_grants(
         &self,
         session_id: &SessionId,
     ) -> Result<Vec<Grant>, super::environment_runtime::EnvironmentRuntimeError>;
@@ -116,7 +116,7 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn hook_list(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn hook_list(&self, params: &Value) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::config::HookListParams;
         use ash_app_server_protocol::protocol::config::HookListResult;
         use ash_app_server_protocol::protocol::config::HookSourceDto;
@@ -150,7 +150,7 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
             }),
         }];
         if let Some(session_id) = params.session_id {
-            for grant in self.context.hook_session_grants(&session_id)? {
+            for grant in self.context.hook_session_grants(&session_id).await? {
                 if !grant.permissions().allows(Permission::LoadConfig)
                     || !grant.permissions().allows(Permission::DiscoverHooks)
                 {
@@ -228,7 +228,10 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn project_hook_set_enablement(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn project_hook_set_enablement(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: ProjectHookSetEnablementParams = decode(params)?;
         let hook_id = HookId::new(params.hook_id).map_err(invalid_params)?;
         let enablement = hook_enablement_from_dto(params.enablement);
@@ -238,6 +241,7 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
             &params.expected_revision,
             |document| document.edit_enablement(&hook_id, enablement),
         )
+        .await
     }
 
     pub(super) fn hook_event_set_enablement(&self, params: &Value) -> Result<Value, RpcError> {
@@ -253,7 +257,7 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn project_hook_event_set_enablement(
+    pub(super) async fn project_hook_event_set_enablement(
         &self,
         params: &Value,
     ) -> Result<Value, RpcError> {
@@ -266,9 +270,10 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
             &params.expected_revision,
             |document| document.edit_event_enablement(event, enablement),
         )
+        .await
     }
 
-    fn edit_project_hooks(
+    async fn edit_project_hooks(
         &self,
         session_id: &SessionId,
         dir_id: DirId,
@@ -284,7 +289,8 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
         }
         let grant = self
             .context
-            .hook_session_grants(session_id)?
+            .hook_session_grants(session_id)
+            .await?
             .into_iter()
             .find(|grant| grant.dir().id() == dir_id)
             .ok_or_else(hook_permission_required)?;

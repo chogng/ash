@@ -33,51 +33,50 @@ fn blocking_wait_preserves_wakes_consumed_by_synchronous_code() {
     completed.expect("blocking executor lost the wake consumed by synchronous code");
 }
 
-#[test]
-fn cancellation_precedes_ready_condition_and_deadline() {
+#[tokio::test]
+async fn cancellation_precedes_ready_condition_and_deadline() {
     let source = CancellationSource::new();
     source.cancel();
-    assert!(pollster::block_on(wait_until(ready(7), Instant::now(), &source.token())).is_err());
+    assert!(
+        wait_until(ready(7), Instant::now(), &source.token())
+            .await
+            .is_err()
+    );
 }
 
-#[test]
-fn ready_condition_precedes_expiry() {
+#[tokio::test]
+async fn ready_condition_precedes_expiry() {
     assert_eq!(
-        pollster::block_on(wait_until(
-            ready(7),
-            Instant::now(),
-            &CancellationSource::new().token()
-        ))
-        .unwrap(),
+        wait_until(ready(7), Instant::now(), &CancellationSource::new().token())
+            .await
+            .unwrap(),
         WaitOutcome::Ready(7)
     );
 }
 
-#[test]
-fn expired_deadline_returns_without_condition() {
+#[tokio::test]
+async fn expired_deadline_returns_without_condition() {
     assert_eq!(
-        pollster::block_on(wait_until(
+        wait_until(
             pending::<()>(),
             Instant::now(),
             &CancellationSource::new().token()
-        ))
+        )
+        .await
         .unwrap(),
         WaitOutcome::TimedOut
     );
 }
 
-#[test]
-fn notification_between_subscription_and_poll_is_retained() {
+#[tokio::test]
+async fn notification_between_subscription_and_poll_is_retained() {
     let notify = Notify::default();
     let listener = notify.listen();
     notify.notify();
     assert_eq!(
-        pollster::block_on(wait_until(
-            listener,
-            Instant::now(),
-            &CancellationSource::new().token()
-        ))
-        .unwrap(),
+        wait_until(listener, Instant::now(), &CancellationSource::new().token())
+            .await
+            .unwrap(),
         WaitOutcome::Ready(())
     );
 }
@@ -103,16 +102,17 @@ fn pending_wait_yields_and_can_be_cancelled() {
     ));
 }
 
-#[test]
-fn timer_wakes_without_an_executor_runtime() {
+#[tokio::test]
+async fn timer_wakes_at_deadline() {
     let start = Instant::now();
     let duration = Duration::from_millis(10);
     assert_eq!(
-        pollster::block_on(wait_until(
+        wait_until(
             pending::<()>(),
             start + duration,
             &CancellationSource::new().token()
-        ))
+        )
+        .await
         .unwrap(),
         WaitOutcome::TimedOut
     );

@@ -237,8 +237,8 @@ fn dictation_cleanup_is_a_host_only_text_request() {
     }
 }
 
-#[test]
-fn unsupported_dictation_language_is_rejected_before_microphone_acquisition() {
+#[tokio::test]
+async fn unsupported_dictation_language_is_rejected_before_microphone_acquisition() {
     let server = AppServer::new(
         Arc::new(ThreadController::with_store(Arc::new(
             InMemoryThreadStore::default(),
@@ -257,6 +257,7 @@ fn unsupported_dictation_language_is_rejected_before_microphone_acquisition() {
                 &owner,
                 &serde_json::json!({"resourceId":"speech", "backend":backend, "language":"zh"}),
             )
+            .await
             .unwrap_err();
         assert!(format!("{error:?}").contains("selected transcription language"));
         assert!(!server.dictation.is_active());

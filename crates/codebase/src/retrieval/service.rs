@@ -160,7 +160,7 @@ impl CodebaseRetrievalService {
     }
 
     /// Combines indexed lexical and shared grep candidates, preserving current source identity.
-    pub fn search(
+    pub async fn search(
         &self,
         query: &CodebaseQuery,
         cancellation: &CancellationToken,
@@ -168,7 +168,7 @@ impl CodebaseRetrievalService {
         check_cancelled(cancellation)?;
         let result_limit = self.index.search_limit(query);
         let dirty_paths = self.index.dirty_overlay_paths();
-        let mut hits = self.index.search(query)?;
+        let mut hits = self.index.search(query).await?;
         if let Some(search) = &self.grep {
             let result = search
                 .search(
@@ -204,7 +204,7 @@ impl CodebaseRetrievalService {
                 .filter(|m| !dirty_paths.contains(&m.path))
                 .map(|m| (m.path.clone(), m.line_number))
                 .collect::<Vec<_>>();
-            for hit in self.index.chunks_at_lines(&lines)? {
+            for hit in self.index.chunks_at_lines(&lines).await? {
                 // The engine supplies locations, never source identity. Recheck the actual
                 // current chunk and literal before accepting an asynchronous index candidate.
                 if let Ok(current) = self.index.materialize(&hit.reference) {
@@ -242,33 +242,30 @@ impl CodebaseRetrievalService {
     }
 
     /// Retrieves, fuses, verifies, deduplicates, and bounds code excerpts for Agent context.
-    pub fn retrieve(
+    pub async fn retrieve(
         &self,
         query: &CodebaseRetrievalQuery,
     ) -> Result<CodebaseRetrievalResult, CodebaseRetrievalError> {
         self.retrieve_with_cancellation(query, &CancellationSource::new().token())
+            .await
     }
 
     /// Retrieves while forwarding cancellation into local semantic model calls.
-    pub fn retrieve_with_cancellation(
+    pub async fn retrieve_with_cancellation(
         &self,
         query: &CodebaseRetrievalQuery,
         cancellation: &CancellationToken,
     ) -> Result<CodebaseRetrievalResult, CodebaseRetrievalError> {
         if let Some(authorization) = &self.authorization {
             return authorization
-                .execute(
-                    authorization.subject(),
-                    authorization.dir(),
-                    ash_file_access::Permission::SearchFiles,
-                    || self.retrieve_admitted(query, cancellation),
-                )
+                .execute_async(|| self.retrieve_admitted(query, cancellation))
+                .await
                 .map_err(|error| CodebaseRetrievalError::Permission(error.to_string()))?;
         }
-        self.retrieve_admitted(query, cancellation)
+        self.retrieve_admitted(query, cancellation).await
     }
 
-    fn retrieve_admitted(
+    async fn retrieve_admitted(
         &self,
         query: &CodebaseRetrievalQuery,
         cancellation: &CancellationToken,
@@ -283,7 +280,7 @@ impl CodebaseRetrievalService {
             .expect("a non-zero result limit produces a non-zero candidate limit");
         let local_query = CodebaseQuery::new(query.text()).with_result_limit(candidate_limit);
         let dirty_paths = self.index.dirty_overlay_paths();
-        let local = self.search(&local_query, cancellation)?;
+        let local = self.search(&local_query, cancellation).await?;
         let mut fused = BTreeMap::<SourceExcerptReference, FusedCandidate>::new();
         add_ranked(
             &mut fused,
@@ -327,7 +324,10 @@ impl CodebaseRetrievalService {
         if let Some(semantic) = semantic {
             let semantic_query = CodebaseSemanticQuery::new(query.text(), candidate_limit)
                 .expect("retrieval query has already been validated");
-            match semantic.query_with_cancellation(&semantic_query, cancellation) {
+            match semantic
+                .query_with_cancellation(&semantic_query, cancellation)
+                .await
+            {
                 Ok(result) => add_ranked(
                     &mut fused,
                     result
@@ -346,7 +346,7 @@ impl CodebaseRetrievalService {
             RetrievalDeployment::LocalOnly | RetrievalDeployment::LocalSemantic(_) => None,
         };
         if let Some(enhancement) = enhancement {
-            match enhancement.query(query.text(), candidate_limit) {
+            match enhancement.query(query.text(), candidate_limit).await {
                 Ok(result) => {
                     add_ranked(
                         &mut fused,

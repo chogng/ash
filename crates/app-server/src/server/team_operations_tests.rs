@@ -7,11 +7,11 @@ use ash_state::SqliteThreadStore;
 use core_api::{AgentRuntime, StartThreadRequest};
 use std::sync::Arc;
 
-#[test]
-fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
+#[tokio::test]
+async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("team.sqlite3");
-    let server = open_server(&path);
+    let server = open_server(&path).await;
     let mut connection = server.product_host_connection();
     initialize(&server, &mut connection);
 
@@ -93,6 +93,7 @@ fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
         let thread = server
             .threads
             .read_thread(&ThreadId::new(run["coordinatorThreadId"].as_str().unwrap()).unwrap())
+            .await
             .unwrap();
         assert_eq!(thread.agent_id, AgentId::new("lead-a").unwrap());
         assert_eq!(thread.turns.len(), 1);
@@ -104,7 +105,10 @@ fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
                 && !text.contains("member_id: lead-a")
         )));
         assert_eq!(run["members"].as_array().unwrap().len(), 2);
-        let scopes = server.memory_scope_labels(Some(&thread.thread_id)).unwrap();
+        let scopes = server
+            .memory_scope_labels(Some(&thread.thread_id))
+            .await
+            .unwrap();
         assert!(scopes.iter().any(|(scope, label)| *scope
             == memories::MemoryScope::Team {
                 team_id: ash_protocol::TeamId::new("team-a").unwrap()
@@ -126,6 +130,7 @@ fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
             branch_name: None,
             worktree_start: None,
         })
+        .await
         .unwrap();
     let attach = serde_json::json!({
         "commandId": "attach-workflow", "runId": "run-existing", "teamId": "team-a",
@@ -194,6 +199,7 @@ fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
         server
             .threads
             .read_thread(&ThreadId::new(runs[0]["coordinatorThreadId"].as_str().unwrap()).unwrap())
+            .await
             .unwrap()
             .turns
             .len(),
@@ -303,6 +309,7 @@ fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
             &ThreadId::new(runs[0]["coordinatorThreadId"].as_str().unwrap()).unwrap(),
             &AgentId::new("reviewer-a").unwrap(),
         )
+        .await
         .unwrap();
     assert_eq!(participant.name, "Reviewer");
     let after_removal = call(
@@ -325,7 +332,7 @@ fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
     );
     drop(server);
 
-    let reopened = open_server(&path);
+    let reopened = open_server(&path).await;
     let mut connection = reopened.product_host_connection();
     initialize(&reopened, &mut connection);
     let listed = call(
@@ -374,9 +381,9 @@ fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
     assert_eq!(denied["error"]["message"], "TeamMemberUnauthorized");
 }
 
-fn open_server(path: &std::path::Path) -> AppServer {
+async fn open_server(path: &std::path::Path) -> AppServer {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
-        SqliteThreadStore::open(path).unwrap(),
+        SqliteThreadStore::open(path).await.unwrap(),
     )));
     AppServer::new(
         threads,

@@ -107,8 +107,8 @@ fn actual_tui_issue_browser_searches_refreshes_and_restores_cached_results() {
     assert!(server.request_bodies().is_empty());
 }
 
-#[test]
-fn actual_tui_issue_start_uses_the_selected_github_provider_without_a_marketplace_plugin() {
+#[tokio::test]
+async fn actual_tui_issue_start_uses_the_selected_github_provider_without_a_marketplace_plugin() {
     let fixture = Fixture::new();
     let server = ScenarioServer::start([
         HttpResponse::tool_call(
@@ -133,7 +133,7 @@ fn actual_tui_issue_start_uses_the_selected_github_provider_without_a_marketplac
     let issue_server = IssueServer::start(&fixture);
     let mut process = issue_server.connect(&fixture);
     process.wait_for_screen("Ash Code v");
-    assert!(issue_server.sessions().is_empty());
+    assert!(issue_server.sessions().await.is_empty());
     process.submit("/issue");
     process.wait_for_screen("Repair first issue");
     process.space();
@@ -144,7 +144,7 @@ fn actual_tui_issue_start_uses_the_selected_github_provider_without_a_marketplac
     process.wait_for_stable_screen("> Allow once");
     process.enter();
     process.wait_for_screen("Received both selected issues.");
-    assert_eq!(issue_server.sessions().len(), 1);
+    assert_eq!(issue_server.sessions().await.len(), 1);
     let requests = server.request_bodies();
     assert_eq!(requests.len(), 3);
     let rendered = &requests[0];

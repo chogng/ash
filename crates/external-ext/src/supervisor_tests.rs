@@ -213,7 +213,7 @@ impl ExtensionHostProcess for TestProcess {
             }
             HostRequestKind::Invoke(_) if self.client_on_invoke.load(Ordering::Acquire) => {
                 sender
-                    .send(Ok(crate::process::PendingMessage::ClientRequest(
+                    .try_send(Ok(crate::process::PendingMessage::ClientRequest(
                         external_ext_protocol::ExtensionClientRequest {
                             context: request.context,
                             call_id: 1,
@@ -244,7 +244,7 @@ impl ExtensionHostProcess for TestProcess {
         };
         if let Some(response) = response {
             sender
-                .send(Ok(crate::process::PendingMessage::Response(
+                .try_send(Ok(crate::process::PendingMessage::Response(
                     ExtensionHostResponse {
                         context: request.context,
                         response: HostResponseKind::Success(response),
@@ -379,19 +379,17 @@ fn scm_updates_during_an_invocation_preserve_its_registration_lifetime() {
     let mut request = invocation();
     request.operation = "scm".into();
     let pending = supervisor.begin_invoke(request.clone()).unwrap();
-    supervisor
-        .inner
-        .service_client_operation(
-            1,
-            external_ext_protocol::ExtensionClientOperation::ScmUpdate {
-                registration_id: original.registration_id.clone(),
-                revision: 2,
-                providers: vec![json!({"id":"repository", "statusMessage":"Recorded"})],
-            },
-            |_| Ok(external_ext_protocol::ExtensionClientResult::Done),
-        )
-        .unwrap()
-        .unwrap();
+    ash_async_utils::block_on(supervisor.inner.service_client_operation(
+        1,
+        external_ext_protocol::ExtensionClientOperation::ScmUpdate {
+            registration_id: original.registration_id.clone(),
+            revision: 2,
+            providers: vec![json!({"id":"repository", "statusMessage":"Recorded"})],
+        },
+        |_| async { Ok(external_ext_protocol::ExtensionClientResult::Done) },
+    ))
+    .unwrap()
+    .unwrap();
     assert_eq!(pending.wait().unwrap().payload, json!({"ok":true}));
     assert!(
         matches!(&supervisor.snapshot().registrations[0].kind, RegistrationKind::SourceControl { revision: 2, providers } if providers[0]["statusMessage"] == "Recorded")
@@ -1086,4 +1084,25 @@ fn dynamic_data_channel_registrations_retire_without_reviving_old_callback_handl
         assert!(handler(event(3, vec![canvas])).is_err());
         host.shutdown().unwrap();
     }
+}
+
+#[test]
+fn async_wait_rechecks_live_caller_authority_after_yielding() {
+    let launcher = Arc::new(TestLauncher::default());
+    let supervisor = supervisor(Arc::clone(&launcher), Arc::new(TestAuthority::authorized()));
+    supervisor.start().unwrap();
+    let process = Arc::clone(&launcher.processes.lock().unwrap()[0]);
+    process.hang_invocations.store(true, Ordering::Release);
+    let handle = supervisor.begin_invoke(invocation()).unwrap();
+    let active = AtomicBool::new(true);
+    let mut waiting = Box::pin(handle.wait_while(|| active.load(Ordering::Acquire)));
+    assert!(
+        waiting
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+            .is_pending()
+    );
+    active.store(false, Ordering::Release);
+    assert!(ash_async_utils::block_on(waiting).is_err());
+    assert_eq!(process.cancels.load(Ordering::Acquire), 1);
 }

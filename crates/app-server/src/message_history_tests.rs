@@ -6,12 +6,15 @@ use message_history::MessageHistoryRetention;
 use serde_json::json;
 use std::sync::Arc;
 
-#[test]
-fn message_history_shares_profile_storage_and_uses_stable_older_cursors() {
+#[tokio::test]
+async fn message_history_shares_profile_storage_and_uses_stable_older_cursors() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.db");
-    let store =
-        Arc::new(SqliteMessageHistory::open(&path, MessageHistoryRetention::default()).unwrap());
+    let store = Arc::new(
+        SqliteMessageHistory::open(&path, MessageHistoryRetention::default())
+            .await
+            .unwrap(),
+    );
     let server = server().with_message_history_store(store);
     let mut first = server.product_host_connection();
     let mut second = server.product_host_connection();
@@ -65,7 +68,9 @@ fn message_history_shares_profile_storage_and_uses_stable_older_cursors() {
     assert_eq!(search["result"]["entries"].as_array().unwrap().len(), 1);
     drop(server);
     let server = super::server().with_message_history_store(Arc::new(
-        SqliteMessageHistory::open(&path, MessageHistoryRetention::default()).unwrap(),
+        SqliteMessageHistory::open(&path, MessageHistoryRetention::default())
+            .await
+            .unwrap(),
     ));
     let mut connection = server.product_host_connection();
     initialize(&server, &mut connection);
@@ -93,14 +98,15 @@ fn message_history_shares_profile_storage_and_uses_stable_older_cursors() {
     assert_eq!(empty["result"]["entries"], json!([]));
 }
 
-#[test]
-fn message_history_rejects_untrusted_connections_and_invalid_boundaries() {
+#[tokio::test]
+async fn message_history_rejects_untrusted_connections_and_invalid_boundaries() {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(
         SqliteMessageHistory::open(
             &directory.path().join("state.db"),
             MessageHistoryRetention::default(),
         )
+        .await
         .unwrap(),
     );
     let server = server().with_message_history_store(store);

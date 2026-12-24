@@ -15,11 +15,12 @@ use crate::WebSearchResponse;
 ///
 /// Implementations must use only their configured endpoint and credential binding, observe
 /// cancellation, bound response bodies in their transport, and return no hidden side effects.
+#[async_trait::async_trait]
 pub trait WebSearchBackend: Send + Sync {
     fn service_name(&self) -> &str;
     fn network_scopes(&self) -> Vec<String>;
     fn credential_reference(&self) -> Option<String>;
-    fn search(
+    async fn search(
         &self,
         request: &WebSearchRequest,
         cancellation: &CancellationToken,
@@ -77,6 +78,7 @@ impl JsonWebSearchBackend {
     }
 }
 
+#[async_trait::async_trait]
 impl WebSearchBackend for JsonWebSearchBackend {
     fn service_name(&self) -> &str {
         &self.service_name
@@ -90,7 +92,7 @@ impl WebSearchBackend for JsonWebSearchBackend {
         self.credential_reference.clone()
     }
 
-    fn search(
+    async fn search(
         &self,
         request: &WebSearchRequest,
         cancellation: &CancellationToken,
@@ -108,7 +110,8 @@ impl WebSearchBackend for JsonWebSearchBackend {
             .map_err(|error| WebSearchError::Unavailable(error.to_string()))?;
         let response = self
             .client
-            .execute_with_cancellation(&request, cancellation)
+            .execute_async(&request, cancellation, None)
+            .await
             .map_err(|error| WebSearchError::Unavailable(error.to_string()))?;
         if !response.is_success() {
             return Err(WebSearchError::Unavailable(format!(

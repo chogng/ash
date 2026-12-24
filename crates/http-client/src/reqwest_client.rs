@@ -175,6 +175,16 @@ impl ReqwestHttpClient {
         cancellation: Option<&CancellationToken>,
         sink: &mut dyn HttpBodySink,
     ) -> Result<HttpResponse, HttpClientError> {
+        futures::executor::block_on(self.dispatch_async(request, mode, cancellation, sink))
+    }
+
+    async fn dispatch_async(
+        &self,
+        request: &HttpRequest,
+        mode: BodyMode,
+        cancellation: Option<&CancellationToken>,
+        sink: &mut (impl HttpBodySink + ?Sized),
+    ) -> Result<HttpResponse, HttpClientError> {
         check_cancellation(cancellation)?;
         let permit = self.inner.network.policy().acquire(request.url())?;
         let caller_permit = permit.clone();
@@ -188,7 +198,7 @@ impl ReqwestHttpClient {
                 .await;
             let _ = sender.send(Message::Complete(result)).await;
         });
-        while let Some(message) = futures::executor::block_on(receiver.recv()) {
+        while let Some(message) = receiver.recv().await {
             match message {
                 Message::Chunk(chunk) => {
                     check_cancellation(cancellation)?;
@@ -395,7 +405,38 @@ enum TlsRoots {
     ConfiguredOnly,
 }
 
+impl crate::AsyncHttpClient for ReqwestHttpClient {
+    fn send_async<'a>(
+        &'a self,
+        request: &'a HttpRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut (dyn HttpBodySink + Send)>,
+    ) -> crate::HttpFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    self.dispatch_async(request, BodyMode::Streaming, Some(cancellation), sink)
+                        .await
+                }
+                None => {
+                    self.dispatch_async(
+                        request,
+                        BodyMode::Buffered,
+                        Some(cancellation),
+                        &mut NoBodySink,
+                    )
+                    .await
+                }
+            }
+        })
+    }
+}
+
 impl HttpClient for ReqwestHttpClient {
+    fn async_client(&self) -> Option<&dyn crate::AsyncHttpClient> {
+        Some(self)
+    }
+
     fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
         self.dispatch(request, BodyMode::Buffered, None, &mut NoBodySink)
     }

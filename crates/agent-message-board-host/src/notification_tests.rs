@@ -17,12 +17,13 @@ use ash_http_client::HttpResponse;
 use core_api::SequenceExpectation;
 use serde_json::json;
 use std::collections::VecDeque;
+use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::Duration;
 
-fn start(threads: &ThreadController, root: &ThreadId, key: &str) -> TurnId {
+async fn start(threads: &ThreadController, root: &ThreadId, key: &str) -> TurnId {
     threads
         .start_turn(
             root,
@@ -45,11 +46,12 @@ fn start(threads: &ThreadController, root: &ThreadId, key: &str) -> TurnId {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id
 }
-#[test]
-fn only_the_exact_active_turn_can_install_a_receiver() {
+#[tokio::test]
+async fn only_the_exact_active_turn_can_install_a_receiver() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -70,26 +72,26 @@ fn only_the_exact_active_turn_can_install_a_receiver() {
             thread_id: root.clone(),
             title: "root".into(),
         })
+        .await
         .unwrap();
-    let current = start(&threads, &root, "current");
-    let accepted = |session: &SessionId, turn: &TurnId| {
+    let current = start(&threads, &root, "current").await;
+    let accepted = async |session: &SessionId, turn: &TurnId| {
         let mut accepted = false;
         host.with_active_turn(&root, session, turn, &mut || accepted = true)
+            .await
             .unwrap();
         accepted
     };
-    assert!(accepted(&session, &current));
-    assert!(!accepted(
-        &SessionId::new("foreign-session").unwrap(),
-        &current
-    ));
+    assert!(accepted(&session, &current).await);
+    assert!(!accepted(&SessionId::new("foreign-session").unwrap(), &current).await);
     threads
         .complete_turn(&root, &current, "done".into())
+        .await
         .unwrap();
-    assert!(!accepted(&session, &current));
-    let next = start(&threads, &root, "next");
-    assert!(!accepted(&session, &current));
-    assert!(accepted(&session, &next));
+    assert!(!accepted(&session, &current).await);
+    let next = start(&threads, &root, "next").await;
+    assert!(!accepted(&session, &current).await);
+    assert!(accepted(&session, &next).await);
     threads
         .interrupt_turn(
             &root,
@@ -99,12 +101,13 @@ fn only_the_exact_active_turn_can_install_a_receiver() {
                 turn_id: next.clone(),
             },
         )
+        .await
         .unwrap();
-    assert_eq!(threads.read_thread(&root).unwrap().turns.len(), 2);
+    assert_eq!(threads.read_thread(&root).await.unwrap().turns.len(), 2);
 }
 
-#[test]
-fn remote_board_tools_use_host_identity_and_reject_calls_after_turn_completion() {
+#[tokio::test]
+async fn remote_board_tools_use_host_identity_and_reject_calls_after_turn_completion() {
     use ash_async_utils::CancellationSource;
     use ash_tools::ToolExecutionOutcome;
     use ash_tools::ToolOutputStatus;
@@ -174,15 +177,16 @@ fn remote_board_tools_use_host_identity_and_reject_calls_after_turn_completion()
             thread_id: root.clone(),
             title: "root".into(),
         })
+        .await
         .unwrap();
-    let turn = start(&threads, &root, "tool-turn");
+    let turn = start(&threads, &root, "tool-turn").await;
     let write = registry
         .contribute_capability_tools()
         .unwrap()
         .into_iter()
         .find(|tool| tool.executor().definition().name().as_str() == "board_write")
         .unwrap();
-    let call = |operation: &str, arguments| {
+    let call = async |operation: &str, arguments| {
         let definition = write.executor().definition();
         let invocation = ash_tools::ToolInvocation::new(
             ash_tools::ToolOperationId::new(operation).unwrap(),
@@ -204,8 +208,7 @@ fn remote_board_tools_use_host_identity_and_reject_calls_after_turn_completion()
             .with_session_id(session.clone())
             .with_thread_id(root.clone()),
         );
-        let ToolExecutionOutcome::Returned(output) =
-            pollster::block_on(write.executor().execute(invocation))
+        let ToolExecutionOutcome::Returned(output) = write.executor().execute(invocation).await
         else {
             panic!("tool did not execute")
         };
@@ -215,14 +218,16 @@ fn remote_board_tools_use_host_identity_and_reject_calls_after_turn_completion()
         call(
             "create",
             json!({"action":"create_channel","channel":"work"})
-        ),
+        )
+        .await,
         ToolOutputStatus::Success
     );
     assert_eq!(
         call(
             "post",
             json!({"action":"post","channel":"work","text":"evidence"})
-        ),
+        )
+        .await,
         ToolOutputStatus::Success
     );
     let scope = Scope {
@@ -232,6 +237,7 @@ fn remote_board_tools_use_host_identity_and_reject_calls_after_turn_completion()
     let cancellation = CancellationSource::new();
     assert_eq!(
         remote
+            .clone()
             .read(
                 &scope,
                 &root,
@@ -242,27 +248,38 @@ fn remote_board_tools_use_host_identity_and_reject_calls_after_turn_completion()
                 },
                 &cancellation.token()
             )
+            .await
             .unwrap(),
         post
     );
     assert_eq!(
         remote
             .unread(&scope, &root, &cancellation.token())
+            .await
             .unwrap()
             .count,
         0
     );
-    threads.complete_turn(&root, &turn, "done".into()).unwrap();
+    threads
+        .complete_turn(&root, &turn, "done".into())
+        .await
+        .unwrap();
     assert_eq!(
         call(
             "late",
             json!({"action":"post","channel":"work","text":"late"})
-        ),
+        )
+        .await,
         ToolOutputStatus::Error
     );
     assert_eq!(http.requests.lock().unwrap().len(), 6);
-    remote.delete_session(&session).unwrap();
-    assert!(remote.unread(&scope, &root, &cancellation.token()).is_err());
+    remote.delete_session(&session).await.unwrap();
+    assert!(
+        remote
+            .unread(&scope, &root, &cancellation.token())
+            .await
+            .is_err()
+    );
     let requests = http.requests.lock().unwrap();
     assert_eq!(requests.len(), 7);
     assert!(http.responses.lock().unwrap().is_empty());
@@ -310,8 +327,8 @@ fn remote_board_tools_use_host_identity_and_reject_calls_after_turn_completion()
     );
 }
 
-#[test]
-fn a_recovered_turn_receives_remote_unread_updates_from_its_background_observer() {
+#[tokio::test]
+async fn a_recovered_turn_receives_remote_unread_updates_from_its_background_observer() {
     struct Transport {
         delivered: mpsc::Sender<NotificationWatch>,
         has_post: AtomicBool,
@@ -386,7 +403,7 @@ fn a_recovered_turn_receives_remote_unread_updates_from_its_background_observer(
                 credential_env: "ASH_TEST_UNUSED_BOARD_CREDENTIAL".into(),
             },
         },
-        store: Arc::new(Store::in_memory().unwrap()),
+        store: Arc::new(Store::in_memory().await.unwrap()),
         cleanup: Arc::default(),
         http,
     };
@@ -405,26 +422,31 @@ fn a_recovered_turn_receives_remote_unread_updates_from_its_background_observer(
             thread_id: root.clone(),
             title: "root".into(),
         })
+        .await
         .unwrap();
-    let turn = start(&threads, &root, "remote-notice");
+    let turn = start(&threads, &root, "remote-notice").await;
     let mut builder = ExtensionRegistryBuilder::new();
     board.install(&mut builder, &threads);
     let registry = Arc::new(builder.build());
     threads.install_extensions(registry.clone()).unwrap();
     let context = || TurnInputContext::for_session(&session, &root, &turn, &[]);
-    registry.contribute_turn_input(context()).unwrap();
+    registry.contribute_turn_input(context()).await.unwrap();
     let watch = notices.recv_timeout(Duration::from_secs(3)).unwrap();
     assert_eq!(watch.turn_id, turn);
     assert_eq!(watch.scope.session, session);
     assert_eq!(watch.scope.root, root);
-    let fragments = registry.contribute_turn_input(context()).unwrap();
+    let fragments = registry.contribute_turn_input(context()).await.unwrap();
     assert_eq!(fragments.len(), 2);
     assert!(fragments[1].body().contains("evidence"));
     let scope = ExtensionScope::Turn(session.clone(), root.clone(), turn.clone());
-    threads.complete_turn(&root, &turn, "done".into()).unwrap();
+    threads
+        .complete_turn(&root, &turn, "done".into())
+        .await
+        .unwrap();
     assert!(
         registry
             .contribute_turn_input(context())
+            .await
             .unwrap()
             .is_empty()
     );

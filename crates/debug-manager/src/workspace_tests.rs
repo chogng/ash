@@ -22,24 +22,29 @@ fn concurrent_open_adopts_legacy_debug_workspaces() {
     for legacy in [false, true] {
         let path = directory.path().join(format!("state-{legacy}.sqlite3"));
         if legacy {
-            DebugWorkspaceStore::open(&path)
+            ash_async_utils::block_on(DebugWorkspaceStore::open(&path))
                 .unwrap()
                 .write("workspace", 0, edits(&["old"]))
                 .unwrap();
-            rusqlite::Connection::open(&path)
-                .unwrap()
-                .execute(
+            ash_async_utils::block_on(async {
+                let db = ash_sqlite::Database::open(&path, ash_sqlite::SqliteDurability::Durable)
+                    .await
+                    .unwrap();
+                sqlx::query(
                     "DELETE FROM ash_schema_migrations WHERE component = 'debug-workspaces'",
-                    [],
                 )
+                .execute(&mut *db.lock().await)
+                .await
                 .unwrap();
+            });
         }
         let barrier = std::sync::Barrier::new(4);
         std::thread::scope(|scope| {
             for _ in 0..4 {
                 scope.spawn(|| {
                     barrier.wait();
-                    let store = DebugWorkspaceStore::open(&path).unwrap();
+                    let store =
+                        ash_async_utils::block_on(DebugWorkspaceStore::open(&path)).unwrap();
                     let snapshot = store.read("workspace", None).unwrap().snapshot;
                     assert_eq!(
                         snapshot.state,
@@ -60,7 +65,7 @@ fn concurrent_open_adopts_legacy_debug_workspaces() {
 fn definitions_survive_reopen_and_workspace_keys_are_independent() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("state.sqlite");
-    let store = DebugWorkspaceStore::open(&path).unwrap();
+    let store = ash_async_utils::block_on(DebugWorkspaceStore::open(&path)).unwrap();
     assert_eq!(
         store
             .write("workspace", 0, edits(&["value"]))
@@ -69,7 +74,7 @@ fn definitions_survive_reopen_and_workspace_keys_are_independent() {
         DebugWorkspaceStatus::Applied
     );
     drop(store);
-    let store = DebugWorkspaceStore::open(&path).unwrap();
+    let store = ash_async_utils::block_on(DebugWorkspaceStore::open(&path)).unwrap();
     assert_eq!(
         store.read("workspace", None).unwrap().snapshot.state,
         watches(&["value"])
@@ -81,8 +86,8 @@ fn definitions_survive_reopen_and_workspace_keys_are_independent() {
 fn separate_connections_cannot_overwrite_a_newer_revision() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("state.sqlite");
-    let first = DebugWorkspaceStore::open(&path).unwrap();
-    let second = DebugWorkspaceStore::open(&path).unwrap();
+    let first = ash_async_utils::block_on(DebugWorkspaceStore::open(&path)).unwrap();
+    let second = ash_async_utils::block_on(DebugWorkspaceStore::open(&path)).unwrap();
     let applied = first.write("workspace", 0, edits(&["first"])).unwrap();
     let conflict = second.write("workspace", 0, edits(&["second"])).unwrap();
     assert_eq!(conflict.status, DebugWorkspaceStatus::Conflict);
@@ -94,14 +99,14 @@ fn migration_is_atomic_idempotent_and_receipted_across_later_edits() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("state.sqlite");
     let legacy = watches(&["old"]);
-    let store = DebugWorkspaceStore::open(&path).unwrap();
+    let store = ash_async_utils::block_on(DebugWorkspaceStore::open(&path)).unwrap();
     let imported = store.read("workspace", Some(legacy.clone())).unwrap();
     assert_eq!(imported.status, DebugWorkspaceStatus::Applied);
     let edited = store
         .write("workspace", imported.snapshot.revision, edits(&["new"]))
         .unwrap();
     drop(store);
-    let store = DebugWorkspaceStore::open(&path).unwrap();
+    let store = ash_async_utils::block_on(DebugWorkspaceStore::open(&path)).unwrap();
     let resumed = store.read("workspace", Some(legacy)).unwrap();
     assert_eq!(resumed.status, DebugWorkspaceStatus::Current);
     assert_eq!(resumed.snapshot, edited.snapshot);
@@ -121,7 +126,9 @@ fn migration_is_atomic_idempotent_and_receipted_across_later_edits() {
 #[test]
 fn equal_target_accepts_migration_without_replacing_its_revision() {
     let root = tempfile::tempdir().unwrap();
-    let store = DebugWorkspaceStore::open(&root.path().join("state.sqlite")).unwrap();
+    let store =
+        ash_async_utils::block_on(DebugWorkspaceStore::open(&root.path().join("state.sqlite")))
+            .unwrap();
     let state = watches(&["same"]);
     let written = store.write("workspace", 0, edits(&["same"])).unwrap();
     let imported = store.read("workspace", Some(state)).unwrap();
@@ -132,7 +139,9 @@ fn equal_target_accepts_migration_without_replacing_its_revision() {
 #[test]
 fn invalid_import_and_invalid_write_leave_target_unchanged() {
     let root = tempfile::tempdir().unwrap();
-    let store = DebugWorkspaceStore::open(&root.path().join("state.sqlite")).unwrap();
+    let store =
+        ash_async_utils::block_on(DebugWorkspaceStore::open(&root.path().join("state.sqlite")))
+            .unwrap();
     assert!(matches!(
         store.read("workspace", Some(watches(&["\0"]))),
         Err(DebugWorkspaceError::Invalid)
@@ -179,7 +188,9 @@ fn persistent_data_contract_rejects_session_addresses_and_adapter_results() {
 #[test]
 fn definition_edits_preserve_all_durable_families_without_runtime_fields() {
     let root = tempfile::tempdir().unwrap();
-    let store = DebugWorkspaceStore::open(&root.path().join("state.sqlite")).unwrap();
+    let store =
+        ash_async_utils::block_on(DebugWorkspaceStore::open(&root.path().join("state.sqlite")))
+            .unwrap();
     let edits: Vec<DebugWorkspaceEdit> = serde_json::from_value(serde_json::json!([
         {"kind":"source","point":{"id":"source","enabled":false,"resource":"ash-remote://host/work/main.rs","lineNumber":7,"columnNumber":3,"condition":" value > 0 ","hitCondition":"2","logMessage":" value = {value} "}},
         {"kind":"function","point":{"id":"function","enabled":true,"name":"app::worker","condition":"value > 1","logMessage":"worker"}},
@@ -199,7 +210,9 @@ fn definition_edits_preserve_all_durable_families_without_runtime_fields() {
         " opaque memory reference "
     );
     drop(store);
-    let store = DebugWorkspaceStore::open(&root.path().join("state.sqlite")).unwrap();
+    let store =
+        ash_async_utils::block_on(DebugWorkspaceStore::open(&root.path().join("state.sqlite")))
+            .unwrap();
     assert_eq!(
         store.read("workspace", None).unwrap().snapshot,
         written.snapshot

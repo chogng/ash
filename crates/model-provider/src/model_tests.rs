@@ -2306,7 +2306,7 @@ fn default_transport_posts_to_the_normalized_endpoint() {
         1
     );
     assert_eq!(header_block.matches("accept: text/event-stream").count(), 1);
-    assert!(!request.contains("Authorization:"));
+    assert!(!header_block.contains("authorization:"));
     assert!(request.contains(r#""model":"test-model""#));
     assert!(request.contains(r#""content":"hello""#));
 }
@@ -2324,7 +2324,11 @@ fn read_http_request(stream: &mut impl Read) -> String {
         let headers = std::str::from_utf8(&request[..headers_end]).unwrap();
         let content_length = headers
             .lines()
-            .find_map(|line| line.strip_prefix("Content-Length: "))
+            .filter_map(|line| line.split_once(':'))
+            .find_map(|(name, value)| {
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim())
+            })
             .unwrap()
             .parse::<usize>()
             .unwrap();

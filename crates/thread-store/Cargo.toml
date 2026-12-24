@@ -11,6 +11,7 @@ name = "ash_thread_store"
 path = "src/lib.rs"
 
 [dependencies]
+async-trait.workspace = true
 agent-graph-store = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 ash-history = { workspace = true }

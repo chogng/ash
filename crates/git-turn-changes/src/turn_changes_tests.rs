@@ -23,8 +23,9 @@ struct MemoryStore {
     records: Mutex<BTreeMap<ChangeSetId, TurnChangeSet>>,
 }
 
+#[async_trait::async_trait]
 impl crate::TurnChangeStore for MemoryStore {
-    fn insert(&self, change_set: &TurnChangeSet) -> Result<(), crate::TurnChangeStoreError> {
+    async fn insert(&self, change_set: &TurnChangeSet) -> Result<(), crate::TurnChangeStoreError> {
         let mut records = self.records.lock().unwrap();
         if records.contains_key(&change_set.change_set_id) {
             return Err(crate::TurnChangeStoreError::AlreadyExists(
@@ -35,7 +36,7 @@ impl crate::TurnChangeStore for MemoryStore {
         Ok(())
     }
 
-    fn load(
+    async fn load(
         &self,
         change_set_id: &ChangeSetId,
     ) -> Result<TurnChangeSet, crate::TurnChangeStoreError> {
@@ -47,7 +48,7 @@ impl crate::TurnChangeStore for MemoryStore {
             .ok_or_else(|| crate::TurnChangeStoreError::NotFound(change_set_id.to_string()))
     }
 
-    fn list_for_thread(
+    async fn list_for_thread(
         &self,
         thread_id: &ThreadId,
     ) -> Result<Vec<TurnChangeSet>, crate::TurnChangeStoreError> {
@@ -61,7 +62,7 @@ impl crate::TurnChangeStore for MemoryStore {
             .collect())
     }
 
-    fn compare_and_swap(
+    async fn compare_and_swap(
         &self,
         expected_revision: u64,
         change_set: &TurnChangeSet,
@@ -730,8 +731,8 @@ fn selection_rejects_stale_repeated_unknown_and_wrong_owner_changes() {
     );
 }
 
-#[test]
-fn relocated_object_store_does_not_change_sealed_evidence() {
+#[tokio::test]
+async fn relocated_object_store_does_not_change_sealed_evidence() {
     use crate::TurnChangeStore;
     let store = MemoryStore::default();
     let mut record = open_change_set();
@@ -744,15 +745,16 @@ fn relocated_object_store_does_not_change_sealed_evidence() {
         )
         .unwrap();
     let evidence = record.evidence_digest().unwrap();
-    store.insert(&record).unwrap();
+    store.insert(&record).await.unwrap();
     crate::relocate_capture_objects(
         &store,
         &record.thread_id,
         &record.repository_id,
         std::path::Path::new("/other/.git"),
     )
+    .await
     .unwrap();
-    let relocated = store.load(&record.change_set_id).unwrap();
+    let relocated = store.load(&record.change_set_id).await.unwrap();
     assert_eq!(relocated.evidence_digest().unwrap(), evidence);
     assert_eq!(relocated.revision, record.revision + 1);
     assert_eq!(relocated.git_common_dir, PathBuf::from("/other/.git"));
@@ -762,8 +764,9 @@ fn relocated_object_store_does_not_change_sealed_evidence() {
         &record.repository_id,
         &relocated.git_common_dir,
     )
+    .await
     .unwrap();
-    assert_eq!(store.load(&record.change_set_id).unwrap(), relocated);
+    assert_eq!(store.load(&record.change_set_id).await.unwrap(), relocated);
 }
 
 #[tokio::test]

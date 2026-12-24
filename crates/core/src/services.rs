@@ -39,8 +39,9 @@ pub use ash_extension_api::ContextSourceRequest;
 /// Implementations must return bounded data, preserve revision/provenance identities, observe
 /// cancellation, and avoid mutating Thread state. Core treats all returned bodies as untrusted
 /// user-level data and may omit them under budget pressure.
+#[async_trait::async_trait]
 pub trait ContextSource: Send + Sync {
-    fn collect(
+    async fn collect(
         &self,
         request: &ContextSourceRequest<'_>,
         cancellation: &CancellationToken,
@@ -51,7 +52,7 @@ pub trait ContextSource: Send + Sync {
 ///
 /// Implementations publish best-effort output only. The durable Tool Result remains the
 /// authoritative replay and recovery boundary.
-pub trait ToolOutputSink {
+pub trait ToolOutputSink: Send {
     fn emit(&mut self, stream: ToolOutputStream, text: String) -> Result<(), CoreError>;
 }
 
@@ -61,6 +62,10 @@ pub enum ToolUserInputOutcome {
     Answered(RequestUserInputResponse),
     Cancelled(InteractionCancelReason),
 }
+
+/// A durable live request resolves with its response or cancellation.
+pub type ToolInteractionFuture<'a, T> =
+    std::pin::Pin<Box<dyn Future<Output = Result<T, CoreError>> + Send + 'a>>;
 
 /// Core-owned interaction port available to a running Tool Call.
 ///
@@ -90,6 +95,30 @@ pub trait ToolInteractionService: Send + Sync {
         &self,
         request: RequestUserInput,
     ) -> Result<ToolUserInputOutcome, CoreError>;
+
+    fn request_permissions_async<'a>(
+        &'a self,
+        request: ash_protocol::PermissionRequest,
+    ) -> ToolInteractionFuture<'a, Option<ash_protocol::PermissionResponse>> {
+        Box::pin(async move { core_api::run_sync_callback(|| self.request_permissions(request)) })
+    }
+
+    fn request_user_input_async<'a>(
+        &'a self,
+        request: RequestUserInput,
+    ) -> ToolInteractionFuture<'a, ToolUserInputOutcome> {
+        Box::pin(async move { core_api::run_sync_callback(|| self.request_user_input(request)) })
+    }
+
+    fn approve_network_async<'a>(
+        &'a self,
+        request: &'a ash_action_policy::ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> ToolInteractionFuture<'a, ash_protocol::ActionApprovalDecision> {
+        Box::pin(async move {
+            core_api::run_sync_callback(|| self.approve_network(request, cancellation))
+        })
+    }
 }
 
 /// Update sink used by hosts that do not expose live Thread subscriptions.
@@ -216,12 +245,21 @@ impl OneTimeToolGrant {
     }
 }
 
+/// A streaming invocation may borrow the sink until the handler finishes.
+pub type ToolServiceFuture<'a> =
+    std::pin::Pin<Box<dyn Future<Output = Result<ToolExecutionOutput, CoreError>> + Send + 'a>>;
+
 /// Executes tools selected and durably recorded by Core.
 ///
 /// Implementations expose immutable definitions and execute only the exact materialized call
 /// passed by Core. They must enforce their sandbox and resource policy, preserve the call ID, and
 /// never mutate Thread state directly.
 pub trait ToolService: Send + Sync {
+    /// Opt in only when this resolved handler can run alongside other readers.
+    fn supports_parallel(&self, _call: &ToolCall) -> bool {
+        false
+    }
+
     fn definitions(&self) -> Vec<ToolDefinition>;
 
     /// Captures Session-specific parameter providers from this exact catalog generation.
@@ -597,6 +635,30 @@ pub trait ToolService: Send + Sync {
     ) -> Result<ToolExecutionOutput, CoreError> {
         let _ = facts;
         self.execute_streaming(call, authorization, cancellation, sink)
+    }
+
+    /// Async execution boundary for Core and forwarding services.
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        authorization: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        facts: &'a ToolExecutionFacts,
+        interactions: Arc<dyn ToolInteractionService>,
+        sink: &'a mut dyn ToolOutputSink,
+    ) -> ToolServiceFuture<'a> {
+        Box::pin(async move {
+            core_api::run_sync_callback(|| {
+                self.execute_streaming_with_facts_and_interactions(
+                    call,
+                    authorization,
+                    cancellation,
+                    facts,
+                    interactions,
+                    sink,
+                )
+            })
+        })
     }
 
     /// Executes with durable facts, transient output, and Core-owned live interaction routing.

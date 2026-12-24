@@ -9,8 +9,9 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+ash-async-utils = { workspace = true, features = ["wait"] }
 ash-sqlite = { workspace = true }
-rusqlite = { workspace = true }
+sqlx = { workspace = true, features = ["sqlite-bundled", "runtime-tokio"] }
 serde_json = { workspace = true }
 
 [dev-dependencies]

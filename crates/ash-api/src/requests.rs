@@ -47,7 +47,7 @@ pub(crate) fn parse_response_billing(
     }))
 }
 
-pub(crate) fn post_json(
+pub(crate) async fn post_json(
     client: &dyn OperationClient,
     target: &ResolvedApiTarget,
     endpoint: ApiEndpoint,
@@ -64,9 +64,10 @@ pub(crate) fn post_json(
         body,
         cancellation,
     )
+    .await
 }
 
-pub(crate) fn post_json_to_path(
+pub(crate) async fn post_json_to_path(
     client: &dyn OperationClient,
     target: &ResolvedApiTarget,
     relative_path: &str,
@@ -82,7 +83,7 @@ pub(crate) fn post_json_to_path(
         crate::headers::build(headers, crate::headers::ResponseFormat::Json)?,
         body,
     )?;
-    let response = client.execute_with_cancellation(&request, cancellation)?;
+    let response = client.execute_async(&request, cancellation, None).await?;
     if !response.is_success() {
         return Err(response_error(&response));
     }

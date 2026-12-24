@@ -41,6 +41,22 @@ impl SemanticApiEndpoint {
         client: &dyn OperationClient,
         cancellation: &CancellationToken,
     ) -> Result<Vec<Vec<f32>>, ApiError> {
+        ash_async_utils::block_on(self.embed_with_client_and_cancellation_async(
+            target,
+            model,
+            inputs,
+            client,
+            cancellation,
+        ))
+    }
+    pub async fn embed_with_client_and_cancellation_async(
+        self,
+        target: &ResolvedApiTarget,
+        model: &str,
+        inputs: &[String],
+        client: &dyn OperationClient,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<Vec<f32>>, ApiError> {
         target.require_purpose(ash_client::RequestPurpose::Model)?;
         validate_model_and_batch(model, inputs, "embedding")?;
         let response = crate::requests::post_json_to_path(
@@ -50,7 +66,8 @@ impl SemanticApiEndpoint {
             semantic_headers(target),
             json!({"model": model, "input": inputs}),
             cancellation,
-        )?;
+        )
+        .await?;
         ordered_vectors(&response, inputs.len())
     }
 
@@ -81,6 +98,24 @@ impl SemanticApiEndpoint {
         client: &dyn OperationClient,
         cancellation: &CancellationToken,
     ) -> Result<Vec<f32>, ApiError> {
+        ash_async_utils::block_on(self.rerank_with_client_and_cancellation_async(
+            target,
+            model,
+            query,
+            documents,
+            client,
+            cancellation,
+        ))
+    }
+    pub async fn rerank_with_client_and_cancellation_async(
+        self,
+        target: &ResolvedApiTarget,
+        model: &str,
+        query: &str,
+        documents: &[String],
+        client: &dyn OperationClient,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<f32>, ApiError> {
         target.require_purpose(ash_client::RequestPurpose::Model)?;
         validate_model_and_batch(model, documents, "rerank")?;
         if query.trim().is_empty() {
@@ -95,7 +130,8 @@ impl SemanticApiEndpoint {
             semantic_headers(target),
             json!({"model": model, "query": query, "documents": documents}),
             cancellation,
-        )?;
+        )
+        .await?;
         ordered_scores(&response, documents.len())
     }
 }

@@ -14,15 +14,16 @@ impl AppServer {
             .transpose()
     }
 }
+#[async_trait::async_trait(?Send)]
 impl queue::QueueExecutor for AppServer {
     fn accepts(&self, message: &QueuedMessage) -> bool {
         self.queue_directory == message.request.directory
     }
-    fn ready(&self, message: &QueuedMessage) -> Result<bool, String> {
-        self.queue_processor().queued_message_ready(message)
+    async fn ready(&self, message: &QueuedMessage) -> Result<bool, String> {
+        self.queue_processor().queued_message_ready(message).await
     }
-    fn deliver(&self, message: &QueuedMessage) -> Result<Delivery, String> {
-        self.queue_processor().deliver_queued_message(message)
+    async fn deliver(&self, message: &QueuedMessage) -> Result<Delivery, String> {
+        self.queue_processor().deliver_queued_message(message).await
     }
     fn changed(&self, changes: Option<&[queue::QueueChange]>) {
         self.updates.publish_queue_changes(changes);

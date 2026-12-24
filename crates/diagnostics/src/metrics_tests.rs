@@ -21,6 +21,7 @@ fn turn_milestones_preserve_wall_time_and_report_disjoint_components() {
             compaction: Duration::from_millis(10),
             tools: Duration::from_millis(18),
             auto_review: Duration::from_millis(4),
+            auto_review_overhead: Some(Duration::from_millis(3)),
             tool_selection: Duration::from_millis(2),
             overhead: Duration::from_millis(1),
             sampling_requests: 2,
@@ -66,6 +67,7 @@ fn turn_milestones_preserve_wall_time_and_report_disjoint_components() {
     for (name, expected) in [
         ("duration_ms", 123),
         ("inference_ms", 35),
+        ("auto_review_overhead_ms", 3),
         ("sampling_requests", 2),
         ("sampling_retries", 1),
     ] {
@@ -173,5 +175,26 @@ fn goal_creation_counts_each_reasoning_effort_separately() {
             ("medium".into(), 1),
             ("unknown".into(), 1)
         ])
+    );
+}
+
+#[test]
+fn incomplete_review_keeps_total_but_omits_overhead() {
+    let metrics = Metrics::default();
+    metrics.turn_first_direct_tool_start(PathDurations {
+        auto_review: Duration::from_millis(12),
+        auto_review_overhead: None,
+        ..PathDurations::default()
+    });
+    let series = metrics.snapshot();
+    assert!(
+        !series
+            .iter()
+            .any(|s| s.name == "ash.turn.critical_path.auto_review_overhead_ms")
+    );
+    assert!(
+        series
+            .iter()
+            .any(|s| s.name == "ash.turn.critical_path.duration_ms" && s.total == 12)
     );
 }

@@ -62,12 +62,15 @@ impl core_api::ModelService for LocalModel {
     }
 }
 
-#[test]
-fn local_agent_uses_ssh_after_approval_and_keeps_history_local() {
+#[tokio::test]
+async fn local_agent_uses_ssh_after_approval_and_keeps_history_local() {
     let host = Host::open();
     let local = tempfile::tempdir().unwrap();
-    let store =
-        Arc::new(ash_state::SqliteThreadStore::open(local.path().join("state.sqlite3")).unwrap());
+    let store = Arc::new(
+        ash_state::SqliteThreadStore::open(local.path().join("state.sqlite3"))
+            .await
+            .unwrap(),
+    );
     let model = Arc::new(LocalModel(AtomicUsize::new(0)));
     let server = ash_app_server::AppServer::new(
         Arc::new(ash_core::ThreadController::with_store(store.clone())),
@@ -92,7 +95,7 @@ fn local_agent_uses_ssh_after_approval_and_keeps_history_local() {
     );
     let created = rpc(
         &mut connection,
-        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":"create-local-session","title":"SSH execution","kind":"code","executionTarget":null}}),
+        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":"create-local-session","title":"SSH execution","access":"workspace","executionTarget":null}}),
     );
     let session = created["result"]["session"]["sessionId"].as_str().unwrap();
     let created = rpc(
@@ -112,7 +115,7 @@ fn local_agent_uses_ssh_after_approval_and_keeps_history_local() {
     let turn = started["result"]["value"]["turnId"].as_str().unwrap();
     let deadline = Instant::now() + Duration::from_secs(15);
     let (sequence, request_id) = loop {
-        let snapshot = server.threads().read_thread(&thread_id).unwrap();
+        let snapshot = server.threads().read_thread(&thread_id).await.unwrap();
         if let Some(interaction) = snapshot.turns[0].pending_interaction.as_ref() {
             break (snapshot.sequence, interaction.request_id.to_string());
         }
@@ -148,7 +151,7 @@ fn local_agent_uses_ssh_after_approval_and_keeps_history_local() {
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"session/request","params":{"commandId":"approve-ssh-write","sessionId":session,"request":{"type":"resolveInteraction","expectedSequence":sequence,"threadId":thread,"turnId":turn,"requestId":request_id,"response":{"type":"approval","response":{"decision":"approveOnce"}}}}}),
     );
     loop {
-        let snapshot = server.threads().read_thread(&thread_id).unwrap();
+        let snapshot = server.threads().read_thread(&thread_id).await.unwrap();
         if snapshot.turns[0].status == ash_protocol::TurnStatus::Completed {
             break;
         }
@@ -164,31 +167,35 @@ fn local_agent_uses_ssh_after_approval_and_keeps_history_local() {
         "approved SSH write"
     );
     assert!(!local.path().join("agent-result").exists());
-    assert!(store.list_thread_ids().unwrap().contains(&thread_id));
-    assert!(!store.load(&thread_id).unwrap().is_empty());
-    let remote_store =
-        ash_state::SqliteThreadStore::open(host.profile.join("state.sqlite3")).unwrap();
+    assert!(store.list_thread_ids().await.unwrap().contains(&thread_id));
+    assert!(!store.load(&thread_id).await.unwrap().is_empty());
+    let remote_store = ash_state::SqliteThreadStore::open(host.profile.join("state.sqlite3"))
+        .await
+        .unwrap();
     assert!(
-        remote_store.list_thread_ids().unwrap().is_empty(),
+        remote_store.list_thread_ids().await.unwrap().is_empty(),
         "execution must not create remote Agent history"
     );
     let reloaded = ash_core::ThreadController::with_store(store);
     assert_eq!(
-        reloaded.read_thread(&thread_id).unwrap().turns[0].status,
+        reloaded.read_thread(&thread_id).await.unwrap().turns[0].status,
         ash_protocol::TurnStatus::Completed
     );
 }
 
-#[test]
-fn history_handoff_crosses_ssh_and_process_boundaries_then_remote_restarts_execution_only() {
+#[tokio::test]
+async fn history_handoff_crosses_ssh_and_process_boundaries_then_remote_restarts_execution_only() {
     use std::io::Write;
     use std::process::Command;
     use std::process::Stdio;
 
     let host = Host::open();
     let connected = host.client();
-    let source =
-        Arc::new(ash_state::SqliteThreadStore::open(host.profile.join("state.sqlite3")).unwrap());
+    let source = Arc::new(
+        ash_state::SqliteThreadStore::open(host.profile.join("state.sqlite3"))
+            .await
+            .unwrap(),
+    );
     let controller = ash_core::ThreadController::with_store(source.clone());
     let mut originals = Vec::new();
     for (name, root) in [
@@ -206,10 +213,11 @@ fn history_handoff_crosses_ssh_and_process_boundaries_then_remote_restarts_execu
                 execution_target: root
                     .map(|root| ash_protocol::SessionExecutionTarget::Local { root: root.into() }),
             })
+            .await
             .unwrap();
         originals.push((
             thread.thread_id.clone(),
-            source.load(&thread.thread_id).unwrap(),
+            source.load(&thread.thread_id).await.unwrap(),
         ));
     }
     let local = tempfile::tempdir().unwrap();
@@ -259,9 +267,12 @@ fn history_handoff_crosses_ssh_and_process_boundaries_then_remote_restarts_execu
     };
     let incomplete = import(&archive.stdout[..archive.stdout.len() - 1]);
     assert!(!incomplete.status.success());
-    let local_store =
-        Arc::new(ash_state::SqliteThreadStore::open(local.path().join("state.sqlite3")).unwrap());
-    assert!(local_store.list_thread_ids().unwrap().is_empty());
+    let local_store = Arc::new(
+        ash_state::SqliteThreadStore::open(local.path().join("state.sqlite3"))
+            .await
+            .unwrap(),
+    );
+    assert!(local_store.list_thread_ids().await.unwrap().is_empty());
     let imported = import(&archive.stdout);
     assert!(
         imported.status.success(),
@@ -269,11 +280,11 @@ fn history_handoff_crosses_ssh_and_process_boundaries_then_remote_restarts_execu
         String::from_utf8_lossy(&imported.stderr)
     );
     for (thread, original) in &originals {
-        assert_eq!(local_store.load(thread).unwrap(), *original);
-        assert_eq!(source.load(thread).unwrap(), *original);
+        assert_eq!(local_store.load(thread).await.unwrap(), *original);
+        assert_eq!(source.load(thread).await.unwrap(), *original);
     }
     let local_controller = ash_core::ThreadController::with_store(local_store.clone());
-    let known = local_controller.read_thread(&originals[0].0).unwrap();
+    let known = local_controller.read_thread(&originals[0].0).await.unwrap();
     assert_eq!(
         known.execution_target,
         Some(ash_protocol::SessionExecutionTarget::Ssh {
@@ -284,6 +295,7 @@ fn history_handoff_crosses_ssh_and_process_boundaries_then_remote_restarts_execu
     assert!(
         local_controller
             .read_thread(&originals[1].0)
+            .await
             .unwrap()
             .execution_target
             .is_none()
@@ -301,6 +313,7 @@ fn history_handoff_crosses_ssh_and_process_boundaries_then_remote_restarts_execu
     assert_eq!(
         local_controller
             .read_thread(&originals[1].0)
+            .await
             .unwrap()
             .execution_target,
         Some(ash_protocol::SessionExecutionTarget::Ssh {
@@ -345,9 +358,9 @@ fn history_handoff_crosses_ssh_and_process_boundaries_then_remote_restarts_execu
         )
         .unwrap();
     for (thread, original) in originals {
-        assert_eq!(source.load(&thread).unwrap(), original);
+        assert_eq!(source.load(&thread).await.unwrap(), original);
     }
-    assert!(source.history_receiver().unwrap().is_some());
+    assert!(source.history_receiver().await.unwrap().is_some());
 }
 
 struct Host {

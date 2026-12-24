@@ -92,8 +92,8 @@ impl CloudCodebaseProvider for RecordingProvider {
     }
 }
 
-#[test]
-fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
+#[tokio::test]
+async fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
     let dir = tempfile::tempdir().expect("dir");
     std::fs::create_dir(dir.path().join(".git")).expect("git marker");
     std::fs::write(
@@ -113,11 +113,12 @@ fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
         .expect("host");
     server
         .switch_local_dir_root(dir.path().to_path_buf())
+        .await
         .expect("switch");
     let Ok(local_index) = server.codebase_service() else {
         panic!("local index should be installed");
     };
-    local_index.rebuild().expect("rebuild");
+    local_index.rebuild().await.expect("rebuild");
     let mut connection = server.connection();
     let initialize = call(
         &server,
@@ -210,20 +211,24 @@ fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
     assert_eq!(synced["result"]["state"], "ready");
 
     // Duplicate rescan and directory hints must not invalidate an unchanged publication.
-    local_index.apply_watcher_event(
-        &ash_file_watcher::FileWatcherEvent::RescanRequired {
-            watched_paths: vec![dir.path().to_path_buf()],
-        },
-        &ash_async_utils::CancellationSource::new().token(),
-    );
-    local_index.apply_watcher_event(
-        &ash_file_watcher::FileWatcherEvent::PathsChanged {
-            paths: vec![dir.path().to_path_buf()],
-        },
-        &ash_async_utils::CancellationSource::new().token(),
-    );
+    local_index
+        .apply_watcher_event(
+            &ash_file_watcher::FileWatcherEvent::RescanRequired {
+                watched_paths: vec![dir.path().to_path_buf()],
+            },
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .await;
+    local_index
+        .apply_watcher_event(
+            &ash_file_watcher::FileWatcherEvent::PathsChanged {
+                paths: vec![dir.path().to_path_buf()],
+            },
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .await;
     assert_eq!(
-        local_index.index().snapshot().unwrap().generation,
+        local_index.index().snapshot().await.unwrap().generation,
         synced["result"]["syncedLocalGeneration"].as_u64().unwrap(),
     );
 
@@ -239,23 +244,29 @@ fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
         retrieval["result"]["degradations"],
         serde_json::json!([]),
         "retrieval={retrieval}; synced={synced}; cloud status={:?}; cloud query={:?}",
-        server.cloud_codebase_service().unwrap().status(),
-        server.cloud_codebase_service().unwrap().query(
-            &ash_cloud_codebase::CloudCodebaseQuery::new(
-                "cloud_mode_selection",
-                std::num::NonZeroUsize::new(10).unwrap(),
+        server.cloud_codebase_service().unwrap().status().await,
+        server
+            .cloud_codebase_service()
+            .unwrap()
+            .query(
+                &ash_cloud_codebase::CloudCodebaseQuery::new(
+                    "cloud_mode_selection",
+                    std::num::NonZeroUsize::new(10).unwrap(),
+                )
+                .unwrap(),
             )
-            .unwrap(),
-        ),
+            .await,
     );
 
     std::fs::write(dir.path().join("lib.rs"), "pub fn changed_source() {}\n").unwrap();
-    local_index.apply_watcher_event(
-        &ash_file_watcher::FileWatcherEvent::PathsChanged {
-            paths: vec![dir.path().join("lib.rs")],
-        },
-        &ash_async_utils::CancellationSource::new().token(),
-    );
+    local_index
+        .apply_watcher_event(
+            &ash_file_watcher::FileWatcherEvent::PathsChanged {
+                paths: vec![dir.path().join("lib.rs")],
+            },
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .await;
     let stale = call(
         &server,
         &mut connection,

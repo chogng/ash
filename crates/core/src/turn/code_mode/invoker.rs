@@ -84,16 +84,15 @@ impl ToolInvoker for BrokerToolInvoker {
             .broker
             .upgrade()
             .ok_or_else(|| "Code Mode broker has been closed".to_string())?;
-        broker
-            .invoke_nested(
-                &self.key,
-                call,
-                &cell_cancellation,
-                Arc::clone(&self.updates),
-                Arc::clone(&self.hooks),
-                Arc::clone(&self.observer),
-            )
-            .map_err(|error| error.to_string())
+        ash_async_utils::block_on(broker.invoke_nested(
+            &self.key,
+            call,
+            &cell_cancellation,
+            Arc::clone(&self.updates),
+            Arc::clone(&self.hooks),
+            Arc::clone(&self.observer),
+        ))
+        .map_err(|error| error.to_string())
     }
 
     fn notify(&self, notification: RuntimeNotification) -> Result<(), String> {
@@ -102,9 +101,7 @@ impl ToolInvoker for BrokerToolInvoker {
             .upgrade()
             .ok_or_else(|| "Code Mode broker has been closed".to_string())?;
         let thread_id = self.key.thread_id().map_err(|error| error.to_string())?;
-        let snapshot = broker
-            .threads
-            .read_thread(&thread_id)
+        let snapshot = ash_async_utils::block_on(broker.threads.read_thread(&thread_id))
             .map_err(|error| error.to_string())?;
         let sequence = self
             .next_stream_sequence

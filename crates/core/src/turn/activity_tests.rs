@@ -59,8 +59,8 @@ impl ModelService for ObservingModel {
     }
 }
 
-#[test]
-fn mailbox_execution_holds_activity_until_success_or_failure() {
+#[tokio::test]
+async fn mailbox_execution_holds_activity_until_success_or_failure() {
     for (response, status) in [
         (Ok(text_response("done")), TurnStatus::Completed),
         (
@@ -68,7 +68,7 @@ fn mailbox_execution_holds_activity_until_success_or_failure() {
             TurnStatus::Failed,
         ),
     ] {
-        let (threads, thread_id, turn_id) = started_turn();
+        let (threads, thread_id, turn_id) = started_turn().await;
         let activity = Arc::new(Activity::default());
         let executor = TurnExecutor::without_tools(
             threads.clone(),
@@ -78,17 +78,17 @@ fn mailbox_execution_holds_activity_until_success_or_failure() {
             }),
         )
         .with_execution_activity(activity.clone());
-        executor.start(&thread_id, &turn_id).unwrap();
+        executor.start(&thread_id, &turn_id).await.unwrap();
         activity.wait_released(1);
         activity.assert_active(0);
         assert_eq!(
-            threads.read_thread(&thread_id).unwrap().turns[0].status,
+            threads.read_thread(&thread_id).await.unwrap().turns[0].status,
             status
         );
     }
 }
 
-struct AskPolicy;
+pub(super) struct AskPolicy;
 
 struct ApprovedWeatherTool;
 
@@ -133,7 +133,11 @@ impl ActionPolicyService for AskPolicy {
     }
 }
 
-fn approve_once(threads: &ThreadController, snapshot: &crate::ThreadSnapshot, turn_id: &TurnId) {
+pub(super) async fn approve_once(
+    threads: &ThreadController,
+    snapshot: &crate::ThreadSnapshot,
+    turn_id: &TurnId,
+) {
     let pending = snapshot
         .turns
         .last()
@@ -145,7 +149,7 @@ fn approve_once(threads: &ThreadController, snapshot: &crate::ThreadSnapshot, tu
         .resolve_turn_interaction(
             &snapshot.thread_id,
             crate::ResolveTurnInteractionRequest {
-                command_id: CommandId::new("approve").unwrap(),
+                command_id: CommandId::new(format!("approve-{}", snapshot.sequence)).unwrap(),
                 expected_sequence: SequenceExpectation::Exact(snapshot.sequence),
                 turn_id: turn_id.clone(),
                 request_id: pending.request_id.clone(),
@@ -156,14 +160,16 @@ fn approve_once(threads: &ThreadController, snapshot: &crate::ThreadSnapshot, tu
                 },
             },
         )
+        .await
         .unwrap();
 }
 
-#[test]
-fn tool_turn_keeps_its_profile_across_approval_without_invoking_a_model() {
-    let (threads, thread_id, previous) = started_turn();
+#[tokio::test]
+async fn tool_turn_keeps_its_profile_across_approval_without_invoking_a_model() {
+    let (threads, thread_id, previous) = started_turn().await;
     threads
         .complete_turn(&thread_id, &previous, "done".into())
+        .await
         .unwrap();
     let (milestones, profiles) = observe_milestones(&threads, |_| true);
     let activity = Arc::new(Activity::default());
@@ -193,17 +199,19 @@ fn tool_turn_keeps_its_profile_across_approval_without_invoking_a_model() {
                 call,
             },
         )
+        .await
         .unwrap()
         .turn_id;
-    executor.start(&thread_id, &turn_id).unwrap();
+    executor.start(&thread_id, &turn_id).await.unwrap();
     activity.wait_released(1);
     assert!(profiles.try_recv().is_err());
     approve_once(
         &threads,
-        &threads.read_thread(&thread_id).unwrap(),
+        &threads.read_thread(&thread_id).await.unwrap(),
         &turn_id,
-    );
-    executor.resume(&thread_id, &turn_id).unwrap();
+    )
+    .await;
+    executor.resume(&thread_id, &turn_id).await.unwrap();
     activity.wait_released(2);
     let profile = profiles.try_recv().unwrap();
     assert_eq!(profile.thread_id, thread_id);
@@ -221,9 +229,9 @@ fn tool_turn_keeps_its_profile_across_approval_without_invoking_a_model() {
     assert!(milestones.try_recv().is_err());
 }
 
-#[test]
-fn approval_wait_releases_activity_and_resume_reacquires_it() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn approval_wait_releases_activity_and_resume_reacquires_it() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let (milestones, profiles) = observe_milestones(&threads, |_| true);
     let activity = Arc::new(Activity::default());
     let executor = TurnExecutor::new(
@@ -251,10 +259,10 @@ fn approval_wait_releases_activity_and_resume_reacquires_it() {
         Arc::new(AskPolicy),
     )
     .with_execution_activity(activity.clone());
-    executor.start(&thread_id, &turn_id).unwrap();
+    executor.start(&thread_id, &turn_id).await.unwrap();
     activity.wait_released(1);
     activity.assert_active(0);
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.turns[0].status, TurnStatus::WaitingForApproval);
     let text = milestones.try_recv().unwrap();
     assert!(matches!(
@@ -270,8 +278,8 @@ fn approval_wait_releases_activity_and_resume_reacquires_it() {
     );
     assert!(profiles.try_recv().is_err());
     assert_eq!(text.snapshot.durations.user_wait, Duration::ZERO);
-    approve_once(&threads, &snapshot, &turn_id);
-    executor.resume(&thread_id, &turn_id).unwrap();
+    approve_once(&threads, &snapshot, &turn_id).await;
+    executor.resume(&thread_id, &turn_id).await.unwrap();
     activity.wait_released(2);
     activity.assert_active(0);
     let tool = milestones.try_recv().unwrap();
@@ -288,13 +296,13 @@ fn approval_wait_releases_activity_and_resume_reacquires_it() {
     assert_same_start(tool.snapshot, path);
     assert!(tool.snapshot.durations.user_wait > Duration::ZERO);
     assert_eq!(tool.snapshot.durations.user_wait, path.durations.user_wait);
-    assert_eq!(tool.snapshot.durations.tools, Duration::ZERO);
-    assert!(path.durations.tools > Duration::ZERO);
+    assert!(tool.snapshot.durations.tools > Duration::ZERO);
+    assert!(path.durations.tools > tool.snapshot.durations.tools);
     assert_eq!(path.durations.sampling_requests, 2);
     assert_eq!(path.durations.sampling_retries, 0);
     assert!(milestones.try_recv().is_err(), "resume must not rearm text");
     assert_eq!(
-        threads.read_thread(&thread_id).unwrap().turns[0].status,
+        threads.read_thread(&thread_id).await.unwrap().turns[0].status,
         TurnStatus::Completed
     );
 }
@@ -312,15 +320,19 @@ impl ModelService for PanickingModel {
     }
 }
 
-#[test]
-fn provider_unwinding_releases_the_execution_scope() {
-    let (threads, thread_id, turn_id) = started_turn();
+#[tokio::test]
+async fn provider_unwinding_releases_the_execution_scope() {
+    let (threads, thread_id, turn_id) = started_turn().await;
     let activity = Arc::new(Activity::default());
     let executor = TurnExecutor::without_tools(threads, Arc::new(PanickingModel))
         .with_execution_activity(activity.clone());
     assert!(
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            executor.execute(&thread_id, &turn_id, &CancellationSource::new().token())
+            ash_async_utils::block_on(executor.execute(
+                &thread_id,
+                &turn_id,
+                &CancellationSource::new().token(),
+            ))
         }))
         .is_err()
     );

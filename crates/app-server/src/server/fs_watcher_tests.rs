@@ -105,8 +105,8 @@ impl EmbeddingInvoker for StartupEmbedding {
     }
 }
 
-#[test]
-fn codebase_rescan_initializes_missing_vectors_without_republishing_cached_sources() {
+#[tokio::test]
+async fn codebase_rescan_initializes_missing_vectors_without_republishing_cached_sources() {
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(
         directory.path().join("lib.rs"),
@@ -117,17 +117,24 @@ fn codebase_rescan_initializes_missing_vectors_without_republishing_cached_sourc
     let store = Arc::new(CodebaseStore::memory());
     let cached = store
         .open_codebase(root.clone(), CodebaseLimits::default())
+        .await
         .unwrap();
-    let initial = cached.rebuild().unwrap();
-    let runtime = CodebaseRuntime::open(root, Arc::clone(&store), None).unwrap();
-    let symbols = SymbolIndexRuntime::open(runtime.index(), store).unwrap();
+    let initial = cached.rebuild().await.unwrap();
+    let runtime = CodebaseRuntime::open(root, Arc::clone(&store), None)
+        .await
+        .unwrap();
+    let symbols = SymbolIndexRuntime::open(runtime.index(), store)
+        .await
+        .unwrap();
     let semantic = CodebaseSemanticService::new(
         runtime.index(),
         EmbeddingIndexKey::new("startup-test").unwrap(),
         Arc::new(StartupEmbedding),
         Arc::new(InMemoryCodebaseVectorStore::default()),
     );
-    let job = SemanticIndexJobController::start(Arc::new(semantic)).unwrap();
+    let job = SemanticIndexJobController::start(Arc::new(semantic))
+        .await
+        .unwrap();
     assert_eq!(job.snapshot().state, SemanticIndexJobState::Idle);
     let worker = CodebaseRefreshWorker::start(
         Arc::clone(&runtime),
@@ -230,16 +237,20 @@ fn codebase_refresh_backlog_is_bounded_for_a_stalled_scanner() {
     ));
 }
 
-#[test]
-fn codebase_rescan_storm_cools_down_and_publishes_final_disk_state() {
+#[tokio::test]
+async fn codebase_rescan_storm_cools_down_and_publishes_final_disk_state() {
     let directory = tempfile::tempdir().unwrap();
     let first = directory.path().join("first.rs");
     let second = directory.path().join("second.rs");
     std::fs::write(&first, "pub fn first() {}\n").unwrap();
     let root = Dir::open_local(directory.path()).unwrap();
     let store = Arc::new(CodebaseStore::memory());
-    let runtime = CodebaseRuntime::open(root, Arc::clone(&store), None).unwrap();
-    let symbols = SymbolIndexRuntime::open(runtime.index(), store).unwrap();
+    let runtime = CodebaseRuntime::open(root, Arc::clone(&store), None)
+        .await
+        .unwrap();
+    let symbols = SymbolIndexRuntime::open(runtime.index(), store)
+        .await
+        .unwrap();
     let worker = CodebaseRefreshWorker::start(Arc::clone(&runtime), symbols, None).unwrap();
     let rescan = || FileWatcherEvent::RescanRequired {
         watched_paths: vec![directory.path().to_path_buf()],
@@ -250,7 +261,7 @@ fn codebase_rescan_storm_cools_down_and_publishes_final_disk_state() {
         assert!(std::time::Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     }
-    let initial = runtime.index().snapshot().unwrap();
+    let initial = runtime.index().snapshot().await.unwrap();
     assert_eq!(initial.indexed_file_count, 1);
     std::fs::write(&second, "pub fn intermediate() {}\n").unwrap();
     for _ in 0..1000 {
@@ -258,7 +269,7 @@ fn codebase_rescan_storm_cools_down_and_publishes_final_disk_state() {
     }
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(
-        runtime.index().snapshot().unwrap().generation,
+        runtime.index().snapshot().await.unwrap().generation,
         initial.generation,
         "full rescans must wait for the completion-based cooldown"
     );
@@ -268,7 +279,7 @@ fn codebase_rescan_storm_cools_down_and_publishes_final_disk_state() {
     std::fs::write(&second, final_content).unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
-        let snapshot = runtime.index().snapshot().unwrap();
+        let snapshot = runtime.index().snapshot().await.unwrap();
         if snapshot.generation > initial.generation {
             assert_eq!(snapshot.indexed_file_count, 1);
             assert_eq!(snapshot.indexed_source_bytes, final_content.len());

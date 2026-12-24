@@ -21,10 +21,8 @@ use source::SqliteCodebaseIndexStore;
 use symbol::SqliteSymbolIndexStore;
 
 /// SQLite is a persistence boundary: malformed identities must not silently become plain text.
-fn read_language_id(value: &str) -> rusqlite::Result<ash_language::LanguageId> {
-    ash_language::LanguageId::parse(value).map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
-    })
+fn read_language_id(value: &str) -> sqlx::Result<ash_language::LanguageId> {
+    ash_language::LanguageId::parse(value).map_err(|error| sqlx::Error::Decode(Box::new(error)))
 }
 
 /// Physical placement for rebuildable Codebase SQLite data.
@@ -63,32 +61,32 @@ impl CodebaseStore {
         }
     }
 
-    pub fn open_codebase(
+    pub async fn open_codebase(
         &self,
         root: Dir,
         limits: CodebaseLimits,
     ) -> Result<Codebase, CodebaseError> {
         let root_id = IndexRootId::from_root(&root);
-        let store = Arc::new(SqliteCodebaseIndexStore::open(&self.storage, &root_id)?);
+        let store = Arc::new(SqliteCodebaseIndexStore::open(&self.storage, &root_id).await?);
         Codebase::open(root, store, limits)
     }
 
-    pub fn open_symbol_index(
+    pub async fn open_symbol_index(
         &self,
         codebase: Arc<Codebase>,
         limits: SymbolIndexLimits,
     ) -> Result<SymbolIndex, SymbolIndexError> {
-        let store = Arc::new(SqliteSymbolIndexStore::open(
-            &self.storage,
-            codebase.root_id(),
-        )?);
-        SymbolIndex::open(codebase, store, limits)
+        let store =
+            Arc::new(SqliteSymbolIndexStore::open(&self.storage, codebase.root_id()).await?);
+        SymbolIndex::open(codebase, store, limits).await
     }
 
-    pub fn open_vector_store(
+    pub async fn open_vector_store(
         &self,
     ) -> Result<Arc<dyn ash_codebase::CodebaseVectorStore>, CodebaseVectorStoreError> {
-        Ok(Arc::new(SqliteCodebaseVectorStore::open(&self.storage)?))
+        Ok(Arc::new(
+            SqliteCodebaseVectorStore::open(&self.storage).await?,
+        ))
     }
 }
 

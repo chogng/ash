@@ -1,4 +1,3 @@
-use crate::ModelProviderError;
 use ash_api::ApiEndpoint;
 use ash_api::ModelRequest;
 use ash_async_utils::CancellationToken;
@@ -48,15 +47,15 @@ pub(crate) trait ProviderAdapter: Send + Sync {
     }
 
     /// Measures one fully assembled request using the adapter's declared preflight contract.
-    fn measure_input(
-        &self,
-        _: &ResolvedApiTarget,
-        _: &str,
-        _: &ModelRequest,
-        _: &dyn OperationClient,
-        _: &CancellationToken,
-    ) -> Result<ContextTokenMeasurementOutcome, ModelProviderError> {
-        Ok(ContextTokenMeasurementOutcome::Unavailable)
+    fn measure_input<'a>(
+        &'a self,
+        _: &'a ResolvedApiTarget,
+        _: &'a str,
+        _: &'a ModelRequest,
+        _: &'a dyn OperationClient,
+        _: &'a CancellationToken,
+    ) -> crate::MeasurementFuture<'a> {
+        Box::pin(async move { Ok(ContextTokenMeasurementOutcome::Unavailable) })
     }
 }
 

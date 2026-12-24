@@ -403,7 +403,7 @@ impl Default for EnvironmentRuntimeConfig {
 #[derive(Clone)]
 pub(crate) struct EnvironmentRuntimeControl {
     text_document_host: Arc<crate::text_document_host::TextDocumentHost>,
-    authority_gate: Arc<Mutex<()>>,
+    authority_gate: Arc<async_lock::Mutex<()>>,
     runtime: Arc<RwLock<EnvironmentRuntime>>,
     web_configuration: Arc<RwLock<Option<super::browser_workspace::ConfigurationFile>>>,
     language: Arc<Mutex<super::language_runtime::AppServerLanguageRuntime>>,
@@ -435,9 +435,7 @@ impl EnvironmentRuntimeControl {
         config: ash_config::GrepBackend,
     ) -> Result<(), EnvironmentRuntimeError> {
         let backend = search_backend(config);
-        let _authority = self.authority_gate.lock().map_err(|_| {
-            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
-        })?;
+        let _authority = self.authority_gate.lock_blocking();
         let search = self
             .runtime
             .read()
@@ -486,9 +484,7 @@ impl EnvironmentRuntimeControl {
         &self,
         config: &ash_config::ResolvedConfig,
     ) -> Result<(), EnvironmentRuntimeError> {
-        let _authority = self.authority_gate.lock().map_err(|_| {
-            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
-        })?;
+        let _authority = self.authority_gate.lock_blocking();
         let environment_config = EnvironmentRuntimeConfig::from_resolved(config);
         let tool_policy_changed = self
             .environment_config
@@ -598,9 +594,7 @@ impl EnvironmentRuntimeControl {
         &self,
         config: &ash_config::HooksConfig,
     ) -> Result<(), EnvironmentRuntimeError> {
-        let _authority = self.authority_gate.lock().map_err(|_| {
-            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
-        })?;
+        let _authority = self.authority_gate.lock_blocking();
         self.hooks.replace_config(config.clone());
         let dir = self
             .runtime
@@ -627,9 +621,7 @@ impl EnvironmentRuntimeControl {
     }
 
     pub(crate) fn reconcile_codebase_runtime(&self) -> Result<(), EnvironmentRuntimeError> {
-        let _authority = self.authority_gate.lock().map_err(|_| {
-            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
-        })?;
+        let _authority = self.authority_gate.lock_blocking();
         let (authorization, codebase, symbol_index, cloud, customizations) = {
             let runtime = self
                 .runtime
@@ -663,17 +655,24 @@ impl EnvironmentRuntimeControl {
         };
         // Prepare the complete replacement before retiring any active tools, indexing job,
         // or file watcher. A storage or composition failure leaves the current generation intact.
-        let semantic = open_codebase_semantic_runtime(
-            &codebase,
-            self.codebase_models.as_ref(),
-            self.semantic_model_provider.as_ref(),
-            self.config.as_ref(),
-        )?;
-        let semantic_job = semantic
-            .as_ref()
-            .map(|service| SemanticIndexJobController::start(Arc::clone(service)))
-            .transpose()
-            .map_err(EnvironmentRuntimeError::Failed)?;
+        let (semantic, semantic_job) = ash_async_utils::block_on(async {
+            let semantic = open_codebase_semantic_runtime(
+                &codebase,
+                self.codebase_models.as_ref(),
+                self.semantic_model_provider.as_ref(),
+                self.config.as_ref(),
+            )
+            .await?;
+            let job = match &semantic {
+                Some(service) => Some(
+                    SemanticIndexJobController::start(Arc::clone(service))
+                        .await
+                        .map_err(EnvironmentRuntimeError::Failed)?,
+                ),
+                None => None,
+            };
+            Ok::<_, EnvironmentRuntimeError>((semantic, job))
+        })?;
         let environment_config = self
             .environment_config
             .read()
@@ -801,9 +800,7 @@ impl EnvironmentRuntimeControl {
             config,
             &self.updates,
         )?;
-        let _authority = self.authority_gate.lock().map_err(|_| {
-            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
-        })?;
+        let _authority = self.authority_gate.lock_blocking();
         let mut runtime = self
             .runtime
             .write()
@@ -870,9 +867,7 @@ impl EnvironmentRuntimeControl {
         config: &ash_config::ResolvedConfig,
     ) -> Result<(), EnvironmentRuntimeError> {
         self.reconcile_user_directory_routes(config)?;
-        let _authority = self.authority_gate.lock().map_err(|_| {
-            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
-        })?;
+        let _authority = self.authority_gate.lock_blocking();
         let mut runtime = self
             .runtime
             .write()
@@ -1020,9 +1015,9 @@ impl EnvironmentRuntimeControl {
         }
         drop(git_watcher);
         drop(git);
-        let interrupt_result = self.interrupt_active_turns();
+        let interrupt_result = ash_async_utils::block_on(self.interrupt_active_turns());
         if let Some(controller) = cloud_codebase
-            && controller.revoke().is_err()
+            && ash_async_utils::block_on(controller.revoke()).is_err()
         {
             log::warn!("cloud codebase deletion remains pending after permission revocation");
         }
@@ -1031,10 +1026,11 @@ impl EnvironmentRuntimeControl {
         Ok(())
     }
 
-    fn interrupt_active_turns(&self) -> Result<(), EnvironmentRuntimeError> {
+    async fn interrupt_active_turns(&self) -> Result<(), EnvironmentRuntimeError> {
         for snapshot in self
             .threads
             .list_threads()
+            .await
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?
         {
             let Some(turn) = snapshot.turns.iter().find(|turn| {
@@ -1064,10 +1060,12 @@ impl EnvironmentRuntimeControl {
                         turn_id: turn.turn_id.clone(),
                     },
                 )
+                .await
                 .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
             let updates = self
                 .threads
                 .thread_updates_after(&snapshot.thread_id, after_sequence)
+                .await
                 .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
             self.updates.publish_thread(&snapshot.thread_id, &updates);
         }
@@ -1815,7 +1813,9 @@ impl AppServer {
                     .all(|permission| workspace.permissions().allows(permission))
                     .then_some(workspace)
                     .and_then(|workspace| {
-                        hook_router.hook_workspace_grant(session, thread, workspace)
+                        ash_async_utils::block_on(
+                            hook_router.hook_workspace_grant(session, thread, workspace),
+                        )
                     })
                 }),
         );
@@ -1901,7 +1901,7 @@ impl AppServer {
     }
 
     #[cfg(test)]
-    pub(crate) fn switch_local_dir_root(
+    pub(crate) async fn switch_local_dir_root(
         &self,
         root: PathBuf,
     ) -> Result<PathBuf, EnvironmentRuntimeError> {
@@ -1909,10 +1909,8 @@ impl AppServer {
             .local_environment_host
             .as_ref()
             .ok_or(EnvironmentRuntimeError::Unavailable)?;
-        let _environment_runtime = self.environment_runtime_gate.lock().map_err(|_| {
-            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
-        })?;
-        self.ensure_directory_transition_is_idle()?;
+        let _environment_runtime = self.environment_runtime_gate.lock().await;
+        self.ensure_directory_transition_is_idle().await?;
         let dir = Dir::open_local(root)
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         let authorization = host.grants.grant(dir)?;
@@ -1930,9 +1928,7 @@ impl AppServer {
             .local_environment_host
             .as_ref()
             .ok_or(EnvironmentRuntimeError::Unavailable)?;
-        let _environment_runtime = self.environment_runtime_gate.lock().map_err(|_| {
-            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
-        })?;
+        let _environment_runtime = self.environment_runtime_gate.lock_blocking();
         let grant_span = StartupTrace::span("directory-initial-grant");
         let dir = Dir::open_local(root)
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
@@ -1998,7 +1994,7 @@ impl AppServer {
     }
 
     /// Bring active directory routes and the selected runtime up to date with a committed configuration.
-    pub(super) fn reconcile_active_directory_grant(
+    pub(super) async fn reconcile_active_directory_grant(
         &self,
         config: &ash_config::ResolvedConfig,
     ) -> Result<(), EnvironmentRuntimeError> {
@@ -2027,7 +2023,8 @@ impl AppServer {
                     active.dir().canonical_path().to_owned(),
                     GrantSource::ExplicitUser,
                     permissions.clone(),
-                )?;
+                )
+                .await?;
                 Ok(())
             }
             None if active.source() == GrantSource::ExplicitUser => {
@@ -2037,7 +2034,7 @@ impl AppServer {
         }
     }
 
-    pub(crate) fn switch_local_dir_root_with_permissions(
+    pub(crate) async fn switch_local_dir_root_with_permissions(
         &self,
         root: PathBuf,
         source: GrantSource,
@@ -2047,10 +2044,8 @@ impl AppServer {
             .local_environment_host
             .as_ref()
             .ok_or(EnvironmentRuntimeError::Unavailable)?;
-        let _environment_runtime = self.environment_runtime_gate.lock().map_err(|_| {
-            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
-        })?;
-        self.ensure_directory_transition_is_idle()?;
+        let _environment_runtime = self.environment_runtime_gate.lock().await;
+        self.ensure_directory_transition_is_idle().await?;
         let dir = Dir::open_local(root)
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         self.activate_and_warm_dir_runtime(Grant::for_environment(dir, source, permissions), host)
@@ -2104,7 +2099,7 @@ impl AppServer {
 
     /// Resolve the trusted launch directory to a service identifier without
     /// allowing the browser to supply or widen directory grants.
-    pub(crate) fn browser_workspace_id(
+    pub(crate) async fn browser_workspace_id(
         &self,
         root: &std::path::Path,
     ) -> Result<String, EnvironmentRuntimeError> {
@@ -2137,11 +2132,11 @@ impl AppServer {
             dirs.push((id.clone(), grant.clone()));
             (id, dirs)
         };
-        self.activate_local_dirs(dirs)?;
+        self.activate_local_dirs(dirs).await?;
         Ok(id)
     }
 
-    pub(crate) fn activate_local_dirs(
+    pub(crate) async fn activate_local_dirs(
         &self,
         mut dirs: Vec<(String, Grant)>,
     ) -> Result<Vec<(String, PathBuf, Permissions)>, EnvironmentRuntimeError> {
@@ -2168,9 +2163,7 @@ impl AppServer {
                 }
             }
         }
-        let _environment_runtime = self.environment_runtime_gate.lock().map_err(|_| {
-            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
-        })?;
+        let _environment_runtime = self.environment_runtime_gate.lock().await;
         // Existing windows retain their identifiers while another window binds
         // the same authorized directory under its own workspace identifier.
         // A removed directory or changed permission set never retains an alias.
@@ -2243,7 +2236,7 @@ impl AppServer {
                     .collect());
             }
         }
-        self.ensure_directory_transition_is_idle()?;
+        self.ensure_directory_transition_is_idle().await?;
         if dirs.is_empty() {
             host.hooks.unbind_dir();
             host.tools.replace_executable(None, false)?;
@@ -2488,11 +2481,11 @@ impl AppServer {
             .collect())
     }
 
-    pub(super) fn list_session_dirs(
+    pub(super) async fn list_session_dirs(
         &self,
         session_id: &SessionId,
     ) -> Result<SessionDirEntrySnapshotSet, EnvironmentRuntimeError> {
-        ensure_session_exists(&self.threads, session_id)?;
+        ensure_session_exists(&self.threads, session_id).await?;
         let runtime = self
             .environment_runtime
             .read()
@@ -2503,11 +2496,11 @@ impl AppServer {
         Ok(session_dir_snapshots(&runtime.dir_grants, session_id))
     }
 
-    pub(super) fn hook_session_grants(
+    pub(super) async fn hook_session_grants(
         &self,
         session_id: &SessionId,
     ) -> Result<Vec<Grant>, EnvironmentRuntimeError> {
-        ensure_session_exists(&self.threads, session_id)?;
+        ensure_session_exists(&self.threads, session_id).await?;
         let runtime = self
             .environment_runtime
             .read()
@@ -2533,16 +2526,14 @@ impl AppServer {
         }
     }
 
-    pub(super) fn add_session_dir(
+    pub(super) async fn add_session_dir(
         &self,
         session_id: &SessionId,
         root: PathBuf,
         permissions: ash_file_access::Permissions,
     ) -> Result<(PathBuf, Mutation, SessionDirEntrySnapshotSet), EnvironmentRuntimeError> {
-        ensure_session_exists(&self.threads, session_id)?;
-        let _environment_runtime = self.environment_runtime_gate.lock().map_err(|_| {
-            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
-        })?;
+        ensure_session_exists(&self.threads, session_id).await?;
+        let _environment_runtime = self.environment_runtime_gate.lock().await;
         let (primary, dir_grants) = {
             let runtime = self
                 .environment_runtime
@@ -2595,13 +2586,13 @@ impl AppServer {
         Ok((path, mutation, snapshots))
     }
 
-    pub(super) fn move_session_dir(
+    pub(super) async fn move_session_dir(
         &self,
         session_id: &SessionId,
         root: PathBuf,
         permissions: Permissions,
     ) -> Result<(PathBuf, SessionDirEntrySnapshotSet), EnvironmentRuntimeError> {
-        ensure_session_exists(&self.threads, session_id)?;
+        ensure_session_exists(&self.threads, session_id).await?;
         let (primary, contributions) = {
             let runtime = self
                 .environment_runtime
@@ -2639,7 +2630,7 @@ impl AppServer {
         let environment = contributions
             .environment_for_directory(&path, inspection)
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
-        let (path, _, snapshots) = self.add_session_dir(session_id, path, permissions)?;
+        let (path, _, snapshots) = self.add_session_dir(session_id, path, permissions).await?;
         // Turn context is immutable once assembled; only later snapshots see this selection.
         contributions.move_session(session_id.clone(), environment);
         if current != path
@@ -2663,15 +2654,13 @@ impl AppServer {
         Ok((path, snapshots))
     }
 
-    pub(super) fn remove_session_dir(
+    pub(super) async fn remove_session_dir(
         &self,
         session_id: &SessionId,
         root: &std::path::Path,
     ) -> Result<(Mutation, SessionDirEntrySnapshotSet), EnvironmentRuntimeError> {
-        ensure_session_exists(&self.threads, session_id)?;
-        let _environment_runtime = self.environment_runtime_gate.lock().map_err(|_| {
-            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
-        })?;
+        ensure_session_exists(&self.threads, session_id).await?;
+        let _environment_runtime = self.environment_runtime_gate.lock().await;
         let dir_grants = {
             let runtime = self
                 .environment_runtime
@@ -2699,17 +2688,15 @@ impl AppServer {
         Ok((mutation, snapshots))
     }
 
-    pub(super) fn set_session_directory_grant(
+    pub(super) async fn set_session_directory_grant(
         &self,
         session_id: &SessionId,
         root: &std::path::Path,
         expected_revision: u64,
         permissions: ash_file_access::Permissions,
     ) -> Result<(Mutation, SessionDirEntrySnapshotSet), EnvironmentRuntimeError> {
-        ensure_session_exists(&self.threads, session_id)?;
-        let _environment_runtime = self.environment_runtime_gate.lock().map_err(|_| {
-            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
-        })?;
+        ensure_session_exists(&self.threads, session_id).await?;
+        let _environment_runtime = self.environment_runtime_gate.lock().await;
         let dir_grants = {
             let runtime = self
                 .environment_runtime
@@ -2858,10 +2845,7 @@ impl AppServer {
     }
 
     pub(super) fn release_session_directory_resources(&self, session_id: &SessionId) {
-        let _environment_runtime = self
-            .environment_runtime_gate
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _environment_runtime = self.environment_runtime_gate.lock_blocking();
         let mut runtime = self
             .environment_runtime
             .write()
@@ -2974,25 +2958,25 @@ impl AppServer {
         self.revoke_cloud_index_for_dir(&dir);
         let file_system = Arc::new(LocalFileSystem::new(authorization.clone()));
         let search_span = StartupTrace::span("directory-search");
-        let (search, content_search, codebase) =
+        let (search, content_search, codebase, symbol_index) =
             if authorization.permissions().allows(Permission::SearchFiles) {
                 let service = match prepared_search {
                     Some(service) => service,
                     None => self.open_search()?,
                 };
                 let jobs = content_search_jobs(&authorization, &service)?;
-                let codebase = self.open_codebase_runtime(dir.clone(), Some(service.clone()))?;
-                (Some(service), jobs, Some(codebase))
+                let (codebase, symbols) = ash_async_utils::block_on(async {
+                    let codebase = self
+                        .open_codebase_runtime(dir.clone(), Some(service.clone()))
+                        .await?;
+                    let symbols = self.open_symbol_index_runtime(&codebase).await?;
+                    self.retry_persisted_cloud_index_deletion(&codebase).await;
+                    Ok::<_, EnvironmentRuntimeError>((codebase, symbols))
+                })?;
+                (Some(service), jobs, Some(codebase), Some(symbols))
             } else {
-                (prepared_search, None, None)
+                (prepared_search, None, None, None)
             };
-        let symbol_index = codebase
-            .as_ref()
-            .map(|codebase| self.open_symbol_index_runtime(codebase))
-            .transpose()?;
-        if let Some(codebase) = &codebase {
-            self.retry_persisted_cloud_index_deletion(codebase);
-        }
         drop(search_span);
         let git_span = StartupTrace::span("directory-git");
         let git = authorization
@@ -3106,35 +3090,35 @@ impl AppServer {
         let dir = authorization.dir().clone();
         let file_system = Arc::new(LocalFileSystem::new(authorization.clone()));
         let search_span = StartupTrace::span("directory-search");
-        let codebase = if authorization.permissions().allows(Permission::SearchFiles) {
-            Some(self.open_codebase_runtime(dir.clone(), Some(search.clone()))?)
-        } else {
-            None
-        };
-        let symbol_index = codebase
-            .as_ref()
-            .map(|codebase| self.open_symbol_index_runtime(codebase))
-            .transpose()?;
-        let codebase_semantic = codebase
-            .as_ref()
-            .map(|codebase| self.open_codebase_semantic(codebase))
-            .transpose()?
-            .flatten();
-        let codebase_semantic_job =
-            codebase_semantic
-                .as_ref()
-                .and_then(
-                    |service| match SemanticIndexJobController::start(Arc::clone(service)) {
-                        Ok(job) => Some(job),
-                        Err(error) => {
-                            log::warn!("semantic codebase job is unavailable: {error}");
-                            None
-                        }
-                    },
-                );
-        let cloud_codebase = codebase
-            .as_ref()
-            .and_then(|codebase| self.open_cloud_codebase_controller(codebase));
+        let (codebase, symbol_index, codebase_semantic, codebase_semantic_job, cloud_codebase) =
+            if authorization.permissions().allows(Permission::SearchFiles) {
+                ash_async_utils::block_on(async {
+                    let codebase = self
+                        .open_codebase_runtime(dir.clone(), Some(search.clone()))
+                        .await?;
+                    let symbols = self.open_symbol_index_runtime(&codebase).await?;
+                    let semantic = self.open_codebase_semantic(&codebase).await?;
+                    let job = match &semantic {
+                        Some(service) => SemanticIndexJobController::start(Arc::clone(service))
+                            .await
+                            .map_err(|error| {
+                                log::warn!("semantic codebase job is unavailable: {error}")
+                            })
+                            .ok(),
+                        None => None,
+                    };
+                    let cloud = self.open_cloud_codebase_controller(&codebase).await;
+                    Ok::<_, EnvironmentRuntimeError>((
+                        Some(codebase),
+                        Some(symbols),
+                        semantic,
+                        job,
+                        cloud,
+                    ))
+                })?
+            } else {
+                (None, None, None, None, None)
+            };
         drop(search_span);
         let canonical_root = dir.canonical_path().to_path_buf();
         let dir_grants = self
@@ -3494,7 +3478,7 @@ impl AppServer {
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))
     }
 
-    fn open_codebase_runtime(
+    async fn open_codebase_runtime(
         &self,
         dir: Dir,
         search: Option<Arc<dyn search::Search>>,
@@ -3514,9 +3498,11 @@ impl AppServer {
                 ));
             }
         };
-        CodebaseRuntime::open(dir, Arc::new(store), search).map_err(|error| {
-            EnvironmentRuntimeError::Failed(format!("failed to open Codebase: {error}"))
-        })
+        CodebaseRuntime::open(dir, Arc::new(store), search)
+            .await
+            .map_err(|error| {
+                EnvironmentRuntimeError::Failed(format!("failed to open Codebase: {error}"))
+            })
     }
 
     pub(super) fn codebase_service(&self) -> Result<Arc<CodebaseRuntime>, RpcError> {
@@ -3550,13 +3536,15 @@ impl AppServer {
         Ok((service, root))
     }
 
-    fn open_symbol_index_runtime(
+    async fn open_symbol_index_runtime(
         &self,
         codebase: &Arc<CodebaseRuntime>,
     ) -> Result<Arc<SymbolIndexRuntime>, EnvironmentRuntimeError> {
-        SymbolIndexRuntime::open(codebase.index(), codebase.store()).map_err(|error| {
-            EnvironmentRuntimeError::Failed(format!("failed to open symbol index: {error}"))
-        })
+        SymbolIndexRuntime::open(codebase.index(), codebase.store())
+            .await
+            .map_err(|error| {
+                EnvironmentRuntimeError::Failed(format!("failed to open symbol index: {error}"))
+            })
     }
 
     pub(super) fn symbol_index_service(&self) -> Result<Arc<SymbolIndexRuntime>, RpcError> {
@@ -3569,7 +3557,7 @@ impl AppServer {
             .ok_or_else(|| RpcError::new(-32092, AppServerErrorName::CodebaseSymbolsUnavailable))
     }
 
-    fn open_codebase_semantic(
+    async fn open_codebase_semantic(
         &self,
         codebase: &Arc<CodebaseRuntime>,
     ) -> Result<Option<Arc<CodebaseSemanticService>>, EnvironmentRuntimeError> {
@@ -3579,6 +3567,7 @@ impl AppServer {
             self.semantic_model_provider.as_ref(),
             self.config.as_ref(),
         )
+        .await
     }
 
     pub(crate) fn codebase_semantic_service(&self) -> Option<Arc<CodebaseSemanticService>> {
@@ -3599,7 +3588,7 @@ impl AppServer {
             .clone()
     }
 
-    fn open_cloud_codebase_controller(
+    async fn open_cloud_codebase_controller(
         &self,
         codebase: &Arc<CodebaseRuntime>,
     ) -> Option<Arc<CloudCodebaseController>> {
@@ -3621,7 +3610,9 @@ impl AppServer {
             codebase.index(),
             self.cloud_codebase_providers.clone(),
             storage,
-        ) {
+        )
+        .await
+        {
             Ok(controller) => Some(controller),
             Err(error) => {
                 log::warn!("cloud codebase authority is unavailable: {error}");
@@ -3649,17 +3640,17 @@ impl AppServer {
         };
         drop(runtime);
         if let Some(controller) = controller
-            && controller.revoke().is_err()
+            && ash_async_utils::block_on(controller.revoke()).is_err()
         {
             log::warn!("cloud codebase deletion remains pending after directory access revocation");
         }
     }
 
-    fn retry_persisted_cloud_index_deletion(&self, codebase: &Arc<CodebaseRuntime>) {
-        let Some(controller) = self.open_cloud_codebase_controller(codebase) else {
+    async fn retry_persisted_cloud_index_deletion(&self, codebase: &Arc<CodebaseRuntime>) {
+        let Some(controller) = self.open_cloud_codebase_controller(codebase).await else {
             return;
         };
-        if controller.revoke().is_err() {
+        if controller.revoke().await.is_err() {
             log::warn!("cloud codebase deletion remains pending for the directory");
         }
     }
@@ -3676,7 +3667,7 @@ impl AppServer {
 
     /// Directory discovery is independent of the visible Workspace. Returned selectors carry no
     /// authority: the ordinary filesystem endpoints check current permissions on every use.
-    pub(crate) fn resolve_file_path(
+    pub(crate) async fn resolve_file_path(
         &self,
         path: &std::path::Path,
     ) -> Result<FsResolvePathResult, RpcError> {
@@ -3703,6 +3694,7 @@ impl AppServer {
         let catalog = self
             .threads
             .list_thread_catalog()
+            .await
             .map_err(super::core_error)?;
         let runtime = self.directory_runtime_for_request()?;
         let mut candidates = Vec::new();
@@ -3801,10 +3793,7 @@ impl AppServer {
     fn directory_runtime_for_request(
         &self,
     ) -> Result<RwLockReadGuard<'_, EnvironmentRuntime>, RpcError> {
-        let _transition = self
-            .environment_runtime_gate
-            .lock()
-            .map_err(|_| RpcError::new(-32070, AppServerErrorName::EnvironmentUnavailable))?;
+        let _transition = self.environment_runtime_gate.lock_blocking();
         Ok(self
             .environment_runtime
             .read()
@@ -3865,7 +3854,7 @@ impl AppServer {
             .ok_or_else(|| RpcError::new(-32040, AppServerErrorName::FileSystemUnavailable))
     }
 
-    pub(super) fn authorized_file_system_route(
+    pub(super) async fn authorized_file_system_route(
         &self,
         target: FileSystemTarget<'_>,
         permission: Permission,
@@ -3880,7 +3869,9 @@ impl AppServer {
                 Ok(route)
             }
             FileSystemTarget::Session { session_id, root } => {
-                let authorization = self.session_dir_authorization(session_id, root, permission)?;
+                let authorization = self
+                    .session_dir_authorization(session_id, root, permission)
+                    .await?;
                 Ok(FileSystemRoute::Directory(Arc::new(
                     LocalFileSystem::from_authorization(authorization),
                 )))
@@ -3888,7 +3879,7 @@ impl AppServer {
         }
     }
 
-    pub(super) fn copy_directory_entry(
+    pub(super) async fn copy_directory_entry(
         &self,
         source: FileSystemTarget<'_>,
         source_path: &Path,
@@ -3897,20 +3888,24 @@ impl AppServer {
     ) -> Result<(), RpcError> {
         let source = match source {
             FileSystemTarget::Session { session_id, root } => {
-                let read =
-                    self.session_dir_authorization(session_id, root, Permission::ReadFiles)?;
-                let browse =
-                    self.session_dir_authorization(session_id, root, Permission::BrowseFiles)?;
+                let read = self
+                    .session_dir_authorization(session_id, root, Permission::ReadFiles)
+                    .await?;
+                let browse = self
+                    .session_dir_authorization(session_id, root, Permission::BrowseFiles)
+                    .await?;
                 Some(Arc::new(
                     LocalFileSystem::from_authorizations(read, [browse]).map_err(RpcError::from)?,
                 ))
             }
             FileSystemTarget::Environment(_) => self
-                .authorized_file_system_route(source, Permission::ReadFiles)?
+                .authorized_file_system_route(source, Permission::ReadFiles)
+                .await?
                 .into_directory(),
         };
         let target = self
-            .authorized_file_system_route(target, Permission::WriteFiles)?
+            .authorized_file_system_route(target, Permission::WriteFiles)
+            .await?
             .into_directory();
         let (Some(source), Some(target)) = (source, target) else {
             return Err(RpcError::from(FileSystemError::PermissionDenied(
@@ -3922,7 +3917,7 @@ impl AppServer {
             .map_err(RpcError::from)
     }
 
-    pub(super) fn file_system_service_for_session_directory(
+    pub(super) async fn file_system_service_for_session_directory(
         &self,
         selector: &ash_app_server_protocol::protocol::environment::SessionDirSelector,
         permission: Permission,
@@ -3934,10 +3929,11 @@ impl AppServer {
             },
             permission,
         )
+        .await
         .map(FileSystemRoute::into_files)
     }
 
-    pub(super) fn language_dir_root_for(
+    pub(super) async fn language_dir_root_for(
         &self,
         dir_id: Option<&str>,
         session_directory: Option<
@@ -3953,7 +3949,7 @@ impl AppServer {
             .map(|selector| (&selector.session_id, selector.path.as_path()))
             .or_else(|| projected.as_ref().map(|(id, root)| (id, root.as_path())));
         if let Some((session_id, path)) = session {
-            let grant = self.session_folder_grant(session_id, path)?;
+            let grant = self.session_folder_grant(session_id, path).await?;
             let language = grant
                 .authorize(Permission::UseLanguageServices)
                 .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?;
@@ -4014,15 +4010,17 @@ impl AppServer {
             .ok_or_else(|| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))
     }
 
-    pub(super) fn content_search_service_for_session_directory(
+    pub(super) async fn content_search_service_for_session_directory(
         &self,
         selector: &ash_app_server_protocol::protocol::environment::SessionDirSelector,
     ) -> Result<Arc<ContentSearchJobs>, RpcError> {
-        let dir = self.session_dir_authorization(
-            &selector.session_id,
-            &selector.path,
-            Permission::SearchFiles,
-        )?;
+        let dir = self
+            .session_dir_authorization(
+                &selector.session_id,
+                &selector.path,
+                Permission::SearchFiles,
+            )
+            .await?;
         let key = (
             selector.session_id.clone(),
             dir.dir().canonical_path().to_path_buf(),
@@ -4050,13 +4048,13 @@ impl AppServer {
         Ok(jobs)
     }
 
-    pub(super) fn terminal_service(
+    pub(super) async fn terminal_service(
         &self,
     ) -> Result<Arc<exec_server::terminal::TerminalService>, RpcError> {
-        self.terminal_service_for(None)
+        self.terminal_service_for(None).await
     }
 
-    pub(super) fn session_dir_authorization(
+    pub(super) async fn session_dir_authorization(
         &self,
         session_id: &SessionId,
         root: &std::path::Path,
@@ -4065,6 +4063,7 @@ impl AppServer {
         let threads = self
             .threads
             .list_session_threads(session_id)
+            .await
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
         if threads.is_empty() {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
@@ -4122,7 +4121,7 @@ impl AppServer {
     }
 
     /// Resolves an exact projected folder through the grants owned by its Session.
-    pub(super) fn session_folder_grant(
+    pub(super) async fn session_folder_grant(
         &self,
         session_id: &SessionId,
         root: &std::path::Path,
@@ -4132,6 +4131,7 @@ impl AppServer {
         let threads = self
             .threads
             .list_session_threads(session_id)
+            .await
             .map_err(|_| denied())?;
         if threads.is_empty() {
             return Err(denied());
@@ -4205,21 +4205,21 @@ impl AppServer {
         }
     }
 
-    pub(super) fn terminal_service_for(
+    pub(super) async fn terminal_service_for(
         &self,
         dir_id: Option<&str>,
     ) -> Result<Arc<exec_server::terminal::TerminalService>, RpcError> {
         if let Some((session_id, path)) = Self::session_directory_from_workspace_id(dir_id)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?
         {
-            let authorization =
-                self.session_dir_authorization(&session_id, &path, Permission::ExecuteCommands)?;
-            return self.session_terminal_service(&session_id, &authorization);
+            let authorization = self
+                .session_dir_authorization(&session_id, &path, Permission::ExecuteCommands)
+                .await?;
+            return self
+                .session_terminal_service(&session_id, &authorization)
+                .await;
         }
-        let _transition = self
-            .environment_runtime_gate
-            .lock()
-            .map_err(|_| RpcError::new(-32070, AppServerErrorName::EnvironmentUnavailable))?;
+        let _transition = self.environment_runtime_gate.lock().await;
         let mut runtime = self
             .environment_runtime
             .write()
@@ -4266,14 +4266,15 @@ impl AppServer {
             .ok_or_else(|| RpcError::new(-32060, AppServerErrorName::TerminalUnavailable))
     }
 
-    pub(super) fn session_terminal_service(
+    pub(super) async fn session_terminal_service(
         &self,
         session_id: &SessionId,
         authorization: &Authorization,
     ) -> Result<Arc<exec_server::terminal::TerminalService>, RpcError> {
         let source = self
             .agent_processor()
-            .session_view(session_id)?
+            .session_view(session_id)
+            .await?
             .execution_target;
         let mut runtime = self
             .environment_runtime
@@ -4388,10 +4389,11 @@ impl AppServer {
             .clone()
     }
 
-    fn ensure_directory_transition_is_idle(&self) -> Result<(), EnvironmentRuntimeError> {
+    async fn ensure_directory_transition_is_idle(&self) -> Result<(), EnvironmentRuntimeError> {
         if self
             .threads
             .has_active_turns()
+            .await
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?
         {
             return Err(EnvironmentRuntimeError::Busy);
@@ -4477,12 +4479,13 @@ fn session_dir_snapshots(access: &DirGrants, session_id: &SessionId) -> SessionD
     }
 }
 
-fn ensure_session_exists(
+async fn ensure_session_exists(
     threads: &ThreadController,
     session_id: &SessionId,
 ) -> Result<(), EnvironmentRuntimeError> {
     if threads
         .list_session_threads(session_id)
+        .await
         .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?
         .is_empty()
     {
@@ -4541,7 +4544,7 @@ fn append_multi_agent_tools(
     local.with_service(Arc::new(multi_agent))
 }
 
-fn open_codebase_semantic_runtime(
+async fn open_codebase_semantic_runtime(
     codebase: &Arc<CodebaseRuntime>,
     fixed_models: Option<&CodebaseModels>,
     provider: Option<&Arc<dyn SemanticModelProvider>>,
@@ -4562,9 +4565,15 @@ fn open_codebase_semantic_runtime(
         }
     };
     let store: Arc<dyn CodebaseVectorStore> =
-        codebase.store().open_vector_store().map_err(|error| {
-            EnvironmentRuntimeError::Failed(format!("failed to open Codebase vector data: {error}"))
-        })?;
+        codebase
+            .store()
+            .open_vector_store()
+            .await
+            .map_err(|error| {
+                EnvironmentRuntimeError::Failed(format!(
+                    "failed to open Codebase vector data: {error}"
+                ))
+            })?;
     let service = CodebaseSemanticService::new(
         codebase.index(),
         models.embedding_index_key().clone(),

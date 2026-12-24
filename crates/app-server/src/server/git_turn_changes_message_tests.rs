@@ -12,7 +12,7 @@ use ash_protocol::TurnId;
 use core_api::SequenceExpectation;
 use std::sync::Arc;
 
-fn start(
+async fn start(
     threads: &ThreadController,
     thread_id: &ThreadId,
     key: &str,
@@ -40,12 +40,13 @@ fn start(
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id
 }
 
-#[test]
-fn commit_message_inherits_the_originating_turn_across_model_changes_and_reload() {
+#[tokio::test]
+async fn commit_message_inherits_the_originating_turn_across_model_changes_and_reload() {
     for provider in [
         "openai",
         "anthropic",
@@ -68,6 +69,7 @@ fn commit_message_inherits_the_originating_turn_across_model_changes_and_reload(
                 title: "Synthetic".into(),
                 execution_target: None,
             })
+            .await
             .unwrap();
         let source_model = ModelRef::new(
             ProviderId::new(provider).unwrap(),
@@ -77,13 +79,15 @@ fn commit_message_inherits_the_originating_turn_across_model_changes_and_reload(
             ProviderId::new("openai").unwrap(),
             ModelId::new("later-model").unwrap(),
         );
-        let source_turn = start(&threads, &thread_id, "source", Some(source_model.clone()));
+        let source_turn = start(&threads, &thread_id, "source", Some(source_model.clone())).await;
         threads
             .complete_turn(&thread_id, &source_turn, "Done".into())
+            .await
             .unwrap();
-        let later_turn = start(&threads, &thread_id, "later", Some(other.clone()));
+        let later_turn = start(&threads, &thread_id, "later", Some(other.clone())).await;
         threads
             .complete_turn(&thread_id, &later_turn, "Done".into())
+            .await
             .unwrap();
         drop(threads);
         let reopened = ThreadController::with_store(store);
@@ -92,22 +96,30 @@ fn commit_message_inherits_the_originating_turn_across_model_changes_and_reload(
             ..Default::default()
         };
         assert_eq!(
-            selected_message_model(&reopened, &config, &thread_id, &source_turn).unwrap(),
+            selected_message_model(&reopened, &config, &thread_id, &source_turn)
+                .await
+                .unwrap(),
             source_model
         );
         config.commit_message_model = Some(other.clone());
         assert_eq!(
-            selected_message_model(&reopened, &config, &thread_id, &source_turn).unwrap(),
+            selected_message_model(&reopened, &config, &thread_id, &source_turn)
+                .await
+                .unwrap(),
             other
         );
         config.commit_message_model = None;
-        let no_model = start(&reopened, &thread_id, "no-model", None);
-        assert!(selected_message_model(&reopened, &config, &thread_id, &no_model).is_err());
+        let no_model = start(&reopened, &thread_id, "no-model", None).await;
+        assert!(
+            selected_message_model(&reopened, &config, &thread_id, &no_model)
+                .await
+                .is_err()
+        );
     }
 }
 
-#[test]
-fn commit_message_generation_uses_the_inherited_or_explicit_model_and_exact_diff() {
+#[tokio::test]
+async fn commit_message_generation_uses_the_inherited_or_explicit_model_and_exact_diff() {
     use ash_config::ConfigCommandRequest;
     use ash_config::PreferencesUpdate;
     use ash_config::UserConfigCommand;
@@ -187,6 +199,7 @@ fn commit_message_generation_uses_the_inherited_or_explicit_model_and_exact_diff
             title: "Synthetic source".into(),
             execution_target: None,
         })
+        .await
         .unwrap();
     let source_model = ModelRef::new(
         ProviderId::new("openai").unwrap(),
@@ -201,18 +214,22 @@ fn commit_message_generation_uses_the_inherited_or_explicit_model_and_exact_diff
         &thread_id,
         "generate-source",
         Some(source_model.clone()),
-    );
+    )
+    .await;
     threads
         .complete_turn(&thread_id, &source_turn, "Source change complete".into())
+        .await
         .unwrap();
     let later = start(
         &threads,
         &thread_id,
         "generate-later",
         Some(override_model.clone()),
-    );
+    )
+    .await;
     threads
         .complete_turn(&thread_id, &later, "Later unrelated conversation".into())
+        .await
         .unwrap();
     let config = ash_config::ConfigStore::open(directory.path().join("config.sqlite3")).unwrap();
     let apply = |id: &str, command| {
@@ -232,8 +249,9 @@ fn commit_message_generation_uses_the_inherited_or_explicit_model_and_exact_diff
             config: provider,
         },
     );
-    let store =
-        ash_state::SqliteTurnChangeStore::open(directory.path().join("changes.sqlite3")).unwrap();
+    let store = ash_state::SqliteTurnChangeStore::open(directory.path().join("changes.sqlite3"))
+        .await
+        .unwrap();
     let model = RecordingModel(Mutex::new(Vec::new()));
     for (key, selected, expected) in [
         ("inherit", None, &source_model),
@@ -287,7 +305,7 @@ fn commit_message_generation_uses_the_inherited_or_explicit_model_and_exact_diff
                 Default::default(),
             )
             .unwrap();
-        store.insert(&record).unwrap();
+        store.insert(&record).await.unwrap();
         let updates = super::super::update_broker::UpdateBroker::default();
         // Switching the selection revokes the previous grant, including in inheritance mode.
         assert!(
@@ -300,6 +318,7 @@ fn commit_message_generation_uses_the_inherited_or_explicit_model_and_exact_diff
                 &updates,
                 &record.change_set_id
             )
+            .await
             .is_err()
         );
         apply(
@@ -318,8 +337,9 @@ fn commit_message_generation_uses_the_inherited_or_explicit_model_and_exact_diff
             &updates,
             &record.change_set_id,
         )
+        .await
         .unwrap();
-        let saved = store.load(&record.change_set_id).unwrap();
+        let saved = store.load(&record.change_set_id).await.unwrap();
         assert_eq!(saved.message_state, git_turn_changes::MessageState::Ready);
         assert_eq!(
             saved.generated_message.as_deref(),

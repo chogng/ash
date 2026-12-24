@@ -1,8 +1,8 @@
+use ash_async_utils::FutureCancellationExt;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::mpsc;
-use std::time::Duration;
+use tokio::sync::oneshot;
 
 use ash_async_utils::CancellationToken;
 use ash_protocol::AgentResponse;
@@ -12,8 +12,6 @@ use ash_protocol::ThreadId;
 use ash_protocol::TurnId;
 
 use crate::CoreError;
-
-const CANCELLATION_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) struct LiveInteractionKey {
@@ -29,7 +27,7 @@ pub(crate) enum LiveInteractionOutcome {
 
 #[derive(Clone, Default)]
 pub(crate) struct LiveInteractionWaiters {
-    senders: Arc<Mutex<BTreeMap<LiveInteractionKey, mpsc::Sender<LiveInteractionOutcome>>>>,
+    senders: Arc<Mutex<BTreeMap<LiveInteractionKey, oneshot::Sender<LiveInteractionOutcome>>>>,
 }
 
 impl LiveInteractionWaiters {
@@ -37,7 +35,7 @@ impl LiveInteractionWaiters {
         &self,
         key: LiveInteractionKey,
     ) -> Result<LiveInteractionWaiter, CoreError> {
-        let (sender, receiver) = mpsc::channel();
+        let (sender, receiver) = oneshot::channel();
         let previous = self
             .senders
             .lock()
@@ -101,28 +99,21 @@ impl LiveInteractionWaiters {
 pub(crate) struct LiveInteractionWaiter {
     key: LiveInteractionKey,
     waiters: LiveInteractionWaiters,
-    receiver: mpsc::Receiver<LiveInteractionOutcome>,
+    receiver: oneshot::Receiver<LiveInteractionOutcome>,
 }
 
 impl LiveInteractionWaiter {
-    pub(crate) fn wait(
-        &self,
+    pub(crate) async fn wait(
+        mut self,
         cancellation: &CancellationToken,
     ) -> Result<LiveInteractionOutcome, CoreError> {
-        loop {
-            cancellation
-                .check()
-                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-            match self.receiver.recv_timeout(CANCELLATION_POLL_INTERVAL) {
-                Ok(outcome) => return Ok(outcome),
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(CoreError::Execution(
-                        "live Tool interaction stopped before resolution".into(),
-                    ));
-                }
-            }
-        }
+        (&mut self.receiver)
+            .with_cancellation(cancellation.clone())
+            .await
+            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?
+            .map_err(|_| {
+                CoreError::Execution("live Tool interaction stopped before resolution".into())
+            })
     }
 }
 

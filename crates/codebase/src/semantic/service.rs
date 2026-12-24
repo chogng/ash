@@ -1,6 +1,6 @@
+use async_lock::Mutex;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -87,24 +87,26 @@ impl CodebaseSemanticService {
     }
 
     /// Returns the authoritative lexical generation this projection should eventually match.
-    pub fn lexical_generation(&self) -> Result<u64, CodebaseSemanticError> {
-        Ok(self.index.snapshot()?.generation)
+    pub async fn lexical_generation(&self) -> Result<u64, CodebaseSemanticError> {
+        Ok(self.index.snapshot().await?.generation)
     }
 
     /// Returns the generation currently published by the searchable semantic projection.
-    pub fn published_generation(&self) -> Result<Option<u64>, CodebaseSemanticError> {
+    pub async fn published_generation(&self) -> Result<Option<u64>, CodebaseSemanticError> {
         self.store
             .published_generation(self.index.root_id(), &self.embedding_index_key)
+            .await
             .map_err(Into::into)
     }
 
     /// Synchronizes the rebuildable semantic projection to the exact current lexical generation.
-    pub fn sync(&self) -> Result<CodebaseSemanticSyncResult, CodebaseSemanticError> {
+    pub async fn sync(&self) -> Result<CodebaseSemanticSyncResult, CodebaseSemanticError> {
         self.sync_with_control(&CancellationSource::new().token(), None)
+            .await
     }
 
     /// Synchronizes with cooperative cancellation and content-free progress reporting.
-    pub fn sync_with_control(
+    pub async fn sync_with_control(
         &self,
         cancellation: &CancellationToken,
         progress: Option<&dyn CodebaseSemanticProgressSink>,
@@ -114,7 +116,7 @@ impl CodebaseSemanticService {
             downstream: progress,
             processed_chunk_count: AtomicUsize::new(0),
         };
-        let result = self.sync_inner(cancellation, Some(&tracking));
+        let result = self.sync_inner(cancellation, Some(&tracking)).await;
         if let Some(metrics) = &self.metrics {
             match &result {
                 Ok(result) => metrics.record(CodebaseSemanticMetric::SyncCompleted {
@@ -137,17 +139,14 @@ impl CodebaseSemanticService {
         result
     }
 
-    fn sync_inner(
+    async fn sync_inner(
         &self,
         cancellation: &CancellationToken,
         progress: Option<&dyn CodebaseSemanticProgressSink>,
     ) -> Result<CodebaseSemanticSyncResult, CodebaseSemanticError> {
-        let _operation = self
-            .sync_operation
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _operation = self.sync_operation.lock().await;
         check_cancelled(cancellation)?;
-        let manifest = self.index.manifest()?;
+        let manifest = self.index.manifest().await?;
         if manifest.snapshot.generation == 0 {
             return Err(CodebaseSemanticError::IndexNotReady);
         }
@@ -166,11 +165,10 @@ impl CodebaseSemanticService {
                 retry_count: 0,
             },
         );
-        let mut embeddings = self.store.reusable_embeddings(
-            self.index.root_id(),
-            &self.embedding_index_key,
-            &chunks,
-        )?;
+        let mut embeddings = self
+            .store
+            .reusable_embeddings(self.index.root_id(), &self.embedding_index_key, &chunks)
+            .await?;
         if embeddings.len() != chunks.len() {
             return Err(crate::CodebaseVectorStoreError::new(
                 "vector store reuse count does not match the synchronized chunk count",
@@ -224,11 +222,9 @@ impl CodebaseSemanticService {
                 });
                 embeddings[index] = Some(embedding);
             }
-            self.store.cache_embeddings(
-                self.index.root_id(),
-                &self.embedding_index_key,
-                &cached,
-            )?;
+            self.store
+                .cache_embeddings(self.index.root_id(), &self.embedding_index_key, &cached)
+                .await?;
             completed_batch_count = completed_batch_count.saturating_add(1);
             embedded_chunk_count = embedded_chunk_count.saturating_add(batch.len());
             current.processed_chunk_count = reused_embedding_count + embedded_chunk_count;
@@ -249,12 +245,14 @@ impl CodebaseSemanticService {
         }
         current.phase = CodebaseSemanticSyncPhase::Publishing;
         report(progress, current.clone());
-        self.store.replace_generation(
-            self.index.root_id(),
-            manifest.snapshot.generation,
-            &self.embedding_index_key,
-            embedded,
-        )?;
+        self.store
+            .replace_generation(
+                self.index.root_id(),
+                manifest.snapshot.generation,
+                &self.embedding_index_key,
+                embedded,
+            )
+            .await?;
         current.phase = CodebaseSemanticSyncPhase::Complete;
         report(progress, current);
         Ok(CodebaseSemanticSyncResult {
@@ -265,21 +263,24 @@ impl CodebaseSemanticService {
         })
     }
 
-    pub fn query(
+    pub async fn query(
         &self,
         query: &CodebaseSemanticQuery,
     ) -> Result<CodebaseSemanticQueryResult, CodebaseSemanticError> {
         self.query_with_cancellation(query, &CancellationSource::new().token())
+            .await
     }
 
-    pub fn query_with_cancellation(
+    pub async fn query_with_cancellation(
         &self,
         query: &CodebaseSemanticQuery,
         cancellation: &CancellationToken,
     ) -> Result<CodebaseSemanticQueryResult, CodebaseSemanticError> {
         let started = Instant::now();
         let mut retry_count = 0usize;
-        let result = self.query_inner(query, cancellation, &mut retry_count);
+        let result = self
+            .query_inner(query, cancellation, &mut retry_count)
+            .await;
         if let Some(metrics) = &self.metrics {
             match &result {
                 Ok(result) => metrics.record(CodebaseSemanticMetric::QueryCompleted {
@@ -293,14 +294,14 @@ impl CodebaseSemanticService {
         result
     }
 
-    fn query_inner(
+    async fn query_inner(
         &self,
         query: &CodebaseSemanticQuery,
         cancellation: &CancellationToken,
         retry_count: &mut usize,
     ) -> Result<CodebaseSemanticQueryResult, CodebaseSemanticError> {
         check_cancelled(cancellation)?;
-        let snapshot = self.index.snapshot()?;
+        let snapshot = self.index.snapshot().await?;
         if snapshot.generation == 0 {
             return Err(CodebaseSemanticError::IndexNotReady);
         }
@@ -321,13 +322,16 @@ impl CodebaseSemanticService {
             .saturating_mul(VECTOR_RECALL_MULTIPLIER)
             .min(MAX_VECTOR_RECALL);
         let recall_limit = NonZeroUsize::new(recall_limit).expect("query result limit is non-zero");
-        let mut candidates = self.store.search(
-            self.index.root_id(),
-            snapshot.generation,
-            &self.embedding_index_key,
-            &vectors.remove(0),
-            recall_limit,
-        )?;
+        let mut candidates = self
+            .store
+            .search(
+                self.index.root_id(),
+                snapshot.generation,
+                &self.embedding_index_key,
+                &vectors.remove(0),
+                recall_limit,
+            )
+            .await?;
         if let Some(rerank) = &self.rerank
             && !candidates.is_empty()
         {
@@ -378,8 +382,8 @@ impl CodebaseSemanticService {
         })
     }
 
-    pub fn delete_index(&self) -> Result<(), CodebaseSemanticError> {
-        self.store.delete_index(self.index.root_id())?;
+    pub async fn delete_index(&self) -> Result<(), CodebaseSemanticError> {
+        self.store.delete_index(self.index.root_id()).await?;
         Ok(())
     }
 }

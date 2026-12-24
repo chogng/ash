@@ -125,7 +125,7 @@ fn duplicate_request_id_never_replaces_the_original_waiter() {
         .remove(&1)
         .unwrap()
         .sender
-        .send(Ok(super::PendingMessage::Response(ExtensionHostResponse {
+        .try_send(Ok(super::PendingMessage::Response(ExtensionHostResponse {
             context: request.context,
             response: HostResponseKind::Success(HostSuccess::Pong),
         })))

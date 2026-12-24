@@ -36,6 +36,38 @@ pub struct AdvisorToolService {
 }
 
 impl AdvisorToolService {
+    async fn execute_consultation(
+        &self,
+        call: &ToolCall,
+        cancellation: &CancellationToken,
+        facts: &ToolExecutionFacts,
+    ) -> Result<ToolExecutionOutput, CoreError> {
+        cancellation
+            .check()
+            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+        let (value, is_error) = match self.consult(call, facts, cancellation).await {
+            Ok(value) => {
+                let is_error = value["status"] == "limitReached";
+                (value, is_error)
+            }
+            Err(
+                error @ (CoreError::Cancelled(_)
+                | CoreError::Journal(_)
+                | CoreError::ThreadStore(_)
+                | CoreError::Execution(_)),
+            ) => return Err(error),
+            Err(error) => (
+                json!({"status": "failed", "message": error.to_string()}),
+                true,
+            ),
+        };
+        Ok(if is_error {
+            ToolExecutionOutput::Failure(value.to_string())
+        } else {
+            ToolExecutionOutput::Success(value.to_string())
+        })
+    }
+
     pub fn new(threads: Arc<ThreadController>, revision: ActionPolicyRevision) -> Self {
         Self {
             invoker: AdvisorModelInvoker::new(Arc::clone(&threads)),
@@ -48,7 +80,13 @@ impl AdvisorToolService {
         let identity = facts.execution_identity().ok_or_else(|| {
             CoreError::Execution("advisor requires durable caller identity".into())
         })?;
-        let snapshot = self.threads.read_thread(identity.thread_id())?;
+        let snapshot = async_utils::block_on(self.threads.read_thread(identity.thread_id()))?;
+        Self::turn_config(&snapshot, identity)
+    }
+    fn turn_config(
+        snapshot: &ash_core::ThreadSnapshot,
+        identity: &ash_core::ToolExecutionIdentity,
+    ) -> Result<AdvisorConfig, CoreError> {
         let config = snapshot
             .turns
             .iter()
@@ -65,18 +103,18 @@ impl AdvisorToolService {
         Ok(config)
     }
 
-    fn consult(
+    async fn consult(
         &self,
         call: &ToolCall,
         facts: &ToolExecutionFacts,
         cancellation: &CancellationToken,
     ) -> Result<serde_json::Value, CoreError> {
         let arguments = arguments(call)?;
-        let config = self.config(facts)?;
         let identity = facts.execution_identity().ok_or_else(|| {
             CoreError::Execution("advisor requires durable caller identity".into())
         })?;
-        let snapshot = self.threads.read_thread(identity.thread_id())?;
+        let snapshot = self.threads.read_thread(identity.thread_id()).await?;
+        let config = Self::turn_config(&snapshot, identity)?;
         let calls = snapshot.items.iter().take_while(|item| !matches!(item, protocol::ThreadItem::ToolCall { tool_call_id, .. } if tool_call_id == &call.id))
             .filter(|item| matches!(item, protocol::ThreadItem::ToolCall { turn_id, name, .. } if turn_id == identity.turn_id() && name.as_str() == TOOL_NAME)).count();
         if calls >= config.max_calls as usize {
@@ -84,26 +122,29 @@ impl AdvisorToolService {
         }
         let roles = agent_roles::built_in_roles();
         let role = roles.get("advisor").expect("packaged advisor role");
-        let result = self.invoker.invoke(
-            AdvisorModelRequest {
-                identity,
-                call_id: &call.id,
-                model: config
-                    .model
-                    .as_ref()
-                    .expect("Turn freezes the Advisor model"),
-                instructions: role.role_instructions(),
-                question: &arguments.question,
-                max_output_tokens: config.max_output_tokens,
-                reasoning: config
-                    .reasoning_effort
-                    .map(|effort| protocol::ReasoningConfig {
-                        effort,
-                        summary: false,
-                    }),
-            },
-            cancellation,
-        )?;
+        let result = self
+            .invoker
+            .invoke_async(
+                AdvisorModelRequest {
+                    identity,
+                    call_id: &call.id,
+                    model: config
+                        .model
+                        .as_ref()
+                        .expect("Turn freezes the Advisor model"),
+                    instructions: role.role_instructions(),
+                    question: &arguments.question,
+                    max_output_tokens: config.max_output_tokens,
+                    reasoning: config
+                        .reasoning_effort
+                        .map(|effort| protocol::ReasoningConfig {
+                            effort,
+                            summary: false,
+                        }),
+                },
+                cancellation,
+            )
+            .await?;
         let refusal = result.response.output.iter().find_map(|item| match item {
             protocol::ResponseItem::Refusal(reason) => Some(reason.clone()),
             _ => None,
@@ -207,27 +248,19 @@ impl ToolService for AdvisorToolService {
         cancellation: &CancellationToken,
         facts: &ToolExecutionFacts,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        let (value, is_error) = match self.consult(call, facts, cancellation) {
-            Ok(value) => {
-                let is_error = value["status"] == "limitReached";
-                (value, is_error)
-            }
-            Err(
-                error @ (CoreError::Cancelled(_)
-                | CoreError::Journal(_)
-                | CoreError::ThreadStore(_)
-                | CoreError::Execution(_)),
-            ) => return Err(error),
-            Err(error) => (
-                json!({"status": "failed", "message": error.to_string()}),
-                true,
-            ),
-        };
-        Ok(if is_error {
-            ToolExecutionOutput::Failure(value.to_string())
-        } else {
-            ToolExecutionOutput::Success(value.to_string())
-        })
+        async_utils::block_on(self.execute_consultation(call, cancellation, facts))
+    }
+
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _authorization: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        facts: &'a ToolExecutionFacts,
+        _interactions: Arc<dyn ash_core::ToolInteractionService>,
+        _sink: &'a mut dyn ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(self.execute_consultation(call, cancellation, facts))
     }
 
     fn execute_streaming_with_facts(

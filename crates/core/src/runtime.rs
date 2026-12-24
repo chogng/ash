@@ -92,11 +92,11 @@ impl<'a> Runtime<'a> {
 
     /// Admits and binds a Turn before dispatch; host admission locks must be released
     /// before backend startup can synchronously publish a terminal update.
-    pub fn submit_turn_with_admission(
+    pub async fn submit_turn_with_admission(
         &self,
         thread_id: &ThreadId,
         request: SubmitTurnRequest,
-        admit: impl FnOnce(
+        admit: impl AsyncFnOnce(
             &ThreadId,
             crate::StartTurnRequest,
             Option<ash_protocol::TurnModelRouting>,
@@ -105,21 +105,24 @@ impl<'a> Runtime<'a> {
     ) -> Result<TurnReceipt, CoreError> {
         let automatic_model = request.model_routing.is_some();
         let task_command = request.instructions.task_command();
-        if let Some(receipt) = self.replay_turn(
-            thread_id,
-            &request.command_id,
-            SubmittedCommand::Turn {
-                kind: request.kind,
-                input: &request.input,
-                tool_mode: request.tool_mode,
+        if let Some(receipt) = self
+            .replay_turn(
+                thread_id,
+                &request.command_id,
+                SubmittedCommand::Turn {
+                    kind: request.kind,
+                    input: &request.input,
+                    tool_mode: request.tool_mode,
 
-                task_command,
-                automatic_model,
-            },
-        )? {
+                    task_command,
+                    automatic_model,
+                },
+            )
+            .await?
+        {
             return Ok(receipt);
         }
-        let snapshot = self.threads.read_thread(thread_id)?;
+        let snapshot = self.threads.read_thread(thread_id).await?;
         let before = snapshot.sequence;
         let needs_title = request.kind == ash_protocol::TurnKind::Coding
             && snapshot.title.is_empty()
@@ -151,7 +154,8 @@ impl<'a> Runtime<'a> {
                 input: request.input,
             },
             request.model_routing,
-        )?;
+        )
+        .await?;
         if start.disposition == crate::StartTurnDisposition::Replayed {
             return self
                 .replay_turn(
@@ -164,12 +168,13 @@ impl<'a> Runtime<'a> {
                         task_command,
                         automatic_model,
                     },
-                )?
+                )
+                .await?
                 .ok_or_else(|| CoreError::Journal("accepted Turn receipt is missing".into()));
         }
-        self.publish(thread_id, before)?;
+        self.publish(thread_id, before).await?;
         if needs_title
-            && let Ok(snapshot) = self.threads.read_thread(thread_id)
+            && let Ok(snapshot) = self.threads.read_thread(thread_id).await
             && let Some(title) = crate::ThreadTitleRequest::for_turn(&snapshot, &start.turn_id)
         {
             schedule_title(title, Arc::clone(&self.updates));
@@ -177,40 +182,43 @@ impl<'a> Runtime<'a> {
         self.dispatch(
             thread_id,
             &start.turn_id,
-            self.backend.start(thread_id, &start.turn_id),
-        )?;
+            self.backend.start(thread_id, &start.turn_id).await,
+        )
+        .await?;
         Ok(TurnReceipt {
             turn_id: start.turn_id,
             sequence: start.sequence,
         })
     }
 
-    fn publish(&self, thread_id: &ThreadId, after: u64) -> Result<(), CoreError> {
-        for update in self.threads.thread_updates_after(thread_id, after)? {
+    async fn publish(&self, thread_id: &ThreadId, after: u64) -> Result<(), CoreError> {
+        for update in self.threads.thread_updates_after(thread_id, after).await? {
             self.updates.publish(update);
         }
         Ok(())
     }
 
-    fn dispatch(
+    async fn dispatch(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         result: Result<(), CoreError>,
     ) -> Result<(), CoreError> {
         if let Err(error) = result {
-            let before = self.threads.read_thread(thread_id)?;
+            let before = self.threads.read_thread(thread_id).await?;
             if before
                 .turns
                 .iter()
                 .any(|turn| &turn.turn_id == turn_id && turn.is_active())
             {
-                self.threads.fail_turn(
-                    thread_id,
-                    turn_id,
-                    StableTurnError::model_invocation_failed(),
-                )?;
-                self.publish(thread_id, before.sequence)?;
+                self.threads
+                    .fail_turn(
+                        thread_id,
+                        turn_id,
+                        StableTurnError::model_invocation_failed(),
+                    )
+                    .await?;
+                self.publish(thread_id, before.sequence).await?;
             }
             return Err(error);
         }
@@ -288,14 +296,14 @@ fn command_acceptance(
 }
 
 impl AgentRuntime for Runtime<'_> {
-    fn read_thread_history(
+    async fn read_thread_history(
         &self,
         thread_id: &ThreadId,
         window: &ash_thread_store::ThreadHistoryWindow,
     ) -> Result<ash_thread_store::ThreadHistoryPage, CoreError> {
-        self.threads.read_thread_history(thread_id, window)
+        self.threads.read_thread_history(thread_id, window).await
     }
-    fn read_history_item(
+    async fn read_history_item(
         &self,
         session_id: &SessionId,
         thread_id: &ThreadId,
@@ -304,16 +312,17 @@ impl AgentRuntime for Runtime<'_> {
     ) -> Result<Option<ash_protocol::ThreadItem>, CoreError> {
         self.threads
             .read_history_item(session_id, thread_id, turn_id, ordinal)
+            .await
     }
 
-    fn inspect_context(
+    async fn inspect_context(
         &self,
         request: ContextInspectionRequest<'_>,
     ) -> Result<ContextInspection, CoreError> {
-        self.executor.inspect_context(request)
+        self.executor.inspect_context(request).await
     }
 
-    fn submit_turn(
+    async fn submit_turn(
         &self,
         thread_id: &ThreadId,
         request: SubmitTurnRequest,
@@ -321,40 +330,46 @@ impl AgentRuntime for Runtime<'_> {
         self.submit_turn_with_admission(
             thread_id,
             request,
-            |thread, request, routing| {
+            async |thread, request, routing| {
                 self.threads
                     .start_turn_with_model_routing(thread, request, None, routing)
+                    .await
             },
             |_, _| {},
         )
+        .await
     }
 
-    fn submit_tool(
+    async fn submit_tool(
         &self,
         thread_id: &ThreadId,
         request: core_api::SubmitToolRequest,
     ) -> Result<TurnReceipt, CoreError> {
-        let before = self.threads.read_thread(thread_id)?;
-        let start = self.threads.start_tool_turn(
-            thread_id,
-            crate::StartToolTurnRequest {
-                command_id: request.command_id,
-                expected_sequence: request.expected_sequence,
-                policy_revision: self.executor.policy_revision(),
-                approval_mode: ash_protocol::ApprovalMode::Manual,
-                call: request.call,
-                binding: request.binding,
-            },
-        )?;
+        let before = self.threads.read_thread(thread_id).await?;
+        let start = self
+            .threads
+            .start_tool_turn(
+                thread_id,
+                crate::StartToolTurnRequest {
+                    command_id: request.command_id,
+                    expected_sequence: request.expected_sequence,
+                    policy_revision: self.executor.policy_revision(),
+                    approval_mode: ash_protocol::ApprovalMode::Manual,
+                    call: request.call,
+                    binding: request.binding,
+                },
+            )
+            .await?;
         if start.disposition == crate::StartTurnDisposition::Replayed {
             validate_replayed_turn(&before, &start.turn_id)?;
         } else {
-            self.publish(thread_id, before.sequence)?;
+            self.publish(thread_id, before.sequence).await?;
             self.dispatch(
                 thread_id,
                 &start.turn_id,
-                self.executor.start(thread_id, &start.turn_id),
-            )?;
+                self.executor.start(thread_id, &start.turn_id).await,
+            )
+            .await?;
         }
         Ok(TurnReceipt {
             turn_id: start.turn_id,
@@ -362,12 +377,12 @@ impl AgentRuntime for Runtime<'_> {
         })
     }
 
-    fn submit_shell(
+    async fn submit_shell(
         &self,
         thread_id: &ThreadId,
         request: SubmitShellRequest,
     ) -> Result<TurnReceipt, CoreError> {
-        let before = self.threads.read_thread(thread_id)?;
+        let before = self.threads.read_thread(thread_id).await?;
         let tool_call_id = ToolCallId::new(format!("shell-turn-{}", request.command_id))
             .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
         let call = ToolCall {
@@ -375,29 +390,33 @@ impl AgentRuntime for Runtime<'_> {
             name: ToolName::new("shell-command").expect("static Tool name"),
             arguments: serde_json::json!({"program": request.invocation.program, "arguments": request.invocation.arguments, "working_directory": request.invocation.working_directory}),
         };
-        let start = self.threads.start_shell_turn(
-            thread_id,
-            crate::StartShellTurnRequest {
-                command_id: request.command_id,
-                expected_sequence: request.expected_sequence,
-                policy_revision: self.executor.policy_revision(),
-                approval_mode: request.approval_mode,
-                tool_call_id,
-                binding: self
-                    .executor
-                    .bind_tool_call(&call, ToolCallCaller::Direct)?,
-                invocation: request.invocation,
-            },
-        )?;
+        let start = self
+            .threads
+            .start_shell_turn(
+                thread_id,
+                crate::StartShellTurnRequest {
+                    command_id: request.command_id,
+                    expected_sequence: request.expected_sequence,
+                    policy_revision: self.executor.policy_revision(),
+                    approval_mode: request.approval_mode,
+                    tool_call_id,
+                    binding: self
+                        .executor
+                        .bind_tool_call(&call, ToolCallCaller::Direct)?,
+                    invocation: request.invocation,
+                },
+            )
+            .await?;
         if start.disposition == crate::StartTurnDisposition::Replayed {
             validate_replayed_turn(&before, &start.turn_id)?;
         } else {
-            self.publish(thread_id, before.sequence)?;
+            self.publish(thread_id, before.sequence).await?;
             self.dispatch(
                 thread_id,
                 &start.turn_id,
-                self.executor.start(thread_id, &start.turn_id),
-            )?;
+                self.executor.start(thread_id, &start.turn_id).await,
+            )
+            .await?;
         }
         Ok(TurnReceipt {
             turn_id: start.turn_id,
@@ -405,30 +424,34 @@ impl AgentRuntime for Runtime<'_> {
         })
     }
 
-    fn compact_thread(
+    async fn compact_thread(
         &self,
         thread_id: &ThreadId,
         request: CompactThreadRequest,
     ) -> Result<TurnReceipt, CoreError> {
-        let before = self.threads.thread_sequence(thread_id)?;
-        let start = self.threads.start_context_compaction(
-            thread_id,
-            crate::StartContextCompactionRequest {
-                command_id: request.command_id,
-                expected_sequence: request.expected_sequence,
-                model: request.model,
-                compact_guidance: request.compact_guidance,
-                retention_prompt: request.retention_prompt,
-                policy_revision: self.executor.policy_revision(),
-            },
-        )?;
+        let before = self.threads.thread_sequence(thread_id).await?;
+        let start = self
+            .threads
+            .start_context_compaction(
+                thread_id,
+                crate::StartContextCompactionRequest {
+                    command_id: request.command_id,
+                    expected_sequence: request.expected_sequence,
+                    model: request.model,
+                    compact_guidance: request.compact_guidance,
+                    retention_prompt: request.retention_prompt,
+                    policy_revision: self.executor.policy_revision(),
+                },
+            )
+            .await?;
         if start.disposition == crate::StartTurnDisposition::Created {
-            self.publish(thread_id, before)?;
+            self.publish(thread_id, before).await?;
             self.dispatch(
                 thread_id,
                 &start.turn_id,
-                self.backend.start(thread_id, &start.turn_id),
-            )?;
+                self.backend.start(thread_id, &start.turn_id).await,
+            )
+            .await?;
         }
         Ok(TurnReceipt {
             turn_id: start.turn_id,
@@ -436,13 +459,13 @@ impl AgentRuntime for Runtime<'_> {
         })
     }
 
-    fn replay_turn(
+    async fn replay_turn(
         &self,
         thread_id: &ThreadId,
         command_id: &CommandId,
         command: SubmittedCommand<'_>,
     ) -> Result<Option<TurnReceipt>, CoreError> {
-        let snapshot = self.threads.read_thread(thread_id)?;
+        let snapshot = self.threads.read_thread(thread_id).await?;
         let Some(entry) = snapshot
             .commands
             .iter()
@@ -511,52 +534,55 @@ impl AgentRuntime for Runtime<'_> {
         }))
     }
 
-    fn observe_turn_command(
+    async fn observe_turn_command(
         &self,
         thread_id: &ThreadId,
         command_id: &CommandId,
         command: TurnCommandIntent<'_>,
     ) -> Result<TurnCommandObservation, CoreError> {
-        self.threads.with_thread_snapshot(thread_id, |snapshot| {
-            let target = match &command {
-                TurnCommandIntent::Start { .. } if snapshot.has_active_turn() => {
-                    TurnCommandTarget::StartBusy
-                }
-                TurnCommandIntent::Start { .. } => TurnCommandTarget::StartReady,
-                TurnCommandIntent::Steer { turn_id, .. } => match snapshot
-                    .turns
-                    .iter()
-                    .rev()
-                    .find(|turn| &turn.turn_id == *turn_id)
-                {
-                    Some(turn) if turn.is_active() => TurnCommandTarget::SteerActive {
-                        turn_id: turn.turn_id.clone(),
-                        mode: turn.execution_approach(),
+        self.threads
+            .with_thread_snapshot(thread_id, |snapshot| {
+                let target = match &command {
+                    TurnCommandIntent::Start { .. } if snapshot.has_active_turn() => {
+                        TurnCommandTarget::StartBusy
+                    }
+                    TurnCommandIntent::Start { .. } => TurnCommandTarget::StartReady,
+                    TurnCommandIntent::Steer { turn_id, .. } => match snapshot
+                        .turns
+                        .iter()
+                        .rev()
+                        .find(|turn| &turn.turn_id == *turn_id)
+                    {
+                        Some(turn) if turn.is_active() => TurnCommandTarget::SteerActive {
+                            turn_id: turn.turn_id.clone(),
+                            mode: turn.execution_approach(),
+                        },
+                        Some(turn) => TurnCommandTarget::SteerFinished {
+                            mode: turn.execution_approach(),
+                        },
+                        None => TurnCommandTarget::SteerMissing,
                     },
-                    Some(turn) => TurnCommandTarget::SteerFinished {
-                        mode: turn.execution_approach(),
-                    },
-                    None => TurnCommandTarget::SteerMissing,
-                },
-            };
-            Ok(TurnCommandObservation {
-                session_id: snapshot.session_id.clone(),
-                sequence: snapshot.sequence,
-                status: snapshot.status,
-                target,
-                acceptance: command_acceptance(&snapshot, command_id, command),
+                };
+                Ok(TurnCommandObservation {
+                    session_id: snapshot.session_id.clone(),
+                    sequence: snapshot.sequence,
+                    status: snapshot.status,
+                    target,
+                    acceptance: command_acceptance(&snapshot, command_id, command),
+                })
             })
-        })
+            .await
     }
 
-    fn accepted_turn(
+    async fn accepted_turn(
         &self,
         thread_id: &ThreadId,
         command_id: &CommandId,
     ) -> Result<Option<TurnId>, CoreError> {
         Ok(self
             .threads
-            .read_thread(thread_id)?
+            .read_thread(thread_id)
+            .await?
             .commands
             .iter()
             .find(|entry| &entry.receipt.command_id == command_id)
@@ -566,33 +592,36 @@ impl AgentRuntime for Runtime<'_> {
             }))
     }
 
-    fn steer_turn(
+    async fn steer_turn(
         &self,
         thread_id: &ThreadId,
         request: SteerTurnRequest,
     ) -> Result<TurnReceipt, CoreError> {
-        let before = self.threads.thread_sequence(thread_id)?;
+        let before = self.threads.thread_sequence(thread_id).await?;
         let turn_id = request.turn_id.clone();
         let command_id = request.command_id.clone();
         let input = request.input.clone();
-        let result = self.threads.steer_turn(thread_id, request)?;
+        let result = self.threads.steer_turn(thread_id, request).await?;
         let sequence = match result.disposition {
             crate::SteerTurnDisposition::Steered => {
-                self.publish(thread_id, before)?;
+                self.publish(thread_id, before).await?;
                 self.dispatch(
                     thread_id,
                     &turn_id,
                     self.backend.steer(thread_id, &turn_id, &command_id, &input),
-                )?;
-                let sequence =
-                    self.threads
-                        .mark_turn_steer_delivered(thread_id, &turn_id, &command_id)?;
-                self.publish(thread_id, result.sequence)?;
+                )
+                .await?;
+                let sequence = self
+                    .threads
+                    .mark_turn_steer_delivered(thread_id, &turn_id, &command_id)
+                    .await?;
+                self.publish(thread_id, result.sequence).await?;
                 sequence
             }
             crate::SteerTurnDisposition::Replayed => self
                 .threads
-                .read_thread(thread_id)?
+                .read_thread(thread_id)
+                .await?
                 .steer_deliveries
                 .get(&command_id)
                 .copied()
@@ -601,14 +630,14 @@ impl AgentRuntime for Runtime<'_> {
         Ok(TurnReceipt { turn_id, sequence })
     }
 
-    fn replay_steer(
+    async fn replay_steer(
         &self,
         thread_id: &ThreadId,
         command_id: &CommandId,
         turn_id: &TurnId,
         input: &[ash_protocol::UserInput],
     ) -> Result<Option<TurnReceipt>, CoreError> {
-        let snapshot = self.threads.read_thread(thread_id)?;
+        let snapshot = self.threads.read_thread(thread_id).await?;
         let Some(&sequence) = snapshot.steer_deliveries.get(command_id) else {
             return Ok(None);
         };
@@ -627,60 +656,70 @@ impl AgentRuntime for Runtime<'_> {
         }))
     }
 
-    fn interrupt_turn(
+    async fn interrupt_turn(
         &self,
         thread_id: &ThreadId,
         request: InterruptTurnRequest,
     ) -> Result<u64, CoreError> {
-        let before = self.threads.read_thread(thread_id)?;
-        let sequences = self.threads.list_session_threads(&before.session_id)?;
+        let before = self.threads.read_thread(thread_id).await?;
+        let sequences = self
+            .threads
+            .list_session_threads(&before.session_id)
+            .await?;
         let turn_id = request.turn_id.clone();
-        let interrupted = self.threads.interrupt_turn(thread_id, request)?;
+        let interrupted = self.threads.interrupt_turn(thread_id, request).await?;
         // Retries finish the original cancellation saga without touching a later Turn's children.
-        self.agents.cancel_turn_descendants(thread_id, &turn_id)?;
+        self.agents
+            .cancel_turn_descendants(thread_id, &turn_id)
+            .await?;
         for thread in sequences {
-            self.publish(&thread.thread_id, thread.sequence)?;
+            self.publish(&thread.thread_id, thread.sequence).await?;
         }
         Ok(interrupted.sequence)
     }
 
-    fn resolve_interaction(
+    async fn resolve_interaction(
         &self,
         thread_id: &ThreadId,
         request: ResolveTurnInteractionRequest,
     ) -> Result<u64, CoreError> {
-        let before = self.threads.thread_sequence(thread_id)?;
+        let before = self.threads.thread_sequence(thread_id).await?;
         let turn_id = request.turn_id.clone();
-        let result = self.threads.resolve_turn_interaction(thread_id, request)?;
-        self.publish(thread_id, before)?;
+        let result = self
+            .threads
+            .resolve_turn_interaction(thread_id, request)
+            .await?;
+        self.publish(thread_id, before).await?;
         if result.disposition == crate::ResolveTurnInteractionDisposition::Resolved
             && !result.live_execution_woken
         {
             self.dispatch(
                 thread_id,
                 &turn_id,
-                self.backend.resume(thread_id, &turn_id),
-            )?;
+                self.backend.resume(thread_id, &turn_id).await,
+            )
+            .await?;
         }
         Ok(result.sequence)
     }
 
-    fn replay_interaction_resolution(
+    async fn replay_interaction_resolution(
         &self,
         thread_id: &ThreadId,
         request: &ResolveTurnInteractionRequest,
     ) -> Result<Option<u64>, CoreError> {
         self.threads
             .replay_interaction_resolution(thread_id, request)
+            .await
     }
 
-    fn replay_advisor_configuration(
+    async fn replay_advisor_configuration(
         &self,
         thread_id: &ThreadId,
         command_id: &CommandId,
         selection: &ash_protocol::AdvisorSelection,
     ) -> Result<Option<u64>, CoreError> {
-        let snapshot = self.threads.read_thread(thread_id)?;
+        let snapshot = self.threads.read_thread(thread_id).await?;
         let Some(entry) = snapshot
             .commands
             .iter()
@@ -698,43 +737,45 @@ impl AgentRuntime for Runtime<'_> {
         Ok(Some(entry.response_sequence))
     }
 
-    fn rename_thread(
+    async fn rename_thread(
         &self,
         thread_id: &ThreadId,
         command_id: CommandId,
         title: String,
         source: ash_protocol::ThreadTitleSource,
     ) -> Result<u64, CoreError> {
-        let before = self.threads.thread_sequence(thread_id)?;
+        let before = self.threads.thread_sequence(thread_id).await?;
         let sequence = self
             .threads
-            .rename_thread(thread_id, command_id, title, source)?;
-        self.publish(thread_id, before)?;
+            .rename_thread(thread_id, command_id, title, source)
+            .await?;
+        self.publish(thread_id, before).await?;
         Ok(sequence)
     }
 
-    fn configure_advisor(
+    async fn configure_advisor(
         &self,
         thread_id: &ThreadId,
         command_id: CommandId,
         expected_sequence: SequenceExpectation,
         selection: ash_protocol::AdvisorSelection,
     ) -> Result<u64, CoreError> {
-        let before = self.threads.thread_sequence(thread_id)?;
-        let sequence =
-            self.threads
-                .configure_advisor(thread_id, command_id, expected_sequence, selection)?;
-        self.publish(thread_id, before)?;
+        let before = self.threads.thread_sequence(thread_id).await?;
+        let sequence = self
+            .threads
+            .configure_advisor(thread_id, command_id, expected_sequence, selection)
+            .await?;
+        self.publish(thread_id, before).await?;
         Ok(sequence)
     }
 
-    fn set_goal(
+    async fn set_goal(
         &self,
         thread_id: &ThreadId,
         request: SetGoalRequest,
     ) -> Result<SetGoalResult, CoreError> {
-        let snapshot = self.threads.read_thread(thread_id)?;
-        let result = self.threads.set_goal(thread_id, request)?;
+        let snapshot = self.threads.read_thread(thread_id).await?;
+        let result = self.threads.set_goal(thread_id, request).await?;
         if result.created {
             self.threads.observe_goal_creation(|| {
                 self.executor.goal_creation_effort(snapshot.turns.last())
@@ -742,39 +783,45 @@ impl AgentRuntime for Runtime<'_> {
         }
         let before = snapshot.sequence;
         drop(snapshot);
-        self.publish(thread_id, before)?;
+        self.publish(thread_id, before).await?;
         if result.changed && result.goal.status == ThreadGoalStatus::Active {
-            self.executor.resume_extension_continuation(thread_id)?;
+            self.executor
+                .resume_extension_continuation(thread_id)
+                .await?;
         }
         Ok(result)
     }
-    fn clear_goal(&self, thread_id: &ThreadId) -> Result<bool, CoreError> {
-        let before = self.threads.thread_sequence(thread_id)?;
-        let cleared = self.threads.clear_goal(thread_id)?;
-        self.publish(thread_id, before)?;
+    async fn clear_goal(&self, thread_id: &ThreadId) -> Result<bool, CoreError> {
+        let before = self.threads.thread_sequence(thread_id).await?;
+        let cleared = self.threads.clear_goal(thread_id).await?;
+        self.publish(thread_id, before).await?;
         Ok(cleared)
     }
-    fn archive_session(
+    async fn archive_session(
         &self,
         session_id: &SessionId,
         command_id: &CommandId,
         reason: ThreadArchiveReason,
     ) -> Result<(), CoreError> {
-        let before = self.threads.list_session_threads(session_id)?;
+        let before = self.threads.list_session_threads(session_id).await?;
         self.threads
-            .archive_session_threads(session_id, command_id, reason)?;
+            .archive_session_threads(session_id, command_id, reason)
+            .await?;
         if reason == ThreadArchiveReason::Stopped {
             for thread in &before {
-                self.agents.cancel_descendants(&thread.thread_id)?;
+                self.agents.cancel_descendants(&thread.thread_id).await?;
             }
         }
         for thread in before {
-            self.publish(&thread.thread_id, thread.sequence)?;
+            self.publish(&thread.thread_id, thread.sequence).await?;
         }
         Ok(())
     }
-    fn delete_session_threads(&self, session_id: &SessionId) -> Result<(), CoreError> {
-        self.threads.delete_session_threads(session_id).map(|_| ())
+    async fn delete_session_threads(&self, session_id: &SessionId) -> Result<(), CoreError> {
+        self.threads
+            .delete_session_threads(session_id)
+            .await
+            .map(|_| ())
     }
     fn has_active_turns(&self) -> Result<bool, CoreError> {
         Ok(self
@@ -796,14 +843,14 @@ impl AgentRuntime for Runtime<'_> {
     ) -> Result<Vec<ToolName>, CoreError> {
         self.executor.resolve_tool_scope(scope)
     }
-    fn cancel_interaction(
+    async fn cancel_interaction(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         request_id: &RequestId,
         reason: InteractionCancelReason,
     ) -> Result<(), CoreError> {
-        let before = self.threads.read_thread(thread_id)?;
+        let before = self.threads.read_thread(thread_id).await?;
         if !before
             .turns
             .iter()
@@ -813,25 +860,33 @@ impl AgentRuntime for Runtime<'_> {
         {
             return Ok(());
         }
-        let cancelled = self.threads.cancel_turn_interaction(
-            thread_id,
-            crate::CancelTurnInteractionRequest {
-                turn_id: turn_id.clone(),
-                request_id: request_id.clone(),
-                reason,
-            },
-        )?;
-        self.publish(thread_id, before.sequence)?;
+        let cancelled = self
+            .threads
+            .cancel_turn_interaction(
+                thread_id,
+                crate::CancelTurnInteractionRequest {
+                    turn_id: turn_id.clone(),
+                    request_id: request_id.clone(),
+                    reason,
+                },
+            )
+            .await?;
+        self.publish(thread_id, before.sequence).await?;
         if !cancelled.live_execution_woken {
-            self.dispatch(thread_id, turn_id, self.backend.resume(thread_id, turn_id))?;
+            self.dispatch(
+                thread_id,
+                turn_id,
+                self.backend.resume(thread_id, turn_id).await,
+            )
+            .await?;
         }
         Ok(())
     }
-    fn recover_agents(&self) -> Result<usize, CoreError> {
+    async fn recover_agents(&self) -> Result<usize, CoreError> {
         let mut count = 0;
         for session_id in self.sessions()? {
-            for spawned in self.agents.recover_session(&session_id)? {
-                let child = self.threads.read_thread(&spawned.child_thread_id)?;
+            for spawned in self.agents.recover_session(&session_id).await? {
+                let child = self.threads.read_thread(&spawned.child_thread_id).await?;
                 if child.turns.iter().any(|turn| {
                     turn.turn_id == spawned.child_turn_id
                         && turn.status == TurnStatus::Running
@@ -843,8 +898,11 @@ impl AgentRuntime for Runtime<'_> {
                         &spawned.child_thread_id,
                         &spawned.child_turn_id,
                         self.backend
-                            .start(&spawned.child_thread_id, &spawned.child_turn_id),
-                    )? {
+                            .start(&spawned.child_thread_id, &spawned.child_turn_id)
+                            .await,
+                    )
+                    .await?
+                    {
                         count += 1;
                     }
                 }
@@ -852,47 +910,53 @@ impl AgentRuntime for Runtime<'_> {
         }
         Ok(count)
     }
-    fn recover_tools(&self) -> Result<usize, CoreError> {
+    async fn recover_tools(&self) -> Result<usize, CoreError> {
         self.executor
             .resume_recovered_tool_continuations_in_sessions(&self.sessions()?)
+            .await
     }
-    fn recover_extensions(&self) -> Result<usize, CoreError> {
+    async fn recover_extensions(&self) -> Result<usize, CoreError> {
         self.executor
             .resume_recovered_extension_turns_in_sessions(&self.sessions()?)
+            .await
     }
-    fn read_thread(&self, thread_id: &ThreadId) -> Result<ThreadView, CoreError> {
-        self.threads.read_thread(thread_id).map(Into::into)
+    async fn read_thread(&self, thread_id: &ThreadId) -> Result<ThreadView, CoreError> {
+        self.threads.read_thread(thread_id).await.map(Into::into)
     }
 
-    fn has_local_execution_root(
+    async fn has_local_execution_root(
         &self,
         thread_id: &ThreadId,
         directory: &std::path::Path,
     ) -> Result<bool, CoreError> {
         self.threads.with_execution_target(thread_id, |target| {
             matches!(target, Some(SessionExecutionTarget::Local { root }) if root == directory)
-        })
+        }).await
     }
 
-    fn read_voice_history(
+    async fn read_voice_history(
         &self,
         query: &ash_protocol::VoiceHistoryQuery,
     ) -> Result<ash_protocol::VoiceHistoryPage, CoreError> {
-        self.threads.read_voice_history(query)
+        self.threads.read_voice_history(query).await
     }
-    fn read_transcript_metadata(
+    async fn read_transcript_metadata(
         &self,
         thread: &ash_protocol::Thread,
     ) -> Result<core_api::ThreadTranscriptMetadata, CoreError> {
-        self.threads.read_transcript_metadata(thread)
+        self.threads.read_transcript_metadata(thread).await
     }
-    fn read_started_thread(&self, command_id: &CommandId) -> Result<Option<ThreadView>, CoreError> {
+    async fn read_started_thread(
+        &self,
+        command_id: &CommandId,
+    ) -> Result<Option<ThreadView>, CoreError> {
         self.threads
             .read_started_thread(command_id)
+            .await
             .map(|thread| thread.map(Into::into))
     }
-    fn read_session(&self, session_id: &SessionId) -> Result<SessionView, CoreError> {
-        let threads = self.threads.list_session_threads(session_id)?;
+    async fn read_session(&self, session_id: &SessionId) -> Result<SessionView, CoreError> {
+        let threads = self.threads.list_session_threads(session_id).await?;
         let agent_tree = crate::project_agent_tree(&threads);
         Ok(SessionView {
             threads: threads.into_iter().map(Into::into).collect(),
@@ -900,147 +964,176 @@ impl AgentRuntime for Runtime<'_> {
         })
     }
 
-    fn read_session_history(
+    async fn read_session_history(
         &self,
         session_id: &SessionId,
         turn_limit: std::num::NonZeroU32,
     ) -> Result<core_api::SessionHistoryView, CoreError> {
-        self.threads.read_session_history(session_id, turn_limit)
+        self.threads
+            .read_session_history(session_id, turn_limit)
+            .await
     }
-    fn list_sessions(&self) -> Result<Vec<ash_protocol::Session>, CoreError> {
-        self.threads.list_sessions()
+    async fn list_sessions(&self) -> Result<Vec<ash_protocol::Session>, CoreError> {
+        self.threads.list_sessions().await
     }
 
-    fn daily_model_usage(
+    async fn daily_model_usage(
         &self,
         boundaries: &[u64],
         access: Option<ash_protocol::SessionAccess>,
     ) -> Result<Vec<Vec<ash_protocol::ModelUsageGroup>>, CoreError> {
-        crate::model_usage::daily_model_usage(self.threads.usage.as_ref(), boundaries, access)
+        crate::model_usage::daily_model_usage(self.threads.usage.as_ref(), boundaries, access).await
     }
 
-    fn usage_by_session(
+    async fn usage_by_session(
         &self,
         boundaries: &[u64],
         access: Option<ash_protocol::SessionAccess>,
     ) -> Result<Vec<ash_protocol::ModelSessionUsage>, CoreError> {
-        crate::model_usage::session_usage(self.threads.usage.as_ref(), boundaries, access)
+        crate::model_usage::session_usage(self.threads.usage.as_ref(), boundaries, access).await
     }
 
-    fn clear_model_usage(&self) -> Result<u64, CoreError> {
+    async fn clear_model_usage(&self) -> Result<u64, CoreError> {
         self.threads
             .usage
             .clear_usage()
+            .await
             .map_err(|err| CoreError::Journal(err.to_string()))
     }
 
-    fn list_sessions_page(
+    async fn list_sessions_page(
         &self,
         query: &ash_thread_store::SessionCatalogQuery,
     ) -> Result<ash_thread_store::SessionCatalogPage, CoreError> {
-        self.threads.list_sessions_page(query)
+        self.threads.list_sessions_page(query).await
     }
-    fn list_sessions_by_ids(
+    async fn list_sessions_by_ids(
         &self,
         ids: &[SessionId],
     ) -> Result<Vec<ash_protocol::Session>, CoreError> {
-        self.threads.list_sessions_by_ids(ids)
+        self.threads.list_sessions_by_ids(ids).await
     }
-    fn read_session_catalog(
+    async fn read_session_catalog(
         &self,
         session_id: &SessionId,
     ) -> Result<Option<ash_protocol::Session>, CoreError> {
-        self.threads.read_session_catalog(session_id)
+        self.threads.read_session_catalog(session_id).await
     }
-    fn list_thread_catalog(&self) -> Result<Vec<ash_thread_store::ThreadCatalogRecord>, CoreError> {
-        self.threads.list_thread_catalog()
+    async fn list_thread_catalog(
+        &self,
+    ) -> Result<Vec<ash_thread_store::ThreadCatalogRecord>, CoreError> {
+        self.threads.list_thread_catalog().await
     }
-    fn session_thread_catalog(
+    async fn session_thread_catalog(
         &self,
         session_id: &SessionId,
     ) -> Result<Vec<ash_thread_store::ThreadCatalogRecord>, CoreError> {
-        self.threads.session_thread_catalog(session_id)
+        self.threads.session_thread_catalog(session_id).await
     }
-    fn read_agent(&self, agent_id: &AgentId) -> Result<agent_graph_store::AgentRecord, CoreError> {
-        self.threads.read_agent(agent_id)
+    async fn read_agent(
+        &self,
+        agent_id: &AgentId,
+    ) -> Result<agent_graph_store::AgentRecord, CoreError> {
+        self.threads.read_agent(agent_id).await
     }
-    fn list_agent_threads(
+    async fn list_agent_threads(
         &self,
         agent_id: &AgentId,
     ) -> Result<Vec<agent_graph_store::ThreadBinding>, CoreError> {
-        self.threads.list_agent_threads(agent_id)
+        self.threads.list_agent_threads(agent_id).await
     }
-    fn message_checkpoints(
+    async fn message_checkpoints(
         &self,
         thread_id: &ThreadId,
     ) -> Result<Vec<MessageCheckpoint>, CoreError> {
-        self.threads.message_checkpoints(thread_id)
+        self.threads.message_checkpoints(thread_id).await
     }
-    fn move_thread_history(
+    async fn move_thread_history(
         &self,
         request: core_api::MoveThreadHistoryRequest,
     ) -> Result<ThreadView, CoreError> {
-        self.threads.move_thread_history(request).map(Into::into)
+        self.threads
+            .move_thread_history(request)
+            .await
+            .map(Into::into)
     }
-    fn thread_history_state(
+    async fn thread_history_state(
         &self,
         thread_id: &ThreadId,
     ) -> Result<ash_protocol::ThreadHistoryState, CoreError> {
-        self.threads.thread_history_state(thread_id)
+        self.threads.thread_history_state(thread_id).await
     }
-    fn restore_session(&self, session_id: &SessionId) -> Result<ThreadView, CoreError> {
-        self.threads.restore_session(session_id).map(Into::into)
+    async fn restore_session(&self, session_id: &SessionId) -> Result<ThreadView, CoreError> {
+        self.threads
+            .restore_session(session_id)
+            .await
+            .map(Into::into)
     }
-    fn thread_updates_after(
+    async fn thread_updates_after(
         &self,
         thread_id: &ThreadId,
         after_sequence: u64,
     ) -> Result<Vec<ThreadUpdateEnvelope>, CoreError> {
-        self.threads.thread_updates_after(thread_id, after_sequence)
+        self.threads
+            .thread_updates_after(thread_id, after_sequence)
+            .await
     }
-    fn start_thread(&self, request: StartThreadRequest) -> Result<ThreadView, CoreError> {
+    async fn start_thread(&self, request: StartThreadRequest) -> Result<ThreadView, CoreError> {
         self.threads
             .start_thread(self.binder, request)
+            .await
             .map(Into::into)
     }
-    fn prepare_session_thread(&self, request: StartThreadRequest) -> Result<ThreadView, CoreError> {
+    async fn prepare_session_thread(
+        &self,
+        request: StartThreadRequest,
+    ) -> Result<ThreadView, CoreError> {
         self.threads
             .prepare_session_thread(self.binder, request)
+            .await
             .map(Into::into)
     }
-    fn publish_session_thread(&self, thread_id: &ThreadId) -> Result<(), CoreError> {
-        self.threads.publish_session_thread(thread_id)
+    async fn publish_session_thread(&self, thread_id: &ThreadId) -> Result<(), CoreError> {
+        self.threads.publish_session_thread(thread_id).await
     }
-    fn create_branch(&self, request: CreateBranchRequest) -> Result<ThreadView, CoreError> {
+    async fn create_branch(&self, request: CreateBranchRequest) -> Result<ThreadView, CoreError> {
         self.threads
             .create_branch(self.binder, request)
+            .await
             .map(Into::into)
     }
-    fn fork_thread(&self, request: ForkThreadRequest) -> Result<ThreadView, CoreError> {
+    async fn fork_thread(&self, request: ForkThreadRequest) -> Result<ThreadView, CoreError> {
         self.threads
             .fork_thread(self.binder, request)
+            .await
             .map(Into::into)
     }
-    fn fork_team_member(
+    async fn fork_team_member(
         &self,
         request: ForkThreadRequest,
         member: core_api::TeamMemberFork,
     ) -> Result<ThreadView, CoreError> {
         self.threads
             .fork_team_member(self.binder, request, member)
+            .await
             .map(Into::into)
     }
-    fn create_side_chat(&self, request: CreateSideChatRequest) -> Result<ThreadView, CoreError> {
+    async fn create_side_chat(
+        &self,
+        request: CreateSideChatRequest,
+    ) -> Result<ThreadView, CoreError> {
         self.threads
             .create_side_chat(self.binder, request)
+            .await
             .map(Into::into)
     }
-    fn fork_session(&self, request: ForkThreadRequest) -> Result<ThreadView, CoreError> {
+    async fn fork_session(&self, request: ForkThreadRequest) -> Result<ThreadView, CoreError> {
         self.threads
             .fork_session(self.binder, request)
+            .await
             .map(Into::into)
     }
-    fn move_thread_to_session(
+    async fn move_thread_to_session(
         &self,
         thread_id: &ThreadId,
         source: &SessionId,
@@ -1049,53 +1142,66 @@ impl AgentRuntime for Runtime<'_> {
     ) -> Result<ThreadView, CoreError> {
         self.threads
             .move_thread_to_session(thread_id, source, destination, command_id)
+            .await
             .map(Into::into)
     }
-    fn change_session_directory(
+    async fn change_session_directory<Prepare, Activate>(
         &self,
         session_id: &SessionId,
         root: Option<&std::path::Path>,
         command_id: CommandId,
-        prepare: impl FnMut(&ThreadId, Option<&SessionExecutionTarget>) -> Result<(), CoreError>,
-        activate: impl FnMut(&ThreadId, u64) -> Result<(), CoreError>,
-    ) -> Result<ThreadView, CoreError> {
+        prepare: impl FnMut(&ThreadId, Option<&SessionExecutionTarget>) -> Prepare + Send,
+        activate: impl FnMut(&ThreadId, u64) -> Activate + Send,
+    ) -> Result<ThreadView, CoreError>
+    where
+        Prepare: Future<Output = Result<(), CoreError>> + Send,
+        Activate: Future<Output = Result<(), CoreError>> + Send,
+    {
         self.threads
             .change_session_directory(session_id, root, command_id, prepare, activate)
+            .await
             .map(Into::into)
     }
-    fn fork_comparison(
+    async fn fork_comparison(
         &self,
         request: ForkThreadRequest,
         comparison: core_api::ComparisonFork,
     ) -> Result<ThreadView, CoreError> {
         self.threads
             .fork_comparison(self.binder, request, comparison)
+            .await
             .map(Into::into)
     }
-    fn replace_thread(&self, request: ReplaceThreadRequest) -> Result<ThreadView, CoreError> {
+    async fn replace_thread(&self, request: ReplaceThreadRequest) -> Result<ThreadView, CoreError> {
         self.threads
             .replace_thread(self.binder, request)
+            .await
             .map(Into::into)
     }
-    fn rewind_thread(&self, request: RewindThreadRequest) -> Result<ThreadView, CoreError> {
+    async fn rewind_thread(&self, request: RewindThreadRequest) -> Result<ThreadView, CoreError> {
         self.threads
             .rewind_thread(self.binder, request)
+            .await
             .map(Into::into)
     }
 
-    fn read_rewound_thread(
+    async fn read_rewound_thread(
         &self,
         request: &RewindThreadRequest,
     ) -> Result<Option<ThreadView>, CoreError> {
         self.threads
             .read_rewound_thread(request)
+            .await
             .map(|thread| thread.map(Into::into))
     }
 
-    fn restore_message(&self, request: RestoreMessageRequest) -> Result<ThreadView, CoreError> {
+    async fn restore_message(
+        &self,
+        request: RestoreMessageRequest,
+    ) -> Result<ThreadView, CoreError> {
         let command = request.command_id.clone();
         let thread_id = request.source_thread_id.clone();
-        let restored = self.threads.restore_message(self.binder, request)?;
+        let restored = self.threads.restore_message(self.binder, request).await?;
         let ThreadOrigin::Message {
             parent_sequence, ..
         } = restored.origin
@@ -1104,9 +1210,10 @@ impl AgentRuntime for Runtime<'_> {
         };
         let source = self
             .threads
-            .read_thread_at_sequence(&thread_id, parent_sequence)?;
+            .read_thread_at_sequence(&thread_id, parent_sequence)
+            .await?;
         for turn in source.turns.iter().filter(|turn| turn.is_active()) {
-            let current = self.threads.read_thread(&thread_id)?;
+            let current = self.threads.read_thread(&thread_id).await?;
             if current
                 .turns
                 .iter()
@@ -1123,7 +1230,8 @@ impl AgentRuntime for Runtime<'_> {
                         expected_sequence: SequenceExpectation::Exact(current.sequence),
                         turn_id: turn.turn_id.clone(),
                     },
-                )?;
+                )
+                .await?;
             }
         }
         Ok(restored.into())
@@ -1150,14 +1258,14 @@ fn validate_replayed_turn(snapshot: &ThreadSnapshot, turn_id: &TurnId) -> Result
 mod tests;
 
 impl InteractionLifecycle for ThreadController {
-    fn expire_interaction(
+    async fn expire_interaction(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         request_id: &RequestId,
         now_unix_ms: u64,
     ) -> Result<Option<Vec<ThreadUpdateEnvelope>>, CoreError> {
-        let snapshot = self.read_thread(thread_id)?;
+        let snapshot = self.read_thread(thread_id).await?;
         let expired = snapshot
             .turns
             .iter()
@@ -1176,13 +1284,16 @@ impl InteractionLifecycle for ThreadController {
                 request_id: request_id.clone(),
                 reason: InteractionCancelReason::DeadlineElapsed,
             },
-        )?;
+        )
+        .await?;
         self.fail_turn(
             thread_id,
             turn_id,
             StableTurnError::interaction_deadline_elapsed(),
-        )?;
+        )
+        .await?;
         self.thread_updates_after(thread_id, snapshot.sequence)
+            .await
             .map(Some)
     }
 }

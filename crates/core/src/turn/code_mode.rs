@@ -118,7 +118,7 @@ mod unavailable {
             Err(unavailable())
         }
 
-        pub(crate) fn execute(
+        pub(crate) async fn execute(
             &self,
             _: &super::super::tool_execution::ToolExecutionContext<'_>,
             _: &ToolCall,

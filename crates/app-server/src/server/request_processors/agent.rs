@@ -228,14 +228,14 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
         surface: String,
         focused: Option<bool>,
     );
-    fn generate_activity_title(
+    async fn generate_activity_title(
         &self,
         thread: &ThreadView,
         params: &ActivityTitleParams,
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Option<ActivityTitleResult>;
 
-    fn generate_recap(
+    async fn generate_recap(
         &self,
         thread: &ash_protocol::ThreadId,
     ) -> Result<String, core_api::CoreError>;
@@ -246,7 +246,7 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
         resource: &ash_app_server_protocol::protocol::host_resource::HostResourceRef,
     ) -> Result<String, super::RpcError>;
 
-    fn submit_bound_turn_with_ide(
+    async fn submit_bound_turn_with_ide(
         &self,
         thread: &ash_protocol::ThreadId,
         request: core_api::SubmitTurnRequest,
@@ -255,7 +255,7 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
         expected_ide: Option<&str>,
         precondition: Option<&thread_store::ThreadEventPrecondition>,
     ) -> Result<core_api::TurnReceipt, core_api::CoreError>;
-    fn resolve_turn_approval_mode(
+    async fn resolve_turn_approval_mode(
         &self,
         session_id: &ash_protocol::SessionId,
         requested: Option<ash_protocol::ApprovalMode>,
@@ -264,12 +264,12 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
     fn resolve_code_review_agent(
         &self,
     ) -> Result<ash_protocol::AgentConfiguration, core_api::CoreError>;
-    fn change_session_directory_request(
+    async fn change_session_directory_request(
         &self,
         mutation: SessionMutation,
         change: SessionDirectoryChange,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, RpcError>;
-    fn archive_session_request(
+    async fn archive_session_request(
         &self,
         mutation: super::operations::SessionMutation,
         reason: ThreadArchiveReason,
@@ -279,8 +279,11 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
         session_id: &ash_protocol::SessionId,
         path: &str,
     ) -> Result<ash_protocol::UserInput, super::RpcError>;
-    fn cancel_lost_dynamic_tool_owners(&self, requests: Vec<ash_protocol::AgentRequestEnvelope>);
-    fn delete_session_request(
+    async fn cancel_lost_dynamic_tool_owners(
+        &self,
+        requests: Vec<ash_protocol::AgentRequestEnvelope>,
+    );
+    async fn delete_session_request(
         &self,
         mutation: super::operations::SessionMutation,
     ) -> Result<ash_protocol::SessionId, super::RpcError>;
@@ -288,7 +291,7 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
         &self,
         request: &core_api::HookEventRequest,
     ) -> Result<core_api::HookEventDecision, super::RpcError>;
-    fn fork_session_request(
+    async fn fork_session_request(
         &self,
         mutation: super::operations::SessionMutation,
         parent_thread_id: ash_protocol::ThreadId,
@@ -305,15 +308,15 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
         &self,
     ) -> Option<std::sync::Arc<super::environment_runtime::EnvironmentToolRuntime>>;
     fn refresh_analytics(&self) -> Result<(), super::RpcError>;
-    fn restore_session_request(
+    async fn restore_session_request(
         &self,
         mutation: super::operations::SessionMutation,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError>;
-    fn stop_session_request(
+    async fn stop_session_request(
         &self,
         mutation: super::operations::SessionMutation,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError>;
-    fn submit_workflow(
+    async fn submit_workflow(
         &self,
         thread: &ash_protocol::ThreadId,
         command: workflows::Command,
@@ -324,14 +327,14 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
         precondition: Option<&thread_store::ThreadEventPrecondition>,
     ) -> Result<workflows::Receipt, core_api::CoreError>;
     fn workflow_store(&self) -> &workflows::Store;
-    fn terminal_service(
+    async fn terminal_service(
         &self,
     ) -> Result<std::sync::Arc<exec_server::terminal::TerminalService>, super::RpcError>;
     fn thread_directory(
         &self,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<Option<ash_protocol::SessionExecutionTarget>, super::RpcError>;
-    fn reply_directory_fallback(
+    async fn reply_directory_fallback(
         &self,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<Option<ash_protocol::SessionExecutionTarget>, super::RpcError>;
@@ -344,7 +347,7 @@ pub(super) struct AgentRequestProcessor<'ctx, C: AgentRequestProcessorContext + 
     environment_config:
         &'ctx super::Arc<super::RwLock<super::environment_runtime::EnvironmentRuntimeConfig>>,
     environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
-    environment_runtime_gate: &'ctx super::Arc<super::Mutex<()>>,
+    environment_runtime_gate: &'ctx super::Arc<async_lock::Mutex<()>>,
     git_turn_changes:
         &'ctx Option<super::Arc<super::git_turn_changes_runtime::GitTurnChangesRuntime>>,
     home: &'ctx Option<super::Arc<ash_home::AshHome>>,
@@ -361,7 +364,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             super::RwLock<super::environment_runtime::EnvironmentRuntimeConfig>,
         >,
         environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
-        environment_runtime_gate: &'ctx super::Arc<super::Mutex<()>>,
+        environment_runtime_gate: &'ctx super::Arc<async_lock::Mutex<()>>,
         git_turn_changes: &'ctx Option<
             super::Arc<super::git_turn_changes_runtime::GitTurnChangesRuntime>,
         >,
@@ -408,7 +411,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     .unwrap_or_default()
             })
     }
-    pub(super) fn context_read(
+    pub(super) async fn context_read(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -422,7 +425,10 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             ContextReadScope::Thread {
                 session_id,
                 thread_id,
-            } => Some(self.read_session_thread_snapshot(session_id, thread_id)?),
+            } => Some(
+                self.read_session_thread_snapshot(session_id, thread_id)
+                    .await?,
+            ),
         };
         let latest = thread.as_ref().and_then(|thread| thread.turns.last());
         let model = match thread
@@ -472,9 +478,11 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         };
         let approval_mode = match (latest, thread.as_ref()) {
             (Some(turn), _) => turn.approval_mode,
-            (None, Some(thread)) => self
-                .context
-                .resolve_turn_approval_mode(&thread.session_id, None)?,
+            (None, Some(thread)) => {
+                self.context
+                    .resolve_turn_approval_mode(&thread.session_id, None)
+                    .await?
+            }
             (None, None) => self.default_approval_mode()?,
         };
         let inspection = self
@@ -495,6 +503,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 approval_mode,
                 tool_mode: latest.map(|turn| turn.tool_mode).unwrap_or_default(),
             })
+            .await
             .map_err(core_error)?;
         let tool_definitions = match params.detail {
             ash_app_server_protocol::protocol::model::ContextReadDetail::Usage => Vec::new(),
@@ -715,7 +724,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
     }
 
     /// Routes one canonical mutation through the owning Session aggregate.
-    pub(super) fn session_request(
+    pub(super) async fn session_request(
         &self,
         connection: &mut ConnectionState,
         params: &Value,
@@ -752,9 +761,12 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 .iter()
                 .any(|item| matches!(item, InputItem::ChatReference { .. }))
         {
-            let target = self.read_session_thread_snapshot(&session_id, thread_id)?;
-            if let Some(replayed) =
-                self.replay_referenced_request(&target, &command_id, &request, input)?
+            let target = self
+                .read_session_thread_snapshot(&session_id, thread_id)
+                .await?;
+            if let Some(replayed) = self
+                .replay_referenced_request(&target, &command_id, &request, input)
+                .await?
             {
                 return result(&replayed);
             }
@@ -773,7 +785,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         None
                     }
                 }),
-            )?;
+            )
+            .await?;
         }
         let session = if matches!(
             &request,
@@ -781,7 +794,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         ) {
             None
         } else {
-            Some(self.session_view(&session_id)?)
+            Some(self.session_view(&session_id).await?)
         };
         let mutation = SessionMutation {
             command_id: command_id.clone(),
@@ -793,7 +806,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 thread_id,
                 handoff_id,
             } => {
-                self.read_session_thread_snapshot(&session_id, &thread_id)?;
+                self.read_session_thread_snapshot(&session_id, &thread_id)
+                    .await?;
                 if !self.updates.acknowledge_conversation_handoff(
                     &handoff_id,
                     connection.connection_id,
@@ -841,7 +855,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 thread_id,
                 stopped_at_unix_ms,
             } => {
-                self.read_session_thread_snapshot(&session_id, &thread_id)?;
+                self.read_session_thread_snapshot(&session_id, &thread_id)
+                    .await?;
                 if !self.context.session_environments().allow_high_memory(
                     &session_id,
                     &thread_id,
@@ -850,14 +865,16 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
                 }
                 result(&SessionRequestResult::Session(
-                    self.session_result(&session_id)?,
+                    self.session_result(&session_id).await?,
                 ))
             }
             SessionRequest::GenerateRecap { thread_id } => {
-                self.read_session_thread_snapshot(&session_id, &thread_id)?;
+                self.read_session_thread_snapshot(&session_id, &thread_id)
+                    .await?;
                 result(&SessionRequestResult::Recap(
                     self.context
                         .generate_recap(&thread_id)
+                        .await
                         .map_err(core_error)?,
                 ))
             }
@@ -866,7 +883,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 // this relationship here rather than asking UI providers to infer it.
                 let thread_id = ash_protocol::ThreadId::new(session_id.to_string())
                     .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-                self.read_session_thread(&session_id, &thread_id)?;
+                self.read_session_thread(&session_id, &thread_id).await?;
                 self.context
                     .agent_runtime()
                     .rename_thread(
@@ -875,9 +892,10 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         title,
                         ash_protocol::ThreadTitleSource::Manual,
                     )
+                    .await
                     .map_err(core_error)?;
                 result(&SessionRequestResult::Session(
-                    self.session_result(&session_id)?,
+                    self.session_result(&session_id).await?,
                 ))
             }
             SessionRequest::RenameThread {
@@ -885,13 +903,14 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 title,
                 source,
             } => {
-                self.read_session_thread(&session_id, &thread_id)?;
+                self.read_session_thread(&session_id, &thread_id).await?;
                 self.context
                     .agent_runtime()
                     .rename_thread(&thread_id, command_id, title, source)
+                    .await
                     .map_err(core_error)?;
                 result(&SessionRequestResult::Session(
-                    self.session_result(&session_id)?,
+                    self.session_result(&session_id).await?,
                 ))
             }
             SessionRequest::Archive | SessionRequest::ArchiveProjectMember => {
@@ -901,26 +920,31 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     ThreadArchiveReason::Completed
                 };
                 result(&SessionRequestResult::Session(
-                    self.context.archive_session_request(mutation, reason)?,
+                    self.context
+                        .archive_session_request(mutation, reason)
+                        .await?,
                 ))
             }
             SessionRequest::Restore => result(&SessionRequestResult::Session(
-                self.context.restore_session_request(mutation)?,
+                self.context.restore_session_request(mutation).await?,
             )),
             SessionRequest::Delete => result(&SessionRequestResult::Deleted(
-                self.context.delete_session_request(mutation)?,
+                self.context.delete_session_request(mutation).await?,
             )),
             SessionRequest::Stop => result(&SessionRequestResult::Session(
-                self.context.stop_session_request(mutation)?,
+                self.context.stop_session_request(mutation).await?,
             )),
-            SessionRequest::CreateThread { agent_id, title } => result(
-                &SessionRequestResult::Thread(self.create_session_thread_request(
-                    connection.connection_id,
-                    mutation,
-                    agent_id,
-                    title,
-                )?),
-            ),
+            SessionRequest::CreateThread { agent_id, title } => {
+                result(&SessionRequestResult::Thread(
+                    self.create_session_thread_request(
+                        connection.connection_id,
+                        mutation,
+                        agent_id,
+                        title,
+                    )
+                    .await?,
+                ))
+            }
             SessionRequest::ForkProjectBot {
                 parent_thread_id,
                 project_id,
@@ -936,7 +960,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         AppServerErrorName::PermissionRequired,
                     ));
                 }
-                let parent = self.read_session_thread_snapshot(&session_id, &parent_thread_id)?;
+                let parent = self
+                    .read_session_thread_snapshot(&session_id, &parent_thread_id)
+                    .await?;
                 if parent.status != ThreadStatus::Active
                     || !session.is_some_and(|session| {
                         session.status == ash_protocol::SessionStatus::Active
@@ -962,10 +988,11 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                             agent,
                         },
                     )
+                    .await
                     .map_err(core_error)?;
                 self.updates.publish_session_changed(&session_id);
                 result(&SessionRequestResult::Thread(SessionThreadResult {
-                    session: self.session_view(&session_id)?,
+                    session: self.session_view(&session_id).await?,
                     thread_id: fork.thread_id,
                 }))
             }
@@ -978,7 +1005,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     mutation,
                     source_thread_id,
                     title,
-                )?,
+                )
+                .await?,
             )),
             SessionRequest::RestoreMessage {
                 thread_id,
@@ -993,14 +1021,16 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     item_id,
                     boundary,
                     title,
-                )?,
+                )
+                .await?,
             )),
             SessionRequest::MoveThreadHistory {
                 thread_id,
                 expected_sequence,
                 direction,
             } => {
-                self.read_session_thread_snapshot(&mutation.session_id, &thread_id)?;
+                self.read_session_thread_snapshot(&mutation.session_id, &thread_id)
+                    .await?;
                 self.context
                     .agent_runtime()
                     .move_thread_history(core_api::MoveThreadHistoryRequest {
@@ -1009,38 +1039,47 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         expected_sequence,
                         direction,
                     })
+                    .await
                     .map_err(core_error)?;
-                self.notify_thread_updates(&thread_id, expected_sequence)?;
+                self.notify_thread_updates(&thread_id, expected_sequence)
+                    .await?;
                 self.updates.publish_session_changed(&mutation.session_id);
                 result(&SessionRequestResult::Thread(SessionThreadResult {
-                    session: self.session_view(&mutation.session_id)?,
+                    session: self.session_view(&mutation.session_id).await?,
                     thread_id,
                 }))
             }
             SessionRequest::ChangeDirectory {
                 root,
                 expected_root,
-            } => self.change_session_directory(
-                connection,
-                mutation,
-                SessionDirectoryChange::Replace {
-                    root,
-                    expected_root,
-                },
-            ),
-            SessionRequest::BindDirectory { root } => self.change_session_directory(
-                connection,
-                mutation,
-                SessionDirectoryChange::Bind(root),
-            ),
+            } => {
+                self.change_session_directory(
+                    connection,
+                    mutation,
+                    SessionDirectoryChange::Replace {
+                        root,
+                        expected_root,
+                    },
+                )
+                .await
+            }
+            SessionRequest::BindDirectory { root } => {
+                self.change_session_directory(
+                    connection,
+                    mutation,
+                    SessionDirectoryChange::Bind(root),
+                )
+                .await
+            }
             SessionRequest::ClearDirectory => {
                 self.change_session_directory(connection, mutation, SessionDirectoryChange::Clear)
+                    .await
             }
             SessionRequest::MoveThreadToSession {
                 thread_id,
                 destination_session_id,
             } => {
-                self.session_view(&destination_session_id)?;
+                self.session_view(&destination_session_id).await?;
                 self.context
                     .agent_runtime()
                     .move_thread_to_session(
@@ -1049,6 +1088,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         &destination_session_id,
                         mutation.command_id,
                     )
+                    .await
                     .map_err(core_error)?;
                 self.updates.publish_thread_moved(
                     &mutation.session_id,
@@ -1056,7 +1096,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     &thread_id,
                 );
                 result(&SessionRequestResult::Thread(SessionThreadResult {
-                    session: self.session_view(&destination_session_id)?,
+                    session: self.session_view(&destination_session_id).await?,
                     thread_id,
                 }))
             }
@@ -1065,19 +1105,17 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 title,
             } => result(&SessionRequestResult::Thread(
                 self.context
-                    .fork_session_request(mutation, parent_thread_id, title, None)?,
+                    .fork_session_request(mutation, parent_thread_id, title, None)
+                    .await?,
             )),
             SessionRequest::ForkComparison {
                 parent_thread_id,
                 title,
                 comparison,
             } => result(&SessionRequestResult::Thread(
-                self.context.fork_session_request(
-                    mutation,
-                    parent_thread_id,
-                    title,
-                    Some(comparison),
-                )?,
+                self.context
+                    .fork_session_request(mutation, parent_thread_id, title, Some(comparison))
+                    .await?,
             )),
             SessionRequest::CreateSideChat {
                 parent_thread_id,
@@ -1086,7 +1124,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 presentation,
                 selection,
             } => {
-                self.read_session_thread_snapshot(&mutation.session_id, &parent_thread_id)?;
+                self.read_session_thread_snapshot(&mutation.session_id, &parent_thread_id)
+                    .await?;
                 let branch = self
                     .context
                     .agent_runtime()
@@ -1098,6 +1137,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         presentation,
                         selection,
                     })
+                    .await
                     .map_err(core_error)?;
                 self.updates.subscribe_session_thread(
                     connection.connection_id,
@@ -1105,15 +1145,15 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     branch.thread_id.clone(),
                     0,
                 );
-                self.notify_thread_updates(&branch.thread_id, 0)?;
+                self.notify_thread_updates(&branch.thread_id, 0).await?;
                 self.updates.publish_session_changed(&mutation.session_id);
                 result(&SessionRequestResult::Thread(SessionThreadResult {
-                    session: self.session_view(&mutation.session_id)?,
+                    session: self.session_view(&mutation.session_id).await?,
                     thread_id: branch.thread_id,
                 }))
             }
             SessionRequest::AskInline(params) => result(&SessionRequestResult::Thread(
-                self.ask_inline(connection, mutation, params)?,
+                self.ask_inline(connection, mutation, params).await?,
             )),
             SessionRequest::ForkThread {
                 parent_thread_id,
@@ -1124,7 +1164,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     mutation,
                     parent_thread_id,
                     title,
-                )?,
+                )
+                .await?,
             )),
             SessionRequest::RewindThread {
                 parent_thread_id,
@@ -1137,7 +1178,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     parent_thread_id,
                     before_turn_id,
                     title,
-                )?,
+                )
+                .await?,
             )),
             SessionRequest::RewriteThread {
                 parent_thread_id,
@@ -1158,7 +1200,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         tool_mode,
                         input,
                     },
-                )?,
+                )
+                .await?,
             )),
             SessionRequest::StartTurn(SessionStartTurnParams {
                 command_interpretation,
@@ -1171,51 +1214,62 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 reasoning_effort,
                 tool_mode,
                 input,
-            }) => result(&SessionRequestResult::Turn(self.start_turn_request(
-                ThreadMutation {
-                    ide_window_id,
-                    ..thread_mutation(mutation, expected_sequence, connection)
-                },
-                thread_id,
-                approval_mode,
-                TurnModelSelection::from_request(model, model_routing)?,
-                reasoning_effort,
-                tool_mode,
-                command_interpretation.unwrap_or_default(),
-                input,
-            )?)),
+            }) => result(&SessionRequestResult::Turn(
+                self.start_turn_request(
+                    ThreadMutation {
+                        ide_window_id,
+                        ..thread_mutation(mutation, expected_sequence, connection)
+                    },
+                    thread_id,
+                    approval_mode,
+                    TurnModelSelection::from_request(model, model_routing)?,
+                    reasoning_effort,
+                    tool_mode,
+                    command_interpretation.unwrap_or_default(),
+                    input,
+                )
+                .await?,
+            )),
             SessionRequest::StartReview {
                 thread_id,
                 expected_sequence,
                 target,
-            } => result(&SessionRequestResult::Turn(self.start_review_request(
-                thread_mutation(mutation, expected_sequence, connection),
-                thread_id,
-                target,
-            )?)),
+            } => result(&SessionRequestResult::Turn(
+                self.start_review_request(
+                    thread_mutation(mutation, expected_sequence, connection),
+                    thread_id,
+                    target,
+                )
+                .await?,
+            )),
             SessionRequest::StartShellTurn {
                 thread_id,
                 expected_sequence,
                 approval_mode,
                 command,
                 working_directory,
-            } => result(&SessionRequestResult::Turn(self.start_shell_turn_request(
-                thread_mutation(mutation, expected_sequence, connection),
-                thread_id,
-                approval_mode,
-                command,
-                working_directory,
-            )?)),
+            } => result(&SessionRequestResult::Turn(
+                self.start_shell_turn_request(
+                    thread_mutation(mutation, expected_sequence, connection),
+                    thread_id,
+                    approval_mode,
+                    command,
+                    working_directory,
+                )
+                .await?,
+            )),
             SessionRequest::ConfigureAdvisor {
                 thread_id,
                 expected_sequence,
                 selection,
             } => {
-                self.read_session_thread(&mutation.session_id, &thread_id)?;
+                self.read_session_thread(&mutation.session_id, &thread_id)
+                    .await?;
                 if let Some(sequence) = self
                     .context
                     .agent_runtime()
                     .replay_advisor_configuration(&thread_id, &mutation.command_id, &selection)
+                    .await
                     .map_err(core_error)?
                 {
                     return result(&SessionRequestResult::AdvisorConfigured(
@@ -1260,6 +1314,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         SequenceExpectation::Exact(expected_sequence),
                         selection,
                     )
+                    .await
                     .map_err(core_error)?;
                 result(&SessionRequestResult::AdvisorConfigured(
                     ash_app_server_protocol::protocol::session::AdvisorConfigureResult { sequence },
@@ -1273,18 +1328,21 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 if question.trim().is_empty() || question.len() > 8000 {
                     return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
                 }
-                result(&SessionRequestResult::Turn(self.start_agent_turn_request(
-                    thread_mutation(mutation, expected_sequence, connection),
-                    thread_id,
-                    ash_protocol::ApprovalMode::default(),
-                    ash_protocol::TaskExecution::Ask,
-                    TurnToolModeSelection::Explicit(ash_protocol::ToolMode::Direct),
-                    vec![UserInput::Text { text: question }],
-                    ash_protocol::TurnKind::Advisor,
-                    TurnInstructionSelection::TaskCommand,
-                    TurnModelSelection::Current,
-                    None,
-                )?))
+                result(&SessionRequestResult::Turn(
+                    self.start_agent_turn_request(
+                        thread_mutation(mutation, expected_sequence, connection),
+                        thread_id,
+                        ash_protocol::ApprovalMode::default(),
+                        ash_protocol::TaskExecution::Ask,
+                        TurnToolModeSelection::Explicit(ash_protocol::ToolMode::Direct),
+                        vec![UserInput::Text { text: question }],
+                        ash_protocol::TurnKind::Advisor,
+                        TurnInstructionSelection::TaskCommand,
+                        TurnModelSelection::Current,
+                        None,
+                    )
+                    .await?,
+                ))
             }
             SessionRequest::CompactContext {
                 thread_id,
@@ -1295,19 +1353,23 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     thread_mutation(mutation, expected_sequence, connection),
                     thread_id,
                     retention_prompt,
-                )?,
+                )
+                .await?,
             )),
             SessionRequest::SteerTurn {
                 thread_id,
                 expected_sequence,
                 turn_id,
                 input,
-            } => result(&SessionRequestResult::TurnSteer(self.steer_turn_request(
-                thread_mutation(mutation, expected_sequence, connection),
-                thread_id,
-                turn_id,
-                input,
-            )?)),
+            } => result(&SessionRequestResult::TurnSteer(
+                self.steer_turn_request(
+                    thread_mutation(mutation, expected_sequence, connection),
+                    thread_id,
+                    turn_id,
+                    input,
+                )
+                .await?,
+            )),
             SessionRequest::InterruptTurn {
                 thread_id,
                 expected_sequence,
@@ -1317,7 +1379,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     thread_mutation(mutation, expected_sequence, connection),
                     thread_id,
                     turn_id,
-                )?,
+                )
+                .await?,
             )),
             SessionRequest::CancelUserInput {
                 thread_id,
@@ -1330,7 +1393,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     &thread_id,
                     &turn_id,
                     &request_id,
-                )?,
+                )
+                .await?,
             )),
             SessionRequest::ResolveInteraction {
                 thread_id,
@@ -1346,13 +1410,14 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     turn_id,
                     request_id,
                     response,
-                )?,
+                )
+                .await?,
             )),
         }
     }
 
     /// A successful replay returns a receipt without resolving source excerpts or admitting work.
-    fn replay_referenced_request(
+    async fn replay_referenced_request(
         &self,
         target: &ThreadView,
         command_id: &ash_protocol::CommandId,
@@ -1389,6 +1454,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 }
                 let Some(turn_id) = runtime
                     .accepted_turn(&target.thread_id, command_id)
+                    .await
                     .map_err(core_error)?
                 else {
                     return Ok(None);
@@ -1411,21 +1477,24 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     &mut input,
                     command_interpretation.unwrap_or_default(),
                 )?;
-                let receipt = self.replay_referenced_turn(
-                    target,
-                    command_id,
-                    &input,
-                    mode,
-                    tool_mode.unwrap_or(turn.tool_mode),
-                    turn.approval_mode,
-                    &selection,
-                    model_routing.is_some(),
-                )?;
+                let receipt = self
+                    .replay_referenced_turn(
+                        target,
+                        command_id,
+                        &input,
+                        mode,
+                        tool_mode.unwrap_or(turn.tool_mode),
+                        turn.approval_mode,
+                        &selection,
+                        model_routing.is_some(),
+                    )
+                    .await?;
                 Ok(receipt.map(SessionRequestResult::Turn))
             }
             SessionRequest::SteerTurn { turn_id, .. } => {
                 let receipt = runtime
                     .replay_steer(&target.thread_id, command_id, turn_id, &normalize()?)
+                    .await
                     .map_err(core_error)?;
                 Ok(receipt.map(|receipt| {
                     SessionRequestResult::TurnSteer(TurnSteerResult {
@@ -1448,6 +1517,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         before_turn_id: before_turn_id.clone(),
                         title: title.clone(),
                     })
+                    .await
                     .map_err(core_error)?
                 else {
                     return Ok(None);
@@ -1460,6 +1530,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 let start_command_id = rewrite_phase_command_id(command_id, RewritePhase::Start)?;
                 let Some(turn_id) = runtime
                     .accepted_turn(&branch.thread_id, &start_command_id)
+                    .await
                     .map_err(core_error)?
                 else {
                     return Ok(None);
@@ -1473,23 +1544,25 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     &mut input,
                     source_turn,
                     *command_interpretation,
-                    self.is_profile_session(&target.session_id)?,
+                    self.is_profile_session(&target.session_id).await?,
                 )?;
-                let Some(turn) = self.replay_referenced_turn(
-                    &branch,
-                    &start_command_id,
-                    &input,
-                    mode,
-                    tool_mode.unwrap_or(turn.tool_mode),
-                    turn.approval_mode,
-                    &selection,
-                    turn.model_routing.is_some(),
-                )?
+                let Some(turn) = self
+                    .replay_referenced_turn(
+                        &branch,
+                        &start_command_id,
+                        &input,
+                        mode,
+                        tool_mode.unwrap_or(turn.tool_mode),
+                        turn.approval_mode,
+                        &selection,
+                        turn.model_routing.is_some(),
+                    )
+                    .await?
                 else {
                     return Ok(None);
                 };
                 Ok(Some(SessionRequestResult::Rewrite(SessionRewriteResult {
-                    session: self.session_view(&target.session_id)?,
+                    session: self.session_view(&target.session_id).await?,
                     thread_id: branch.thread_id,
                     turn,
                 })))
@@ -1499,7 +1572,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         }
     }
 
-    fn replay_referenced_turn(
+    async fn replay_referenced_turn(
         &self,
         target: &ThreadView,
         command_id: &ash_protocol::CommandId,
@@ -1511,34 +1584,40 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         automatic_model: bool,
     ) -> Result<Option<TurnStartResult>, RpcError> {
         let receipt = if matches!(selection, TurnInstructionSelection::Workflow(_)) {
-            self.context.workflow_store().replay_completed(
-                &target.session_id,
-                &target.thread_id,
-                command_id,
-                input,
-                None,
-                tool_mode,
-                approval_mode,
-                automatic_model,
-            )
-        } else {
-            self.context.agent_runtime().replay_turn(
-                &target.thread_id,
-                command_id,
-                core_api::SubmittedCommand::Turn {
-                    kind: ash_protocol::TurnKind::Coding,
-                    task_command: matches!(selection, TurnInstructionSelection::TaskCommand)
-                        .then_some(mode),
-                    tool_mode,
+            self.context
+                .workflow_store()
+                .replay_completed(
+                    &target.session_id,
+                    &target.thread_id,
+                    command_id,
                     input,
+                    None,
+                    tool_mode,
+                    approval_mode,
                     automatic_model,
-                },
-            )
+                )
+                .await
+        } else {
+            self.context
+                .agent_runtime()
+                .replay_turn(
+                    &target.thread_id,
+                    command_id,
+                    core_api::SubmittedCommand::Turn {
+                        kind: ash_protocol::TurnKind::Coding,
+                        task_command: matches!(selection, TurnInstructionSelection::TaskCommand)
+                            .then_some(mode),
+                        tool_mode,
+                        input,
+                        automatic_model,
+                    },
+                )
+                .await
         };
         Ok(receipt.map_err(core_error)?.map(turn_start_result))
     }
 
-    fn change_session_directory(
+    async fn change_session_directory(
         &self,
         connection: &ConnectionState,
         mutation: SessionMutation,
@@ -1549,11 +1628,12 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         }
         result(&SessionRequestResult::Session(
             self.context
-                .change_session_directory_request(mutation, change)?,
+                .change_session_directory_request(mutation, change)
+                .await?,
         ))
     }
 
-    fn create_session_thread_request(
+    async fn create_session_thread_request(
         &self,
         connection_id: u64,
         mutation: SessionMutation,
@@ -1569,6 +1649,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 session_id: mutation.session_id.clone(),
                 title,
             })
+            .await
             .map_err(core_error)?;
         self.updates.subscribe_session_thread(
             connection_id,
@@ -1576,22 +1657,23 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             created.thread_id.clone(),
             0,
         );
-        self.notify_thread_updates(&created.thread_id, 0)?;
+        self.notify_thread_updates(&created.thread_id, 0).await?;
         self.updates.publish_session_changed(&mutation.session_id);
         Ok(SessionThreadResult {
-            session: self.session_view(&mutation.session_id)?,
+            session: self.session_view(&mutation.session_id).await?,
             thread_id: created.thread_id,
         })
     }
 
-    fn replace_session_thread_request(
+    async fn replace_session_thread_request(
         &self,
         connection_id: u64,
         mutation: SessionMutation,
         source_thread_id: ash_protocol::ThreadId,
         title: String,
     ) -> Result<SessionThreadResult, RpcError> {
-        self.read_session_thread_snapshot(&mutation.session_id, &source_thread_id)?;
+        self.read_session_thread_snapshot(&mutation.session_id, &source_thread_id)
+            .await?;
         let replaced = self
             .context
             .agent_runtime()
@@ -1600,6 +1682,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 source_thread_id,
                 title,
             })
+            .await
             .map_err(core_error)?;
         self.updates.subscribe_session_thread(
             connection_id,
@@ -1607,45 +1690,50 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             replaced.thread_id.clone(),
             0,
         );
-        self.notify_thread_updates(&replaced.thread_id, 0)?;
+        self.notify_thread_updates(&replaced.thread_id, 0).await?;
         self.updates.publish_session_changed(&mutation.session_id);
         Ok(SessionThreadResult {
-            session: self.session_view(&mutation.session_id)?,
+            session: self.session_view(&mutation.session_id).await?,
             thread_id: replaced.thread_id,
         })
     }
 
-    pub(super) fn activity_title(
+    pub(super) async fn activity_title(
         &self,
         params: &Value,
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: ActivityTitleParams = decode(params)?;
-        let thread = self.read_session_thread_snapshot(&params.session_id, &params.thread_id)?;
+        let thread = self
+            .read_session_thread_snapshot(&params.session_id, &params.thread_id)
+            .await?;
         // No label is a normal outcome when generation is off or no model is available.
         result(
             &self
                 .context
-                .generate_activity_title(&thread, &params, cancellation),
+                .generate_activity_title(&thread, &params, cancellation)
+                .await,
         )
     }
 
-    pub(super) fn message_checkpoints(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn message_checkpoints(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::session::MessageCheckpointsParams =
             decode(params)?;
-        self.read_session_thread_snapshot(&params.session_id, &params.thread_id)?;
+        self.read_session_thread_snapshot(&params.session_id, &params.thread_id)
+            .await?;
         result(
             &ash_app_server_protocol::protocol::session::MessageCheckpointsResult {
                 checkpoints: self
                     .context
                     .agent_runtime()
                     .message_checkpoints(&params.thread_id)
+                    .await
                     .map_err(core_error)?,
             },
         )
     }
 
-    fn restore_message_request(
+    async fn restore_message_request(
         &self,
         connection_id: u64,
         mutation: SessionMutation,
@@ -1654,7 +1742,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         boundary: ash_protocol::MessageBoundary,
         title: String,
     ) -> Result<SessionThreadResult, RpcError> {
-        self.read_session_thread_snapshot(&mutation.session_id, &thread_id)?;
+        self.read_session_thread_snapshot(&mutation.session_id, &thread_id)
+            .await?;
         let restored = self
             .context
             .agent_runtime()
@@ -1665,6 +1754,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 boundary,
                 title,
             })
+            .await
             .map_err(core_error)?;
         self.updates.subscribe_session_thread(
             connection_id,
@@ -1672,26 +1762,29 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             restored.thread_id.clone(),
             0,
         );
-        self.notify_thread_updates(&restored.thread_id, 0)?;
+        self.notify_thread_updates(&restored.thread_id, 0).await?;
         self.updates.publish_session_changed(&mutation.session_id);
         Ok(SessionThreadResult {
-            session: self.session_view(&mutation.session_id)?,
+            session: self.session_view(&mutation.session_id).await?,
             thread_id: restored.thread_id,
         })
     }
 
-    pub(super) fn thread_history_state(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn thread_history_state(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::session::MessageCheckpointsParams =
             decode(params)?;
-        self.read_session_thread_snapshot(&params.session_id, &params.thread_id)?;
+        self.read_session_thread_snapshot(&params.session_id, &params.thread_id)
+            .await?;
         let has_directory = self
-            .session_view(&params.session_id)?
+            .session_view(&params.session_id)
+            .await?
             .execution_target
             .is_some();
         let mut state = self
             .context
             .agent_runtime()
             .thread_history_state(&params.thread_id)
+            .await
             .map_err(core_error)?;
         if let Some(runtime) = &self.git_turn_changes {
             if runtime
@@ -1709,14 +1802,15 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         result(&state)
     }
 
-    fn fork_session_thread_request(
+    async fn fork_session_thread_request(
         &self,
         connection_id: u64,
         mutation: SessionMutation,
         parent_thread_id: ash_protocol::ThreadId,
         title: String,
     ) -> Result<SessionThreadResult, RpcError> {
-        self.read_session_thread_snapshot(&mutation.session_id, &parent_thread_id)?;
+        self.read_session_thread_snapshot(&mutation.session_id, &parent_thread_id)
+            .await?;
         let forked = self
             .context
             .agent_runtime()
@@ -1725,6 +1819,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 source_thread_id: parent_thread_id,
                 title,
             })
+            .await
             .map_err(core_error)?;
         self.updates.subscribe_session_thread(
             connection_id,
@@ -1732,15 +1827,15 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             forked.thread_id.clone(),
             0,
         );
-        self.notify_thread_updates(&forked.thread_id, 0)?;
+        self.notify_thread_updates(&forked.thread_id, 0).await?;
         self.updates.publish_session_changed(&mutation.session_id);
         Ok(SessionThreadResult {
-            session: self.session_view(&mutation.session_id)?,
+            session: self.session_view(&mutation.session_id).await?,
             thread_id: forked.thread_id,
         })
     }
 
-    fn rewind_session_thread_request(
+    async fn rewind_session_thread_request(
         &self,
         connection_id: u64,
         mutation: SessionMutation,
@@ -1748,7 +1843,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         before_turn_id: ash_protocol::TurnId,
         title: String,
     ) -> Result<SessionThreadResult, RpcError> {
-        self.read_session_thread_snapshot(&mutation.session_id, &parent_thread_id)?;
+        self.read_session_thread_snapshot(&mutation.session_id, &parent_thread_id)
+            .await?;
         let rewound = self
             .context
             .agent_runtime()
@@ -1758,6 +1854,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 before_turn_id,
                 title,
             })
+            .await
             .map_err(core_error)?;
         self.updates.subscribe_session_thread(
             connection_id,
@@ -1765,27 +1862,28 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             rewound.thread_id.clone(),
             0,
         );
-        self.notify_thread_updates(&rewound.thread_id, 0)?;
+        self.notify_thread_updates(&rewound.thread_id, 0).await?;
         self.updates.publish_session_changed(&mutation.session_id);
         Ok(SessionThreadResult {
-            session: self.session_view(&mutation.session_id)?,
+            session: self.session_view(&mutation.session_id).await?,
             thread_id: rewound.thread_id,
         })
     }
 
-    fn rewrite_session_thread_request(
+    async fn rewrite_session_thread_request(
         &self,
         connection: &ConnectionState,
         mutation: SessionMutation,
         rewrite: RewriteSessionMutation,
     ) -> Result<SessionRewriteResult, RpcError> {
         let connection_id = connection.connection_id;
-        let source =
-            self.read_session_thread_snapshot(&mutation.session_id, &rewrite.parent_thread_id)?;
+        let source = self
+            .read_session_thread_snapshot(&mutation.session_id, &rewrite.parent_thread_id)
+            .await?;
         let source_turn = rewrite_source_turn(&source, &rewrite.before_turn_id)?;
         let mut normalized_input =
             self.normalize_input(Some(connection_id), &mutation.session_id, rewrite.input)?;
-        let profile_access = self.is_profile_session(&mutation.session_id)?;
+        let profile_access = self.is_profile_session(&mutation.session_id).await?;
         let (mode, selection) = self.prepare_rewrite_request(
             &mut normalized_input,
             source_turn,
@@ -1801,12 +1899,14 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 before_turn_id: rewrite.before_turn_id,
                 title: rewrite.title,
             })
+            .await
             .map_err(core_error)?;
         let thread_id = rewound.thread_id;
         let thread_before = self
             .context
             .agent_runtime()
             .read_thread(&thread_id)
+            .await
             .map_err(core_error)?;
         let start_command_id = rewrite_phase_command_id(&mutation.command_id, RewritePhase::Start)?;
         let turn = match self
@@ -1821,6 +1921,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         .then_some(mode),
                 },
             )
+            .await
             .map_err(core_error)?
         {
             Some(replayed) => turn_start_result(replayed),
@@ -1829,10 +1930,12 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             None => {
                 let (approval_mode, model_selection, reasoning_effort) = if profile_access {
                     (
-                        self.context.resolve_turn_approval_mode(
-                            &mutation.session_id,
-                            Some(source_turn.approval_mode),
-                        )?,
+                        self.context
+                            .resolve_turn_approval_mode(
+                                &mutation.session_id,
+                                Some(source_turn.approval_mode),
+                            )
+                            .await?,
                         if source_turn.model_routing.is_some() {
                             TurnModelSelection::Auto
                         } else {
@@ -1871,7 +1974,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     selection,
                     model_selection,
                     reasoning_effort,
-                )?
+                )
+                .await?
             }
         };
         self.updates.subscribe_session_thread(
@@ -1880,20 +1984,24 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             thread_id.clone(),
             0,
         );
-        self.notify_thread_updates(&thread_id, 0)?;
+        self.notify_thread_updates(&thread_id, 0).await?;
         self.updates.publish_session_changed(&mutation.session_id);
         Ok(SessionRewriteResult {
-            session: self.session_view(&mutation.session_id)?,
+            session: self.session_view(&mutation.session_id).await?,
             thread_id,
             turn,
         })
     }
 
-    fn is_profile_session(&self, session_id: &ash_protocol::SessionId) -> Result<bool, RpcError> {
+    async fn is_profile_session(
+        &self,
+        session_id: &ash_protocol::SessionId,
+    ) -> Result<bool, RpcError> {
         Ok(self
             .context
             .agent_runtime()
             .read_session_catalog(session_id)
+            .await
             .map_err(core_error)?
             .is_some_and(|session| session.access == ash_protocol::SessionAccess::Profile))
     }
@@ -1934,18 +2042,18 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         self.prepare_coding_request(input, interpretation)
     }
 
-    pub(super) fn session_thread_read(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn session_thread_read(&self, params: &Value) -> Result<Value, RpcError> {
         let params: SessionThreadReadParams = decode(params)?;
         let include_transient = !matches!(
             params.history.as_ref(),
             Some(ThreadSnapshotHistory::Before { .. })
         );
-        let (thread, history, _, metadata) = self.read_session_thread_history(
-            &params.session_id,
-            &params.thread_id,
-            params.history,
-        )?;
-        let transcript = self.project_thread_transcript(&thread, include_transient, metadata)?;
+        let (thread, history, _, metadata) = self
+            .read_session_thread_history(&params.session_id, &params.thread_id, params.history)
+            .await?;
+        let transcript = self
+            .project_thread_transcript(&thread, include_transient, metadata)
+            .await?;
         result(&SessionThreadReadResult {
             directory: self.context.thread_directory(&params.thread_id)?,
             thread,
@@ -1954,7 +2062,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         })
     }
 
-    pub(super) fn tool_result_text_read(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn tool_result_text_read(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ToolResultTextReadParams = decode(params)?;
         let source = params.source;
         let item = self
@@ -1966,6 +2074,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 &source.turn_id,
                 source.item_ordinal,
             )
+            .await
             .map_err(core_error)?;
         let Some(ThreadItem::ToolResult {
             item_id,
@@ -1985,15 +2094,15 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         result(&page)
     }
 
-    pub(super) fn thread_goal_get(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn thread_goal_get(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ThreadGoalGetParams = decode(params)?;
-        let thread = self.read_goal_thread(&params.thread_id)?;
+        let thread = self.read_goal_thread(&params.thread_id).await?;
         result(&ThreadGoalGetResponse { goal: thread.goal })
     }
 
-    pub(super) fn thread_goal_set(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn thread_goal_set(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ThreadGoalSetParams = decode(params)?;
-        self.read_goal_thread(&params.thread_id)?;
+        self.read_goal_thread(&params.thread_id).await?;
         let result_goal = self
             .context
             .agent_runtime()
@@ -2005,24 +2114,26 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     token_budget: params.token_budget,
                 },
             )
+            .await
             .map_err(core_error)?;
         result(&ThreadGoalSetResponse {
             goal: result_goal.goal,
         })
     }
 
-    pub(super) fn thread_goal_clear(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn thread_goal_clear(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ThreadGoalClearParams = decode(params)?;
-        self.read_goal_thread(&params.thread_id)?;
+        self.read_goal_thread(&params.thread_id).await?;
         let cleared = self
             .context
             .agent_runtime()
             .clear_goal(&params.thread_id)
+            .await
             .map_err(core_error)?;
         result(&ThreadGoalClearResponse { cleared })
     }
 
-    pub(super) fn session_thread_subscribe(
+    pub(super) async fn session_thread_subscribe(
         &self,
         connection: &mut ConnectionState,
         params: &Value,
@@ -2039,9 +2150,10 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             )
             .ok_or_else(|| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?;
         self.session_thread_subscribe_after_registration(registration, params)
+            .await
     }
 
-    fn session_thread_subscribe_after_registration(
+    async fn session_thread_subscribe_after_registration(
         &self,
         registration: super::update_broker::ThreadSubscriptionRegistration,
         params: SessionThreadSubscribeParams,
@@ -2051,16 +2163,16 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             params.history.as_ref(),
             Some(ThreadSnapshotHistory::Before { .. })
         );
-        let (thread, history, pending_interactions, metadata) = self.read_session_thread_history(
-            &params.session_id,
-            &params.thread_id,
-            params.history,
-        )?;
+        let (thread, history, pending_interactions, metadata) = self
+            .read_session_thread_history(&params.session_id, &params.thread_id, params.history)
+            .await?;
         let sequence = thread.sequence;
         if params.after_sequence > sequence {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
-        let transcript = self.project_thread_transcript(&thread, include_transient, metadata)?;
+        let transcript = self
+            .project_thread_transcript(&thread, include_transient, metadata)
+            .await?;
         let replay_after = if bounded_history {
             params.after_sequence.max(thread.sequence)
         } else {
@@ -2070,6 +2182,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .context
             .agent_runtime()
             .thread_updates_after(&params.thread_id, replay_after)
+            .await
             .map_err(|error| thread_read_error(&params.thread_id, error))?;
         let delivered_sequence = updates
             .last()
@@ -2094,7 +2207,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         Ok(response)
     }
 
-    pub(super) fn session_thread_unsubscribe(
+    pub(super) async fn session_thread_unsubscribe(
         &self,
         connection: &mut ConnectionState,
         params: &Value,
@@ -2106,20 +2219,22 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             &params.thread_id,
         );
         self.context
-            .cancel_lost_dynamic_tool_owners(lost_dynamic_tools);
+            .cancel_lost_dynamic_tool_owners(lost_dynamic_tools)
+            .await;
         Ok(Value::Null)
     }
 
-    pub(super) fn read_session_thread(
+    pub(super) async fn read_session_thread(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<ash_protocol::Thread, RpcError> {
         self.read_session_thread_snapshot(session_id, thread_id)
+            .await
             .map(|thread| thread.public_thread())
     }
 
-    fn project_thread_transcript(
+    async fn project_thread_transcript(
         &self,
         thread: &ash_protocol::Thread,
         include_transient: bool,
@@ -2131,6 +2246,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 .context
                 .agent_runtime()
                 .read_transcript_metadata(thread)
+                .await
                 .map_err(core_error)?,
         };
         Ok(self
@@ -2140,7 +2256,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .with_message_times(&metadata.message_times))
     }
 
-    fn read_session_thread_history(
+    async fn read_session_thread_history(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
@@ -2155,7 +2271,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         RpcError,
     > {
         let Some(history) = history else {
-            let snapshot = self.read_session_thread_snapshot(session_id, thread_id)?;
+            let snapshot = self
+                .read_session_thread_snapshot(session_id, thread_id)
+                .await?;
             let pending = snapshot
                 .turns
                 .iter()
@@ -2171,7 +2289,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 })
                 .collect();
             let mut thread = snapshot.public_thread();
-            self.fill_missing_reply_directories(&mut thread)?;
+            self.fill_missing_reply_directories(&mut thread).await?;
             return Ok((thread, None, pending, None));
         };
         let preview = match &history {
@@ -2188,6 +2306,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .context
             .agent_runtime()
             .read_thread_history(thread_id, &history_window(history)?)
+            .await
             .map_err(|error| {
                 if matches!(error, core_api::CoreError::InvalidInput(_)) {
                     RpcError::new(-32602, AppServerErrorName::InvalidParams)
@@ -2208,7 +2327,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 .then(|| preview_tool_results(&mut page.thread))
                 .filter(|items| !items.is_empty()),
         };
-        self.fill_missing_reply_directories(&mut page.thread)?;
+        self.fill_missing_reply_directories(&mut page.thread)
+            .await?;
         Ok((
             page.thread,
             Some(boundary),
@@ -2217,26 +2337,29 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         ))
     }
 
-    fn fill_missing_reply_directories(
+    async fn fill_missing_reply_directories(
         &self,
         thread: &mut ash_protocol::Thread,
     ) -> Result<(), RpcError> {
         if !thread.origin.is_root() {
             return Ok(());
         }
-        let mut turns_without_directory = thread
+        let turns_without_directory: Vec<_> = thread
             .turns
             .iter_mut()
-            .filter(|turn| {
+            .filter(|turn: &&mut ash_protocol::Turn| {
                 turn.directory.is_none()
                     && turn
                         .items
                         .iter()
                         .any(|item| matches!(item, ash_protocol::ThreadItem::AgentMessage { .. }))
             })
-            .peekable();
-        if turns_without_directory.peek().is_some()
-            && let Some(directory) = self.context.reply_directory_fallback(&thread.thread_id)?
+            .collect();
+        if !turns_without_directory.is_empty()
+            && let Some(directory) = self
+                .context
+                .reply_directory_fallback(&thread.thread_id)
+                .await?
         {
             for turn in turns_without_directory {
                 turn.directory = Some(directory.clone());
@@ -2245,7 +2368,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         Ok(())
     }
 
-    pub(super) fn read_session_thread_snapshot(
+    pub(super) async fn read_session_thread_snapshot(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
@@ -2254,6 +2377,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .context
             .agent_runtime()
             .read_thread(thread_id)
+            .await
             .map_err(|error| thread_read_error(thread_id, error))?;
         if thread.session_id != *session_id {
             return Err(RpcError::new(
@@ -2264,11 +2388,15 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         Ok(thread)
     }
 
-    fn read_goal_thread(&self, thread_id: &ash_protocol::ThreadId) -> Result<ThreadView, RpcError> {
+    async fn read_goal_thread(
+        &self,
+        thread_id: &ash_protocol::ThreadId,
+    ) -> Result<ThreadView, RpcError> {
         let thread = self
             .context
             .agent_runtime()
             .read_thread(thread_id)
+            .await
             .map_err(core_error)?;
         Ok(thread)
     }
@@ -2281,7 +2409,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         }
     }
 
-    pub(super) fn start_turn_request(
+    pub(super) async fn start_turn_request(
         &self,
         mutation: ThreadMutation,
         thread_id: ash_protocol::ThreadId,
@@ -2298,7 +2426,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         };
         let approval_mode = self
             .context
-            .resolve_turn_approval_mode(&mutation.session_id, approval_mode)?;
+            .resolve_turn_approval_mode(&mutation.session_id, approval_mode)
+            .await?;
         let mut input =
             self.normalize_input(mutation.connection_id, &mutation.session_id, input)?;
         let (mode, selection) = self.prepare_coding_request(&mut input, command_interpretation)?;
@@ -2314,9 +2443,10 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             model_selection,
             reasoning_effort,
         )
+        .await
     }
 
-    fn ask_inline(
+    async fn ask_inline(
         &self,
         connection: &ConnectionState,
         mutation: SessionMutation,
@@ -2333,7 +2463,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             reasoning_effort,
             input,
         } = params;
-        let source = self.read_session_thread_snapshot(&mutation.session_id, &parent_thread_id)?;
+        let source = self
+            .read_session_thread_snapshot(&mutation.session_id, &parent_thread_id)
+            .await?;
         if source.status != ThreadStatus::Active
             || source.origin.inline_follow_up_source().is_some()
             || !source
@@ -2345,7 +2477,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         }
         let approval_mode = self
             .context
-            .resolve_turn_approval_mode(&mutation.session_id, approval_mode)?;
+            .resolve_turn_approval_mode(&mutation.session_id, approval_mode)
+            .await?;
         let model = TurnModelSelection::from_request(model, model_routing)?;
         let mut input =
             self.normalize_input(Some(connection.connection_id), &mutation.session_id, input)?;
@@ -2379,11 +2512,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         let runtime = self.context.agent_runtime();
         // Re-read the catalog while branch creation is serialized. Both frontends can
         // submit against the same source Turn before either sees its new child.
-        let environment = self
-            .environment_runtime_gate
-            .lock()
-            .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?;
-        let session = self.session_view(&mutation.session_id)?;
+        let environment = self.environment_runtime_gate.lock().await;
+        let session = self.session_view(&mutation.session_id).await?;
         let mut latest = None;
         let mut replay = None;
         for thread in &session.threads {
@@ -2409,6 +2539,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             }
             if runtime
                 .accepted_turn(&thread.thread_id, &mutation.command_id)
+                .await
                 .map_err(core_error)?
                 .is_some()
             {
@@ -2425,7 +2556,10 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         }
         let (thread_id, sequence) = match replay.or(latest) {
             Some(thread) => {
-                let current = runtime.read_thread(&thread.thread_id).map_err(core_error)?;
+                let current = runtime
+                    .read_thread(&thread.thread_id)
+                    .await
+                    .map_err(core_error)?;
                 (current.thread_id, current.sequence)
             }
             None => {
@@ -2441,8 +2575,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         presentation: Some(ash_protocol::SideChatPresentation::Inline),
                         selection,
                     })
+                    .await
                     .map_err(core_error)?;
-                self.notify_thread_updates(&branch.thread_id, 0)?;
+                self.notify_thread_updates(&branch.thread_id, 0).await?;
                 self.updates.publish_session_changed(&mutation.session_id);
                 (branch.thread_id, branch.sequence)
             }
@@ -2466,9 +2601,10 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             TurnInstructionSelection::TaskCommand,
             model,
             reasoning_effort,
-        )?;
+        )
+        .await?;
         Ok(SessionThreadResult {
-            session: self.session_view(&session_id)?,
+            session: self.session_view(&session_id).await?,
             thread_id,
         })
     }
@@ -2526,7 +2662,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         Ok(TurnInstructionSelection::Setup(init_prompt()))
     }
 
-    fn start_review_request(
+    async fn start_review_request(
         &self,
         mutation: ThreadMutation,
         thread_id: ash_protocol::ThreadId,
@@ -2559,6 +2695,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             model,
             effort,
         )
+        .await
     }
 
     fn resolve_turn_model(
@@ -2650,7 +2787,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         Ok((model, routing))
     }
 
-    pub(super) fn start_agent_turn_request(
+    pub(super) async fn start_agent_turn_request(
         &self,
         mutation: ThreadMutation,
         thread_id: ash_protocol::ThreadId,
@@ -2668,6 +2805,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .context
             .agent_runtime()
             .read_thread(&thread_id)
+            .await
             .map_err(core_error)?;
         if thread_before.session_id != mutation.session_id {
             return Err(RpcError::new(
@@ -2712,6 +2850,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         automatic_model: matches!(&model_selection, TurnModelSelection::Auto),
                     },
                 )
+                .await
                 .map_err(core_error)?
         {
             return Ok(turn_start_result(replayed));
@@ -2879,10 +3018,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     .unwrap_or_default(),
             ),
         };
-        let _environment_runtime = self
-            .environment_runtime_gate
-            .lock()
-            .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?;
+        let _environment_runtime = self.environment_runtime_gate.lock().await;
         let is_workflow = workflow.is_some();
         let mut workflow_child = None;
         // Explicit product requests use their initiating host for the Turn's absolute
@@ -2924,6 +3060,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     mutation.ide_window_id.as_deref(),
                     self.turn_precondition.as_ref(),
                 )
+                .await
                 .map_err(core_error)?;
             workflow_child = result.child;
             core_api::TurnReceipt {
@@ -2940,18 +3077,20 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     mutation.ide_window_id.as_deref(),
                     self.turn_precondition.as_ref(),
                 )
+                .await
                 .map_err(core_error)?
         };
         if is_workflow {
-            self.notify_thread_updates(&thread_id, thread_before.sequence)?;
+            self.notify_thread_updates(&thread_id, thread_before.sequence)
+                .await?;
             if let Some(child) = workflow_child {
-                self.notify_thread_updates(&child, 0)?;
+                self.notify_thread_updates(&child, 0).await?;
             }
         }
         Ok(turn_start_result(receipt))
     }
 
-    fn start_shell_turn_request(
+    async fn start_shell_turn_request(
         &self,
         mutation: ThreadMutation,
         thread_id: ash_protocol::ThreadId,
@@ -2959,7 +3098,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         command: String,
         working_directory: String,
     ) -> Result<TurnStartResult, RpcError> {
-        let thread_before = self.read_session_thread(&mutation.session_id, &thread_id)?;
+        let thread_before = self
+            .read_session_thread(&mutation.session_id, &thread_id)
+            .await?;
         if thread_before.status != ThreadStatus::Active {
             return Err(RpcError::new(
                 -32010,
@@ -2968,7 +3109,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         }
         let (program, arguments) = self
             .context
-            .terminal_service()?
+            .terminal_service()
+            .await?
             .default_shell_command(&command);
         let receipt = self
             .context
@@ -2987,17 +3129,20 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     },
                 },
             )
+            .await
             .map_err(core_error)?;
         Ok(turn_start_result(receipt))
     }
 
-    fn start_context_compaction_request(
+    async fn start_context_compaction_request(
         &self,
         mutation: ThreadMutation,
         thread_id: ash_protocol::ThreadId,
         retention_prompt: Option<String>,
     ) -> Result<TurnStartResult, RpcError> {
-        let thread = self.read_session_thread(&mutation.session_id, &thread_id)?;
+        let thread = self
+            .read_session_thread(&mutation.session_id, &thread_id)
+            .await?;
         if thread.status != ThreadStatus::Active {
             return Err(RpcError::new(
                 -32010,
@@ -3025,17 +3170,19 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     retention_prompt,
                 },
             )
+            .await
             .map_err(core_error)?;
         Ok(turn_start_result(receipt))
     }
 
-    pub(super) fn interrupt_turn_request(
+    pub(super) async fn interrupt_turn_request(
         &self,
         mutation: ThreadMutation,
         thread_id: ash_protocol::ThreadId,
         turn_id: ash_protocol::TurnId,
     ) -> Result<TurnInterruptResult, RpcError> {
-        self.read_session_thread(&mutation.session_id, &thread_id)?;
+        self.read_session_thread(&mutation.session_id, &thread_id)
+            .await?;
         let sequence = self
             .context
             .agent_runtime()
@@ -3047,18 +3194,21 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     turn_id,
                 },
             )
+            .await
             .map_err(core_error)?;
         Ok(TurnInterruptResult { sequence })
     }
 
-    fn steer_turn_request(
+    async fn steer_turn_request(
         &self,
         mutation: ThreadMutation,
         thread_id: ash_protocol::ThreadId,
         turn_id: ash_protocol::TurnId,
         input: Vec<InputItem>,
     ) -> Result<TurnSteerResult, RpcError> {
-        let thread = self.read_session_thread(&mutation.session_id, &thread_id)?;
+        let thread = self
+            .read_session_thread(&mutation.session_id, &thread_id)
+            .await?;
         let turn = thread
             .turns
             .iter()
@@ -3110,6 +3260,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     input,
                 },
             )
+            .await
             .map_err(core_error)?;
         Ok(TurnSteerResult {
             turn_id: receipt.turn_id,
@@ -3117,7 +3268,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         })
     }
 
-    fn cancel_user_input_request(
+    async fn cancel_user_input_request(
         &self,
         connection_id: u64,
         session_id: &ash_protocol::SessionId,
@@ -3125,12 +3276,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         turn_id: &ash_protocol::TurnId,
         request_id: &ash_protocol::RequestId,
     ) -> Result<TurnInteractionResolveResult, RpcError> {
-        let _environment_runtime = self
-            .environment_runtime_gate
-            .lock()
-            .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?;
+        let _environment_runtime = self.environment_runtime_gate.lock().await;
         let runtime = self.context.agent_runtime();
-        let thread = runtime.read_thread(thread_id).map_err(core_error)?;
+        let thread = runtime.read_thread(thread_id).await.map_err(core_error)?;
         let is_pending_question = thread.session_id == *session_id
             && thread.turns.iter().any(|turn| {
                 turn.turn_id == *turn_id
@@ -3171,12 +3319,17 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 request_id,
                 ash_protocol::InteractionCancelReason::UserCancelled,
             )
+            .await
             .map_err(core_error)?;
-        let sequence = runtime.read_thread(thread_id).map_err(core_error)?.sequence;
+        let sequence = runtime
+            .read_thread(thread_id)
+            .await
+            .map_err(core_error)?
+            .sequence;
         Ok(TurnInteractionResolveResult { sequence })
     }
 
-    fn resolve_turn_interaction_request(
+    async fn resolve_turn_interaction_request(
         &self,
         connection_id: u64,
         mutation: ThreadMutation,
@@ -3185,14 +3338,12 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         request_id: ash_protocol::RequestId,
         response: ash_protocol::AgentResponse,
     ) -> Result<TurnInteractionResolveResult, RpcError> {
-        let _environment_runtime = self
-            .environment_runtime_gate
-            .lock()
-            .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?;
+        let _environment_runtime = self.environment_runtime_gate.lock().await;
         let before = self
             .context
             .agent_runtime()
             .read_thread(&thread_id)
+            .await
             .map_err(core_error)?;
         if before.session_id != mutation.session_id {
             return Err(RpcError::new(
@@ -3213,6 +3364,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .context
             .agent_runtime()
             .replay_interaction_resolution(&thread_id, &request)
+            .await
             .map_err(core_error)?
         {
             return Ok(TurnInteractionResolveResult { sequence });
@@ -3239,18 +3391,21 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .context
             .agent_runtime()
             .resolve_interaction(&thread_id, request)
+            .await
             .map_err(core_error)?;
         Ok(TurnInteractionResolveResult { sequence })
     }
 
-    pub(super) fn session_view(
+    pub(super) async fn session_view(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<Session, RpcError> {
-        self.session_result(session_id).map(|result| result.session)
+        self.session_result(session_id)
+            .await
+            .map(|result| result.session)
     }
 
-    pub(super) fn session_result(
+    pub(super) async fn session_result(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, RpcError> {
@@ -3258,6 +3413,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .context
             .agent_runtime()
             .read_session(session_id)
+            .await
             .map_err(core_error)?;
         // Core writes root facts and branch management into one durable catalog. Detailed
         // reads share that source instead of maintaining a second status classifier here.
@@ -3265,6 +3421,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .context
             .agent_runtime()
             .read_session_catalog(session_id)
+            .await
             .map_err(core_error)?
             .ok_or_else(|| core_error(core_api::CoreError::NotFound(session_id.to_string())))?;
         let agent_tree = view.agent_tree;
@@ -3280,24 +3437,26 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         })
     }
 
-    pub(super) fn session_views(&self) -> Result<Vec<Session>, RpcError> {
+    pub(super) async fn session_views(&self) -> Result<Vec<Session>, RpcError> {
         self.context
             .agent_runtime()
             .list_sessions()
+            .await
             .map_err(core_error)
     }
 
-    pub(super) fn session_catalog_view(
+    pub(super) async fn session_catalog_view(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<Option<Session>, RpcError> {
         self.context
             .agent_runtime()
             .read_session_catalog(session_id)
+            .await
             .map_err(core_error)
     }
 
-    pub(super) fn notify_thread_updates(
+    pub(super) async fn notify_thread_updates(
         &self,
         thread_id: &ash_protocol::ThreadId,
         after_sequence: u64,
@@ -3306,6 +3465,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .context
             .agent_runtime()
             .thread_updates_after(thread_id, after_sequence)
+            .await
             .map_err(core_error)?;
         self.updates.publish_thread(thread_id, &updates);
         Ok(())

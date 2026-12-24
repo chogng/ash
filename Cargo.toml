@@ -33,6 +33,7 @@ members = [
     "crates/task-delivery-contract",
     "crates/analytics",
     "crates/diagnostics",
+    "crates/direct-tool-timing",
     "crates/host-logs",
     "crates/host-integrity",
     "crates/image-opener",
@@ -279,6 +280,9 @@ publish = false
 version = "0.1.0"
 
 [workspace.dependencies]
+sqlx = { version = "=0.9.1", default-features = false }
+blocking = "1.6.2"
+rayon = "1.12.0"
 ash-pdf = { path = "crates/pdf" }
 lopdf = { version = "=0.47.0", default-features = false }
 pdfium-render = { version = "=0.9.5", default-features = false, features = ["pdfium_8125", "image_025"] }
@@ -336,7 +340,9 @@ winapi = { version = "0.3.9" }
 # Explicit SDK API version; consumers retain their existing ABI and feature selection.
 windows-sys-061 = { package = "windows-sys", version = "0.61" }
 winreg = { version = "0.55" }
+async-fs = "2.2.0"
 async-io = "2.6.0"
+async-lock = "3.4.2"
 event-listener = "5.4.2"
 sleep = { package = "ash-sleep", path = "crates/ext/sleep" }
 git-attribution = { package = "ash-git-attribution", path = "crates/ext/git-attribution" }
@@ -346,6 +352,7 @@ goal = { package = "ash-goal", path = "crates/ext/goal" }
 app-tools = { package = "ash-app-tools", path = "crates/ext/app-tools" }
 ash-tool-call-id = { path = "crates/tool-call-id" }
 ash-tool-catalog = { path = "crates/tool-catalog" }
+ash-direct-tool-timing = { path = "crates/direct-tool-timing" }
 ash-turn-milestones = { path = "crates/turn-milestones" }
 advisor = { package = "ash-advisor", path = "crates/ext/advisor" }
 agent = { package = "ash-agent", path = "crates/ext/agent" }
@@ -443,7 +450,6 @@ memchr = "2"
 notify = { version = "8.2.2", default-features = false, features = ["macos_fsevent"] }
 nucleo-matcher = { git = "https://github.com/helix-editor/nucleo.git", rev = "4253de9faabb4e5c6d81d946a5e35a90f87347ee" }
 nucleo = { git = "https://github.com/helix-editor/nucleo.git", rev = "4253de9faabb4e5c6d81d946a5e35a90f87347ee" }
-pollster = "1.0.1"
 opentelemetry = "0.31.0"
 opentelemetry_sdk = "0.31.0"
 opentelemetry-proto = { version = "0.31.0", default-features = false }
@@ -480,7 +486,6 @@ rustls-native-certs = "0.8.4"
 rustls-platform-verifier = "0.7.0"
 rustix = "1.1.6"
 rmcp = { version = "=3.9.0", default-features = false }
-rusqlite = { version = "0.41.0", features = ["bundled"] }
 sha2 = "0.10"
 libloading = "0.8.9"
 memmap2 = "0.9.9"

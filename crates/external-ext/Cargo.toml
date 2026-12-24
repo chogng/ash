@@ -12,7 +12,8 @@ path = "src/lib.rs"
 
 [dependencies]
 ash-package-store.workspace = true
-ash-async-utils = { workspace = true }
+ash-async-utils = { workspace = true, features = ["wait"] }
+tokio = { workspace = true, features = ["sync"] }
 ash-file-identity = { workspace = true }
 sha2 = { workspace = true }
 ash-sandboxing.workspace = true

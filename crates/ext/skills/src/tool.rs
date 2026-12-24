@@ -64,6 +64,7 @@ enum SkillReadTarget {
     },
 }
 
+#[derive(Clone)]
 struct SkillReadTool {
     runtime: Arc<SkillRuntime>,
     definition: ToolDefinition,
@@ -77,7 +78,7 @@ impl SkillReadTool {
         }
     }
 
-    fn execute_now(&self, invocation: &ToolInvocation) -> ToolExecutionOutcome {
+    async fn handle(&self, invocation: &ToolInvocation) -> ToolExecutionOutcome {
         if invocation.binding().exposed_name() != self.definition.name() {
             return not_started(format!(
                 "Skill reader cannot execute tool '{}'",
@@ -105,27 +106,34 @@ impl SkillReadTool {
         let id = SkillId::new(source, name);
         let session_id = invocation.context().session_id();
         match arguments.target {
-            SkillReadTarget::Instructions => self.read_instructions(session_id, id),
+            SkillReadTarget::Instructions => self.read_instructions(session_id, id).await,
             SkillReadTarget::Resource {
                 skill_content_digest,
                 path,
-            } => self.read_resource(session_id, id, skill_content_digest, path),
+            } => {
+                self.read_resource(session_id, id, skill_content_digest, path)
+                    .await
+            }
         }
     }
 
-    fn read_instructions(
+    async fn read_instructions(
         &self,
         session_id: Option<&ash_protocol::SessionId>,
         id: SkillId,
     ) -> ToolExecutionOutcome {
         let selected = SkillRef::follow_latest(id);
-        let activated = match session_id.map_or_else(
-            || self.runtime.activate_model_selected(&selected),
-            |session_id| {
-                self.runtime
-                    .activate_model_selected_for_session(session_id, &selected)
-            },
-        ) {
+        let session = session_id.cloned();
+        let runtime = self.runtime.clone();
+
+        let activated = match blocking::unblock(move || {
+            session.as_ref().map_or_else(
+                || runtime.activate_model_selected(&selected),
+                |session_id| runtime.activate_model_selected_for_session(session_id, &selected),
+            )
+        })
+        .await
+        {
             Ok(activated) => activated,
             Err(error) => return model_error(error),
         };
@@ -139,7 +147,7 @@ impl SkillReadTool {
         }))
     }
 
-    fn read_resource(
+    async fn read_resource(
         &self,
         session_id: Option<&ash_protocol::SessionId>,
         id: SkillId,
@@ -157,14 +165,18 @@ impl SkillReadTool {
         if path.kind() == SkillResourceKind::Instructions {
             return not_started("SKILL.md must be read through the instructions target");
         }
-        let selected = SkillRef::pinned(id, digest);
-        let resource = match session_id.map_or_else(
-            || self.runtime.read_model_resource(&selected, &path),
-            |session_id| {
-                self.runtime
-                    .read_resource_for_session(session_id, &selected, &path)
-            },
-        ) {
+        let selected = SkillRef::pinned(id.clone(), digest.clone());
+        let session = session_id.cloned();
+        let runtime = self.runtime.clone();
+
+        let resource = match blocking::unblock(move || {
+            session.as_ref().map_or_else(
+                || runtime.read_model_resource(&selected, &path),
+                |session_id| runtime.read_resource_for_session(session_id, &selected, &path),
+            )
+        })
+        .await
+        {
             Ok(resource) => resource,
             Err(error) => return model_error(error),
         };
@@ -177,13 +189,10 @@ impl SkillReadTool {
                 ));
             }
         };
-        let skill_content_digest = match &selected.version {
-            ash_protocol::SkillVersionSelector::PinnedDigest { digest } => digest,
-            ash_protocol::SkillVersionSelector::FollowLatest => unreachable!(),
-        };
+        let skill_content_digest = digest;
         model_success(json!({
-            "source": selected.id.source.as_str(),
-            "name": selected.id.name.as_str(),
+            "source": id.source.as_str(),
+            "name": id.name.as_str(),
             "target": "resource",
             "skill_content_digest": skill_content_digest.as_str(),
             "path": resource.path().display(),
@@ -208,7 +217,7 @@ impl ToolExecutor for SkillReadTool {
     }
 
     fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {
-        Box::pin(std::future::ready(self.execute_now(&invocation)))
+        Box::pin(async move { self.handle(&invocation).await })
     }
 }
 

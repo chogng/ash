@@ -25,6 +25,14 @@ pub const MAX_ATTACHMENT_BYTES: usize = 16 * 1024 * 1024;
 /// Implementations verify content identity and size on every read; media validation belongs
 /// to the attachment service. Untrusted metadata never selects arbitrary filesystem paths.
 pub trait AttachmentStore: Send + Sync {
+    fn read_async<'a>(
+        &'a self,
+        digest: &'a ContentDigest,
+        encoded_bytes: u64,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Arc<[u8]>, AttachmentStoreError>> + Send + 'a>>
+    {
+        Box::pin(async move { self.read(digest, encoded_bytes) })
+    }
     fn put(&self, bytes: Arc<[u8]>) -> Result<ContentDigest, AttachmentStoreError>;
     fn read(
         &self,
@@ -132,11 +140,49 @@ impl AttachmentStore for FileAttachmentStore {
         Ok(digest)
     }
 
+    fn read_async<'a>(
+        &'a self,
+        digest: &'a ContentDigest,
+        encoded_bytes: u64,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Arc<[u8]>, AttachmentStoreError>> + Send + 'a>>
+    {
+        Box::pin(async move {
+            use tokio::io::AsyncReadExt;
+            if tokio::runtime::Handle::try_current().is_err() {
+                return self.read(digest, encoded_bytes);
+            }
+            let (file, path) = self.open_object(digest, encoded_bytes)?;
+            let mut bytes = Vec::with_capacity(encoded_bytes as usize);
+            tokio::fs::File::from_std(file)
+                .take(encoded_bytes + 1)
+                .read_to_end(&mut bytes)
+                .await
+                .map_err(|source| AttachmentStoreError::storage(&path, source))?;
+            verify_bytes(digest, encoded_bytes, &bytes)?;
+            Ok(bytes.into())
+        })
+    }
     fn read(
         &self,
         digest: &ContentDigest,
         encoded_bytes: u64,
     ) -> Result<Arc<[u8]>, AttachmentStoreError> {
+        let (file, path) = self.open_object(digest, encoded_bytes)?;
+        let mut bytes = Vec::with_capacity(encoded_bytes as usize);
+        file.take(encoded_bytes + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|source| AttachmentStoreError::storage(&path, source))?;
+        verify_bytes(digest, encoded_bytes, &bytes)?;
+        Ok(bytes.into())
+    }
+}
+
+impl FileAttachmentStore {
+    fn open_object(
+        &self,
+        digest: &ContentDigest,
+        encoded_bytes: u64,
+    ) -> Result<(fs::File, PathBuf), AttachmentStoreError> {
         validate_size(encoded_bytes)?;
         let path = self.path_for(digest);
         if inspect_path(&self.boundary, &path)? == NoSymlinkPathStatus::Missing {
@@ -149,15 +195,9 @@ impl AttachmentStore for FileAttachmentStore {
         }
         let file =
             fs::File::open(&path).map_err(|source| AttachmentStoreError::storage(&path, source))?;
-        let mut bytes = Vec::with_capacity(encoded_bytes as usize);
-        file.take(encoded_bytes + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|source| AttachmentStoreError::storage(&path, source))?;
-        verify_bytes(digest, encoded_bytes, &bytes)?;
-        Ok(bytes.into())
+        Ok((file, path))
     }
 }
-
 fn validate_size(size: u64) -> Result<(), AttachmentStoreError> {
     if size == 0 || size > MAX_ATTACHMENT_BYTES as u64 {
         return Err(AttachmentStoreError::TooLarge);

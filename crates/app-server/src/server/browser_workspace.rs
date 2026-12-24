@@ -196,7 +196,7 @@ impl AppServer {
         })
     }
 
-    pub(crate) fn restore_web_workspace(
+    pub(crate) async fn restore_web_workspace(
         &self,
         snapshot: &mut WebWorkspaceRollback,
     ) -> Result<(), EnvironmentRuntimeError> {
@@ -227,7 +227,7 @@ impl AppServer {
             })
             .transpose()?
             .flatten();
-        self.activate_local_dirs(dirs)?;
+        self.activate_local_dirs(dirs).await?;
         *self
             .web_configuration
             .write()
@@ -308,7 +308,7 @@ impl AppServer {
 
     /// The authenticated control owner has approved these roots. Browser JSON-RPC never gains
     /// directoryGrantsHost authority. Preparing proofs does not publish a partial directory set.
-    pub(crate) fn bind_web_workspace(
+    pub(crate) async fn bind_web_workspace(
         &self,
         configuration: Option<String>,
         folders: Vec<(Dir, String)>,
@@ -371,55 +371,63 @@ impl AppServer {
             })
             .transpose()?
             .flatten();
-        let retained_configuration = self
-            .web_configuration
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let same_configuration = retained_configuration.as_ref().is_some_and(|file| {
-            configuration_path.as_ref() == Some(&file.path) && file.grant.is_active()
-        });
-        let next_configuration = if same_configuration {
-            None
-        } else {
-            configuration_path
-                .as_ref()
-                .map(|path| {
-                    // Establish a fresh lease from an already authorized directory. Removing that
-                    // workspace root can revoke its broad proof without revoking this exact file.
-                    let runtime = self
-                        .environment_runtime
-                        .read()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let source = grants
-                        .iter()
-                        .map(|(_, grant)| grant)
-                        .chain(runtime.dirs.values().map(|directory| &directory.grant))
-                        .chain(runtime.selected_grant.iter())
-                        .find(|grant| {
-                            grant.is_active() && grant.dir().project_observed_path(path).is_some()
-                        })
-                        .ok_or(EnvironmentRuntimeError::PermissionRequired)?;
-                    let relative = source
-                        .dir()
-                        .project_observed_path(path)
-                        .ok_or(EnvironmentRuntimeError::PermissionRequired)?;
-                    let scope = PathAccessPolicy::for_exact_file(&relative)
-                        .map_err(EnvironmentRuntimeError::Failed)?;
-                    let grant = Grant::for_environment(
-                        source.dir().clone(),
-                        source.source(),
-                        source.permissions().clone(),
-                    )
-                    .with_path_policy(source.path_policy().intersect(&scope));
-                    grant
-                        .authorize(Permission::ReadFiles)
-                        .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?;
-                    ConfigurationFile::open(path.clone(), grant, &self.updates, self.config.clone())
-                })
-                .transpose()?
+        let (same_configuration, next_configuration) = {
+            let retained_configuration = self
+                .web_configuration
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let same_configuration = retained_configuration.as_ref().is_some_and(|file| {
+                configuration_path.as_ref() == Some(&file.path) && file.grant.is_active()
+            });
+            let next_configuration = if same_configuration {
+                None
+            } else {
+                configuration_path
+                    .as_ref()
+                    .map(|path| {
+                        // Establish a fresh lease from an already authorized directory. Removing that
+                        // workspace root can revoke its broad proof without revoking this exact file.
+                        let runtime = self
+                            .environment_runtime
+                            .read()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        let source = grants
+                            .iter()
+                            .map(|(_, grant)| grant)
+                            .chain(runtime.dirs.values().map(|directory| &directory.grant))
+                            .chain(runtime.selected_grant.iter())
+                            .find(|grant| {
+                                grant.is_active()
+                                    && grant.dir().project_observed_path(path).is_some()
+                            })
+                            .ok_or(EnvironmentRuntimeError::PermissionRequired)?;
+                        let relative = source
+                            .dir()
+                            .project_observed_path(path)
+                            .ok_or(EnvironmentRuntimeError::PermissionRequired)?;
+                        let scope = PathAccessPolicy::for_exact_file(&relative)
+                            .map_err(EnvironmentRuntimeError::Failed)?;
+                        let grant = Grant::for_environment(
+                            source.dir().clone(),
+                            source.source(),
+                            source.permissions().clone(),
+                        )
+                        .with_path_policy(source.path_policy().intersect(&scope));
+                        grant
+                            .authorize(Permission::ReadFiles)
+                            .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?;
+                        ConfigurationFile::open(
+                            path.clone(),
+                            grant,
+                            &self.updates,
+                            self.config.clone(),
+                        )
+                    })
+                    .transpose()?
+            };
+            (same_configuration, next_configuration)
         };
-        drop(retained_configuration);
-        self.activate_local_dirs(grants)?;
+        self.activate_local_dirs(grants).await?;
         if !same_configuration {
             *self
                 .web_configuration

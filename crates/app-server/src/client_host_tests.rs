@@ -42,13 +42,13 @@ fn parameter_serialization_failure_does_not_register_or_publish_a_request() {
     let host = ClientHost::default();
     let outbound = NotificationQueue::default();
     host.register(7, false, outbound.clone());
-    let result = host.request_wire(
+    let result = ash_async_utils::block_on(host.request_wire(
         7,
         HostMethod::BrowserCreate,
         &UnserializableParams,
         &CancellationSource::new().token(),
         REQUEST_TIMEOUT,
-    );
+    ));
     assert!(
         matches!(result, Err(ClientHostError::Failed(message)) if message == "invalid browser params")
     );
@@ -59,8 +59,8 @@ fn parameter_serialization_failure_does_not_register_or_publish_a_request() {
     assert!(outbound.listener().drain().is_empty());
 }
 
-#[test]
-fn child_binding_survives_parent_completion_and_isolated_children_use_disk() {
+#[tokio::test]
+async fn child_binding_survives_parent_completion_and_isolated_children_use_disk() {
     let host = ClientHost::default();
     host.register(7, true, NotificationQueue::default());
     let parent = ash_protocol::ThreadId::new("parent").unwrap();
@@ -75,13 +75,14 @@ fn child_binding_survives_parent_completion_and_isolated_children_use_disk() {
     for mode in [TextDocumentMode::Client, TextDocumentMode::FileSystem] {
         let child = ash_protocol::ThreadId::new(format!("child-{mode:?}")).unwrap();
         let turn = ash_protocol::TurnId::new(format!("turn-{mode:?}")).unwrap();
-        host.submit_agent_turn(&parent, &parent_turn, &child, None, mode, || {
+        host.submit_agent_turn(&parent, &parent_turn, &child, None, mode, async || {
             Ok(ash_core::StartTurnResult {
                 turn_id: turn.clone(),
                 sequence: 1,
                 disposition: ash_core::StartTurnDisposition::Created,
             })
         })
+        .await
         .unwrap();
         let binding = host.binding(&child, &turn).unwrap().unwrap();
         assert_eq!(
@@ -102,7 +103,7 @@ fn child_binding_survives_parent_completion_and_isolated_children_use_disk() {
         &child,
         Some(&turn),
         TextDocumentMode::Client,
-        || {
+        async || {
             Ok(ash_core::StartTurnResult {
                 turn_id: turn.clone(),
                 sequence: 1,
@@ -110,6 +111,7 @@ fn child_binding_survives_parent_completion_and_isolated_children_use_disk() {
             })
         },
     )
+    .await
     .unwrap();
     assert!(
         host.submit_agent_turn(
@@ -118,8 +120,9 @@ fn child_binding_survives_parent_completion_and_isolated_children_use_disk() {
             &child,
             None,
             TextDocumentMode::Client,
-            || panic!("a missing editor context must reject admission")
+            async || panic!("a missing editor context must reject admission")
         )
+        .await
         .is_err()
     );
     host.unregister(7);
@@ -154,4 +157,33 @@ fn queued_artifact_never_migrates_to_another_window_or_a_reused_connection_id() 
     host.unregister(1);
     connect(1);
     assert_eq!(host.artifact_connection(&binding), None);
+}
+
+#[test]
+fn dropping_an_async_host_request_retires_it_and_notifies_the_owner_once() {
+    let host = ClientHost::default();
+    let outbound = NotificationQueue::default();
+    host.register(7, false, outbound.clone());
+    let token = CancellationSource::new().token();
+    let mut request = Box::pin(host.request_wire(
+        7,
+        HostMethod::BrowserCreate,
+        &serde_json::Value::Null,
+        &token,
+        REQUEST_TIMEOUT,
+    ));
+    assert!(
+        request
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+            .is_pending()
+    );
+    let sent = outbound.listener().drain();
+    assert_eq!(sent.len(), 1);
+    drop(request);
+    assert!(host.state.lock().unwrap().pending.is_empty());
+    let cancelled = outbound.listener().drain();
+    assert_eq!(cancelled.len(), 1);
+    assert_eq!(cancelled[0]["method"], "$/cancelRequest");
+    assert_eq!(cancelled[0]["params"]["id"], sent[0]["id"]);
 }

@@ -56,23 +56,27 @@ pub struct SymbolProjectionUpdate<'a> {
 }
 
 /// Persistence port used by the Codebase symbol projection.
+#[async_trait::async_trait]
 pub trait SymbolIndexStore: Send + Sync {
-    fn snapshot(&self, root_id: &IndexRootId) -> Result<SymbolIndexSnapshot, SymbolIndexError>;
-    fn load_projection(
+    async fn snapshot(
+        &self,
+        root_id: &IndexRootId,
+    ) -> Result<SymbolIndexSnapshot, SymbolIndexError>;
+    async fn load_projection(
         &self,
         root_id: &IndexRootId,
     ) -> Result<StoredSymbolProjection, SymbolIndexError>;
-    fn load_manifest(
+    async fn load_manifest(
         &self,
         root_id: &IndexRootId,
     ) -> Result<StoredSymbolManifest, SymbolIndexError>;
     /// Atomically updates changed files and metadata if the planned generation is still current.
-    fn update_projection(
+    async fn update_projection(
         &self,
         root_id: &IndexRootId,
         update: SymbolProjectionUpdate<'_>,
     ) -> Result<SymbolIndexSnapshot, SymbolIndexError>;
-    fn replace_projection(
+    async fn replace_projection(
         &self,
         root_id: &IndexRootId,
         source_generation: u64,

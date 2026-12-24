@@ -141,7 +141,7 @@ pub(super) trait ConfigRequestProcessorContext: Send + Sync {
     fn grep_index_context(
         &self,
     ) -> Result<(std::sync::Arc<search::Service>, ash_file_access::Dir), super::RpcError>;
-    fn reconcile_active_directory_grant(
+    async fn reconcile_active_directory_grant(
         &self,
         config: &ash_config::ResolvedConfig,
     ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError>;
@@ -256,7 +256,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         })
     }
 
-    pub(super) fn directory_grants_set(
+    pub(super) async fn directory_grants_set(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -273,10 +273,10 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             &dir,
             permissions,
         )?;
-        self.finish_directory_grant_change(outcome)
+        self.finish_directory_grant_change(outcome).await
     }
 
-    pub(super) fn directory_grants_forget(
+    pub(super) async fn directory_grants_forget(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -288,17 +288,18 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             ConfigRevision::new(params.expected_revision),
             params.dir,
         )?;
-        self.finish_directory_grant_change(outcome)
+        self.finish_directory_grant_change(outcome).await
     }
 
-    fn finish_directory_grant_change(
+    async fn finish_directory_grant_change(
         &self,
         outcome: ash_config::ConfigCommandResult,
     ) -> Result<Value, RpcError> {
         // A replay also reconciles against current permissions, never the old command payload.
         let snapshot = self.config_store()?.read_snapshot()?;
         self.context
-            .reconcile_active_directory_grant(&snapshot.values)?;
+            .reconcile_active_directory_grant(&snapshot.values)
+            .await?;
         result(&config_command_result(outcome))
     }
 
@@ -563,7 +564,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn codebase_configure(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn codebase_configure(&self, params: &Value) -> Result<Value, RpcError> {
         let params: CodebaseConfigureParams = decode(params)?;
         let store = self
             .config
@@ -578,7 +579,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             },
         })?;
         if let Some(semantic) = self.context.codebase_semantic_service()
-            && let Err(error) = semantic.delete_index()
+            && let Err(error) = semantic.delete_index().await
         {
             log::warn!("failed to clear replaced semantic codebase projection: {error}");
         }

@@ -26,6 +26,43 @@ pub(super) struct ToolPolicyRouter {
 }
 
 impl ToolPolicyRouter {
+    fn owner(
+        &self,
+        request: &ActionReviewRequest,
+    ) -> Result<&Arc<dyn ActionPolicyService>, CoreError> {
+        let revision = request.action_policy_revision().as_str();
+        match request.provenance().source() {
+            ActionSource::DynamicTool => self.dynamic.as_ref(),
+            ActionSource::Plugin => self.extension.as_ref(),
+            ActionSource::BuiltInTool
+                if request.action_policy_revision().as_str() == "ash-app-tools-v1" =>
+            {
+                self.application.as_ref()
+            }
+            ActionSource::BuiltInTool
+                if self.host.contains_key(revision)
+                    || revision == crate::browser_tool::BROWSER_POLICY_REVISION =>
+            {
+                self.host.get(revision)
+            }
+            ActionSource::BuiltInTool if request.provenance().source_id() == "environment" => {
+                self.environment.as_ref()
+            }
+            ActionSource::BuiltInTool => self.local.as_ref(),
+            ActionSource::McpServer => self.mcp.as_ref(),
+            // Configured hook commands retain user provenance and use the local process policy.
+            ActionSource::User
+                if ash_config::HookId::new(request.provenance().source_id()).is_ok() =>
+            {
+                self.local.as_ref()
+            }
+            _ => None,
+        }
+        .ok_or_else(|| {
+            CoreError::Policy("no policy owns the prepared tool action provenance".into())
+        })
+    }
+
     fn policies(&self) -> impl Iterator<Item = &Arc<dyn ActionPolicyService>> {
         [&self.environment, &self.dynamic, &self.extension]
             .into_iter()
@@ -116,43 +153,44 @@ impl ActionPolicyService for ToolPolicyRouter {
         request: &ActionReviewRequest,
         cancellation: &CancellationToken,
     ) -> Result<ExecutionDecision, CoreError> {
-        if self.search_enabled && request.provenance().source_id() == TOOL_SEARCH_TOOL_NAME {
-            return decide_tool_search(request, cancellation);
-        }
-        if request.provenance().source_id() == MCP_SEARCH_TOOLS_NAME {
-            return decide_mcp_catalog_search(request, cancellation);
-        }
-        let revision = request.action_policy_revision().as_str();
-        let policy = match request.provenance().source() {
-            ActionSource::DynamicTool => self.dynamic.as_ref(),
-            ActionSource::Plugin => self.extension.as_ref(),
-            ActionSource::BuiltInTool
-                if request.action_policy_revision().as_str() == "ash-app-tools-v1" =>
+        ash_async_utils::block_on(self.decide_async(None, request, cancellation))
+    }
+
+    fn validate_execution_async<'a>(
+        &'a self,
+        context: &'a core_api::ActionPolicyContext<'_>,
+        request: &'a ActionReviewRequest,
+        authority: ash_protocol::ToolExecutionAuthority,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ()> {
+        Box::pin(async move {
+            let source = request.provenance().source_id();
+            if source == MCP_SEARCH_TOOLS_NAME
+                || (self.search_enabled && source == TOOL_SEARCH_TOOL_NAME)
             {
-                self.application.as_ref()
+                return Ok(());
             }
-            ActionSource::BuiltInTool
-                if self.host.contains_key(revision)
-                    || revision == crate::browser_tool::BROWSER_POLICY_REVISION =>
-            {
-                self.host.get(revision)
+            self.owner(request)?
+                .validate_execution_async(context, request, authority, cancellation)
+                .await
+        })
+    }
+
+    fn decide_async<'a>(
+        &'a self,
+        context: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            if self.search_enabled && request.provenance().source_id() == TOOL_SEARCH_TOOL_NAME {
+                return decide_tool_search(request, cancellation);
             }
-            ActionSource::BuiltInTool if request.provenance().source_id() == "environment" => {
-                self.environment.as_ref()
+            if request.provenance().source_id() == MCP_SEARCH_TOOLS_NAME {
+                return decide_mcp_catalog_search(request, cancellation);
             }
-            ActionSource::BuiltInTool => self.local.as_ref(),
-            ActionSource::McpServer => self.mcp.as_ref(),
-            // Configured hook commands retain user provenance and use the local process policy.
-            ActionSource::User
-                if ash_config::HookId::new(request.provenance().source_id()).is_ok() =>
-            {
-                self.local.as_ref()
-            }
-            _ => None,
-        }
-        .ok_or_else(|| {
-            CoreError::Policy("no policy owns the prepared tool action provenance".into())
-        })?;
-        policy.decide(request, cancellation)
+            let policy = self.owner(request)?;
+            policy.decide_async(context, request, cancellation).await
+        })
     }
 }

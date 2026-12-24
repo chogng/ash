@@ -32,6 +32,8 @@ pub use telemetry::{
     HttpClientTelemetry, HttpClientTelemetryEvent, HttpStatusClass, HttpTransportOutcome,
     TelemetryHttpClient,
 };
+pub use ureq_client::AsyncHttpClient;
+pub use ureq_client::HttpFuture;
 pub use ureq_client::{HttpBodySink, HttpClient, UreqHttpClient};
 
 #[cfg(test)]

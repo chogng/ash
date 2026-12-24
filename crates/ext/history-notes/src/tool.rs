@@ -42,7 +42,7 @@ impl HistoryTool {
             notes,
         }
     }
-    fn run(&self, invocation: &ToolInvocation) -> Result<Value, String> {
+    async fn run(&self, invocation: &ToolInvocation) -> Result<Value, String> {
         let cancellation = invocation.context().cancellation();
         cancellation.check().map_err(|e| e.reason().to_string())?;
         let session = invocation
@@ -54,7 +54,10 @@ impl HistoryTool {
             .thread_id()
             .ok_or("History requires a bound Thread")?;
         let threads = self.threads.upgrade().ok_or("Thread owner has stopped")?;
-        let snapshot = threads.read_thread(thread).map_err(|e| e.to_string())?;
+        let snapshot = threads
+            .read_thread(thread)
+            .await
+            .map_err(|e| e.to_string())?;
         if &snapshot.session_id != session
             || !snapshot
                 .turns
@@ -140,21 +143,24 @@ impl HistoryTool {
                 json!({"items":items,"next_offset":next_offset})
             }
             "notes_write" => {
-                let note = self.notes.write(
-                    session,
-                    thread,
-                    string("path")?,
-                    string("body")?,
-                    args.get("expected_revision")
-                        .and_then(Value::as_i64)
-                        .ok_or("expected_revision must be a non-negative integer")?,
-                    cancellation,
-                )?;
+                let note = self
+                    .notes
+                    .write(
+                        session,
+                        thread,
+                        string("path")?,
+                        string("body")?,
+                        args.get("expected_revision")
+                            .and_then(Value::as_i64)
+                            .ok_or("expected_revision must be a non-negative integer")?,
+                        cancellation,
+                    )
+                    .await?;
                 // The transaction has committed. A late cancellation cannot undo this revision.
                 return Ok(json!({"path":note.path,"revision":note.revision}));
             }
             name => {
-                let notes = self.notes.list(session, thread)?;
+                let notes = self.notes.list(session, thread).await?;
                 match name {
                     "notes_list" => {
                         let (notes, next_offset) = list_page(
@@ -287,7 +293,7 @@ impl ToolExecutor for HistoryTool {
                     "History tool binding mismatch",
                 ));
             }
-            match self.run(&invocation) {
+            match self.run(&invocation).await {
                 Ok(value) => {
                     ToolExecutionOutcome::Returned(ToolOutput::success(vec![ToolContent::Text(
                         value.to_string(),

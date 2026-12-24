@@ -191,22 +191,24 @@ fn v1_upgrade_removes_unsupported_records_and_keeps_supported_issues() {
         .unwrap();
     drop(store);
 
-    let connection = rusqlite::Connection::open(&db).unwrap();
-    let body: String = connection
-        .query_row("SELECT body FROM symphony_state WHERE id=1", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
+    let connection = fixture(&db);
+    let body: String = ash_async_utils::block_on(async {
+        sqlx::query_scalar("SELECT body FROM symphony_state WHERE id=1")
+            .fetch_one(&mut *connection.lock().await)
+            .await
+            .unwrap()
+    });
     let mut state: serde_json::Value = serde_json::from_str(&body).unwrap();
     state["workflows"][&configured.id]["workflow"]["tracker"] = serde_json::json!({
         "Linear": {"project_slug": "previous", "token_env": "PREVIOUS_TRACKER_TOKEN"}
     });
-    connection
-        .execute(
-            "UPDATE symphony_state SET version=1, body=?1 WHERE id=1",
-            [state.to_string()],
-        )
-        .unwrap();
+    ash_async_utils::block_on(async {
+        sqlx::query("UPDATE symphony_state SET version=1, body=?1 WHERE id=1")
+            .bind(state.to_string())
+            .execute(&mut *connection.lock().await)
+            .await
+            .unwrap()
+    });
     drop(connection);
 
     let store = Store::open(&db).unwrap();
@@ -223,12 +225,13 @@ fn v1_upgrade_removes_unsupported_records_and_keeps_supported_issues() {
     assert!(store.reserve(1).unwrap().is_empty());
     drop(store);
 
-    let connection = rusqlite::Connection::open(&db).unwrap();
-    let stored: String = connection
-        .query_row("SELECT body FROM symphony_state WHERE id=1", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
+    let connection = fixture(&db);
+    let stored: String = ash_async_utils::block_on(async {
+        sqlx::query_scalar("SELECT body FROM symphony_state WHERE id=1")
+            .fetch_one(&mut *connection.lock().await)
+            .await
+            .unwrap()
+    });
     let state: serde_json::Value = serde_json::from_str(&stored).unwrap();
     assert!(state["workflows"].get(&configured.id).is_none());
     assert!(state["jobs"].get(&old_job).is_none());
@@ -651,10 +654,12 @@ fn concurrent_open_preserves_existing_v1_symphony_state() {
                 )
                 .unwrap();
             drop(store);
-            rusqlite::Connection::open(&path)
-                .unwrap()
-                .execute("UPDATE symphony_state SET version=1 WHERE id=1", [])
-                .unwrap();
+            ash_async_utils::block_on(async {
+                sqlx::query("UPDATE symphony_state SET version=1 WHERE id=1")
+                    .execute(&mut *fixture(&path).lock().await)
+                    .await
+                    .unwrap()
+            });
             id
         });
         let barrier = std::sync::Barrier::new(4);
@@ -971,8 +976,9 @@ fn shutdown_cancels_and_joins_tracker_and_execution_io() {
     struct Waiting {
         started: std::sync::mpsc::Sender<&'static str>,
     }
+    #[async_trait::async_trait(?Send)]
     impl crate::Executor for Waiting {
-        fn review(
+        async fn review(
             &self,
             _: &Job,
             _: &Workflow,
@@ -980,7 +986,7 @@ fn shutdown_cancels_and_joins_tracker_and_execution_io() {
         ) -> Result<crate::Review, String> {
             Ok(crate::Review::Detached)
         }
-        fn poll(
+        async fn poll(
             &self,
             _: &Workflow,
             _: &crate::SyncInput,
@@ -992,7 +998,7 @@ fn shutdown_cancels_and_joins_tracker_and_execution_io() {
             }
             Err("cancelled".into())
         }
-        fn advance(
+        async fn advance(
             &self,
             _: &crate::Job,
             cancellation: &ash_async_utils::CancellationToken,
@@ -1003,7 +1009,7 @@ fn shutdown_cancels_and_joins_tracker_and_execution_io() {
             }
             Err("cancelled".into())
         }
-        fn cleanup(
+        async fn cleanup(
             &self,
             _: &crate::Job,
             _: &ash_async_utils::CancellationToken,
@@ -1533,8 +1539,9 @@ fn scheduler_pulls_and_dispatches_a_matching_issue_without_a_client() {
     use std::time::Duration;
 
     struct Repository(mpsc::Sender<crate::Job>);
+    #[async_trait::async_trait(?Send)]
     impl crate::Executor for Repository {
-        fn review(
+        async fn review(
             &self,
             _: &Job,
             _: &Workflow,
@@ -1542,7 +1549,7 @@ fn scheduler_pulls_and_dispatches_a_matching_issue_without_a_client() {
         ) -> Result<crate::Review, String> {
             Ok(feedback(1))
         }
-        fn poll(
+        async fn poll(
             &self,
             source: &Workflow,
             _: &crate::SyncInput,
@@ -1556,7 +1563,11 @@ fn scheduler_pulls_and_dispatches_a_matching_issue_without_a_client() {
                 ..Default::default()
             })
         }
-        fn advance(&self, job: &crate::Job, _: &CancellationToken) -> Result<Observation, String> {
+        async fn advance(
+            &self,
+            job: &crate::Job,
+            _: &CancellationToken,
+        ) -> Result<Observation, String> {
             self.0.send(job.clone()).unwrap();
             Ok(Observation {
                 session_id: Some(ash_protocol::SessionId::new("session").unwrap()),
@@ -1564,7 +1575,7 @@ fn scheduler_pulls_and_dispatches_a_matching_issue_without_a_client() {
                 ..observation(SymphonyTaskStatus::Completed)
             })
         }
-        fn cleanup(&self, _: &crate::Job, _: &CancellationToken) -> Result<(), String> {
+        async fn cleanup(&self, _: &crate::Job, _: &CancellationToken) -> Result<(), String> {
             panic!("active issues keep their working directory")
         }
         fn changed(&self) {}
@@ -1624,8 +1635,9 @@ fn runtime_reconciles_an_uncertain_delivery_with_the_same_attempt_after_restart(
         dispatched: mpsc::Sender<crate::Job>,
         changed: mpsc::Sender<()>,
     }
+    #[async_trait::async_trait(?Send)]
     impl crate::Executor for Uncertain {
-        fn review(
+        async fn review(
             &self,
             _: &Job,
             _: &Workflow,
@@ -1633,7 +1645,7 @@ fn runtime_reconciles_an_uncertain_delivery_with_the_same_attempt_after_restart(
         ) -> Result<crate::Review, String> {
             Ok(crate::Review::Detached)
         }
-        fn poll(
+        async fn poll(
             &self,
             _: &Workflow,
             _: &crate::SyncInput,
@@ -1641,11 +1653,15 @@ fn runtime_reconciles_an_uncertain_delivery_with_the_same_attempt_after_restart(
         ) -> Result<crate::IssueBatch, crate::SyncError> {
             panic!("local jobs do not poll a tracker")
         }
-        fn advance(&self, job: &crate::Job, _: &CancellationToken) -> Result<Observation, String> {
+        async fn advance(
+            &self,
+            job: &crate::Job,
+            _: &CancellationToken,
+        ) -> Result<Observation, String> {
             self.dispatched.send(job.clone()).unwrap();
             Err("delivery uncertain".into())
         }
-        fn cleanup(&self, _: &crate::Job, _: &CancellationToken) -> Result<(), String> {
+        async fn cleanup(&self, _: &crate::Job, _: &CancellationToken) -> Result<(), String> {
             panic!("uncertain attempts still own their workspace")
         }
         fn changed(&self) {
@@ -2394,8 +2410,8 @@ fn detached_links_and_operators_win_over_outstanding_review_checks() {
     );
 }
 
-#[test]
-fn published_backlog_survives_filtered_sync_and_keeps_the_selected_template() {
+#[tokio::test]
+async fn published_backlog_survives_filtered_sync_and_keeps_the_selected_template() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("scheduler.db");
     let store = Store::open(&path).unwrap();
@@ -2413,7 +2429,8 @@ fn published_backlog_survives_filtered_sync_and_keeps_the_selected_template() {
     };
     let published = issue("owner/repo#7", "open", 1);
     let id = store
-        .publish::<()>(request(), || Ok(published.clone()))
+        .publish::<()>(request(), async || Ok(published.clone()))
+        .await
         .unwrap();
     let original = store
         .workflow(&store.job(&id).unwrap().workflow_id)
@@ -2429,7 +2446,8 @@ fn published_backlog_survives_filtered_sync_and_keeps_the_selected_template() {
     let store = Store::open(&path).unwrap();
     assert_eq!(
         store
-            .publish::<()>(request(), || panic!("duplicate POST"))
+            .publish::<()>(request(), async || panic!("duplicate POST"))
+            .await
             .unwrap(),
         id
     );
@@ -2459,8 +2477,8 @@ fn published_backlog_survives_filtered_sync_and_keeps_the_selected_template() {
     );
 }
 
-#[test]
-fn ambiguous_publication_never_reposts_or_falls_back_to_a_local_issue() {
+#[tokio::test]
+async fn ambiguous_publication_never_reposts_or_falls_back_to_a_local_issue() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("scheduler.db");
     let project = ash_protocol::SymphonyProjectId::new("project").unwrap();
@@ -2477,13 +2495,17 @@ fn ambiguous_publication_never_reposts_or_falls_back_to_a_local_issue() {
     };
     let store = Store::open(&path).unwrap();
     assert!(matches!(
-        store.publish::<()>(request(), || Err(crate::PublishError::Uncertain)),
+        store
+            .publish::<()>(request(), async || Err(crate::PublishError::Uncertain))
+            .await,
         Err(crate::PublishError::Uncertain)
     ));
     drop(store);
     let store = Store::open(&path).unwrap();
     assert!(matches!(
-        store.publish::<()>(request(), || panic!("duplicate POST")),
+        store
+            .publish::<()>(request(), async || panic!("duplicate POST"))
+            .await,
         Err(crate::PublishError::Uncertain)
     ));
     assert!(store.jobs().unwrap().is_empty());
@@ -2533,7 +2555,7 @@ fn deleting_a_project_stops_only_its_jobs_and_fences_late_work_across_restart() 
     let store = Store::open(&path).unwrap();
     let catalog = Catalog(std::sync::Arc::new(ash_projects::ProjectCoordinator::new(
         std::sync::Arc::new(
-            ash_projects::SqliteProjectStore::open(&path)
+            ash_async_utils::block_on(ash_projects::SqliteProjectStore::open(&path))
                 .unwrap()
                 .with_delete_hook(crate::retire_shared_project),
         ),
@@ -2649,8 +2671,8 @@ fn deleting_a_project_stops_only_its_jobs_and_fences_late_work_across_restart() 
     assert_ne!(imported.id, stale_job.id);
 }
 
-#[test]
-fn publishing_local_preserves_running_job_and_next_pull_updates_it_in_place() {
+#[tokio::test]
+async fn publishing_local_preserves_running_job_and_next_pull_updates_it_in_place() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("scheduler.db");
     let store = Store::open(&path).unwrap();
@@ -2671,7 +2693,7 @@ fn publishing_local_preserves_running_job_and_next_pull_updates_it_in_place() {
     remote.title = "Report".into();
     remote.description = "Show totals".into();
     let published = store
-        .publish_local::<()>(&project, &id, "team/repo", |title, body| {
+        .publish_local::<()>(&project, &id, "team/repo", async |title, body| {
             assert_eq!((title, body), ("Report", "Show totals"));
             store
                 .observe(
@@ -2687,6 +2709,7 @@ fn publishing_local_preserves_running_job_and_next_pull_updates_it_in_place() {
                 .unwrap();
             Ok(remote.clone())
         })
+        .await
         .unwrap();
     assert_eq!(published, id);
     let job = store.job(&id).unwrap();
@@ -2706,13 +2729,17 @@ fn publishing_local_preserves_running_job_and_next_pull_updates_it_in_place() {
     let store = Store::open(&path).unwrap();
     assert_eq!(
         store
-            .publish_local::<()>(&project, &id, "team/repo", |_, _| panic!("duplicate"))
+            .publish_local::<()>(&project, &id, "team/repo", async |_, _| panic!("duplicate"))
+            .await
             .unwrap(),
         id
     );
     assert!(
         store
-            .publish_local::<()>(&project, &id, "team/other", |_, _| panic!("wrong repo"))
+            .publish_local::<()>(&project, &id, "team/other", async |_, _| panic!(
+                "wrong repo"
+            ))
+            .await
             .is_err()
     );
     let workflow = store.workflow(&job.workflow_id).unwrap();
@@ -2722,8 +2749,8 @@ fn publishing_local_preserves_running_job_and_next_pull_updates_it_in_place() {
     assert_eq!(store.job(&id).unwrap().issue, remote);
 }
 
-#[test]
-fn local_publication_checks_ownership_preserves_approval_and_blocks_uncertain_retries() {
+#[tokio::test]
+async fn local_publication_checks_ownership_preserves_approval_and_blocks_uncertain_retries() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("scheduler.db");
     let store = Store::open(&path).unwrap();
@@ -2755,20 +2782,24 @@ fn local_publication_checks_ownership_preserves_approval_and_blocks_uncertain_re
     let before = store.job(&id).unwrap();
     assert!(
         store
-            .publish_local::<()>(&other, &id, "team/repo", |_, _| panic!("foreign job"))
+            .publish_local::<()>(&other, &id, "team/repo", async |_, _| panic!("foreign job"))
+            .await
             .is_err()
     );
     assert!(matches!(
-        store.publish_local(&project, &id, "team/repo", |_, _| Err(
-            crate::PublishError::Rejected(403)
-        )),
+        store
+            .publish_local(&project, &id, "team/repo", async |_, _| Err(
+                crate::PublishError::Rejected(403)
+            ))
+            .await,
         Err(crate::PublishError::Rejected(403))
     ));
     assert_eq!(store.job(&id).unwrap(), before);
     store
-        .publish_local::<()>(&project, &id, "team/repo", |_, _| {
+        .publish_local::<()>(&project, &id, "team/repo", async |_, _| {
             Ok(issue("team/repo#9", "open", 1))
         })
+        .await
         .unwrap();
     store.approve_plan("approve", &id, &turn).unwrap();
     assert!(!store.reserve(3).unwrap().remove(0).planning());
@@ -2784,24 +2815,28 @@ fn local_publication_checks_ownership_preserves_approval_and_blocks_uncertain_re
         )
         .unwrap();
     assert!(matches!(
-        store.publish_local::<()>(&project, &uncertain, "team/repo", |_, _| Err(
-            crate::PublishError::Uncertain
-        )),
+        store
+            .publish_local::<()>(&project, &uncertain, "team/repo", async |_, _| Err(
+                crate::PublishError::Uncertain
+            ))
+            .await,
         Err(crate::PublishError::Uncertain)
     ));
     drop(store);
     let store = Store::open(&path).unwrap();
     assert!(matches!(
-        store.publish_local::<()>(&project, &uncertain, "team/repo", |_, _| panic!(
-            "duplicate"
-        )),
+        store
+            .publish_local::<()>(&project, &uncertain, "team/repo", async |_, _| panic!(
+                "duplicate"
+            ))
+            .await,
         Err(crate::PublishError::Uncertain)
     ));
     assert!(store.job(&uncertain).unwrap().issue.local);
 }
 
-#[test]
-fn publishing_completed_work_does_not_requeue_it_or_duplicate_it_in_another_folder() {
+#[tokio::test]
+async fn publishing_completed_work_does_not_requeue_it_or_duplicate_it_in_another_folder() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("scheduler.db");
     let store = Store::open(&path).unwrap();
@@ -2831,10 +2866,11 @@ fn publishing_completed_work_does_not_requeue_it_or_duplicate_it_in_another_fold
         .unwrap();
     let open = issue("team/repo#8", "open", 1);
     store
-        .publish_local::<()>(&project, &id, repo, |_, _| {
+        .publish_local::<()>(&project, &id, repo, async |_, _| {
             store.ingest(&other, vec![open.clone()], 1).unwrap();
             Ok(open.clone())
         })
+        .await
         .unwrap();
     drop(store);
     let store = Store::open(&path).unwrap();
@@ -3141,10 +3177,12 @@ fn obsolete_intervals_are_removed_and_sources_follow_future_profile_changes() {
         })
         .unwrap();
     drop(store);
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute("UPDATE symphony_state SET version=2 WHERE id=1", [])
-        .unwrap();
+    ash_async_utils::block_on(async {
+        sqlx::query("UPDATE symphony_state SET version=2 WHERE id=1")
+            .execute(&mut *fixture(&path).lock().await)
+            .await
+            .unwrap()
+    });
     let store = Store::open(&path).unwrap();
     let board = store.board().unwrap();
     assert_eq!(board.issue_settings.interval_minutes, 30);
@@ -3243,10 +3281,12 @@ fn discarding_an_interval_preserves_dispatch_slots_and_the_sync_checkpoint() {
         })
         .unwrap();
     drop(store);
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute("UPDATE symphony_state SET version=2 WHERE id=1", [])
-        .unwrap();
+    ash_async_utils::block_on(async {
+        sqlx::query("UPDATE symphony_state SET version=2 WHERE id=1")
+            .execute(&mut *fixture(&path).lock().await)
+            .await
+            .unwrap()
+    });
     for _ in 0..2 {
         let store = Store::open(&path).unwrap();
         let snapshot = store.scheduler_snapshot().unwrap();
@@ -3263,4 +3303,11 @@ fn discarding_an_interval_preserves_dispatch_slots_and_the_sync_checkpoint() {
         assert_eq!(plan.checkpoint.as_ref().unwrap().since_ms, 1234);
         assert_eq!(store.jobs().unwrap(), jobs);
     }
+}
+fn fixture(path: &std::path::Path) -> ash_sqlite::Database {
+    ash_async_utils::block_on(ash_sqlite::Database::open(
+        path,
+        ash_sqlite::SqliteDurability::Durable,
+    ))
+    .unwrap()
 }

@@ -51,8 +51,8 @@ impl ModelService for HookToolCallingModel {
     }
 }
 
-#[test]
-fn real_hook_processes_publish_results_and_replay_without_reexecution() {
+#[tokio::test]
+async fn real_hook_processes_publish_results_and_replay_without_reexecution() {
     for (script, expected, executed) in [
         (
             "printf '{\"decision\":\"continue\"}'",
@@ -106,6 +106,7 @@ fn real_hook_processes_publish_results_and_replay_without_reexecution() {
                 command_id: CommandId::new("hook-test-create").unwrap(),
                 title: "Hooks".into(),
             })
+            .await
             .unwrap();
         let turn = server
             .threads
@@ -130,6 +131,7 @@ fn real_hook_processes_publish_results_and_replay_without_reexecution() {
                     }],
                 },
             )
+            .await
             .unwrap();
         let mut connections = [server.connection(), server.connection()];
         for connection in &mut connections {
@@ -145,10 +147,11 @@ fn real_hook_processes_publish_results_and_replay_without_reexecution() {
         server
             .turn_executor_backend()
             .start(&thread.thread_id, &turn.turn_id)
+            .await
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(15);
         let snapshot = loop {
-            let snapshot = server.threads.read_thread(&thread.thread_id).unwrap();
+            let snapshot = server.threads.read_thread(&thread.thread_id).await.unwrap();
             if matches!(
                 snapshot.turns[0].status,
                 TurnStatus::Completed | TurnStatus::Failed | TurnStatus::Interrupted
@@ -196,6 +199,7 @@ fn real_hook_processes_publish_results_and_replay_without_reexecution() {
         let diagnostics = server
             .trace_reader()
             .read_trace_diagnostics(&thread.session_id, 0, 500)
+            .await
             .unwrap();
         let recorded = diagnostics
             .diagnostics
@@ -215,6 +219,7 @@ fn real_hook_processes_publish_results_and_replay_without_reexecution() {
                 diagnostics.diagnostics.capture_id.as_ref().unwrap(),
                 &recorded.event.payload().unwrap().payload_id,
             )
+            .await
             .unwrap();
         assert_eq!(payload["program"], "/bin/sh");
         assert_eq!(
@@ -269,7 +274,11 @@ fn real_hook_processes_publish_results_and_replay_without_reexecution() {
             crate::TEST_ADAPTERS,
         )
         .unwrap();
-        let restored_snapshot = restored.threads.read_thread(&thread.thread_id).unwrap();
+        let restored_snapshot = restored
+            .threads
+            .read_thread(&thread.thread_id)
+            .await
+            .unwrap();
         assert_eq!(restored_snapshot.hook_runs[0].run_id, identity);
         assert_eq!(restored_snapshot.hook_runs[0].status, run.status);
         assert!(

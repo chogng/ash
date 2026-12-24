@@ -18,10 +18,10 @@ use ash_protocol::SessionId;
 use ash_protocol::ThreadId;
 use ash_protocol::TurnId;
 use ash_protocol::TurnStatus;
+use async_lock::Mutex;
 use cleanup::RemoteCleanup;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::Weak;
 
 mod cleanup;
@@ -44,12 +44,12 @@ impl MessageBoardStorage {
     }
 
     /// Opens the backend selected by the profile configuration.
-    pub fn open(
+    pub async fn open(
         &self,
         config: &MessageBoardConfig,
         http: &Arc<dyn HttpClient>,
     ) -> Result<MessageBoard> {
-        let store = self.store()?;
+        let store = self.store(http).await?;
         let backend = match config {
             MessageBoardConfig::Local => Backend::Local,
             MessageBoardConfig::Remote {
@@ -64,7 +64,9 @@ impl MessageBoardStorage {
                 let tracked_location = location.clone();
                 let client =
                     cleanup::connect(&location, http)?.with_registration_guard(move |session| {
-                        tracked_store.remember_remote(session, &tracked_location)
+                        let store = tracked_store.clone();
+                        let location = tracked_location.clone();
+                        async move { store.remember_remote(&session, &location).await }
                     });
                 Backend::Remote {
                     client: Arc::new(client),
@@ -72,7 +74,7 @@ impl MessageBoardStorage {
                 }
             }
         };
-        self.cleanup.resume(&store, http);
+
         Ok(MessageBoard {
             backend,
             store,
@@ -81,15 +83,18 @@ impl MessageBoardStorage {
         })
     }
 
-    fn store(&self) -> Result<Arc<Store>> {
-        let mut local = self.local.lock().map_err(runtime_error)?;
+    async fn store(&self, http: &Arc<dyn HttpClient>) -> Result<Arc<Store>> {
+        let mut local = self.local.lock().await;
         if let Some(store) = local.as_ref() {
             return Ok(store.clone());
         }
         let store = Arc::new(match &self.database_path {
-            Some(path) => Store::open(path)?,
-            None => Store::in_memory()?,
+            Some(path) => Store::open(path).await?,
+            None => Store::in_memory().await?,
         });
+        if !store.pending_remote_deletions().await?.is_empty() {
+            self.cleanup.wake(&store, http);
+        }
         *local = Some(store.clone());
         Ok(store)
     }
@@ -113,7 +118,7 @@ enum Backend {
 
 impl MessageBoard {
     /// Queues former board locations only for Sessions absent from the durable Session catalog.
-    pub fn recover_deleted_sessions(
+    pub async fn recover_deleted_sessions(
         &self,
         recovery: &[MessageBoardCleanupConfig],
         threads: &ThreadController,
@@ -127,9 +132,11 @@ impl MessageBoard {
                 credential_env: entry.credential_env.clone(),
             };
             for session in &entry.deleted_sessions {
-                match threads.read_session_catalog(session) {
+                match threads.read_session_catalog(session).await {
                     Ok(None) => {
-                        if let Err(error) = self.store.recover_remote_deletion(session, &location) {
+                        if let Err(error) =
+                            self.store.recover_remote_deletion(session, &location).await
+                        {
                             log::warn!(
                                 "Could not queue board cleanup for Session {session}: {error}"
                             );
@@ -146,7 +153,7 @@ impl MessageBoard {
                 }
             }
         }
-        self.cleanup.resume(&self.store, &self.http);
+        self.cleanup.wake(&self.store, &self.http);
     }
 
     /// Registers tools, unread context, and remote notifications as one capability.
@@ -173,12 +180,12 @@ impl MessageBoard {
     }
 
     /// Closes local storage and schedules remote cleanup independently of the selected backend.
-    pub fn delete_session(&self, session: &SessionId) -> Result<()> {
+    pub async fn delete_session(&self, session: &SessionId) -> Result<()> {
         let fallback = match &self.backend {
             Backend::Local => None,
             Backend::Remote { location, .. } => Some(location),
         };
-        let pending = self.store.close_session(session, fallback)?;
+        let pending = self.store.close_session(session, fallback).await?;
         if let Backend::Remote { client, .. } = &self.backend {
             client.forget_session(session);
         }
@@ -201,8 +208,9 @@ impl ThreadHost {
     }
 }
 
+#[async_trait::async_trait]
 impl MessageBoardHost for ThreadHost {
-    fn require_running_turn(
+    async fn require_running_turn(
         &self,
         caller: &ThreadId,
         session: &SessionId,
@@ -211,6 +219,7 @@ impl MessageBoardHost for ThreadHost {
         let snapshot = self
             .controller()?
             .read_thread(caller)
+            .await
             .map_err(runtime_error)?;
         if &snapshot.session_id != session
             || !snapshot
@@ -225,9 +234,9 @@ impl MessageBoardHost for ThreadHost {
         Ok(())
     }
 
-    fn scope(&self, caller: &ThreadId) -> Result<Scope> {
+    async fn scope(&self, caller: &ThreadId) -> Result<Scope> {
         let threads = self.controller()?;
-        board_scope(&threads, caller)
+        board_scope(&threads, caller).await
     }
 
     fn current_time(&self) -> Result<i64> {
@@ -243,28 +252,30 @@ impl MessageBoardHost for ThreadHost {
     }
 }
 
+#[async_trait::async_trait]
 impl BoardTurnHost for ThreadHost {
-    fn tree_members(&self, caller: &ThreadId) -> Result<(Scope, Vec<ThreadId>)> {
+    async fn tree_members(&self, caller: &ThreadId) -> Result<(Scope, Vec<ThreadId>)> {
         let threads = self.controller()?;
-        let scope = board_scope(&threads, caller)?;
+        let scope = board_scope(&threads, caller).await?;
         let mut members = Vec::new();
         for thread in threads
             .list_session_threads(&scope.session)
+            .await
             .map_err(runtime_error)?
         {
-            if board_scope(&threads, &thread.thread_id)? == scope {
+            if board_scope(&threads, &thread.thread_id).await? == scope {
                 members.push(thread.thread_id);
             }
         }
         Ok((scope, members))
     }
 
-    fn with_active_turn(
+    async fn with_active_turn(
         &self,
         caller: &ThreadId,
         session: &SessionId,
         turn: &TurnId,
-        update: &mut dyn FnMut(),
+        update: &mut (dyn FnMut() + Send),
     ) -> Result<()> {
         self.controller()?
             .with_running_turn(caller, |current_session, current_turn| {
@@ -273,6 +284,7 @@ impl BoardTurnHost for ThreadHost {
                 }
                 Ok(())
             })
+            .await
             .map_err(runtime_error)?;
         Ok(())
     }
@@ -280,12 +292,13 @@ impl BoardTurnHost for ThreadHost {
 
 // Only delegated agents inherit their parent's board. Other branches may share the
 // same Session without being in the same agent tree.
-fn board_scope(threads: &ThreadController, caller: &ThreadId) -> Result<Scope> {
-    let mut thread = threads.read_thread(caller).map_err(runtime_error)?;
+async fn board_scope(threads: &ThreadController, caller: &ThreadId) -> Result<Scope> {
+    let mut thread = threads.read_thread(caller).await.map_err(runtime_error)?;
     let session = thread.session_id.clone();
     while let Some(seed) = &thread.agent_context_seed {
         thread = threads
             .read_thread(&seed.parent_thread_id)
+            .await
             .map_err(runtime_error)?;
         if thread.session_id != session {
             return Err(Error::Input(

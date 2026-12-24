@@ -324,17 +324,18 @@ impl ThreadExecutionBinding {
 /// Implementations must reject stale `expected_sequence` values. `append_batch` commits every
 /// event or none, makes the complete batch durable before returning success, and excludes
 /// uncommitted tail batches from subsequent `load` results.
+#[async_trait::async_trait]
 pub trait ThreadStore: agent_graph_store::AgentGraphStore {
     /// Returns pairs in registration order, committing any new assignments before use.
     /// Every Thread in a Session shares the same namespace.
-    fn environment_ids(
+    async fn environment_ids(
         &self,
         session_id: &SessionId,
         registered: &[ash_environment_id::RegisteredEnvironmentId],
     ) -> Result<Vec<ash_environment_id::EnvironmentIdPair>, ThreadStoreError>;
 
     /// Returns a page only when the derived index matches the committed event tail.
-    fn read_history_page(
+    async fn read_history_page(
         &self,
         _thread_id: &ThreadId,
         _window: &ThreadHistoryWindow,
@@ -343,7 +344,7 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
     }
     /// Reads one immutable Item from a current index. The inner value is absent when
     /// the requested coordinate does not exist. An absent index allows canonical replay.
-    fn read_history_item(
+    async fn read_history_item(
         &self,
         _session_id: &SessionId,
         _thread_id: &ThreadId,
@@ -352,14 +353,14 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
     ) -> Result<Option<Option<ash_protocol::ThreadItem>>, ThreadStoreError> {
         Ok(None)
     }
-    fn history_index_sequence(
+    async fn history_index_sequence(
         &self,
         _thread_id: &ThreadId,
     ) -> Result<Option<u64>, ThreadStoreError> {
         Ok(None)
     }
     /// Installs a complete rebuild only if its sequence is still current.
-    fn backfill_history_index(
+    async fn backfill_history_index(
         &self,
         _index: &ThreadHistoryIndexUpdate,
     ) -> Result<(), ThreadStoreError> {
@@ -368,37 +369,37 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
 
     /// Returns newest shell tool inputs from at most eight Sessions and 64 calls, without
     /// replaying transcripts. Storage filters execution scope and age before loading content.
-    fn recent_tool_calls(
+    async fn recent_tool_calls(
         &self,
         query: &crate::RecentToolCallsQuery,
     ) -> Result<crate::RecentToolCalls, ThreadStoreError>;
-    fn execution_binding(
+    async fn execution_binding(
         &self,
         _thread_id: &ThreadId,
     ) -> Result<ThreadExecutionBinding, ThreadStoreError> {
         Ok(ThreadExecutionBinding::Recorded)
     }
-    fn list_thread_ids(&self) -> Result<Vec<ThreadId>, ThreadStoreError>;
+    async fn list_thread_ids(&self) -> Result<Vec<ThreadId>, ThreadStoreError>;
 
     /// Reads one Session's membership through its durable index, without replaying histories.
-    fn list_session_thread_ids(
+    async fn list_session_thread_ids(
         &self,
         session_id: &SessionId,
     ) -> Result<Vec<ThreadId>, ThreadStoreError>;
 
-    fn list_catalog(&self) -> Result<Vec<ThreadCatalogRecord>, ThreadStoreError>;
+    async fn list_catalog(&self) -> Result<Vec<ThreadCatalogRecord>, ThreadStoreError>;
 
     /// Reads the durable Session list without decoding every Thread record.
-    fn list_sessions(&self) -> Result<Vec<Session>, ThreadStoreError>;
+    async fn list_sessions(&self) -> Result<Vec<Session>, ThreadStoreError>;
 
-    fn list_sessions_page(
+    async fn list_sessions_page(
         &self,
         query: &SessionCatalogQuery,
     ) -> Result<SessionCatalogPage, ThreadStoreError> {
         use ash_protocol::SessionCatalogCursor;
         use ash_protocol::SessionStatus;
 
-        let mut sessions = self.list_sessions()?;
+        let mut sessions = self.list_sessions().await?;
         sessions.retain(|session| {
             query.search.as_ref().is_none_or(|search| {
                 let title = session.title.to_lowercase();
@@ -422,10 +423,13 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
     }
 
     /// Looks up saved identities through the catalog only. Missing index rows never trigger repair.
-    fn list_sessions_by_ids(&self, ids: &[SessionId]) -> Result<Vec<Session>, ThreadStoreError> {
+    async fn list_sessions_by_ids(
+        &self,
+        ids: &[SessionId],
+    ) -> Result<Vec<Session>, ThreadStoreError> {
         let mut sessions = Vec::new();
         for id in ids.iter().collect::<std::collections::BTreeSet<_>>() {
-            let records = self.session_catalog(id)?;
+            let records = self.session_catalog(id).await?;
             if !records.is_empty() && !records.iter().any(|record| record.catalog_hidden) {
                 sessions.push(session_from_catalog(records)?);
             }
@@ -434,30 +438,38 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
     }
 
     /// Reads one Session list entry by identity.
-    fn read_session(&self, session_id: &SessionId) -> Result<Option<Session>, ThreadStoreError>;
+    async fn read_session(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Option<Session>, ThreadStoreError>;
 
     /// Reads the catalog rows for one Session through the Session index.
-    fn session_catalog(
+    async fn session_catalog(
         &self,
         session_id: &SessionId,
     ) -> Result<Vec<ThreadCatalogRecord>, ThreadStoreError>;
 
     /// Installs a missing or damaged catalog row from the authoritative Thread history.
-    fn backfill_catalog(&self, record: &ThreadCatalogRecord) -> Result<(), ThreadStoreError>;
+    async fn backfill_catalog(&self, record: &ThreadCatalogRecord) -> Result<(), ThreadStoreError>;
 
     /// Rebuilds one Session list entry from its verified Thread records.
-    fn rebuild_session(&self, session_id: &SessionId) -> Result<(), ThreadStoreError>;
+    async fn rebuild_session(&self, session_id: &SessionId) -> Result<(), ThreadStoreError>;
 
     /// Permanently removes every durable Thread owned by one Session.
     ///
     /// Implementations must delete the catalog, event history, and related per-Thread state in
     /// one atomic commit. The returned IDs are the Threads that were removed.
-    fn delete_session(&self, session_id: &SessionId) -> Result<Vec<ThreadId>, ThreadStoreError>;
+    async fn delete_session(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Vec<ThreadId>, ThreadStoreError>;
 
-    fn load(&self, thread_id: &ThreadId) -> Result<Vec<StoredEvent>, ThreadStoreError>;
+    async fn load(&self, thread_id: &ThreadId) -> Result<Vec<StoredEvent>, ThreadStoreError>;
+
+    /// Read one committed snapshot. Persistent stores may queue a complete read transaction.
 
     /// Reads events strictly after a cursor. Indexed stores override this compatibility fallback.
-    fn load_range(
+    async fn load_range(
         &self,
         thread_id: &ThreadId,
         after: u64,
@@ -468,7 +480,7 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
                 "event range limit must be 1..500".into(),
             ));
         }
-        let events = self.load(thread_id)?;
+        let events = self.load(thread_id).await?;
         let current_sequence = events.last().map_or(0, |event| event.sequence);
         if after > current_sequence {
             return Err(ThreadStoreError::InvalidBatch(
@@ -487,7 +499,7 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
 
     /// Reads only this Thread's canonical voice observations within a fixed commit boundary.
     /// The returned tail and events must belong to one storage snapshot.
-    fn read_voice_events(
+    async fn read_voice_events(
         &self,
         thread_id: &ThreadId,
         after: u64,
@@ -495,7 +507,7 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
         filter: &ash_protocol::VoiceHistoryFilter,
         limit: usize,
     ) -> Result<ThreadEventPage, ThreadStoreError> {
-        let events = self.load(thread_id)?;
+        let events = self.load(thread_id).await?;
         let current_sequence = events.last().map_or(0, |event| event.sequence);
         Ok(ThreadEventPage {
             events: events
@@ -512,23 +524,25 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
     }
 
     /// Resolves and verifies a retained original prefix, including after source Thread deletion.
-    fn load_history_prefix(
+    async fn load_history_prefix(
         &self,
         prefix: &ash_protocol::HistoryPrefixRef,
     ) -> Result<ash_history::HistoryPrefix, ThreadStoreError>;
 
     /// Durable cleanup work created only after the last retained history reference is removed.
-    fn pending_checkpoint_cleanup(
+    async fn pending_checkpoint_cleanup(
         &self,
     ) -> Result<Vec<(String, ash_protocol::RepositoryCheckpoint)>, ThreadStoreError>;
-    fn acknowledge_checkpoint_cleanup(&self, key: &str) -> Result<(), ThreadStoreError>;
+    async fn acknowledge_checkpoint_cleanup(&self, key: &str) -> Result<(), ThreadStoreError>;
 
-    fn append_batch(&self, batch: &ThreadEventBatch)
-    -> Result<AppendBatchResult, ThreadStoreError>;
+    async fn append_batch(
+        &self,
+        batch: &ThreadEventBatch,
+    ) -> Result<AppendBatchResult, ThreadStoreError>;
 
     /// Commits a directory binding for every member of an unbound Session. Membership and
     /// per-Thread sequence checks must share the write transaction with all of the events.
-    fn bind_session_directory(
+    async fn bind_session_directory(
         &self,
         _session: &SessionId,
         _batches: &[&ThreadEventBatch],
@@ -540,7 +554,7 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
 
     /// Commits a batch only while its authority remains current. Stores without an
     /// atomic implementation must reject the request rather than check and then append.
-    fn append_batch_with_precondition(
+    async fn append_batch_with_precondition(
         &self,
         _batch: &ThreadEventBatch,
         _precondition: &ThreadEventPrecondition,

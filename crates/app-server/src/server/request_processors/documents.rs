@@ -31,7 +31,7 @@ impl DocumentPublication {
         }
     }
 
-    pub(super) fn publish_native(&self, updates: &UpdateBroker) {
+    pub(super) async fn publish_native(&self, updates: &UpdateBroker) {
         let Some(documents) = &self.documents else {
             return;
         };
@@ -39,7 +39,7 @@ impl DocumentPublication {
         if let Some(completions) = &self.completions {
             let mut after_id = 0;
             loop {
-                let pending = match completions.pending_turn_completions(after_id) {
+                let pending = match completions.pending_turn_completions(after_id).await {
                     Ok(pending) => pending,
                     Err(error) => {
                         eprintln!("Could not read committed completions: {error}");
@@ -59,7 +59,7 @@ impl DocumentPublication {
                         Ok(inserted) => {
                             changed |= inserted;
                             if let Err(error) =
-                                completions.acknowledge_turn_completion(completion.id)
+                                completions.acknowledge_turn_completion(completion.id).await
                             {
                                 eprintln!(
                                     "Could not acknowledge completion {}: {error}",

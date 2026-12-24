@@ -41,7 +41,7 @@ Rust SDK 是[统一后端扩展接口](../../docs/editor-extensions.md#统一后
 空闲时仍有有界 tick；关闭 activation 会中断等待。原 `backend_state` 保留立即读取的行为，
 没有订阅要求的调用无需携带可选的 `waitForChange` 字段。
 
-`data_channels.rs` 复用现有 DataChannel 注册和 `receiveData` 调用，要求闭合的请求／响应类型。`services.rs` 复用有界反向请求，绑定 profile activation 的 incarnation／generation；Host 逐 Provider 授予秘密命名空间与 HTTP 端点，不开放完整后端连接。现有 `client.rs` 的窗口编辑器调用仍需按各自能力独立验证。
+`data_channels.rs` 复用现有 DataChannel 注册和 `receiveData` 调用，要求闭合的请求／响应类型。`register_async` 在调用线程上驱动异步处理器。`CancellationToken::cancelled()` 会在宿主取消或到达截止时间时唤醒等待者。`services.rs` 复用有界反向请求，绑定 profile activation 的 incarnation／generation；Host 逐 Provider 授予秘密命名空间与 HTTP 端点，不开放完整后端连接。现有 `client.rs` 的窗口编辑器调用仍需按各自能力独立验证。
 
 普通 profile JSON 状态使用 `Client::storage_get(key, token)` 和
 `Client::storage_update(key, value, token)`；`None` 删除，`Some(Value::Null)` 保存 JSON null。

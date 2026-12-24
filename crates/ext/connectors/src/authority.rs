@@ -451,15 +451,27 @@ impl ConnectorAuthority {
         definition_digest: &ConnectorDefinitionDigest,
         operation: impl FnOnce() -> T,
     ) -> Option<T> {
-        let lease = self.acquire_invocation(
+        let _lease = self.acquire_runtime_invocation(
+            connector_id,
+            connection_generation,
+            definition_digest,
+        )?;
+        Some(operation())
+    }
+
+    /// Transfers admission for one exact generation to the task performing I/O.
+    pub fn acquire_runtime_invocation(
+        &self,
+        connector_id: &ConnectorId,
+        connection_generation: crate::ConnectorConnectionGeneration,
+        definition_digest: &ConnectorDefinitionDigest,
+    ) -> Option<ConnectorInvocationLease> {
+        self.acquire_invocation(
             connector_id,
             connection_generation,
             definition_digest,
             InvocationKind::Runtime,
-        )?;
-        let result = operation();
-        drop(lease);
-        Some(result)
+        )
     }
 
     /// Authentication providers may refresh or revoke a retained account while runtime use is paused.
@@ -559,7 +571,9 @@ impl ConnectorAuthority {
     }
 }
 
-struct ConnectorInvocationLease {
+/// A disconnect waits for this invocation to release its generation.
+#[must_use]
+pub struct ConnectorInvocationLease {
     authority: ConnectorAuthority,
     key: Option<InvocationKey>,
 }

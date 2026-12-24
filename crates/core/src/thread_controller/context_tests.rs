@@ -27,7 +27,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new() -> Self {
+    async fn new() -> Self {
         let store = Arc::new(InMemoryThreadStore::default());
         let controller = ThreadController::with_store(store.clone());
         let thread = ThreadId::new("prompt-thread").unwrap();
@@ -41,6 +41,7 @@ impl Fixture {
                 thread_id: thread.clone(),
                 title: "prompt continuation".into(),
             })
+            .await
             .unwrap();
         Self {
             store,
@@ -49,7 +50,7 @@ impl Fixture {
         }
     }
 
-    fn start(&self, key: &str, kind: TurnKind, mode: ApprovalMode) -> TurnId {
+    async fn start(&self, key: &str, kind: TurnKind, mode: ApprovalMode) -> TurnId {
         let base = ash_prompts::AGENT_INSTRUCTIONS.freeze();
         let instructions = if kind == TurnKind::Review {
             ash_protocol::TurnInstructions::new(
@@ -83,11 +84,12 @@ impl Fixture {
                     input: vec![UserInput::Text { text: key.into() }],
                 },
             )
+            .await
             .unwrap()
             .turn_id
     }
 
-    fn request(&self, turn: &TurnId) -> ModelRequest {
+    async fn request(&self, turn: &TurnId) -> ModelRequest {
         let preparation = self
             .controller
             .prepare_model_invocation(
@@ -101,6 +103,7 @@ impl Fixture {
                     budget: ContextBudget::provider_managed(),
                 },
             )
+            .await
             .unwrap();
         let ModelInvocationPreparation::Ready(invocation) = preparation else {
             panic!("context must fit");
@@ -109,10 +112,12 @@ impl Fixture {
     }
 }
 
-#[test]
-fn model_step_uses_only_its_own_items_when_turns_interleave() {
-    let fixture = Fixture::new();
-    let first = fixture.start("first request", TurnKind::Coding, ApprovalMode::Manual);
+#[tokio::test]
+async fn model_step_uses_only_its_own_items_when_turns_interleave() {
+    let fixture = Fixture::new().await;
+    let first = fixture
+        .start("first request", TurnKind::Coding, ApprovalMode::Manual)
+        .await;
     let first_call = fixture
         .controller
         .record_tool_call(
@@ -125,8 +130,11 @@ fn model_step_uses_only_its_own_items_when_turns_interleave() {
                 binding: None,
             },
         )
+        .await
         .unwrap();
-    let second = fixture.start("second request", TurnKind::Coding, ApprovalMode::Manual);
+    let second = fixture
+        .start("second request", TurnKind::Coding, ApprovalMode::Manual)
+        .await;
     fixture
         .controller
         .record_tool_result(
@@ -137,11 +145,13 @@ fn model_step_uses_only_its_own_items_when_turns_interleave() {
                 output: ToolCallOutput::Success("first result".into()),
             },
         )
+        .await
         .unwrap();
 
     let second_step = fixture
         .controller
         .read_model_step(&fixture.thread, &second)
+        .await
         .unwrap();
     assert_eq!(second_step.first_query.as_deref(), Some("second request"));
     assert!(second_step.read_paths.is_empty());
@@ -150,6 +160,7 @@ fn model_step_uses_only_its_own_items_when_turns_interleave() {
     let first_step = fixture
         .controller
         .read_model_step(&fixture.thread, &first)
+        .await
         .unwrap();
     assert_eq!(first_step.sequence, second_step.sequence);
     assert!(first_step.first_query.is_none());
@@ -161,16 +172,16 @@ fn model_step_uses_only_its_own_items_when_turns_interleave() {
     assert_eq!(result.text, "first result");
 }
 
-#[test]
-fn shared_permission_instructions_follow_the_recorded_turn_mode_and_survive_reload() {
+#[tokio::test]
+async fn shared_permission_instructions_follow_the_recorded_turn_mode_and_survive_reload() {
     for mode in [
         ApprovalMode::Manual,
         ApprovalMode::Auto,
         ApprovalMode::BypassPermissions,
     ] {
-        let mut fixture = Fixture::new();
-        let turn = fixture.start("current-task", TurnKind::Coding, mode);
-        let request = fixture.request(&turn);
+        let mut fixture = Fixture::new().await;
+        let turn = fixture.start("current-task", TurnKind::Coding, mode).await;
+        let request = fixture.request(&turn).await;
         let body = request.instructions.as_ref().unwrap();
         for asset in ash_prompts::permissions_instructions(mode) {
             assert_eq!(body.matches(asset.body().trim()).count(), 1);
@@ -184,27 +195,30 @@ fn shared_permission_instructions_follow_the_recorded_turn_mode_and_survive_relo
             fixture
                 .controller
                 .read_thread(&fixture.thread)
+                .await
                 .unwrap()
                 .turns[0]
                 .approval_mode,
             mode
         );
         fixture.controller = ThreadController::with_store(fixture.store.clone());
-        assert_eq!(fixture.request(&turn), request);
+        assert_eq!(fixture.request(&turn).await, request);
     }
 }
 
-#[test]
-fn review_terminal_outcomes_appear_once_before_the_following_task_and_survive_reload() {
+#[tokio::test]
+async fn review_terminal_outcomes_appear_once_before_the_following_task_and_survive_reload() {
     for (status, label) in [
         (TurnStatus::Completed, "completed"),
         (TurnStatus::Interrupted, "interrupted"),
         (TurnStatus::Failed, "failed"),
     ] {
-        let mut fixture = Fixture::new();
-        let review = fixture.start("inspect changes", TurnKind::Review, ApprovalMode::Manual);
+        let mut fixture = Fixture::new().await;
+        let review = fixture
+            .start("inspect changes", TurnKind::Review, ApprovalMode::Manual)
+            .await;
         assert!(
-            !serde_json::to_string(&fixture.request(&review))
+            !serde_json::to_string(&fixture.request(&review).await)
                 .unwrap()
                 .contains("review_end")
         );
@@ -213,6 +227,7 @@ fn review_terminal_outcomes_appear_once_before_the_following_task_and_survive_re
                 fixture
                     .controller
                     .complete_turn(&fixture.thread, &review, "review evidence".into())
+                    .await
                     .unwrap();
             }
             TurnStatus::Interrupted => {
@@ -226,6 +241,7 @@ fn review_terminal_outcomes_appear_once_before_the_following_task_and_survive_re
                             turn_id: review,
                         },
                     )
+                    .await
                     .unwrap();
             }
             TurnStatus::Failed => {
@@ -236,16 +252,19 @@ fn review_terminal_outcomes_appear_once_before_the_following_task_and_survive_re
                         &review,
                         StableTurnError::model_invocation_failed(),
                     )
+                    .await
                     .unwrap();
             }
             _ => unreachable!(),
         }
-        let current = fixture.start(
-            "next task",
-            TurnKind::Coding,
-            ApprovalMode::BypassPermissions,
-        );
-        let request = fixture.request(&current);
+        let current = fixture
+            .start(
+                "next task",
+                TurnKind::Coding,
+                ApprovalMode::BypassPermissions,
+            )
+            .await;
+        let request = fixture.request(&current).await;
         let rendered = request
             .input
             .iter()
@@ -274,33 +293,43 @@ fn review_terminal_outcomes_appear_once_before_the_following_task_and_survive_re
         assert!(!instructions.contains("`manual`"));
         assert!(!instructions.contains("overall_correctness"));
         fixture.controller = ThreadController::with_store(fixture.store.clone());
-        assert_eq!(fixture.request(&current), request);
+        assert_eq!(fixture.request(&current).await, request);
     }
 }
 
-#[test]
-fn checkpoint_continuation_keeps_its_boundary_and_does_not_reinsert_a_covered_review() {
-    let mut fixture = Fixture::new();
-    let review = fixture.start(
-        "inspect old changes",
-        TurnKind::Review,
-        ApprovalMode::Manual,
-    );
+#[tokio::test]
+async fn checkpoint_continuation_keeps_its_boundary_and_does_not_reinsert_a_covered_review() {
+    let mut fixture = Fixture::new().await;
+    let review = fixture
+        .start(
+            "inspect old changes",
+            TurnKind::Review,
+            ApprovalMode::Manual,
+        )
+        .await;
     fixture
         .controller
         .complete_turn(&fixture.thread, &review, "old findings".into())
+        .await
         .unwrap();
     let covered_end = fixture
         .controller
         .read_thread(&fixture.thread)
+        .await
         .unwrap()
         .sequence;
-    let current = fixture.start(
-        "continue current task",
-        TurnKind::Coding,
-        ApprovalMode::Manual,
-    );
-    let snapshot = fixture.controller.read_thread(&fixture.thread).unwrap();
+    let current = fixture
+        .start(
+            "continue current task",
+            TurnKind::Coding,
+            ApprovalMode::Manual,
+        )
+        .await;
+    let snapshot = fixture
+        .controller
+        .read_thread(&fixture.thread)
+        .await
+        .unwrap();
     let checkpoint = fixture
         .controller
         .commit_context_checkpoint(
@@ -329,12 +358,13 @@ fn checkpoint_continuation_keeps_its_boundary_and_does_not_reinsert_a_covered_re
                 generator_model: None,
             },
         )
+        .await
         .unwrap();
     assert_eq!(
         checkpoint.checkpoint_id.as_str().len(),
         crate::context::CHECKPOINT_ID_BYTES
     );
-    let request = fixture.request(&current);
+    let request = fixture.request(&current).await;
     let text = serde_json::to_string(&request.input).unwrap();
     assert!(text.contains("derived task data"));
     assert!(text.contains(checkpoint.source_digest.as_str()));
@@ -344,12 +374,12 @@ fn checkpoint_continuation_keeps_its_boundary_and_does_not_reinsert_a_covered_re
     assert!(!text.contains("old findings"));
     assert!(text.contains("continue current task"));
     fixture.controller = ThreadController::with_store(fixture.store.clone());
-    assert_eq!(fixture.request(&current), request);
+    assert_eq!(fixture.request(&current).await, request);
 }
 
-#[test]
-fn frozen_task_command_is_present_in_model_input_after_reload() {
-    let mut fixture = Fixture::new();
+#[tokio::test]
+async fn frozen_task_command_is_present_in_model_input_after_reload() {
+    let mut fixture = Fixture::new().await;
     let approach = ash_protocol::TurnInstructions::new(
         "modes",
         "ask",
@@ -383,9 +413,10 @@ fn frozen_task_command_is_present_in_model_input_after_reload() {
                 }],
             },
         )
+        .await
         .unwrap()
         .turn_id;
-    let initial = fixture.request(&turn);
+    let initial = fixture.request(&turn).await;
     assert_eq!(
         initial
             .instructions
@@ -396,11 +427,12 @@ fn frozen_task_command_is_present_in_model_input_after_reload() {
         1
     );
     fixture.controller = ThreadController::with_store(fixture.store.clone());
-    assert_eq!(fixture.request(&turn), initial);
+    assert_eq!(fixture.request(&turn).await, initial);
     assert_eq!(
         fixture
             .controller
             .read_thread(&fixture.thread)
+            .await
             .unwrap()
             .public_thread()
             .turns[0]

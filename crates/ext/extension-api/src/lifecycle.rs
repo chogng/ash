@@ -37,10 +37,13 @@ pub trait IdleContributor: Send + Sync {
     fn contribute(&self, context: ThreadContext<'_>);
 }
 
+pub type ItemFuture<'a> =
+    std::pin::Pin<Box<dyn Future<Output = Result<Vec<ExtensionItem>, ExtensionError>> + Send + 'a>>;
+
 /// Supplies read-only, text-only items for one authorized Thread view.
 /// The host validates bounds and uniqueness; extensions retain ownership of the underlying state.
 pub trait ItemContributor: Send + Sync {
-    fn contribute(&self, context: ThreadContext<'_>) -> Result<Vec<ExtensionItem>, ExtensionError>;
+    fn contribute<'a>(&'a self, context: ThreadContext<'a>) -> ItemFuture<'a>;
 }
 
 /// A durable extension-owned Turn ready for the host executor.
@@ -53,13 +56,14 @@ pub struct ExtensionTurn {
 /// Plans extension-owned follow-up work outside the Thread commit lock.
 /// Implementations use the Thread owner's atomic admission API and stable command identities;
 /// they never execute a model themselves. Recovery must remain safe to repeat.
+#[async_trait::async_trait]
 pub trait ContinuationContributor: Send + Sync {
-    fn next_turn(
+    async fn next_turn(
         &self,
         thread: &ThreadId,
         completed: &TurnId,
     ) -> Result<Option<ExtensionTurn>, ExtensionError>;
-    fn recover(
+    async fn recover(
         &self,
         sessions: &std::collections::BTreeSet<SessionId>,
     ) -> Result<Vec<ExtensionTurn>, ExtensionError>;
@@ -71,7 +75,23 @@ pub trait ApprovalReviewContributor: Send + Sync {
         &self,
         request: &ash_action_policy::ActionReviewRequest,
         cancellation: &async_utils::CancellationToken,
+        execution: Option<ash_utils_critical_path::ReviewExecution>,
     ) -> Result<ash_protocol::ClassifierAssessment, ExtensionError>;
+
+    fn review_async<'a>(
+        &'a self,
+        request: &'a ash_action_policy::ActionReviewRequest,
+        cancellation: &'a async_utils::CancellationToken,
+        execution: Option<ash_utils_critical_path::ReviewExecution>,
+    ) -> std::pin::Pin<
+        Box<
+            dyn Future<Output = Result<ash_protocol::ClassifierAssessment, ExtensionError>>
+                + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(async move { self.review(request, cancellation, execution) })
+    }
 }
 
 /// Facts emitted only after the matching Tool lifecycle event has committed.

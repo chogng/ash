@@ -334,15 +334,15 @@ impl GitHub {
         repository: &Repository,
         number: u64,
     ) -> Result<IssueMetadata> {
-        issue_metadata(repository, number, async |endpoint| {
-            self.api(repository, HttpMethod::Get, endpoint, None).await
+        issue_metadata(repository, number, |endpoint| async move {
+            self.api(repository, HttpMethod::Get, &endpoint, None).await
         })
         .await
     }
 
     pub async fn issue_labels(&self, repository: &Repository) -> Result<Vec<IssueLabel>> {
-        label_pages(repository, async |endpoint| {
-            self.api(repository, HttpMethod::Get, endpoint, None).await
+        label_pages(repository, |endpoint| async move {
+            self.api(repository, HttpMethod::Get, &endpoint, None).await
         })
         .await
     }
@@ -592,31 +592,36 @@ impl GitHub {
     }
 }
 
-pub(super) async fn issue_page(
+pub(super) async fn issue_page<F>(
     repository: &Repository,
     labels: &[String],
     state: IssueState,
     page: u32,
-    fetch: impl AsyncFn(&str) -> Result<Vec<Issue>>,
-) -> Result<IssuePage> {
+    fetch: impl Fn(String) -> F,
+) -> Result<IssuePage>
+where
+    F: Future<Output = Result<Vec<Issue>>> + Send,
+{
     if page == 0 || page > 10_000 {
         return Err(Error::InvalidInput(
             "Issue page must be between 1 and 10000".into(),
         ));
     }
     validate_names(labels, &[])?;
-    let mut query = url::form_urlencoded::Serializer::new(String::new());
-    query
-        .append_pair("state", state.as_str())
-        .append_pair("sort", "updated")
-        .append_pair("direction", "desc")
-        .append_pair("per_page", "100")
-        .append_pair("page", &page.to_string());
-    if !labels.is_empty() {
-        query.append_pair("labels", &labels.join(","));
-    }
-    let endpoint = crate::endpoint(repository, &format!("issues?{}", query.finish()));
-    let rows = fetch(&endpoint).await?;
+    let endpoint = {
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        query
+            .append_pair("state", state.as_str())
+            .append_pair("sort", "updated")
+            .append_pair("direction", "desc")
+            .append_pair("per_page", "100")
+            .append_pair("page", &page.to_string());
+        if !labels.is_empty() {
+            query.append_pair("labels", &labels.join(","));
+        }
+        crate::endpoint(repository, &format!("issues?{}", query.finish()))
+    };
+    let rows = fetch(endpoint).await?;
     let next_page = (rows.len() == 100 && page < 10_000).then_some(page + 1);
     Ok(IssuePage {
         issues: rows
@@ -628,15 +633,18 @@ pub(super) async fn issue_page(
     })
 }
 
-pub(super) async fn issue_metadata(
+pub(super) async fn issue_metadata<F>(
     repository: &Repository,
     number: u64,
-    fetch: impl AsyncFn(&str) -> Result<IssueMetadata>,
-) -> Result<IssueMetadata> {
+    fetch: impl Fn(String) -> F,
+) -> Result<IssueMetadata>
+where
+    F: Future<Output = Result<IssueMetadata>> + Send,
+{
     if number == 0 {
         return Err(Error::InvalidInput("Issue number must be positive".into()));
     }
-    let issue = fetch(&crate::endpoint(repository, &format!("issues/{number}"))).await?;
+    let issue = fetch(crate::endpoint(repository, &format!("issues/{number}"))).await?;
     if issue.issue.number != number
         || issue.node_id.is_empty()
         || issue.issue.pull_request.is_some()
@@ -648,14 +656,17 @@ pub(super) async fn issue_metadata(
     Ok(issue)
 }
 
-pub(super) async fn label_pages(
+pub(super) async fn label_pages<F>(
     repository: &Repository,
-    fetch: impl AsyncFn(&str) -> Result<Vec<IssueLabel>>,
-) -> Result<Vec<IssueLabel>> {
+    fetch: impl Fn(String) -> F,
+) -> Result<Vec<IssueLabel>>
+where
+    F: Future<Output = Result<Vec<IssueLabel>>> + Send,
+{
     let mut labels = Vec::new();
     for page in 1..=100 {
         let endpoint = crate::endpoint(repository, &format!("labels?per_page=100&page={page}"));
-        let rows = fetch(&endpoint).await?;
+        let rows = fetch(endpoint).await?;
         let complete = rows.len() < 100;
         labels.extend(rows);
         if complete {

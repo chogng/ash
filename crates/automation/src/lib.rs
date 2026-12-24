@@ -27,11 +27,9 @@ pub enum AutomationError {
     #[error("automation request identity was reused with different content")]
     CommandConflict,
     #[error("automation storage: {0}")]
-    Storage(#[from] rusqlite::Error),
+    Storage(#[from] sqlx::Error),
     #[error("automation storage initialization: {0}")]
     StorageInitialization(String),
     #[error("automation record: {0}")]
     Record(#[from] serde_json::Error),
-    #[error("automation storage lock is poisoned")]
-    LockPoisoned,
 }

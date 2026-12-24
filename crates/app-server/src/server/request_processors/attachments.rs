@@ -29,7 +29,7 @@ use std::time::Duration;
 /// Coordinates the existing owners needed by the attachments adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait AttachmentRequestProcessorContext: Send + Sync {
-    fn read_session_thread(
+    async fn read_session_thread(
         &self,
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
@@ -64,7 +64,7 @@ impl<'ctx, C: AttachmentRequestProcessorContext + ?Sized> AttachmentRequestProce
         self.attachment_uploads.release_owner(connection_id);
     }
 
-    pub(super) fn attachment_resource_open(
+    pub(super) async fn attachment_resource_open(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -72,7 +72,8 @@ impl<'ctx, C: AttachmentRequestProcessorContext + ?Sized> AttachmentRequestProce
         let params: AttachmentResourceOpenParams = decode(params)?;
         let thread = self
             .context
-            .read_session_thread(&params.session_id, &params.thread_id)?;
+            .read_session_thread(&params.session_id, &params.thread_id)
+            .await?;
         let item = thread
             .turns
             .iter()

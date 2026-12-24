@@ -11,6 +11,8 @@ name = "ash_attachments"
 path = "src/lib.rs"
 
 [dependencies]
+rayon = { workspace = true }
+tokio = { workspace = true, features = ["sync"] }
 attachment-store = { workspace = true }
 audio = { workspace = true }
 thiserror = { workspace = true }

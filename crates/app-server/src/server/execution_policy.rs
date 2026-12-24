@@ -49,6 +49,180 @@ struct PermissionContext {
 }
 
 impl SharedExecutionPolicy {
+    fn validate_limits(
+        &self,
+        request: &ActionReviewRequest,
+        authority: ash_protocol::ToolExecutionAuthority,
+    ) -> Result<(), CoreError> {
+        if let Some(store) = &self.config
+            && !self
+                .environment
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .tools
+                .matches_runtime_permissions(&store.committed_snapshot().values)
+        {
+            return Err(CoreError::Policy(
+                "permission configuration is pending runtime reconciliation".into(),
+            ));
+        }
+        if matches!(
+            request.action().kind(),
+            ash_protocol::ActionKind::LocalProcess(_)
+        ) && request.provenance().source_id() != "environment"
+            && let Some(store) = &self.config
+            && !self
+                .environment
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .tools
+                .networking_matches(&store.committed_snapshot().values.exec_policy)
+        {
+            return Err(CoreError::Policy(
+                "network permission policy is pending process runtime reconciliation".into(),
+            ));
+        }
+        match ash_action_policy::decide_exec_policy(&self.rules()?, request)
+            .map_err(|error| CoreError::Policy(error.to_string()))?
+        {
+            Some(ExecutionDecision::Block(reason)) => {
+                return Err(CoreError::Policy(format!(
+                    "execution is prohibited: {reason:?}"
+                )));
+            }
+            Some(ExecutionDecision::RunSandboxed(_))
+                if authority != ash_protocol::ToolExecutionAuthority::Sandboxed =>
+            {
+                return Err(CoreError::Policy(
+                    "execution requires its configured sandbox".into(),
+                ));
+            }
+            _ => {}
+        }
+        if matches!(
+            authority,
+            ash_protocol::ToolExecutionAuthority::ApprovedOnce { .. }
+        ) && !self.approval_available(request)?
+        {
+            return Err(CoreError::Policy(
+                "approval is no longer available for this operation".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn validate_checkout(
+        &self,
+        context: &core_api::ActionPolicyContext<'_>,
+        request: &ActionReviewRequest,
+        authority: ash_protocol::ToolExecutionAuthority,
+    ) -> Result<(), CoreError> {
+        match self.checkout_decision(context, request)? {
+            Some(ExecutionDecision::Block(reason)) => {
+                return Err(CoreError::Policy(format!(
+                    "checkout policy prohibits execution: {reason:?}"
+                )));
+            }
+            Some(ExecutionDecision::RunSandboxed(_))
+                if authority != ash_protocol::ToolExecutionAuthority::Sandboxed =>
+            {
+                return Err(CoreError::Policy(
+                    "checkout policy requires sandboxed execution".into(),
+                ));
+            }
+            Some(ExecutionDecision::AskUser(_))
+                if !matches!(
+                    authority,
+                    ash_protocol::ToolExecutionAuthority::ApprovedOnce { .. }
+                        | ash_protocol::ToolExecutionAuthority::AutoReviewed { .. }
+                        | ash_protocol::ToolExecutionAuthority::PermissionBypassed
+                ) =>
+            {
+                return Err(CoreError::Policy(
+                    "checkout policy requires approval".into(),
+                ));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    async fn decide_owned(
+        &self,
+        request: &ActionReviewRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<ExecutionDecision, CoreError> {
+        cancellation
+            .check()
+            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+        if request.action().kind() == &ash_protocol::ActionKind::NetworkRequest {
+            let environment = self
+                .environment
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let requirements = &environment
+                .tools
+                .requirements
+                .as_ref()
+                .map_err(|error| CoreError::Policy(error.to_string()))?
+                .values;
+            let profile = environment
+                .tools
+                .profile()
+                .map_err(|error| CoreError::Policy(error.to_string()))?;
+            if requirements.maximum_network == Some(ash_config::CommandNetworkAccess::Denied)
+                || profile.scope == ash_config::PermissionProfileScope::AllOperations
+                    && profile.network == ash_config::CommandNetworkAccess::Denied
+            {
+                return Ok(ExecutionDecision::Block(
+                    ash_action_policy::BlockReason::DeterministicRule {
+                        source: None,
+                        reason: "network access exceeds the configured permission ceiling".into(),
+                    },
+                ));
+            }
+        }
+        let shared = ash_action_policy::decide_exec_policy(&self.rules()?, request)
+            .map_err(|error| CoreError::Policy(error.to_string()))?;
+        if matches!(shared, Some(ExecutionDecision::Block(_))) {
+            return Ok(shared.expect("matched deterministic block"));
+        }
+        // A domain validates its exact capabilities and resource bindings even when a user rule
+        // permits execution. Its hard denial and requested revision cannot be bypassed here.
+        let owned = self.owner.decide_async(None, request, cancellation).await?;
+        if matches!(
+            owned,
+            ExecutionDecision::Block(_) | ExecutionDecision::ReviseAction(_)
+        ) {
+            return Ok(owned);
+        }
+        let configured_shell_authority = request.shell().is_some_and(|shell| {
+            matches!(shared, Some(ExecutionDecision::RunSandboxed(_)))
+                || shell.allow_config_prefix
+                    && matches!(shared, Some(ExecutionDecision::RunExecPolicyGranted(_)))
+        });
+        let mut decision = shared.unwrap_or(owned);
+        if request.requires_manual_confirmation()
+            && !configured_shell_authority
+            && !matches!(decision, ExecutionDecision::AskUser(_))
+        {
+            decision = ExecutionDecision::AskUser(ApprovalRequest::new(
+                request.action().digest().clone(),
+                request.action().required_capabilities().clone(),
+                "the action requires user approval",
+            ));
+        }
+        if matches!(decision, ExecutionDecision::AskUser(_)) && !self.approval_available(request)? {
+            return Ok(ExecutionDecision::Block(
+                ash_action_policy::BlockReason::DeterministicRule {
+                    source: None,
+                    reason: "approval prompts are disabled for this operation".into(),
+                },
+            ));
+        }
+        Ok(decision)
+    }
+
     fn checkout_decision(
         &self,
         context: &core_api::ActionPolicyContext<'_>,
@@ -243,7 +417,8 @@ impl ActionPolicyService for SharedExecutionPolicy {
             .as_ref()
             .and_then(|context| Some((context, context.runtime.upgrade()?)))
         {
-            let allows_workspace = context.router.allows_workspace(session)?;
+            let allows_workspace =
+                ash_async_utils::block_on(context.router.allows_workspace(session))?;
             let runtime = runtime
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -444,60 +619,7 @@ impl ActionPolicyService for SharedExecutionPolicy {
         authority: ash_protocol::ToolExecutionAuthority,
         cancellation: &CancellationToken,
     ) -> Result<(), CoreError> {
-        if let Some(store) = &self.config
-            && !self
-                .environment
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .tools
-                .matches_runtime_permissions(&store.committed_snapshot().values)
-        {
-            return Err(CoreError::Policy(
-                "permission configuration is pending runtime reconciliation".into(),
-            ));
-        }
-        if matches!(
-            request.action().kind(),
-            ash_protocol::ActionKind::LocalProcess(_)
-        ) && request.provenance().source_id() != "environment"
-            && let Some(store) = &self.config
-            && !self
-                .environment
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .tools
-                .networking_matches(&store.committed_snapshot().values.exec_policy)
-        {
-            return Err(CoreError::Policy(
-                "network permission policy is pending process runtime reconciliation".into(),
-            ));
-        }
-        match ash_action_policy::decide_exec_policy(&self.rules()?, request)
-            .map_err(|error| CoreError::Policy(error.to_string()))?
-        {
-            Some(ExecutionDecision::Block(reason)) => {
-                return Err(CoreError::Policy(format!(
-                    "execution is prohibited: {reason:?}"
-                )));
-            }
-            Some(ExecutionDecision::RunSandboxed(_))
-                if authority != ash_protocol::ToolExecutionAuthority::Sandboxed =>
-            {
-                return Err(CoreError::Policy(
-                    "execution requires its configured sandbox".into(),
-                ));
-            }
-            _ => {}
-        }
-        if matches!(
-            authority,
-            ash_protocol::ToolExecutionAuthority::ApprovedOnce { .. }
-        ) && !self.approval_available(request)?
-        {
-            return Err(CoreError::Policy(
-                "approval is no longer available for this operation".into(),
-            ));
-        }
+        self.validate_limits(request, authority.clone())?;
         self.owner
             .validate_execution(request, authority, cancellation)
     }
@@ -509,34 +631,30 @@ impl ActionPolicyService for SharedExecutionPolicy {
         authority: ash_protocol::ToolExecutionAuthority,
         cancellation: &CancellationToken,
     ) -> Result<(), CoreError> {
-        match self.checkout_decision(context, request)? {
-            Some(ExecutionDecision::Block(reason)) => {
-                return Err(CoreError::Policy(format!(
-                    "checkout policy prohibits execution: {reason:?}"
-                )));
-            }
-            Some(ExecutionDecision::RunSandboxed(_))
-                if authority != ash_protocol::ToolExecutionAuthority::Sandboxed =>
-            {
-                return Err(CoreError::Policy(
-                    "checkout policy requires sandboxed execution".into(),
-                ));
-            }
-            Some(ExecutionDecision::AskUser(_))
-                if !matches!(
-                    authority,
-                    ash_protocol::ToolExecutionAuthority::ApprovedOnce { .. }
-                        | ash_protocol::ToolExecutionAuthority::AutoReviewed { .. }
-                        | ash_protocol::ToolExecutionAuthority::PermissionBypassed
-                ) =>
-            {
-                return Err(CoreError::Policy(
-                    "checkout policy requires approval".into(),
-                ));
-            }
-            _ => {}
-        }
-        self.validate_execution(request, authority, cancellation)
+        ash_async_utils::block_on(self.validate_execution_async(
+            context,
+            request,
+            authority,
+            cancellation,
+        ))
+    }
+
+    fn validate_execution_async<'a>(
+        &'a self,
+        context: &'a core_api::ActionPolicyContext<'_>,
+        request: &'a ActionReviewRequest,
+        authority: ash_protocol::ToolExecutionAuthority,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ()> {
+        Box::pin(async move {
+            core_api::run_sync_callback(|| {
+                self.validate_checkout(context, request, authority.clone())?;
+                self.validate_limits(request, authority.clone())
+            })?;
+            self.owner
+                .validate_execution_async(context, request, authority, cancellation)
+                .await
+        })
     }
 
     fn decide_in_context(
@@ -545,138 +663,7 @@ impl ActionPolicyService for SharedExecutionPolicy {
         request: &ActionReviewRequest,
         cancellation: &CancellationToken,
     ) -> Result<ExecutionDecision, CoreError> {
-        let decision = self.decide(request, cancellation)?;
-        if matches!(
-            decision,
-            ExecutionDecision::Block(_) | ExecutionDecision::ReviseAction(_)
-        ) {
-            return Ok(decision);
-        }
-        match self.checkout_decision(context, request)? {
-            Some(result @ ExecutionDecision::Block(_)) => return Ok(result),
-            Some(result @ ExecutionDecision::AskUser(_)) => {
-                return if self.approval_available(request)? {
-                    Ok(result)
-                } else {
-                    Ok(ExecutionDecision::Block(
-                        ash_action_policy::BlockReason::DeterministicRule {
-                            source: None,
-                            reason: "approval prompts are disabled for this operation".into(),
-                        },
-                    ))
-                };
-            }
-            Some(result @ ExecutionDecision::RunSandboxed(_))
-                if matches!(
-                    decision,
-                    ExecutionDecision::RunUnsandboxed { .. }
-                        | ExecutionDecision::RunExecPolicyGranted(_)
-                ) =>
-            {
-                return Ok(result);
-            }
-            _ => {}
-        }
-        if !matches!(decision, ExecutionDecision::AskUser(_)) {
-            return Ok(decision);
-        }
-        if ash_action_policy::decide_exec_policy(&self.rules()?, request)
-            .map_err(|error| CoreError::Policy(error.to_string()))?
-            .is_some()
-        {
-            return Ok(decision);
-        }
-        if let Some(runtime) = self
-            .runtime
-            .as_ref()
-            .and_then(|context| context.runtime.upgrade())
-        {
-            let exact = (!request.requires_manual_confirmation())
-                .then(|| self.exact_session_approval(request));
-            let file = self.file_session_approval(request);
-            let revision = self.revision();
-            let runtime = runtime
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let grants = &runtime.dir_grants;
-            if matches!(request.phase(), ash_protocol::ActionReviewPhase::Initial)
-                && let ash_action_policy::SandboxCompatibility::Supported(sandbox) =
-                    request.sandbox()
-                && let Some(shell) = request.shell()
-                && !shell.session_prefixes.is_empty()
-                && shell.session_prefixes.iter().all(|prefix| {
-                    grants.has_approval(
-                        context.session,
-                        &self.command_prefix_approval(shell, prefix, &revision),
-                    )
-                })
-            {
-                return Ok(ExecutionDecision::RunSandboxed(*sandbox));
-            }
-            let exact =
-                exact.is_some_and(|approval| grants.has_approval(context.session, &approval));
-            let file = file.is_some_and(|approval| grants.has_approval(context.session, &approval));
-            if exact || file {
-                return Ok(ExecutionDecision::RunUnsandboxed {
-                    grant_id: ash_action_policy::GrantId::new(if file {
-                        "approved-session-file-write"
-                    } else {
-                        "approved-session-action"
-                    }),
-                });
-            }
-        }
-        if let Some(target) = request.action().network_target()
-            && request.action().kind() == &ash_protocol::ActionKind::NetworkRequest
-            && matches!(
-                request.provenance().source_id(),
-                "shell-command" | "shell-session"
-            )
-            && let Some(runtime) = self
-                .runtime
-                .as_ref()
-                .and_then(|context| context.runtime.upgrade())
-        {
-            let environment = self
-                .environment
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let requirements = &environment
-                .tools
-                .requirements
-                .as_ref()
-                .map_err(|error| CoreError::Policy(error.to_string()))?
-                .values;
-            let profile = environment
-                .tools
-                .profile()
-                .map_err(|error| CoreError::Policy(error.to_string()))?;
-            if requirements.maximum_network == Some(ash_config::CommandNetworkAccess::Denied)
-                || profile.scope == ash_config::PermissionProfileScope::AllOperations
-                    && profile.network == ash_config::CommandNetworkAccess::Denied
-            {
-                return Ok(ExecutionDecision::Block(
-                    ash_action_policy::BlockReason::DeterministicRule {
-                        source: None,
-                        reason: "network access exceeds the configured permission ceiling".into(),
-                    },
-                ));
-            }
-            if runtime
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .dir_grants
-                .requested_network(context.session, context.thread, context.turn, target.host())
-            {
-                return Ok(ExecutionDecision::RunUnsandboxed {
-                    grant_id: ash_action_policy::GrantId::new("requested-network-permission"),
-                });
-            }
-        }
-        if request.requires_manual_confirmation() {
-            return Ok(decision);
-        }
-        self.owner.decide_in_context(context, request, cancellation)
+        ash_async_utils::block_on(self.decide_async(Some(context), request, cancellation))
     }
 
     fn decide(
@@ -684,83 +671,176 @@ impl ActionPolicyService for SharedExecutionPolicy {
         request: &ActionReviewRequest,
         cancellation: &CancellationToken,
     ) -> Result<ExecutionDecision, CoreError> {
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        if request.action().kind() == &ash_protocol::ActionKind::NetworkRequest {
-            let environment = self
-                .environment
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let requirements = &environment
-                .tools
-                .requirements
-                .as_ref()
-                .map_err(|error| CoreError::Policy(error.to_string()))?
-                .values;
-            let profile = environment
-                .tools
-                .profile()
-                .map_err(|error| CoreError::Policy(error.to_string()))?;
-            if requirements.maximum_network == Some(ash_config::CommandNetworkAccess::Denied)
-                || profile.scope == ash_config::PermissionProfileScope::AllOperations
-                    && profile.network == ash_config::CommandNetworkAccess::Denied
-            {
-                return Ok(ExecutionDecision::Block(
-                    ash_action_policy::BlockReason::DeterministicRule {
-                        source: None,
-                        reason: "network access exceeds the configured permission ceiling".into(),
-                    },
-                ));
+        ash_async_utils::block_on(self.decide_owned(request, cancellation))
+    }
+
+    fn decide_async<'a>(
+        &'a self,
+        context: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            let decision = self.decide_owned(request, cancellation).await?;
+            let Some(context) = context else {
+                return Ok(decision);
+            };
+
+            if matches!(
+                decision,
+                ExecutionDecision::Block(_) | ExecutionDecision::ReviseAction(_)
+            ) {
+                return Ok(decision);
             }
-        }
-        let shared = ash_action_policy::decide_exec_policy(&self.rules()?, request)
-            .map_err(|error| CoreError::Policy(error.to_string()))?;
-        if matches!(shared, Some(ExecutionDecision::Block(_))) {
-            return Ok(shared.expect("matched deterministic block"));
-        }
-        // A domain validates its exact capabilities and resource bindings even when a user rule
-        // permits execution. Its hard denial and requested revision cannot be bypassed here.
-        let owned = self.owner.decide(request, cancellation)?;
-        if matches!(
-            owned,
-            ExecutionDecision::Block(_) | ExecutionDecision::ReviseAction(_)
-        ) {
-            return Ok(owned);
-        }
-        let configured_shell_authority = request.shell().is_some_and(|shell| {
-            matches!(shared, Some(ExecutionDecision::RunSandboxed(_)))
-                || shell.allow_config_prefix
-                    && matches!(shared, Some(ExecutionDecision::RunExecPolicyGranted(_)))
-        });
-        let mut decision = shared.unwrap_or(owned);
-        if request.requires_manual_confirmation()
-            && !configured_shell_authority
-            && !matches!(decision, ExecutionDecision::AskUser(_))
-        {
-            decision = ExecutionDecision::AskUser(ApprovalRequest::new(
-                request.action().digest().clone(),
-                request.action().required_capabilities().clone(),
-                "the action requires user approval",
-            ));
-        }
-        if matches!(decision, ExecutionDecision::AskUser(_)) && !self.approval_available(request)? {
-            return Ok(ExecutionDecision::Block(
-                ash_action_policy::BlockReason::DeterministicRule {
-                    source: None,
-                    reason: "approval prompts are disabled for this operation".into(),
-                },
-            ));
-        }
-        Ok(decision)
+            match self.checkout_decision(context, request)? {
+                Some(result @ ExecutionDecision::Block(_)) => return Ok(result),
+                Some(result @ ExecutionDecision::AskUser(_)) => {
+                    return if self.approval_available(request)? {
+                        Ok(result)
+                    } else {
+                        Ok(ExecutionDecision::Block(
+                            ash_action_policy::BlockReason::DeterministicRule {
+                                source: None,
+                                reason: "approval prompts are disabled for this operation".into(),
+                            },
+                        ))
+                    };
+                }
+                Some(result @ ExecutionDecision::RunSandboxed(_))
+                    if matches!(
+                        decision,
+                        ExecutionDecision::RunUnsandboxed { .. }
+                            | ExecutionDecision::RunExecPolicyGranted(_)
+                    ) =>
+                {
+                    return Ok(result);
+                }
+                _ => {}
+            }
+            if !matches!(decision, ExecutionDecision::AskUser(_)) {
+                return Ok(decision);
+            }
+            if ash_action_policy::decide_exec_policy(&self.rules()?, request)
+                .map_err(|error| CoreError::Policy(error.to_string()))?
+                .is_some()
+            {
+                return Ok(decision);
+            }
+            if let Some(runtime) = self
+                .runtime
+                .as_ref()
+                .and_then(|context| context.runtime.upgrade())
+            {
+                let exact = (!request.requires_manual_confirmation())
+                    .then(|| self.exact_session_approval(request));
+                let file = self.file_session_approval(request);
+                let revision = self.revision();
+                let runtime = runtime
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let grants = &runtime.dir_grants;
+                if matches!(request.phase(), ash_protocol::ActionReviewPhase::Initial)
+                    && let ash_action_policy::SandboxCompatibility::Supported(sandbox) =
+                        request.sandbox()
+                    && let Some(shell) = request.shell()
+                    && !shell.session_prefixes.is_empty()
+                    && shell.session_prefixes.iter().all(|prefix| {
+                        grants.has_approval(
+                            context.session,
+                            &self.command_prefix_approval(shell, prefix, &revision),
+                        )
+                    })
+                {
+                    return Ok(ExecutionDecision::RunSandboxed(*sandbox));
+                }
+                let exact =
+                    exact.is_some_and(|approval| grants.has_approval(context.session, &approval));
+                let file =
+                    file.is_some_and(|approval| grants.has_approval(context.session, &approval));
+                if exact || file {
+                    return Ok(ExecutionDecision::RunUnsandboxed {
+                        grant_id: ash_action_policy::GrantId::new(if file {
+                            "approved-session-file-write"
+                        } else {
+                            "approved-session-action"
+                        }),
+                    });
+                }
+            }
+            if let Some(target) = request.action().network_target()
+                && request.action().kind() == &ash_protocol::ActionKind::NetworkRequest
+                && matches!(
+                    request.provenance().source_id(),
+                    "shell-command" | "shell-session"
+                )
+                && let Some(runtime) = self
+                    .runtime
+                    .as_ref()
+                    .and_then(|context| context.runtime.upgrade())
+            {
+                let environment = self
+                    .environment
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let requirements = &environment
+                    .tools
+                    .requirements
+                    .as_ref()
+                    .map_err(|error| CoreError::Policy(error.to_string()))?
+                    .values;
+                let profile = environment
+                    .tools
+                    .profile()
+                    .map_err(|error| CoreError::Policy(error.to_string()))?;
+                if requirements.maximum_network == Some(ash_config::CommandNetworkAccess::Denied)
+                    || profile.scope == ash_config::PermissionProfileScope::AllOperations
+                        && profile.network == ash_config::CommandNetworkAccess::Denied
+                {
+                    return Ok(ExecutionDecision::Block(
+                        ash_action_policy::BlockReason::DeterministicRule {
+                            source: None,
+                            reason: "network access exceeds the configured permission ceiling"
+                                .into(),
+                        },
+                    ));
+                }
+                if runtime
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .dir_grants
+                    .requested_network(context.session, context.thread, context.turn, target.host())
+                {
+                    return Ok(ExecutionDecision::RunUnsandboxed {
+                        grant_id: ash_action_policy::GrantId::new("requested-network-permission"),
+                    });
+                }
+            }
+            if request.requires_manual_confirmation() {
+                return Ok(decision);
+            }
+            self.owner
+                .decide_async(Some(context), request, cancellation)
+                .await
+        })
+    }
+
+    fn review_approval_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+        execution: Option<ash_utils_critical_path::ReviewExecution>,
+    ) -> core_api::PolicyFuture<'a, Option<ExecutionDecision>> {
+        self.owner
+            .review_approval_async(request, cancellation, execution)
     }
 
     fn review_approval(
         &self,
         request: &ActionReviewRequest,
         cancellation: &CancellationToken,
+        execution: Option<ash_utils_critical_path::ReviewExecution>,
     ) -> Result<Option<ExecutionDecision>, CoreError> {
-        self.owner.review_approval(request, cancellation)
+        self.owner.review_approval(request, cancellation, execution)
     }
 }
 

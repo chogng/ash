@@ -37,8 +37,8 @@ impl ModelService for InhibitedModel {
     }
 }
 
-#[test]
-fn rpc_turn_holds_the_process_sleep_assertion_during_model_execution() {
+#[tokio::test]
+async fn rpc_turn_holds_the_process_sleep_assertion_during_model_execution() {
     let server = server_with_model(Arc::new(InhibitedModel));
     let mut connection = server.connection();
     initialize(&server, &mut connection);
@@ -61,5 +61,5 @@ fn rpc_turn_holds_the_process_sleep_assertion_during_model_execution() {
         }),
     );
     assert!(response.get("error").is_none(), "{response}");
-    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
+    wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
 }

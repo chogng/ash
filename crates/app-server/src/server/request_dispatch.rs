@@ -25,13 +25,13 @@ use std::time::SystemTime;
 const REQUEST_CAPACITY: usize = 64;
 const CONTROL_CAPACITY: usize = 16;
 const NETWORK_CAPACITY: usize = 8;
-// Request workers synchronously poll Git worktree provisioning. Its nested futures
+// Request workers drive Git worktree provisioning. Its nested futures
 // exceed the platform's default stack in unoptimized builds, including Bazel scenarios.
 const REQUEST_WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
 
 /// All directory runtimes share the network executor. The request lease bounds both
 /// async tasks and HTTP work queued in its blocking pool; a connection owns their completion.
-pub(super) fn runtime() -> io::Result<&'static tokio::runtime::Runtime> {
+pub(crate) fn runtime() -> io::Result<&'static tokio::runtime::Runtime> {
     static RUNTIME: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();
     RUNTIME
         .get_or_init(|| {
@@ -218,10 +218,11 @@ pub(crate) struct RequestAdmission {
     pub(crate) ready_at: Instant,
 }
 
-type Job<'env> = Box<dyn FnOnce(RequestAdmission) -> io::Result<()> + Send + 'env>;
+type JobFuture<'env> = Pin<Box<dyn Future<Output = io::Result<()>> + 'env>>;
+type Job<'env> = Box<dyn FnOnce(RequestAdmission) -> JobFuture<'env> + Send + 'env>;
 pub(super) type NetworkResult = Option<Result<serde_json::Value, super::RpcError>>;
 pub(super) type NetworkFuture = Pin<Box<dyn Future<Output = NetworkResult> + Send + 'static>>;
-type NetworkCompletion<'env> = Box<dyn FnOnce(NetworkResult) -> io::Result<()> + Send + 'env>;
+type NetworkCompletion<'env> = Box<dyn FnOnce(NetworkResult) -> JobFuture<'env> + Send + 'env>;
 
 struct NetworkWork<'env> {
     future: NetworkFuture,
@@ -319,77 +320,78 @@ impl<'scope, 'env: 'scope> RequestDispatcher<'scope, 'env> {
                     .name(format!("ash-request-{}-{index}", lane.index()))
                     .stack_size(REQUEST_WORKER_STACK_BYTES)
                     .spawn_scoped(scope, move || {
-                        loop {
-                            let Ok(ready) = receiver.lock().unwrap().recv() else {
-                                break;
-                            };
-                            if matches!(ready, Ready::Stop) {
-                                break;
-                            }
-                            let ticket = match &ready {
-                                Ready::Stop => unreachable!("worker stop handled above"),
-                                Ready::Execute { ticket, .. } | Ready::Complete { ticket, .. } => {
-                                    *ticket
+                        ash_async_utils::block_on(async move {
+                            loop {
+                                let Ok(ready) = receiver.lock().unwrap().recv() else {
+                                    break;
+                                };
+                                if matches!(ready, Ready::Stop) {
+                                    break;
                                 }
-                            };
-                            let mut completion = Completion {
-                                pending: Arc::clone(&pending),
-                                lane,
-                                ticket,
-                                active: true,
-                            };
-                            let result = match ready {
-                                Ready::Stop => unreachable!("worker stop handled above"),
-                                Ready::Execute { ticket, admission } => {
-                                    let job = pending
-                                        .0
-                                        .lock()
-                                        .unwrap()
-                                        .jobs
-                                        .remove(&ticket)
-                                        .expect("admitted work retains its job");
-                                    match job {
-                                        PendingJob::Blocking(job) => job(admission),
-                                        PendingJob::Network(prepare) => {
-                                            let work = prepare(admission);
-                                            pending
-                                                .0
-                                                .lock()
-                                                .unwrap()
-                                                .completions
-                                                .insert(ticket, work.complete);
-                                            let complete = work.completion_sender;
-                                            let task = network_runtime.spawn(work.future);
-                                            network_runtime.spawn(async move {
-                                                let result = task.await.unwrap_or_else(|_| {
-                                                    Some(Err(super::RpcError::new(
+                                let ticket = match &ready {
+                                    Ready::Stop => unreachable!("worker stop handled above"),
+                                    Ready::Execute { ticket, .. }
+                                    | Ready::Complete { ticket, .. } => *ticket,
+                                };
+                                let mut completion = Completion {
+                                    pending: Arc::clone(&pending),
+                                    lane,
+                                    ticket,
+                                    active: true,
+                                };
+                                let result = match ready {
+                                    Ready::Stop => unreachable!("worker stop handled above"),
+                                    Ready::Execute { ticket, admission } => {
+                                        let job = pending
+                                            .0
+                                            .lock()
+                                            .unwrap()
+                                            .jobs
+                                            .remove(&ticket)
+                                            .expect("admitted work retains its job");
+                                        match job {
+                                            PendingJob::Blocking(job) => job(admission).await,
+                                            PendingJob::Network(prepare) => {
+                                                let work = prepare(admission);
+                                                pending
+                                                    .0
+                                                    .lock()
+                                                    .unwrap()
+                                                    .completions
+                                                    .insert(ticket, work.complete);
+                                                let complete = work.completion_sender;
+                                                let task = network_runtime.spawn(work.future);
+                                                network_runtime.spawn(async move {
+                                                    let result = task.await.unwrap_or_else(|_| {
+                                                        Some(Err(super::RpcError::new(
                                                         -32603,
                                                         super::AppServerErrorName::InternalError,
                                                     )))
+                                                    });
+                                                    let _ = complete
+                                                        .send(Ready::Complete { ticket, result });
                                                 });
-                                                let _ = complete
-                                                    .send(Ready::Complete { ticket, result });
-                                            });
-                                            completion.active = false;
-                                            continue;
+                                                completion.active = false;
+                                                continue;
+                                            }
                                         }
                                     }
+                                    Ready::Complete { ticket, result } => {
+                                        let complete = pending
+                                            .0
+                                            .lock()
+                                            .unwrap()
+                                            .completions
+                                            .remove(&ticket)
+                                            .expect("network work retains its completion");
+                                        complete(result).await
+                                    }
+                                };
+                                if let Err(error) = result {
+                                    pending.0.lock().unwrap().failure.get_or_insert(error);
                                 }
-                                Ready::Complete { ticket, result } => {
-                                    let complete = pending
-                                        .0
-                                        .lock()
-                                        .unwrap()
-                                        .completions
-                                        .remove(&ticket)
-                                        .expect("network work retains its completion");
-                                    complete(result)
-                                }
-                            };
-                            if let Err(error) = result {
-                                pending.0.lock().unwrap().failure.get_or_insert(error);
                             }
-                        }
+                        })
                     });
                 match worker {
                     Ok(worker) => workers.push(worker),
@@ -533,6 +535,17 @@ impl<'env> RequestDispatchHandle<'env> {
         raw: impl Into<IncomingRequest>,
         deliver: impl FnOnce(String) -> io::Result<()> + Send + 'env,
     ) -> io::Result<()> {
+        self.dispatch_with_completion(server, connection, raw, async |_| {}, deliver)
+    }
+
+    pub(crate) fn dispatch_with_completion(
+        &self,
+        server: impl Deref<Target = super::AppServer> + Send + 'env,
+        connection: &super::ConnectionState,
+        raw: impl Into<IncomingRequest>,
+        complete: impl AsyncFnOnce(&str) + Send + 'env,
+        deliver: impl FnOnce(String) -> io::Result<()> + Send + 'env,
+    ) -> io::Result<()> {
         let mut raw = raw.into();
         let prepared = server.prepare_request(connection, &raw);
         let mut prepared = match prepared {
@@ -546,9 +559,7 @@ impl<'env> RequestDispatchHandle<'env> {
         prepared.received_time = raw.received_time;
         let lane = RequestLane::for_message(&prepared.request.method, &prepared.request.params);
         let request_id = prepared.request.id.clone();
-        let request_number = request_id.as_u64().expect("validated request ID");
         let scheduler = server.request_scheduler.clone();
-        let cancellations = server.request_cancellations.clone();
         let connection_id = connection.connection_id;
         let resource = prepared.scope.clone();
         let cancellation = prepared.cancellation.clone();
@@ -559,13 +570,17 @@ impl<'env> RequestDispatchHandle<'env> {
         let ticket = match retained.and_then(|()| self.reserve(lane)) {
             Ok(ticket) => ticket,
             Err(()) => {
-                cancellations.finish(connection_id, request_number);
+                drop(prepared.registration);
                 return deliver(super::serialize_response(super::error_response(
                     request_id,
                     -32000,
                     super::AppServerErrorName::ServerOverloaded,
                 )));
             }
+        };
+        let deliver = async move |response: String| {
+            complete(&response).await;
+            deliver(response)
         };
         let job = if lane == RequestLane::Network && connection.is_initialized() {
             // The accepted job owns completion delivery, including when its dispatcher
@@ -578,22 +593,30 @@ impl<'env> RequestDispatchHandle<'env> {
                     future,
                     completion_sender,
                     complete: Box::new(move |result| {
-                        let _bytes = bytes;
-                        server.execute_request_with(
-                            &mut connection,
-                            prepared,
-                            admission,
-                            started_at,
-                            |_, _| result,
-                            deliver,
-                        )
+                        Box::pin(async move {
+                            let _bytes = bytes;
+                            server
+                                .execute_request_with(
+                                    &mut connection,
+                                    prepared,
+                                    admission,
+                                    started_at,
+                                    async |_, _| result,
+                                    deliver,
+                                )
+                                .await
+                        })
                     }),
                 }
             }))
         } else {
             PendingJob::Blocking(Box::new(move |admission| {
-                let _bytes = bytes;
-                server.execute_request(&mut connection, prepared, admission, deliver)
+                Box::pin(async move {
+                    let _bytes = bytes;
+                    server
+                        .execute_request(&mut connection, prepared, admission, deliver)
+                        .await
+                })
             }))
         };
         self.schedule(

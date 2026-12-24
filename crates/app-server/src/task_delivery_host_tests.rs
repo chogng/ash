@@ -167,7 +167,7 @@ fn open(
     Arc::new(crate::open_app_server(options, crate::TEST_ADAPTERS).unwrap())
 }
 
-fn task_runtime(
+async fn task_runtime(
     source: &AppServer,
     profile: &Path,
     directory: &Path,
@@ -176,16 +176,18 @@ fn task_runtime(
     let database = profile.join("state.sqlite3");
     Arc::new(
         Runtime::new(
-            Arc::new(task_delivery::Store::open(&database).unwrap()),
+            Arc::new(task_delivery::Store::open(&database).await.unwrap()),
             RuntimeServices {
                 profile_root: profile.into(),
                 directory: directory.into(),
                 profile_id: ash_state::SqliteThreadStore::open(&database)
+                    .await
                     .unwrap()
                     .history_identity()
+                    .await
                     .unwrap(),
                 threads: Arc::downgrade(&source.threads),
-                queue: Arc::new(queue::QueueStore::open(&database).unwrap()),
+                queue: Arc::new(queue::QueueStore::open(&database).await.unwrap()),
                 config: source.config.clone().unwrap(),
                 peer: Arc::new(peer),
             },
@@ -194,8 +196,8 @@ fn task_runtime(
     )
 }
 
-#[test]
-fn task_delivery_replays_one_remote_session_and_executes_after_source_disconnect() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn task_delivery_replays_one_remote_session_and_executes_after_source_disconnect() {
     let source_profile = tempfile::tempdir().unwrap();
     let target_profile = tempfile::tempdir().unwrap();
     let source_dir = tempfile::tempdir().unwrap();
@@ -246,6 +248,7 @@ fn task_delivery_replays_one_remote_session_and_executes_after_source_disconnect
                 root: source_dir.path().to_str().unwrap().into(),
             }),
         })
+        .await
         .unwrap();
     let target = SshTarget::new(
         SshHost::parse("mac").unwrap(),
@@ -258,179 +261,188 @@ fn task_delivery_replays_one_remote_session_and_executes_after_source_disconnect
         )
         .unwrap();
     let database = source_profile.path().join("state.sqlite3");
-    let delivery = task_runtime(
-        &source,
-        source_profile.path(),
-        source_dir.path(),
-        RpcPeer {
-            server: destination.clone(),
-            lose_receipt: std::sync::atomic::AtomicBool::new(true),
-        },
-    );
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let mut request = SendTask {
-        target: "mac".into(),
-        title: "macOS 验收".into(),
-        instructions: "验证 macOS 启动并报告结果".into(),
-        context: "Windows 构建与验收已通过；请检查 macOS。".into(),
-        delivery_id: None,
-    };
-    let installed = source
-        .agent_extension_registry()
-        .contribute_capability_tools()
-        .unwrap();
-    assert!(
-        installed
-            .iter()
-            .any(|tool| tool.executor().definition().name().as_str() == "remote_task_send")
-    );
-    let dirs = Arc::new(crate::dir_grants::DirGrants::default());
-    dirs.bind_thread_dir(
-        owner.clone(),
-        ash_file_access::Dir::open_local(source_dir.path()).unwrap(),
-    );
-    let mut builder = ash_extension_api::ExtensionRegistryBuilder::new();
-    crate::task_delivery_host::install(&mut builder, delivery.clone(), dirs);
-    let registry = builder.build();
-    let contributions = registry.contribute_capability_tools().unwrap();
-    let send = contributions
-        .iter()
-        .find(|tool| tool.executor().definition().name().as_str() == "remote_task_send")
-        .unwrap();
-    assert!(matches!(
-        send.authority(),
-        ash_extension_api::ExtensionToolAuthority::ExternalWrite { .. }
-    ));
-    let definition = send.executor().definition();
-    let invocation = |operation: &str, request: &SendTask| {
-        ash_tools::ToolInvocation::new(
-            ash_tools::ToolOperationId::new(operation).unwrap(),
-            ash_protocol::ToolCallId::new(operation).unwrap(),
-            ash_protocol::TurnId::new("turn").unwrap(),
-            ash_tools::ToolBinding::new(
-                ash_tools::ToolRegistryGeneration::new(1),
-                ash_tools::ToolBindingId::new("send").unwrap(),
-                definition.name().clone(),
-                definition.digest(),
-                ash_tools::ToolRuntimeKey::new("send").unwrap(),
-            ),
-            ash_tools::ToolPayload::FunctionArguments(serde_json::to_value(request).unwrap()),
-            ash_tools::ToolExecutionContext::new(
-                ash_tools::EnvironmentId::new("host-extensions").unwrap(),
-                ash_async_utils::CancellationSource::new().token(),
-                ash_tools::ToolRuntimeAuthority::Unrestricted,
-            )
-            .with_thread_id(owner.clone()),
-        )
-    };
-    let mut invalid = request.clone();
-    invalid.title.clear();
-    assert!(matches!(
-        runtime.block_on(send.executor().execute(invocation("invalid", &invalid))),
-        ash_tools::ToolExecutionOutcome::NotStarted(_)
-    ));
-    assert!(destination.threads.list_threads().unwrap().is_empty());
 
-    let first = invocation("first", &request);
-    assert!(first.context().execution_dir().is_none());
-    let ash_tools::ToolExecutionOutcome::OutcomeUncertain(uncertain) =
-        runtime.block_on(send.executor().execute(first))
-    else {
-        panic!("lost receipt must leave the delivery unconfirmed");
-    };
-    let links = delivery.outgoing_links(&owner).unwrap();
-    let id = links["tasks"][0]["delivery_id"].as_str().unwrap();
-    assert!(uncertain.message().contains(id));
-    request.delivery_id = Some(ash_protocol::ContentDigest::new(id).unwrap());
-    let status = runtime
-        .block_on(delivery.read_outgoing(
-            &owner,
-            request.delivery_id.as_ref().unwrap(),
-            &ash_async_utils::CancellationSource::new().token(),
-        ))
-        .unwrap();
-    let invocation = invocation("retry", &request);
-    let ash_tools::ToolExecutionOutcome::Returned(output) =
-        runtime.block_on(send.executor().execute(invocation))
-    else {
-        panic!("task did not execute");
-    };
-    assert_eq!(
-        output.status(),
-        ash_tools::ToolOutputStatus::Success,
-        "{output:?}"
-    );
-    let ash_tools::ToolContent::Text(text) = &output.content()[0] else {
-        panic!("task receipt is not text");
-    };
-    let receipt: TaskReceipt = serde_json::from_str(text).unwrap();
-    assert_eq!(receipt, status.receipt);
-    assert_eq!(destination.threads.list_threads().unwrap().len(), 1);
-    assert_eq!(
-        receipt.directory,
-        std::fs::canonicalize(&receipt.directory)
-            .unwrap()
-            .to_str()
-            .unwrap(),
-    );
-    assert_ne!(receipt.thread_id, owner);
-    assert_eq!(receipt.source.thread_id, owner);
-    assert_eq!(
-        std::fs::read_to_string(Path::new(&receipt.directory).join("tracked")).unwrap(),
-        "disk Windows"
-    );
-    assert_eq!(
-        std::fs::read(Path::new(&receipt.directory).join("new.bin")).unwrap(),
-        [0, 255, 1]
-    );
-    assert_eq!(
-        git(Path::new(&receipt.directory), &["rev-parse", "HEAD"]),
-        receipt.head
-    );
-    assert_eq!(git(source_dir.path(), &["write-tree"]), source_index);
-    assert_eq!(
-        std::fs::read_to_string(target_dir.path().join("tracked")).unwrap(),
-        "existing Mac work"
-    );
-    std::fs::write(source_dir.path().join("tracked"), "changed after delivery").unwrap();
-    // Simulate stopping after durable enqueue but before the receipt write. Replay must recover
-    // the existing worktree, Thread and queue command rather than accepting another task.
-    {
-        let state = ash_state::open_sqlite_database(
-            &target_profile.path().join("state.sqlite3"),
-            ash_state::SqliteDurability::Durable,
+    let (receipt, request, delivery, saved) = async {
+        let delivery = task_runtime(
+            &source,
+            source_profile.path(),
+            source_dir.path(),
+            RpcPeer {
+                server: destination.clone(),
+                lose_receipt: std::sync::atomic::AtomicBool::new(true),
+            },
         )
-        .unwrap();
-        assert_eq!(
-            state
-                .execute(
-                    "UPDATE task_delivery_packages SET receipt=NULL WHERE direction='in' AND id=?1",
-                    [receipt.delivery_id.as_str()],
-                )
-                .unwrap(),
-            1,
+        .await;
+        let mut request = SendTask {
+            target: "mac".into(),
+            title: "macOS 验收".into(),
+            instructions: "验证 macOS 启动并报告结果".into(),
+            context: "Windows 构建与验收已通过；请检查 macOS。".into(),
+            delivery_id: None,
+        };
+        let installed = source
+            .agent_extension_registry()
+            .contribute_capability_tools()
+            .unwrap();
+        assert!(
+            installed
+                .iter()
+                .any(|tool| tool.executor().definition().name().as_str() == "remote_task_send")
         );
-    }
-    assert_eq!(
-        runtime
-            .block_on(delivery.send(
+        let dirs = Arc::new(crate::dir_grants::DirGrants::default());
+        dirs.bind_thread_dir(
+            owner.clone(),
+            ash_file_access::Dir::open_local(source_dir.path()).unwrap(),
+        );
+        let mut builder = ash_extension_api::ExtensionRegistryBuilder::new();
+        crate::task_delivery_host::install(&mut builder, delivery.clone(), dirs);
+        let registry = builder.build();
+        let contributions = registry.contribute_capability_tools().unwrap();
+        let send = contributions
+            .iter()
+            .find(|tool| tool.executor().definition().name().as_str() == "remote_task_send")
+            .unwrap();
+        assert!(matches!(
+            send.authority(),
+            ash_extension_api::ExtensionToolAuthority::ExternalWrite { .. }
+        ));
+        let definition = send.executor().definition();
+        let invocation = |operation: &str, request: &SendTask| {
+            ash_tools::ToolInvocation::new(
+                ash_tools::ToolOperationId::new(operation).unwrap(),
+                ash_protocol::ToolCallId::new(operation).unwrap(),
+                ash_protocol::TurnId::new("turn").unwrap(),
+                ash_tools::ToolBinding::new(
+                    ash_tools::ToolRegistryGeneration::new(1),
+                    ash_tools::ToolBindingId::new("send").unwrap(),
+                    definition.name().clone(),
+                    definition.digest(),
+                    ash_tools::ToolRuntimeKey::new("send").unwrap(),
+                ),
+                ash_tools::ToolPayload::FunctionArguments(serde_json::to_value(request).unwrap()),
+                ash_tools::ToolExecutionContext::new(
+                    ash_tools::EnvironmentId::new("host-extensions").unwrap(),
+                    ash_async_utils::CancellationSource::new().token(),
+                    ash_tools::ToolRuntimeAuthority::Unrestricted,
+                )
+                .with_thread_id(owner.clone()),
+            )
+        };
+        let mut invalid = request.clone();
+        invalid.title.clear();
+        assert!(matches!(
+            send.executor()
+                .execute(invocation("invalid", &invalid))
+                .await,
+            ash_tools::ToolExecutionOutcome::NotStarted(_)
+        ));
+        assert!(destination.threads.list_threads().await.unwrap().is_empty());
+
+        let first = invocation("first", &request);
+        assert!(first.context().execution_dir().is_none());
+        let ash_tools::ToolExecutionOutcome::OutcomeUncertain(uncertain) =
+            send.executor().execute(first).await
+        else {
+            panic!("lost receipt must leave the delivery unconfirmed");
+        };
+        let links = delivery.outgoing_links(&owner).await.unwrap();
+        let id = links["tasks"][0]["delivery_id"].as_str().unwrap();
+        assert!(uncertain.message().contains(id));
+        request.delivery_id = Some(ash_protocol::ContentDigest::new(id).unwrap());
+        let status = delivery
+            .read_outgoing(
                 &owner,
-                "later-operation",
-                source_dir.path(),
-                &request,
-                &ash_async_utils::CancellationSource::new().token()
-            ))
-            .unwrap(),
-        receipt
-    );
-    assert_eq!(destination.threads.list_threads().unwrap().len(), 1);
-    let saved = task_delivery::Store::open(&database)
-        .unwrap()
-        .outgoing(&owner, &receipt.delivery_id)
-        .unwrap();
+                request.delivery_id.as_ref().unwrap(),
+                &ash_async_utils::CancellationSource::new().token(),
+            )
+            .await
+            .unwrap();
+        let invocation = invocation("retry", &request);
+        let ash_tools::ToolExecutionOutcome::Returned(output) =
+            send.executor().execute(invocation).await
+        else {
+            panic!("task did not execute");
+        };
+        assert_eq!(
+            output.status(),
+            ash_tools::ToolOutputStatus::Success,
+            "{output:?}"
+        );
+        let ash_tools::ToolContent::Text(text) = &output.content()[0] else {
+            panic!("task receipt is not text");
+        };
+        let receipt: TaskReceipt = serde_json::from_str(text).unwrap();
+        assert_eq!(receipt, status.receipt);
+        assert_eq!(destination.threads.list_threads().await.unwrap().len(), 1);
+        assert_eq!(
+            receipt.directory,
+            std::fs::canonicalize(&receipt.directory)
+                .unwrap()
+                .to_str()
+                .unwrap(),
+        );
+        assert_ne!(receipt.thread_id, owner);
+        assert_eq!(receipt.source.thread_id, owner);
+        assert_eq!(
+            std::fs::read_to_string(Path::new(&receipt.directory).join("tracked")).unwrap(),
+            "disk Windows"
+        );
+        assert_eq!(
+            std::fs::read(Path::new(&receipt.directory).join("new.bin")).unwrap(),
+            [0, 255, 1]
+        );
+        assert_eq!(
+            git(Path::new(&receipt.directory), &["rev-parse", "HEAD"]),
+            receipt.head
+        );
+        assert_eq!(git(source_dir.path(), &["write-tree"]), source_index);
+        assert_eq!(
+            std::fs::read_to_string(target_dir.path().join("tracked")).unwrap(),
+            "existing Mac work"
+        );
+        std::fs::write(source_dir.path().join("tracked"), "changed after delivery").unwrap();
+        // Simulate stopping after durable enqueue but before the receipt write. Replay must recover
+        // the existing worktree, Thread and queue command rather than accepting another task.
+        {
+            {
+                let state = ash_sqlite::Database::open(
+                    &target_profile.path().join("state.sqlite3"),
+                    ash_sqlite::SqliteDurability::Durable,
+                )
+                .await
+                .unwrap();
+                assert_eq!(
+                sqlx::query(
+                    "UPDATE task_delivery_packages SET receipt=NULL WHERE direction='in' AND id=?1"
+                )
+                .bind(receipt.delivery_id.as_str())
+                .execute(&mut *state.lock().await)
+                .await
+                .unwrap()
+                .rows_affected(),
+                1,
+            );
+            };
+        }
+        assert_eq!(
+            delivery
+                .send(
+                    &owner,
+                    "later-operation",
+                    source_dir.path(),
+                    &request,
+                    &ash_async_utils::CancellationSource::new().token()
+                )
+                .await
+                .unwrap(),
+            receipt
+        );
+        assert_eq!(destination.threads.list_threads().await.unwrap().len(), 1);
+        let store = task_delivery::Store::open(&database).await.unwrap();
+        let saved = store.outgoing(&owner, &receipt.delivery_id).await.unwrap();
+        (receipt, request, delivery, saved)
+    }
+    .await;
     let mut rejected = saved.package.clone();
     rejected.instructions = "different task with the same identity".into();
     let mut receiver = destination.connection();
@@ -450,42 +462,45 @@ fn task_delivery_replays_one_remote_session_and_executes_after_source_disconnect
         json!({"jsonrpc":"2.0","id":3,"method":"task/receive","params":rejected}),
     );
     assert_eq!(invalid["error"]["code"], -32602, "{invalid}");
-    assert_eq!(destination.threads.list_threads().unwrap().len(), 1);
+    assert_eq!(destination.threads.list_threads().await.unwrap().len(), 1);
     destination.close_connection(receiver);
     let subdirectory = source_dir.path().join("subproject");
     std::fs::create_dir(&subdirectory).unwrap();
-    let mut nested_request = request.clone();
-    nested_request.delivery_id = None;
-    assert!(matches!(
-        runtime.block_on(delivery.send(
-            &owner,
-            "subproject-operation",
-            &subdirectory,
-            &nested_request,
-            &ash_async_utils::CancellationSource::new().token(),
-        )),
-        Err(task_delivery::Error::Invalid(_))
-    ));
-    assert_eq!(
-        delivery.outgoing_links(&owner).unwrap()["tasks"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
-    let pending = runtime
-        .block_on(delivery.read_outgoing(
-            &owner,
-            &receipt.delivery_id,
-            &ash_async_utils::CancellationSource::new().token(),
-        ))
-        .unwrap();
-    assert_eq!(pending.receipt, receipt);
-    assert_eq!(pending.queue_status, queue::QueueStatus::Pending);
+    async {
+        let mut nested_request = request.clone();
+        nested_request.delivery_id = None;
+        assert!(matches!(
+            delivery
+                .send(
+                    &owner,
+                    "subproject-operation",
+                    &subdirectory,
+                    &nested_request,
+                    &ash_async_utils::CancellationSource::new().token(),
+                )
+                .await,
+            Err(task_delivery::Error::Invalid(_))
+        ));
+        assert_eq!(
+            delivery.outgoing_links(&owner).await.unwrap()["tasks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        let pending = delivery
+            .read_outgoing(
+                &owner,
+                &receipt.delivery_id,
+                &ash_async_utils::CancellationSource::new().token(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pending.receipt, receipt);
+        assert_eq!(pending.queue_status, queue::QueueStatus::Pending);
+    }
+    .await;
     source.close_connection(connection);
-    drop(installed);
-    drop(contributions);
-    drop(registry);
     drop(delivery);
     drop(source);
     drop(destination);
@@ -515,6 +530,7 @@ fn task_delivery_replays_one_remote_session_and_executes_after_source_disconnect
             .read(&TaskReadParams {
                 delivery_id: receipt.delivery_id.clone(),
             })
+            .await
             .unwrap();
         if report.turn_status == Some(ash_protocol::TurnStatus::Completed) {
             break report;
@@ -558,43 +574,50 @@ fn task_delivery_replays_one_remote_session_and_executes_after_source_disconnect
     }
     drop(requests);
     let restarted_source = open(source_profile.path(), source_dir.path(), None);
-    let restarted_delivery = task_runtime(
-        &restarted_source,
-        source_profile.path(),
-        source_dir.path(),
-        RpcPeer {
-            server: worker.clone(),
-            lose_receipt: std::sync::atomic::AtomicBool::new(false),
-        },
-    );
-    let cancellation = ash_async_utils::CancellationSource::new().token();
-    assert_eq!(
-        runtime
-            .block_on(restarted_delivery.read_outgoing(&owner, &receipt.delivery_id, &cancellation))
-            .unwrap(),
-        report,
-    );
-    assert_eq!(
-        runtime
-            .block_on(restarted_delivery.send(
-                &owner,
-                "after-restart",
-                source_dir.path(),
-                &request,
-                &cancellation,
-            ))
-            .unwrap(),
-        receipt,
-    );
-    assert_eq!(
-        worker
-            .threads
-            .read_thread(&receipt.thread_id)
-            .unwrap()
-            .turns
-            .len(),
-        1
-    );
+    async {
+        let restarted_delivery = task_runtime(
+            &restarted_source,
+            source_profile.path(),
+            source_dir.path(),
+            RpcPeer {
+                server: worker.clone(),
+                lose_receipt: std::sync::atomic::AtomicBool::new(false),
+            },
+        )
+        .await;
+        let cancellation = ash_async_utils::CancellationSource::new().token();
+        assert_eq!(
+            restarted_delivery
+                .read_outgoing(&owner, &receipt.delivery_id, &cancellation)
+                .await
+                .unwrap(),
+            report,
+        );
+        assert_eq!(
+            restarted_delivery
+                .send(
+                    &owner,
+                    "after-restart",
+                    source_dir.path(),
+                    &request,
+                    &cancellation,
+                )
+                .await
+                .unwrap(),
+            receipt,
+        );
+        assert_eq!(
+            worker
+                .threads
+                .read_thread(&receipt.thread_id)
+                .await
+                .unwrap()
+                .turns
+                .len(),
+            1
+        );
+    }
+    .await;
     let mut catalog = worker.connection();
     initialize_task_connection(&worker, &mut catalog);
     let listed = call(

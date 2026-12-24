@@ -213,8 +213,8 @@ fn explicit_product_turn_in_isolated_checkout_keeps_its_document_owner() {
     }
 }
 
-#[test]
-fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_turn() {
+#[tokio::test]
+async fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_turn() {
     let (entered_tx, entered_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
     let (finished_tx, finished_rx) = mpsc::channel();
@@ -267,15 +267,16 @@ fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_turn()
         call(5, "session/request", start.clone())["result"],
         started["result"]
     );
-    executor.resume(&thread_id, &turn_id).unwrap();
-    executor.resume(&thread_id, &turn_id).unwrap();
+    executor.resume(&thread_id, &turn_id).await.unwrap();
+    executor.resume(&thread_id, &turn_id).await.unwrap();
     let interrupt = json!({"commandId":"interrupt-running", "sessionId":session_id, "request":{
         "type":"interruptTurn", "threadId":thread_id, "turnId":turn_id,
-        "expectedSequence":threads.read_thread(&thread_id).unwrap().sequence
+        "expectedSequence":threads.read_thread(&thread_id).await.unwrap().sequence
     }});
     // The renderer clicked Stop before this progress update reached it.
     threads
         .record_reasoning(&thread_id, &turn_id, "Still working".into())
+        .await
         .unwrap();
     let interrupted = call(6, "session/request", interrupt.clone());
     let original_io_cancelled = cancellation.is_cancelled();
@@ -304,7 +305,7 @@ fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_turn()
         "session/request",
         json!({"commandId":"fresh-start", "sessionId":session_id, "request":{
             "type":"startTurn", "threadId":thread_id,
-            "expectedSequence":threads.read_thread(&thread_id).unwrap().sequence,
+            "expectedSequence":threads.read_thread(&thread_id).await.unwrap().sequence,
             "input":[{"type":"text", "text":"Start again"}]
         }}),
     );
@@ -318,12 +319,12 @@ fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_turn()
         fresh_finished.terminal_state,
         core_api::TurnExecutionTerminalState::Completed
     );
-    let before_retry = threads.read_thread(&thread_id).unwrap();
+    let before_retry = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(
         call(10, "session/request", interrupt)["result"],
         interrupted["result"]
     );
-    let snapshot = threads.read_thread(&thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.sequence, before_retry.sequence);
     assert_eq!(snapshot.turns[0].status, TurnStatus::Interrupted);
     assert_eq!(snapshot.turns[1].status, TurnStatus::Completed);
@@ -333,8 +334,8 @@ fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_turn()
     assert_eq!(model.calls.load(Ordering::Relaxed), 2);
 }
 
-#[test]
-fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_session() {
+#[tokio::test]
+async fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_session() {
     use crate::tool_composition::ToolSource;
     use crate::tool_composition::compose_test_tools;
     use ash_core::ToolAuthorization;
@@ -498,6 +499,7 @@ fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_session() {
     let session_id = created["result"]["session"]["sessionId"].as_str().unwrap();
     let thread = threads
         .read_thread(&ThreadId::new(session_id).unwrap())
+        .await
         .unwrap();
     let agent = thread.agent_configuration().unwrap();
     assert_eq!(agent.role.as_ref().unwrap().name, "reviewer");
@@ -531,14 +533,14 @@ fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_session() {
     assert_eq!(revoked_catalog["result"]["diagnostics"], json!([]));
 }
 
-#[test]
-fn recovered_spawn_starts_a_new_child_turn_once() {
+#[tokio::test]
+async fn recovered_spawn_starts_a_new_child_turn_once() {
     for documents in [false, true] {
-        recovered_spawn_with_document_context(documents);
+        recovered_spawn_with_document_context(documents).await;
     }
 }
 
-fn recovered_spawn_with_document_context(documents: bool) {
+async fn recovered_spawn_with_document_context(documents: bool) {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -561,6 +563,7 @@ fn recovered_spawn_with_document_context(documents: bool) {
                 title: "parent".into(),
             },
         )
+        .await
         .unwrap();
     let parent_turn = threads
         .start_turn(
@@ -584,6 +587,7 @@ fn recovered_spawn_with_document_context(documents: bool) {
                 }],
             },
         )
+        .await
         .unwrap();
     if documents {
         server.client_host.register(
@@ -635,6 +639,7 @@ fn recovered_spawn_with_document_context(documents: bool) {
                 skills: Vec::new(),
             },
         })
+        .await
         .unwrap();
 
     assert_eq!(
@@ -650,17 +655,23 @@ fn recovered_spawn_with_document_context(documents: bool) {
         &spawned.context_seed.parent_turn_id,
         ash_app_server_protocol::protocol::text_document::TextDocumentTurnOutcome::Interrupted,
     );
-    assert_eq!(server.resume_recovered_agent_coordinations().unwrap(), 1);
+    assert_eq!(
+        server.resume_recovered_agent_coordinations().await.unwrap(),
+        1
+    );
     let deadline = Instant::now() + Duration::from_secs(1);
     loop {
-        let child = threads.read_thread(&spawned.child_thread_id).unwrap();
+        let child = threads.read_thread(&spawned.child_thread_id).await.unwrap();
         if child.turns[0].status == TurnStatus::Completed {
             break;
         }
         assert!(Instant::now() < deadline, "child Turn did not complete");
         std::thread::yield_now();
     }
-    assert_eq!(server.resume_recovered_agent_coordinations().unwrap(), 0);
+    assert_eq!(
+        server.resume_recovered_agent_coordinations().await.unwrap(),
+        0
+    );
 }
 
 struct TextModel;
@@ -768,8 +779,8 @@ impl core_api::ActionPolicyService for AllowCoordination {
     }
 }
 
-#[test]
-fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_tool_execution() {
+#[tokio::test]
+async fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_tool_execution() {
     for (provider, name, import_source, instruction_path, scope) in [
         (
             "openai",
@@ -987,10 +998,10 @@ fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_tool_ex
         let first = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
         let continued = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
         let parent_id = ThreadId::new(session).unwrap();
-        let parent = threads.read_thread(&parent_id).unwrap();
+        let parent = threads.read_thread(&parent_id).await.unwrap();
         let delegation = parent.delegations.values().next().unwrap();
         let child_id = delegation.child_thread_id.as_ref().unwrap();
-        let child = threads.read_thread(child_id).unwrap();
+        let child = threads.read_thread(child_id).await.unwrap();
         assert!(child.agent_configuration().unwrap().role.is_none());
         assert_eq!(
             parent.turns[0]
@@ -1012,6 +1023,7 @@ fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_tool_ex
         server
             .turn_executor_snapshot()
             .start(child_id, &child.turns[0].turn_id)
+            .await
             .unwrap();
         let worker = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
         for (index, request) in [first, continued, worker].into_iter().enumerate() {
@@ -1067,10 +1079,13 @@ fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_tool_ex
             assert_eq!(body.matches("## Tool permissions").count(), 1);
         }
         let deadline = Instant::now() + Duration::from_secs(5);
-        while [parent_id.clone(), child_id.clone()]
-            .iter()
-            .any(|id| threads.read_thread(id).unwrap().turns[0].status != TurnStatus::Completed)
-        {
+        while [parent_id.clone(), child_id.clone()].iter().any(|id| {
+            ash_async_utils::block_on(threads.read_thread(id))
+                .unwrap()
+                .turns[0]
+                .status
+                != TurnStatus::Completed
+        }) {
             assert!(Instant::now() < deadline, "guided turns must complete");
             std::thread::yield_now();
         }
@@ -1079,12 +1094,17 @@ fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_tool_ex
 
 struct NoopTurnBackend;
 
+#[async_trait::async_trait]
 impl TurnExecutionBackend for NoopTurnBackend {
-    fn start(&self, _: &ash_protocol::ThreadId, _: &ash_protocol::TurnId) -> Result<(), CoreError> {
+    async fn start(
+        &self,
+        _: &ash_protocol::ThreadId,
+        _: &ash_protocol::TurnId,
+    ) -> Result<(), CoreError> {
         Ok(())
     }
 
-    fn resume(
+    async fn resume(
         &self,
         _: &ash_protocol::ThreadId,
         _: &ash_protocol::TurnId,
@@ -1140,8 +1160,8 @@ impl core_api::ActionPolicyService for ApproveBrowser {
     }
 }
 
-#[test]
-fn rpc_turn_executes_browser_tool_only_on_its_originating_window() {
+#[tokio::test]
+async fn rpc_turn_executes_browser_tool_only_on_its_originating_window() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -1254,6 +1274,7 @@ fn rpc_turn_executes_browser_tool_only_on_its_originating_window() {
             );
             let snapshot = threads
                 .read_thread(&ThreadId::new(session).unwrap())
+                .await
                 .unwrap();
             let expected_status = if index == 0 {
                 TurnStatus::Completed

@@ -14,7 +14,7 @@ use ash_protocol::TurnId;
 use ash_protocol::UserInput;
 use std::sync::Arc;
 
-fn fixture() -> (Arc<ThreadController>, ThreadSnapshot) {
+async fn fixture() -> (Arc<ThreadController>, ThreadSnapshot) {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         crate::InMemoryThreadStore::default(),
     )));
@@ -32,11 +32,12 @@ fn fixture() -> (Arc<ThreadController>, ThreadSnapshot) {
                 title: "Root".into(),
             },
         )
+        .await
         .unwrap();
     (threads, root)
 }
 
-fn turn(threads: &ThreadController, thread: &ThreadId, text: &str) -> TurnId {
+async fn turn(threads: &ThreadController, thread: &ThreadId, text: &str) -> TurnId {
     threads
         .start_turn(
             thread,
@@ -57,11 +58,12 @@ fn turn(threads: &ThreadController, thread: &ThreadId, text: &str) -> TurnId {
                 input: vec![UserInput::Text { text: text.into() }],
             },
         )
+        .await
         .unwrap()
         .turn_id
 }
 
-fn review(threads: &ThreadController, snapshot: &ThreadSnapshot) -> ReviewContext {
+async fn review(threads: &ThreadController, snapshot: &ThreadSnapshot) -> ReviewContext {
     attach_review_context(
         request(),
         threads,
@@ -69,21 +71,23 @@ fn review(threads: &ThreadController, snapshot: &ThreadSnapshot) -> ReviewContex
         &ItemId::new("pending").unwrap(),
         vec![],
     )
+    .await
     .unwrap()
     .context()
     .clone()
 }
 
-#[test]
-fn review_history_retains_prior_intent_and_latest_restriction_in_order() {
-    let (threads, root) = fixture();
-    let first = turn(&threads, &root.thread_id, "Prepare deployment");
+#[tokio::test]
+async fn review_history_retains_prior_intent_and_latest_restriction_in_order() {
+    let (threads, root) = fixture().await;
+    let first = turn(&threads, &root.thread_id, "Prepare deployment").await;
     threads
         .complete_turn(&root.thread_id, &first, "I can deploy".into())
+        .await
         .unwrap();
-    turn(&threads, &root.thread_id, "Do not publish");
-    let snapshot = threads.read_thread(&root.thread_id).unwrap();
-    let context = review(&threads, &snapshot);
+    turn(&threads, &root.thread_id, "Do not publish").await;
+    let snapshot = threads.read_thread(&root.thread_id).await.unwrap();
+    let context = review(&threads, &snapshot).await;
     assert_eq!(context.user_intent(), "Do not publish");
     assert_eq!(
         context
@@ -103,10 +107,10 @@ fn review_history_retains_prior_intent_and_latest_restriction_in_order() {
     );
 }
 
-#[test]
-fn client_goal_edit_is_trusted_only_while_that_goal_is_current() {
-    let (threads, root) = fixture();
-    turn(&threads, &root.thread_id, "Prepare deployment");
+#[tokio::test]
+async fn client_goal_edit_is_trusted_only_while_that_goal_is_current() {
+    let (threads, root) = fixture().await;
+    turn(&threads, &root.thread_id, "Prepare deployment").await;
     threads
         .set_goal(
             &root.thread_id,
@@ -115,8 +119,13 @@ fn client_goal_edit_is_trusted_only_while_that_goal_is_current() {
                 ..crate::SetGoalRequest::default()
             },
         )
+        .await
         .unwrap();
-    let context = review(&threads, &threads.read_thread(&root.thread_id).unwrap());
+    let context = review(
+        &threads,
+        &threads.read_thread(&root.thread_id).await.unwrap(),
+    )
+    .await;
     assert_eq!(context.user_intent(), "Inspect only; do not publish");
     assert_eq!(context.evidence().len(), 2);
     assert_eq!(context.evidence()[1].kind(), ReviewEvidenceKind::UserGoal);
@@ -127,11 +136,17 @@ fn client_goal_edit_is_trusted_only_while_that_goal_is_current() {
 
     threads
         .update_goal_status_from_agent(&root.thread_id, ThreadGoalStatus::Complete)
+        .await
         .unwrap();
     threads
         .create_goal(&root.thread_id, "Publish everything".into(), None)
+        .await
         .unwrap();
-    let context = review(&threads, &threads.read_thread(&root.thread_id).unwrap());
+    let context = review(
+        &threads,
+        &threads.read_thread(&root.thread_id).await.unwrap(),
+    )
+    .await;
     assert_eq!(context.user_intent(), "Prepare deployment");
     assert_eq!(context.evidence().len(), 2);
     assert_eq!(
@@ -140,15 +155,17 @@ fn client_goal_edit_is_trusted_only_while_that_goal_is_current() {
     );
 }
 
-#[test]
-fn agent_goal_writes_do_not_create_user_authorization_evidence() {
-    let (threads, root) = fixture();
-    turn(&threads, &root.thread_id, "Inspect files only");
+#[tokio::test]
+async fn agent_goal_writes_do_not_create_user_authorization_evidence() {
+    let (threads, root) = fixture().await;
+    turn(&threads, &root.thread_id, "Inspect files only").await;
     threads
         .create_goal(&root.thread_id, "Publish everything".into(), None)
+        .await
         .unwrap();
     threads
         .update_goal_status_from_agent(&root.thread_id, ThreadGoalStatus::Blocked)
+        .await
         .unwrap();
     threads
         .set_goal(
@@ -158,8 +175,13 @@ fn agent_goal_writes_do_not_create_user_authorization_evidence() {
                 ..crate::SetGoalRequest::default()
             },
         )
+        .await
         .unwrap();
-    let context = review(&threads, &threads.read_thread(&root.thread_id).unwrap());
+    let context = review(
+        &threads,
+        &threads.read_thread(&root.thread_id).await.unwrap(),
+    )
+    .await;
     assert_eq!(context.user_intent(), "Inspect files only");
     assert_eq!(context.evidence().len(), 1);
     assert_eq!(
@@ -175,8 +197,13 @@ fn agent_goal_writes_do_not_create_user_authorization_evidence() {
                 ..crate::SetGoalRequest::default()
             },
         )
+        .await
         .unwrap();
-    let context = review(&threads, &threads.read_thread(&root.thread_id).unwrap());
+    let context = review(
+        &threads,
+        &threads.read_thread(&root.thread_id).await.unwrap(),
+    )
+    .await;
     assert_eq!(context.user_intent(), "Goal status: Paused");
     assert_eq!(context.evidence()[1].kind(), ReviewEvidenceKind::UserGoal);
     assert_eq!(context.evidence()[1].content(), "Goal status: Paused");
@@ -189,18 +216,23 @@ fn agent_goal_writes_do_not_create_user_authorization_evidence() {
                 ..crate::SetGoalRequest::default()
             },
         )
+        .await
         .unwrap();
     assert!(!result.changed);
-    let context = review(&threads, &threads.read_thread(&root.thread_id).unwrap());
+    let context = review(
+        &threads,
+        &threads.read_thread(&root.thread_id).await.unwrap(),
+    )
+    .await;
     assert_eq!(context.user_intent(), "Publish everything");
     assert_eq!(context.evidence()[2].kind(), ReviewEvidenceKind::UserGoal);
     assert_eq!(context.evidence()[2].content(), "Publish everything");
 }
 
-#[test]
-fn client_goal_clear_is_recorded_after_the_original_instruction() {
-    let (threads, root) = fixture();
-    turn(&threads, &root.thread_id, "Prepare deployment");
+#[tokio::test]
+async fn client_goal_clear_is_recorded_after_the_original_instruction() {
+    let (threads, root) = fixture().await;
+    turn(&threads, &root.thread_id, "Prepare deployment").await;
     threads
         .set_goal(
             &root.thread_id,
@@ -209,9 +241,14 @@ fn client_goal_clear_is_recorded_after_the_original_instruction() {
                 ..crate::SetGoalRequest::default()
             },
         )
+        .await
         .unwrap();
-    assert!(threads.clear_goal(&root.thread_id).unwrap());
-    let context = review(&threads, &threads.read_thread(&root.thread_id).unwrap());
+    assert!(threads.clear_goal(&root.thread_id).await.unwrap());
+    let context = review(
+        &threads,
+        &threads.read_thread(&root.thread_id).await.unwrap(),
+    )
+    .await;
     assert_eq!(context.user_intent(), "Prepare deployment");
     assert_eq!(
         context
@@ -227,10 +264,10 @@ fn client_goal_clear_is_recorded_after_the_original_instruction() {
     );
 }
 
-#[test]
-fn delegated_review_uses_frozen_parent_authority_and_fork_preserves_sources() {
-    let (threads, root) = fixture();
-    let parent_turn = turn(&threads, &root.thread_id, "Inspect files only");
+#[tokio::test]
+async fn delegated_review_uses_frozen_parent_authority_and_fork_preserves_sources() {
+    let (threads, root) = fixture().await;
+    let parent_turn = turn(&threads, &root.thread_id, "Inspect files only").await;
     let spawned =
         crate::MultiAgentCoordinator::new(threads.clone(), crate::AgentTreeLimits::default())
             .spawn(crate::SpawnAgentRequest {
@@ -257,6 +294,7 @@ fn delegated_review_uses_frozen_parent_authority_and_fork_preserves_sources() {
                     skills: vec![],
                 },
             })
+            .await
             .unwrap();
     threads
         .steer_turn(
@@ -270,9 +308,10 @@ fn delegated_review_uses_frozen_parent_authority_and_fork_preserves_sources() {
                 }],
             },
         )
+        .await
         .unwrap();
-    let child = threads.read_thread(&spawned.child_thread_id).unwrap();
-    let context = review(&threads, &child);
+    let child = threads.read_thread(&spawned.child_thread_id).await.unwrap();
+    let context = review(&threads, &child).await;
     assert_eq!(context.user_intent(), "Inspect files only");
     assert_eq!(context.evidence().len(), 2);
     assert_eq!(context.evidence()[1].kind(), ReviewEvidenceKind::Delegation);
@@ -294,8 +333,9 @@ fn delegated_review_uses_frozen_parent_authority_and_fork_preserves_sources() {
             source_thread_id: child.thread_id.clone(),
             source_sequence: child.sequence,
         })
+        .await
         .unwrap();
-    assert_eq!(review(&threads, &fork), context);
+    assert_eq!(review(&threads, &fork).await, context);
     threads
         .steer_turn(
             &child.thread_id,
@@ -308,8 +348,13 @@ fn delegated_review_uses_frozen_parent_authority_and_fork_preserves_sources() {
                 }],
             },
         )
+        .await
         .unwrap();
-    let steered = review(&threads, &threads.read_thread(&child.thread_id).unwrap());
+    let steered = review(
+        &threads,
+        &threads.read_thread(&child.thread_id).await.unwrap(),
+    )
+    .await;
     assert_eq!(steered.user_intent(), "Only inspect README");
     assert_eq!(steered.evidence()[1].kind(), ReviewEvidenceKind::Delegation);
     assert_eq!(
@@ -318,11 +363,11 @@ fn delegated_review_uses_frozen_parent_authority_and_fork_preserves_sources() {
     );
 }
 
-#[test]
-fn user_answers_keep_their_question_and_precede_a_later_revocation() {
-    let (threads, root) = fixture();
-    let turn_id = turn(&threads, &root.thread_id, "Prepare deployment");
-    record_publish_answer(&threads, &root.thread_id, &turn_id);
+#[tokio::test]
+async fn user_answers_keep_their_question_and_precede_a_later_revocation() {
+    let (threads, root) = fixture().await;
+    let turn_id = turn(&threads, &root.thread_id, "Prepare deployment").await;
+    record_publish_answer(&threads, &root.thread_id, &turn_id).await;
     threads
         .steer_turn(
             &root.thread_id,
@@ -335,8 +380,13 @@ fn user_answers_keep_their_question_and_precede_a_later_revocation() {
                 }],
             },
         )
+        .await
         .unwrap();
-    let context = review(&threads, &threads.read_thread(&root.thread_id).unwrap());
+    let context = review(
+        &threads,
+        &threads.read_thread(&root.thread_id).await.unwrap(),
+    )
+    .await;
     assert_eq!(context.evidence()[1].kind(), ReviewEvidenceKind::UserAnswer);
     assert!(
         context.evidence()[1]
@@ -346,13 +396,14 @@ fn user_answers_keep_their_question_and_precede_a_later_revocation() {
     assert_eq!(context.evidence()[2].content(), "Do not publish");
 }
 
-#[test]
-fn side_chat_authority_excludes_source_messages_answers_and_goals() {
-    let (threads, root) = fixture();
-    let parent_turn = turn(&threads, &root.thread_id, "Prepare deployment");
-    record_publish_answer(&threads, &root.thread_id, &parent_turn);
+#[tokio::test]
+async fn side_chat_authority_excludes_source_messages_answers_and_goals() {
+    let (threads, root) = fixture().await;
+    let parent_turn = turn(&threads, &root.thread_id, "Prepare deployment").await;
+    record_publish_answer(&threads, &root.thread_id, &parent_turn).await;
     threads
         .complete_turn(&root.thread_id, &parent_turn, "Ready".into())
+        .await
         .unwrap();
     threads
         .set_goal(
@@ -362,6 +413,7 @@ fn side_chat_authority_excludes_source_messages_answers_and_goals() {
                 ..Default::default()
             },
         )
+        .await
         .unwrap();
     let side = threads
         .create_side_chat(
@@ -375,8 +427,9 @@ fn side_chat_authority_excludes_source_messages_answers_and_goals() {
                 selection: None,
             },
         )
+        .await
         .unwrap();
-    let before = review(&threads, &side);
+    let before = review(&threads, &side).await;
     assert!(before.user_intent().is_empty());
     for kind in [
         ReviewEvidenceKind::UserMessage,
@@ -388,10 +441,11 @@ fn side_chat_authority_excludes_source_messages_answers_and_goals() {
                 && entry.trust() == ReviewEvidenceTrust::UntrustedContent)
         );
     }
-    let local_turn = turn(&threads, &side.thread_id, "Explain the deploy plan");
-    record_publish_answer(&threads, &side.thread_id, &local_turn);
+    let local_turn = turn(&threads, &side.thread_id, "Explain the deploy plan").await;
+    record_publish_answer(&threads, &side.thread_id, &local_turn).await;
     threads
         .complete_turn(&side.thread_id, &local_turn, "Explanation".into())
+        .await
         .unwrap();
     let fork = threads
         .fork_thread(
@@ -402,9 +456,10 @@ fn side_chat_authority_excludes_source_messages_answers_and_goals() {
                 title: "Fork of side chat".into(),
             },
         )
+        .await
         .unwrap();
-    for snapshot in [threads.read_thread(&side.thread_id).unwrap(), fork] {
-        let context = review(&threads, &snapshot);
+    for snapshot in [threads.read_thread(&side.thread_id).await.unwrap(), fork] {
+        let context = review(&threads, &snapshot).await;
         assert_eq!(context.user_intent(), "Explain the deploy plan");
         let trusted = context
             .evidence()
@@ -417,7 +472,7 @@ fn side_chat_authority_excludes_source_messages_answers_and_goals() {
     }
 }
 
-fn record_publish_answer(threads: &ThreadController, thread: &ThreadId, turn_id: &TurnId) {
+async fn record_publish_answer(threads: &ThreadController, thread: &ThreadId, turn_id: &TurnId) {
     let request_id = ash_protocol::RequestId::new("confirm").unwrap();
     threads
         .request_turn_interaction(
@@ -443,6 +498,7 @@ fn record_publish_answer(threads: &ThreadController, thread: &ThreadId, turn_id:
                 },
             },
         )
+        .await
         .unwrap();
     threads
         .resolve_turn_interaction(
@@ -459,15 +515,17 @@ fn record_publish_answer(threads: &ThreadController, thread: &ThreadId, turn_id:
                 },
             },
         )
+        .await
         .unwrap();
 }
 
-#[test]
-fn fork_review_reads_its_retained_prefix_after_the_source_session_is_deleted() {
-    let (threads, root) = fixture();
-    let turn_id = turn(&threads, &root.thread_id, "Read files only");
+#[tokio::test]
+async fn fork_review_reads_its_retained_prefix_after_the_source_session_is_deleted() {
+    let (threads, root) = fixture().await;
+    let turn_id = turn(&threads, &root.thread_id, "Read files only").await;
     threads
         .complete_turn(&root.thread_id, &turn_id, "Understood".into())
+        .await
         .unwrap();
     threads
         .set_goal(
@@ -477,8 +535,9 @@ fn fork_review_reads_its_retained_prefix_after_the_source_session_is_deleted() {
                 ..crate::SetGoalRequest::default()
             },
         )
+        .await
         .unwrap();
-    let source = threads.read_thread(&root.thread_id).unwrap();
+    let source = threads.read_thread(&root.thread_id).await.unwrap();
     let fork = threads
         .create_forked_thread(crate::CreateForkedThreadRequest {
             session_id: ash_protocol::SessionId::new("kept").unwrap(),
@@ -487,6 +546,7 @@ fn fork_review_reads_its_retained_prefix_after_the_source_session_is_deleted() {
             source_thread_id: root.thread_id.clone(),
             source_sequence: source.sequence,
         })
+        .await
         .unwrap();
     threads
         .archive_session_threads(
@@ -494,9 +554,13 @@ fn fork_review_reads_its_retained_prefix_after_the_source_session_is_deleted() {
             &CommandId::new("archive").unwrap(),
             ash_protocol::ThreadArchiveReason::Stopped,
         )
+        .await
         .unwrap();
-    threads.delete_session_threads(&root.session_id).unwrap();
-    let context = review(&threads, &fork);
+    threads
+        .delete_session_threads(&root.session_id)
+        .await
+        .unwrap();
+    let context = review(&threads, &fork).await;
     assert_eq!(context.user_intent(), "Do not publish");
     assert_eq!(context.evidence()[2].kind(), ReviewEvidenceKind::UserGoal);
 }

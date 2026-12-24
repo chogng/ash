@@ -27,33 +27,34 @@ fn server(root: &std::path::Path) -> AppServer {
     ))))
 }
 
-#[test]
-fn editor_encoding_requests_write_exact_bytes_and_protect_revisions() {
+#[tokio::test]
+async fn editor_encoding_requests_write_exact_bytes_and_protect_revisions() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let server = server(dir.path());
     let connection = server.connection();
     for encoding in ["utf8bom", "utf16le", "utf16be", "gbk", "shiftjis"] {
         let text = "中文";
-        let written = server.fs_processor().fs_write_file(&connection, &json!({"path":"text", "content":text, "encoding":encoding,"options":{"mode":"createOrReplace"}})).unwrap_or_else(|error| panic!("{error}"));
+        let written = server.fs_processor().fs_write_file(&connection, &json!({"path":"text", "content":text, "encoding":encoding,"options":{"mode":"createOrReplace"}})).await.unwrap_or_else(|error| panic!("{error}"));
         let bytes = fs::read(dir.path().join("text")).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(bytes, encode_text(text, encoding).unwrap());
         assert_eq!(written["revision"], file_revision(&bytes));
         let read = server
             .fs_processor()
             .fs_read_file(0, &json!({"path":"text","encoding":encoding}))
+            .await
             .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(read["content"], text);
         assert_eq!(read["encoding"], encoding);
         assert_eq!(read["revision"], written["revision"]);
         fs::write(dir.path().join("text"), b"external").unwrap_or_else(|error| panic!("{error}"));
-        let stale = server.fs_processor().fs_write_file(&connection, &json!({"path":"text","content":"overwrite","encoding":encoding,"options":{"mode":"replace","expectedRevision":read["revision"]}}));
+        let stale = server.fs_processor().fs_write_file(&connection, &json!({"path":"text","content":"overwrite","encoding":encoding,"options":{"mode":"replace","expectedRevision":read["revision"]}})).await;
         assert!(stale.is_err());
         assert_eq!(fs::read(dir.path().join("text")).unwrap(), b"external");
     }
 }
 
-#[test]
-fn encoding_failures_do_not_publish_and_legacy_reads_remain_compatible() {
+#[tokio::test]
+async fn encoding_failures_do_not_publish_and_legacy_reads_remain_compatible() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let server = server(dir.path());
     let connection = server.connection();
@@ -64,6 +65,7 @@ fn encoding_failures_do_not_publish_and_legacy_reads_remain_compatible() {
             &connection,
             &json!({"path":"text","content":"🦀","encoding":"gbk"}),
         )
+        .await
         .unwrap_err();
     assert_eq!(
         error.message,
@@ -75,12 +77,14 @@ fn encoding_failures_do_not_publish_and_legacy_reads_remain_compatible() {
     let legacy = server
         .fs_processor()
         .fs_read_file(0, &json!({"path":"text"}))
+        .await
         .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(legacy["content"], "\u{feff}hello");
     assert!(legacy.get("encoding").is_none());
     let editor = server
         .fs_processor()
         .fs_read_file(0, &json!({"path":"text","encoding":"auto"}))
+        .await
         .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(editor["content"], "hello");
     assert_eq!(editor["encoding"], "utf8bom");
@@ -89,26 +93,27 @@ fn encoding_failures_do_not_publish_and_legacy_reads_remain_compatible() {
         server
             .fs_processor()
             .fs_read_file(0, &json!({"path":"text","encoding":"auto"}))
+            .await
             .unwrap_err()
             .message,
         AppServerErrorName::FileSystemInvalidText
     );
 }
 
-#[test]
-fn encoded_write_options_keep_unlock_authorization_and_creation_policy() {
+#[tokio::test]
+async fn encoded_write_options_keep_unlock_authorization_and_creation_policy() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let server = server(dir.path());
     let connection = server.connection();
     fs::write(dir.path().join("text"), b"original").unwrap_or_else(|error| panic!("{error}"));
-    assert!(server.fs_processor().fs_write_file(&connection, &json!({"path":"text","content":"new","encoding":"utf16le","options":{"mode":"create"}})).is_err());
-    let error = server.fs_processor().fs_write_file(&connection, &json!({"path":"text","content":"new","encoding":"utf16le","options":{"mode":"replace","unlock":true,"expectedRevision":"stale"}})).unwrap_err();
+    assert!(server.fs_processor().fs_write_file(&connection, &json!({"path":"text","content":"new","encoding":"utf16le","options":{"mode":"create"}})).await.is_err());
+    let error = server.fs_processor().fs_write_file(&connection, &json!({"path":"text","content":"new","encoding":"utf16le","options":{"mode":"replace","unlock":true,"expectedRevision":"stale"}})).await.unwrap_err();
     assert_eq!(error.message, AppServerErrorName::PermissionRequired);
     assert_eq!(fs::read(dir.path().join("text")).unwrap(), b"original");
 }
 
-#[test]
-fn automatic_encoding_read_uses_backend_bytes_and_validates_options() {
+#[tokio::test]
+async fn automatic_encoding_read_uses_backend_bytes_and_validates_options() {
     let directory = tempfile::tempdir().unwrap();
     let server = server(directory.path());
     let text = "一般中文\n";
@@ -117,7 +122,7 @@ fn automatic_encoding_read_uses_backend_bytes_and_validates_options() {
         encode_text(text, "cp950").unwrap(),
     )
     .unwrap();
-    let read = server.fs_processor().fs_read_file(0, &json!({"path":"text", "encoding":"utf8", "autoGuessEncoding":true, "candidateGuessEncodings":["utf8","cp950"]})).unwrap();
+    let read = server.fs_processor().fs_read_file(0, &json!({"path":"text", "encoding":"utf8", "autoGuessEncoding":true, "candidateGuessEncodings":["utf8","cp950"]})).await.unwrap();
     assert_eq!(read["content"], text);
     assert_eq!(read["encoding"], "cp950");
     assert!(
@@ -127,15 +132,17 @@ fn automatic_encoding_read_uses_backend_bytes_and_validates_options() {
                 0,
                 &json!({"path":"text", "encoding":"utf8", "autoGuessEncoding":false})
             )
+            .await
             .is_err()
     );
     assert!(
         server
             .fs_processor()
             .fs_read_file(0, &json!({"path":"text", "autoGuessEncoding":true}))
+            .await
             .is_err()
     );
-    assert!(server.fs_processor().fs_read_file(0, &json!({"path":"text", "encoding":"utf8", "autoGuessEncoding":true,"candidateGuessEncodings":["unknown"]})).is_err());
+    assert!(server.fs_processor().fs_read_file(0, &json!({"path":"text", "encoding":"utf8", "autoGuessEncoding":true,"candidateGuessEncodings":["unknown"]})).await.is_err());
     std::fs::write(
         directory.path().join("text"),
         encode_text("hello", "utf16be").unwrap(),
@@ -147,14 +154,15 @@ fn automatic_encoding_read_uses_backend_bytes_and_validates_options() {
             0,
             &json!({"path":"text", "encoding":"windows1252", "autoGuessEncoding":false}),
         )
+        .await
         .unwrap();
     assert_eq!(read["encoding"], "utf16be");
     assert_eq!(read["content"], "hello");
 }
 
 #[cfg(unix)]
-#[test]
-fn editor_forwarded_reads_keep_the_agent_proof_at_the_filesystem_rpc_boundary() {
+#[tokio::test]
+async fn editor_forwarded_reads_keep_the_agent_proof_at_the_filesystem_rpc_boundary() {
     use ash_async_utils::CancellationSource;
     use ash_file_access::PathAccess;
     use ash_file_access::PathAccessPolicy;
@@ -226,31 +234,55 @@ fn editor_forwarded_reads_keep_the_agent_proof_at_the_filesystem_rpc_boundary() 
     let params =
         json!({"path":path, "readAccess":request["params"]["readAccess"], "encoding":"utf8"});
     assert_eq!(
-        server.fs_processor().fs_read_file(owner, &params).unwrap()["content"],
+        server
+            .fs_processor()
+            .fs_read_file(owner, &params)
+            .await
+            .unwrap()["content"],
         "public"
     );
     assert!(
         server
             .fs_processor()
             .fs_read_file(owner + 1, &params)
+            .await
             .is_err()
     );
     let mut other = params.clone();
     other["path"] = json!(root.join("restricted/file"));
-    assert!(server.fs_processor().fs_read_file(owner, &other).is_err());
+    assert!(
+        server
+            .fs_processor()
+            .fs_read_file(owner, &other)
+            .await
+            .is_err()
+    );
     other = params.clone();
     other["dirId"] = json!("editor");
-    assert!(server.fs_processor().fs_read_file(owner, &other).is_err());
+    assert!(
+        server
+            .fs_processor()
+            .fs_read_file(owner, &other)
+            .await
+            .is_err()
+    );
     fs::rename(root.join("visible"), root.join("old")).unwrap();
     std::os::unix::fs::symlink("restricted", root.join("visible")).unwrap();
     assert_eq!(
         server
             .fs_processor()
             .fs_read_file(owner, &json!({"path":"visible/file"}))
+            .await
             .unwrap()["content"],
         "secret"
     );
-    assert!(server.fs_processor().fs_read_file(owner, &params).is_err());
+    assert!(
+        server
+            .fs_processor()
+            .fs_read_file(owner, &params)
+            .await
+            .is_err()
+    );
     server
         .client_host
         .handle_response(
@@ -260,5 +292,11 @@ fn editor_forwarded_reads_keep_the_agent_proof_at_the_filesystem_rpc_boundary() 
         )
         .unwrap();
     assert!(worker.join().unwrap().is_err());
-    assert!(server.fs_processor().fs_read_file(owner, &params).is_err());
+    assert!(
+        server
+            .fs_processor()
+            .fs_read_file(owner, &params)
+            .await
+            .is_err()
+    );
 }

@@ -106,12 +106,14 @@ fn stalled_extension_packages_queries_leave_state_changes_available() {
                 cancellation.token(),
                 lane,
                 PendingJob::Blocking(Box::new(move |_| {
-                    started.send(()).unwrap();
-                    let mut released = release.0.lock().unwrap();
-                    while !*released {
-                        released = release.1.wait(released).unwrap();
-                    }
-                    Ok(())
+                    Box::pin(async move {
+                        started.send(()).unwrap();
+                        let mut released = release.0.lock().unwrap();
+                        while !*released {
+                            released = release.1.wait(released).unwrap();
+                        }
+                        Ok(())
+                    })
                 })),
             );
         }
@@ -183,12 +185,14 @@ fn stalled_language_requests_leave_syntax_edits_and_highlighting_available() {
                 cancellation.token(),
                 lane,
                 PendingJob::Blocking(Box::new(move |_| {
-                    started.send(()).unwrap();
-                    let _released = release
-                        .1
-                        .wait_while(release.0.lock().unwrap(), |state| !*state)
-                        .unwrap();
-                    Ok(())
+                    Box::pin(async move {
+                        started.send(()).unwrap();
+                        let _released = release
+                            .1
+                            .wait_while(release.0.lock().unwrap(), |state| !*state)
+                            .unwrap();
+                        Ok(())
+                    })
                 })),
             );
         }
@@ -656,8 +660,8 @@ impl DynamicExtensionSourceProvider for BlockingExtensionSource {
     }
 }
 
-#[test]
-fn jsonl_binds_workspace_directories_while_extension_inventory_is_blocked() {
+#[tokio::test]
+async fn jsonl_binds_workspace_directories_while_extension_inventory_is_blocked() {
     let server = server()
         .with_local_environment_host(None, crate::server::DirGrantPolicy::InspectOnly)
         .unwrap();

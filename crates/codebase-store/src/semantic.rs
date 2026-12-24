@@ -1,7 +1,9 @@
+use sqlx::Connection;
+use sqlx::Row;
+use sqlx::SqliteConnection;
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::Mutex;
 
 use ash_codebase::ChunkContentHash;
 use ash_codebase::ChunkKey;
@@ -11,10 +13,6 @@ use ash_codebase::IndexRootId;
 use ash_codebase::MaterializedChunk;
 use ash_codebase::SourceRevision;
 use ash_semantic_model::EmbeddingVector;
-use ash_state::{SqliteDurability, open_in_memory_database, open_sqlite_database};
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
-use rusqlite::params;
 
 use crate::CodebaseStoreStorage;
 use ash_codebase::CodebaseVectorStore;
@@ -37,116 +35,115 @@ const ANN_MAX_CANDIDATES: usize = 900;
 /// brute-force cosine search; larger collections use a rebuildable SimHash projection to select
 /// candidates before exact cosine scoring, with automatic brute-force fallback.
 pub(crate) struct SqliteCodebaseVectorStore {
-    connection: Mutex<Connection>,
+    connection: ash_sqlite::Database,
 }
 
 impl SqliteCodebaseVectorStore {
-    pub(crate) fn open(storage: &CodebaseStoreStorage) -> Result<Self, CodebaseVectorStoreError> {
-        let connection = match storage {
-            CodebaseStoreStorage::Memory => open_in_memory_database(SqliteDurability::Rebuildable),
+    pub(crate) async fn open(
+        storage: &CodebaseStoreStorage,
+    ) -> Result<Self, CodebaseVectorStoreError> {
+        let db = match storage {
+            CodebaseStoreStorage::Memory => {
+                ash_sqlite::Database::memory(ash_sqlite::SqliteDurability::Rebuildable).await
+            }
             CodebaseStoreStorage::Persistent(path) => {
-                open_sqlite_database(path, SqliteDurability::Rebuildable)
+                ash_sqlite::Database::open(path, ash_sqlite::SqliteDurability::Rebuildable).await
             }
         }
         .map_err(store_error)?;
-        create_schema(&connection).map_err(store_error)?;
-        let stored_schema = metadata(&connection, "schema_version").map_err(store_error)?;
+        let mut connection = db.lock().await;
+        create_schema(&mut connection).await.map_err(store_error)?;
+        let stored_schema = metadata(&mut connection, "schema_version")
+            .await
+            .map_err(store_error)?;
         if stored_schema
             .as_deref()
             .is_some_and(|stored| stored != SCHEMA_VERSION)
         {
-            reset_projection(&connection).map_err(store_error)?;
+            reset_projection(&mut connection)
+                .await
+                .map_err(store_error)?;
         }
-        set_metadata(&connection, "schema_version", SCHEMA_VERSION).map_err(store_error)?;
-        Ok(Self {
-            connection: Mutex::new(connection),
-        })
+        set_metadata(&mut connection, "schema_version", SCHEMA_VERSION)
+            .await
+            .map_err(store_error)?;
+        drop(connection);
+        Ok(Self { connection: db })
     }
 }
 
+#[async_trait::async_trait]
 impl CodebaseVectorStore for SqliteCodebaseVectorStore {
-    fn reusable_embeddings(
+    async fn reusable_embeddings(
         &self,
         root_id: &IndexRootId,
         embedding_index_key: &EmbeddingIndexKey,
         chunks: &[MaterializedChunk],
     ) -> Result<Vec<Option<EmbeddingVector>>, CodebaseVectorStoreError> {
-        let connection = self
-            .connection
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut statement = connection
-            .prepare(
+        let mut connection = self.connection.lock().await;
+
+        let mut embeddings = Vec::with_capacity(chunks.len());
+        for chunk in chunks {
+            let bytes = sqlx::query(
                 "SELECT embedding FROM semantic_embedding_cache
                  WHERE root_id = ?1 AND embedding_index_key = ?2 AND path = ?3
                    AND chunk_key = ?4 AND content_hash = ?5 AND language = ?6",
             )
+            .bind(root_id.as_str())
+            .bind(embedding_index_key.as_str())
+            .bind(storage_path(&chunk.reference.relative_path))
+            .bind(chunk.reference.key.as_str())
+            .bind(chunk.reference.content_hash.as_str())
+            .bind(chunk.language.as_str())
+            .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<Vec<u8>, _>(0))
+            .fetch_optional(&mut *connection)
+            .await
             .map_err(store_error)?;
-        chunks
-            .iter()
-            .map(|chunk| {
-                let bytes = statement
-                    .query_row(
-                        params![
-                            root_id.as_str(),
-                            embedding_index_key.as_str(),
-                            storage_path(&chunk.reference.relative_path),
-                            chunk.reference.key.as_str(),
-                            chunk.reference.content_hash.as_str(),
-                            chunk.language.as_str(),
-                        ],
-                        |row| row.get::<_, Vec<u8>>(0),
-                    )
-                    .optional()
-                    .map_err(store_error)?;
-                bytes.map(|bytes| unpack_embedding(&bytes)).transpose()
-            })
-            .collect()
+            embeddings.push(bytes.map(|bytes| unpack_embedding(&bytes)).transpose()?);
+        }
+        Ok(embeddings)
     }
 
-    fn cache_embeddings(
+    async fn cache_embeddings(
         &self,
         root_id: &IndexRootId,
         embedding_index_key: &EmbeddingIndexKey,
         chunks: &[EmbeddedCodeChunk],
     ) -> Result<(), CodebaseVectorStoreError> {
         validate_dimensions(chunks)?;
-        let mut connection = self
-            .connection
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let transaction = connection.transaction().map_err(store_error)?;
-        cache_embeddings(&transaction, root_id, embedding_index_key, chunks)?;
-        transaction.commit().map_err(store_error)
+        let mut connection = self.connection.lock().await;
+        let mut transaction = connection.begin().await.map_err(store_error)?;
+        cache_embeddings(&mut transaction, root_id, embedding_index_key, chunks).await?;
+        transaction.commit().await.map_err(store_error)
     }
 
-    fn published_generation(
+    async fn published_generation(
         &self,
         root_id: &IndexRootId,
         embedding_index_key: &EmbeddingIndexKey,
     ) -> Result<Option<u64>, CodebaseVectorStoreError> {
-        let connection = self
-            .connection
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if metadata(&connection, "root_id")
+        let mut connection = self.connection.lock().await;
+        if metadata(&mut connection, "root_id")
+            .await
             .map_err(store_error)?
             .as_deref()
             != Some(root_id.as_str())
-            || metadata(&connection, "embedding_index_key")
+            || metadata(&mut connection, "embedding_index_key")
+                .await
                 .map_err(store_error)?
                 .as_deref()
                 != Some(embedding_index_key.as_str())
         {
             return Ok(None);
         }
-        metadata(&connection, "generation")
+        metadata(&mut connection, "generation")
+            .await
             .map_err(store_error)?
             .map(|generation| generation.parse::<u64>().map_err(store_error))
             .transpose()
     }
 
-    fn replace_generation(
+    async fn replace_generation(
         &self,
         root_id: &IndexRootId,
         generation: u64,
@@ -154,63 +151,68 @@ impl CodebaseVectorStore for SqliteCodebaseVectorStore {
         chunks: Vec<EmbeddedCodeChunk>,
     ) -> Result<(), CodebaseVectorStoreError> {
         validate_dimensions(&chunks)?;
-        let mut connection = self
-            .connection
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(stored_root) = metadata(&connection, "root_id").map_err(store_error)?
+        let mut connection = self.connection.lock().await;
+        if let Some(stored_root) = metadata(&mut connection, "root_id")
+            .await
+            .map_err(store_error)?
             && stored_root != root_id.as_str()
         {
             return Err(CodebaseVectorStoreError::new(
                 "semantic index belongs to a different directory root",
             ));
         }
-        let transaction = connection.transaction().map_err(store_error)?;
-        cache_embeddings(&transaction, root_id, embedding_index_key, &chunks)?;
-        transaction
-            .execute("DELETE FROM semantic_chunks", [])
+        let mut transaction = connection.begin().await.map_err(store_error)?;
+        cache_embeddings(&mut transaction, root_id, embedding_index_key, &chunks).await?;
+        sqlx::query("DELETE FROM semantic_chunks")
+            .execute(&mut *transaction)
+            .await
             .map_err(store_error)?;
-        let mut insert = transaction
-            .prepare(
+
+        for chunk in chunks {
+            sqlx::query(
                 "INSERT INTO semantic_chunks(
                     path, source_revision, chunk_key, content_hash, language,
                     start_byte, end_byte, start_line, end_line_exclusive, content, embedding,
                     ann_signature
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             )
+            .bind(storage_path(&chunk.reference.relative_path))
+            .bind(chunk.reference.source_revision.as_str())
+            .bind(chunk.reference.key.as_str())
+            .bind(chunk.reference.content_hash.as_str())
+            .bind(chunk.language.as_str())
+            .bind(to_i64(chunk.reference.span.start_byte))
+            .bind(to_i64(chunk.reference.span.end_byte))
+            .bind(to_i64(chunk.reference.span.start_line))
+            .bind(to_i64(chunk.reference.span.end_line_exclusive))
+            .bind(&chunk.content)
+            .bind(pack_embedding(&chunk.embedding))
+            .bind(ann_signature(&chunk.embedding) as i64)
+            .execute(&mut *transaction)
+            .await
             .map_err(store_error)?;
-        for chunk in chunks {
-            insert
-                .execute(params![
-                    storage_path(&chunk.reference.relative_path),
-                    chunk.reference.source_revision.as_str(),
-                    chunk.reference.key.as_str(),
-                    chunk.reference.content_hash.as_str(),
-                    chunk.language.as_str(),
-                    to_i64(chunk.reference.span.start_byte),
-                    to_i64(chunk.reference.span.end_byte),
-                    to_i64(chunk.reference.span.start_line),
-                    to_i64(chunk.reference.span.end_line_exclusive),
-                    chunk.content,
-                    pack_embedding(&chunk.embedding),
-                    ann_signature(&chunk.embedding) as i64,
-                ])
-                .map_err(store_error)?;
         }
-        drop(insert);
-        set_metadata(&transaction, "root_id", root_id.as_str()).map_err(store_error)?;
-        set_metadata(&transaction, "generation", &generation.to_string()).map_err(store_error)?;
+
+        set_metadata(&mut transaction, "root_id", root_id.as_str())
+            .await
+            .map_err(store_error)?;
+        set_metadata(&mut transaction, "generation", &generation.to_string())
+            .await
+            .map_err(store_error)?;
         set_metadata(
-            &transaction,
+            &mut transaction,
             "embedding_index_key",
             embedding_index_key.as_str(),
         )
+        .await
         .map_err(store_error)?;
-        set_metadata(&transaction, "ann_revision", ANN_REVISION).map_err(store_error)?;
-        transaction.commit().map_err(store_error)
+        set_metadata(&mut transaction, "ann_revision", ANN_REVISION)
+            .await
+            .map_err(store_error)?;
+        transaction.commit().await.map_err(store_error)
     }
 
-    fn search(
+    async fn search(
         &self,
         root_id: &IndexRootId,
         generation: u64,
@@ -218,19 +220,17 @@ impl CodebaseVectorStore for SqliteCodebaseVectorStore {
         query: &EmbeddingVector,
         result_limit: NonZeroUsize,
     ) -> Result<Vec<VectorSearchHit>, CodebaseVectorStoreError> {
-        let connection = self
-            .connection
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        require_metadata(&connection, "root_id", root_id.as_str())?;
-        require_metadata(&connection, "generation", &generation.to_string())?;
+        let mut connection = self.connection.lock().await;
+        require_metadata(&mut connection, "root_id", root_id.as_str()).await?;
+        require_metadata(&mut connection, "generation", &generation.to_string()).await?;
         require_metadata(
-            &connection,
+            &mut connection,
             "embedding_index_key",
             embedding_index_key.as_str(),
-        )?;
-        let candidate_rowids = ann_candidate_rowids(&connection, query, result_limit)?;
-        let rows = load_search_rows(&connection, candidate_rowids.as_deref())?;
+        )
+        .await?;
+        let candidate_rowids = ann_candidate_rowids(&mut connection, query, result_limit).await?;
+        let rows = load_search_rows(&mut connection, candidate_rowids.as_deref()).await?;
         let mut hits = rows
             .into_iter()
             .map(|row| search_hit(root_id, query, row))
@@ -245,25 +245,28 @@ impl CodebaseVectorStore for SqliteCodebaseVectorStore {
         Ok(hits)
     }
 
-    fn delete_index(&self, root_id: &IndexRootId) -> Result<(), CodebaseVectorStoreError> {
-        let connection = self
-            .connection
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(stored_root) = metadata(&connection, "root_id").map_err(store_error)?
+    async fn delete_index(&self, root_id: &IndexRootId) -> Result<(), CodebaseVectorStoreError> {
+        let mut connection = self.connection.lock().await;
+        if let Some(stored_root) = metadata(&mut connection, "root_id")
+            .await
+            .map_err(store_error)?
             && stored_root != root_id.as_str()
         {
             return Err(CodebaseVectorStoreError::new(
                 "semantic index belongs to a different directory root",
             ));
         }
-        reset_projection(&connection).map_err(store_error)?;
-        set_metadata(&connection, "schema_version", SCHEMA_VERSION).map_err(store_error)
+        reset_projection(&mut connection)
+            .await
+            .map_err(store_error)?;
+        set_metadata(&mut connection, "schema_version", SCHEMA_VERSION)
+            .await
+            .map_err(store_error)
     }
 }
 
-fn create_schema(connection: &Connection) -> rusqlite::Result<()> {
-    connection.execute_batch(
+async fn create_schema(connection: &mut SqliteConnection) -> sqlx::Result<()> {
+    sqlx::raw_sql(
         "CREATE TABLE IF NOT EXISTS semantic_metadata (
              key TEXT PRIMARY KEY,
              value TEXT NOT NULL
@@ -295,73 +298,81 @@ fn create_schema(connection: &Connection) -> rusqlite::Result<()> {
              PRIMARY KEY(root_id, embedding_index_key, path, chunk_key, content_hash, language)
          );",
     )
+    .execute(&mut *connection)
+    .await
+    .map(|_| ())
 }
 
-fn reset_projection(connection: &Connection) -> rusqlite::Result<()> {
-    connection.execute_batch(
+async fn reset_projection(connection: &mut SqliteConnection) -> sqlx::Result<()> {
+    sqlx::raw_sql(
         "DROP TABLE IF EXISTS semantic_chunks;
          DROP TABLE IF EXISTS semantic_embedding_cache;
          DROP TABLE IF EXISTS semantic_metadata;",
-    )?;
-    create_schema(connection)
+    )
+    .execute(&mut *connection)
+    .await
+    .map(|_| ())?;
+    create_schema(connection).await
 }
 
-fn cache_embeddings(
-    connection: &Connection,
+async fn cache_embeddings(
+    connection: &mut SqliteConnection,
     root_id: &IndexRootId,
     embedding_index_key: &EmbeddingIndexKey,
     chunks: &[EmbeddedCodeChunk],
 ) -> Result<(), CodebaseVectorStoreError> {
-    let mut insert = connection
-        .prepare(
+    for chunk in chunks {
+        sqlx::query(
             "INSERT INTO semantic_embedding_cache(
                 root_id, embedding_index_key, path, chunk_key, content_hash, language, embedding
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT(root_id, embedding_index_key, path, chunk_key, content_hash, language)
              DO UPDATE SET embedding = excluded.embedding",
         )
+        .bind(root_id.as_str())
+        .bind(embedding_index_key.as_str())
+        .bind(storage_path(&chunk.reference.relative_path))
+        .bind(chunk.reference.key.as_str())
+        .bind(chunk.reference.content_hash.as_str())
+        .bind(chunk.language.as_str())
+        .bind(pack_embedding(&chunk.embedding))
+        .execute(&mut *connection)
+        .await
         .map_err(store_error)?;
-    for chunk in chunks {
-        insert
-            .execute(params![
-                root_id.as_str(),
-                embedding_index_key.as_str(),
-                storage_path(&chunk.reference.relative_path),
-                chunk.reference.key.as_str(),
-                chunk.reference.content_hash.as_str(),
-                chunk.language.as_str(),
-                pack_embedding(&chunk.embedding),
-            ])
-            .map_err(store_error)?;
     }
     Ok(())
 }
 
-fn metadata(connection: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
-    connection
-        .query_row(
-            "SELECT value FROM semantic_metadata WHERE key = ?1",
-            [key],
-            |row| row.get(0),
-        )
-        .optional()
+async fn metadata(connection: &mut SqliteConnection, key: &str) -> sqlx::Result<Option<String>> {
+    sqlx::query("SELECT value FROM semantic_metadata WHERE key = ?1")
+        .bind(&key)
+        .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get(0))
+        .fetch_optional(&mut *connection)
+        .await
 }
 
-fn set_metadata(connection: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
-    connection.execute(
+async fn set_metadata(
+    connection: &mut SqliteConnection,
+    key: &str,
+    value: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
         "INSERT INTO semantic_metadata(key, value) VALUES (?1, ?2)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        params![key, value],
-    )?;
+    )
+    .bind(&key)
+    .bind(&value)
+    .execute(&mut *connection)
+    .await?;
     Ok(())
 }
 
-fn require_metadata(
-    connection: &Connection,
+async fn require_metadata(
+    connection: &mut SqliteConnection,
     key: &str,
     expected: &str,
 ) -> Result<(), CodebaseVectorStoreError> {
-    match metadata(connection, key).map_err(store_error)? {
+    match metadata(connection, key).await.map_err(store_error)? {
         Some(stored) if stored == expected => Ok(()),
         Some(_) => Err(CodebaseVectorStoreError::new(format!(
             "semantic index {key} is not current"
@@ -400,19 +411,20 @@ type SearchRow = (
     Vec<u8>,
 );
 
-fn ann_candidate_rowids(
-    connection: &Connection,
+async fn ann_candidate_rowids(
+    connection: &mut SqliteConnection,
     query: &EmbeddingVector,
     result_limit: NonZeroUsize,
 ) -> Result<Option<Vec<i64>>, CodebaseVectorStoreError> {
-    let chunk_count = connection
-        .query_row("SELECT COUNT(*) FROM semantic_chunks", [], |row| {
-            row.get::<_, i64>(0)
-        })
+    let chunk_count = sqlx::query("SELECT COUNT(*) FROM semantic_chunks")
+        .try_map(|row: sqlx::sqlite::SqliteRow| row.try_get::<i64, _>(0))
+        .fetch_one(&mut *connection)
+        .await
         .map_err(store_error)?;
     let chunk_count = usize::try_from(chunk_count).map_err(store_error)?;
     if chunk_count < ANN_MIN_CHUNKS
         || metadata(connection, "ann_revision")
+            .await
             .map_err(store_error)?
             .as_deref()
             != Some(ANN_REVISION)
@@ -420,22 +432,16 @@ fn ann_candidate_rowids(
         return Ok(None);
     }
     let query_signature = ann_signature(query);
-    let mut statement = match connection.prepare("SELECT rowid, ann_signature FROM semantic_chunks")
-    {
-        Ok(statement) => statement,
-        Err(_) => return Ok(None),
-    };
-    let rows = match statement.query_map([], |row| {
-        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)? as u64))
-    }) {
-        Ok(rows) => rows,
-        Err(_) => return Ok(None),
+    let Ok(rows) =
+        sqlx::query_as::<_, (i64, i64)>("SELECT rowid, ann_signature FROM semantic_chunks")
+            .fetch_all(&mut *connection)
+            .await
+    else {
+        return Ok(None);
     };
     let mut ranked = Vec::with_capacity(chunk_count);
-    for row in rows {
-        let Ok((rowid, signature)) = row else {
-            return Ok(None);
-        };
+    for (rowid, signature) in rows {
+        let signature = signature as u64;
         ranked.push(((query_signature ^ signature).count_ones(), rowid));
     }
     ranked.sort_unstable();
@@ -448,8 +454,8 @@ fn ann_candidate_rowids(
     Ok(Some(ranked.into_iter().map(|(_, rowid)| rowid).collect()))
 }
 
-fn load_search_rows(
-    connection: &Connection,
+async fn load_search_rows(
+    connection: &mut SqliteConnection,
     candidate_rowids: Option<&[i64]>,
 ) -> Result<Vec<SearchRow>, CodebaseVectorStoreError> {
     const COLUMNS: &str = "path, source_revision, chunk_key, content_hash, language,
@@ -464,28 +470,30 @@ fn load_search_rows(
         ),
         None => format!("SELECT {COLUMNS} FROM semantic_chunks"),
     };
-    let mut statement = connection.prepare(&sql).map_err(store_error)?;
-    let read = |row: &rusqlite::Row<'_>| {
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+    for id in candidate_rowids.unwrap_or_default() {
+        query = query.bind(id);
+    }
+    let read = |row: sqlx::sqlite::SqliteRow| {
         Ok((
-            PathBuf::from(row.get::<_, String>(0)?),
-            row.get::<_, String>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, String>(3)?,
-            row.get::<_, String>(4)?,
-            row.get::<_, i64>(5)?,
-            row.get::<_, i64>(6)?,
-            row.get::<_, i64>(7)?,
-            row.get::<_, i64>(8)?,
-            row.get::<_, String>(9)?,
-            row.get::<_, Vec<u8>>(10)?,
+            PathBuf::from(row.try_get::<String, _>(0)?),
+            row.try_get::<String, _>(1)?,
+            row.try_get::<String, _>(2)?,
+            row.try_get::<String, _>(3)?,
+            row.try_get::<String, _>(4)?,
+            row.try_get::<i64, _>(5)?,
+            row.try_get::<i64, _>(6)?,
+            row.try_get::<i64, _>(7)?,
+            row.try_get::<i64, _>(8)?,
+            row.try_get::<String, _>(9)?,
+            row.try_get::<Vec<u8>, _>(10)?,
         ))
     };
-    let rows = match candidate_rowids {
-        Some(rowids) => statement.query_map(rusqlite::params_from_iter(rowids.iter()), read),
-        None => statement.query_map([], read),
-    }
-    .map_err(store_error)?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(store_error)
+    query
+        .try_map(read)
+        .fetch_all(connection)
+        .await
+        .map_err(store_error)
 }
 
 fn search_hit(

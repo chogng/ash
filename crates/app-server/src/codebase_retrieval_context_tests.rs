@@ -46,19 +46,19 @@ impl EmbeddingInvoker for ConstantEmbedding {
     }
 }
 
-#[test]
-fn automatic_context_requires_explicit_opt_in() {
+#[tokio::test]
+async fn automatic_context_requires_explicit_opt_in() {
     let dir = dir();
     let root = Dir::open_local(dir.path()).expect("directory root");
     let index = Arc::new(Codebase::open_memory(root, CodebaseLimits::default()).expect("Codebase"));
-    index.rebuild().expect("lexical index");
+    index.rebuild().await.expect("lexical index");
     let semantic = Arc::new(CodebaseSemanticService::new(
         Arc::clone(&index),
         EmbeddingIndexKey::new("test-embedding").expect("model id"),
         Arc::new(ConstantEmbedding),
         Arc::new(InMemoryCodebaseVectorStore::default()),
     ));
-    semantic.sync().expect("semantic projection");
+    semantic.sync().await.expect("semantic projection");
     let profile = tempfile::tempdir().expect("profile");
     let config =
         Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).expect("config"));
@@ -83,6 +83,7 @@ fn automatic_context_requires_explicit_opt_in() {
     assert!(
         source
             .collect(&request, &cancellation.token())
+            .await
             .expect("default context")
             .is_empty()
     );
@@ -117,6 +118,7 @@ fn automatic_context_requires_explicit_opt_in() {
         .expect("configure semantic context");
     let evidence = source
         .collect(&request, &cancellation.token())
+        .await
         .expect("enabled context");
 
     assert_eq!(evidence.len(), 1);

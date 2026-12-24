@@ -44,15 +44,16 @@ pub(crate) async fn dispatch(client: &GitHub, request: GitHubRequest) -> Result<
             page,
         } => {
             let repository = Repository::new(repository.host, repository.owner, repository.name)?;
-            crate::issue_sync::read(&repository, query, page, async |endpoint, etag| {
+            let host = &repository.host;
+            crate::issue_sync::read(&repository, query, page, |endpoint, etag| async move {
                 client
                     .request_with_validator(
-                        &repository.host,
+                        host,
                         HttpMethod::Get,
-                        endpoint,
+                        &endpoint,
                         None,
                         crate::api::Operation::Read,
-                        etag,
+                        etag.as_deref(),
                     )
                     .await
             })

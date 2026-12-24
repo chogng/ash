@@ -1115,8 +1115,8 @@ fn canonical_config_digest_ignores_nested_object_order_and_survives_toml() {
     );
 }
 
-#[test]
-fn legacy_config_digest_upgrades_without_a_revision_change() {
+#[tokio::test]
+async fn legacy_config_digest_upgrades_without_a_revision_change() {
     use sha2::Digest;
     use sha2::Sha256;
     let path = config_path("legacy-digest-upgrade");
@@ -1130,18 +1130,18 @@ fn legacy_config_digest_upgrades_without_a_revision_change() {
         "{:x}",
         Sha256::digest(serde_json::to_vec(&document).unwrap())
     );
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute("UPDATE config_metadata SET content_digest=?1", [&legacy])
+    let mut connection = test_database(&path).await;
+    sqlx::query("UPDATE config_metadata SET content_digest=?1")
+        .bind(&legacy)
+        .execute(&mut connection)
+        .await
         .unwrap();
     drop(connection);
     let store = ConfigStore::open(&path).unwrap();
     assert_eq!(store.read_snapshot().unwrap().revision, revision);
-    let digest: String = rusqlite::Connection::open(&path)
-        .unwrap()
-        .query_row("SELECT content_digest FROM config_metadata", [], |row| {
-            row.get(0)
-        })
+    let digest: String = sqlx::query_scalar("SELECT content_digest FROM config_metadata")
+        .fetch_one(&mut test_database(&path).await)
+        .await
         .unwrap();
     assert_eq!(
         digest,
@@ -1151,8 +1151,8 @@ fn legacy_config_digest_upgrades_without_a_revision_change() {
     remove_config_files(&path);
 }
 
-#[test]
-fn legacy_pending_config_recovers_the_exact_command_and_rejects_tampering() {
+#[tokio::test]
+async fn legacy_pending_config_recovers_the_exact_command_and_rejects_tampering() {
     use sha2::Digest;
     use sha2::Sha256;
     for tampered in [false, true] {
@@ -1187,24 +1187,22 @@ fn legacy_pending_config_recovers_the_exact_command_and_rejects_tampering() {
         }
         let staged = crate::store_file::staged_document_path(&document_path);
         crate::store_file::write_document(&staged, &prepared).unwrap();
-        let connection = rusqlite::Connection::open(&path).unwrap();
-        connection
-            .execute(
-                "UPDATE config_metadata SET content_digest=?1",
-                [&previous_digest],
-            )
+        let mut connection = test_database(&path).await;
+        sqlx::query("UPDATE config_metadata SET content_digest=?1")
+            .bind(&previous_digest)
+            .execute(&mut connection)
+            .await
             .unwrap();
-        connection
-            .execute(
-                "INSERT INTO config_command_receipts VALUES ('legacy-pending', 0, ?1, 1, 1)",
-                [serde_json::to_string(&command).unwrap()],
-            )
+        sqlx::query("INSERT INTO config_command_receipts VALUES ('legacy-pending', 0, ?1, 1, 1)")
+            .bind(serde_json::to_string(&command).unwrap())
+            .execute(&mut connection)
+            .await
             .unwrap();
-        connection
-            .execute(
-                "INSERT INTO config_pending_command VALUES (1, 'legacy-pending', ?1, ?2)",
-                rusqlite::params![previous_digest, result_digest],
-            )
+        sqlx::query("INSERT INTO config_pending_command VALUES (1, 'legacy-pending', ?1, ?2)")
+            .bind(previous_digest)
+            .bind(result_digest)
+            .execute(&mut connection)
+            .await
             .unwrap();
         drop(connection);
         let reopened = ConfigStore::open(&path);
@@ -1514,8 +1512,8 @@ fn dir_document(model: Option<ModelRef>) -> DirConfigDocument {
     }
 }
 
-#[test]
-fn toml_authority_and_sqlite_metadata_survive_reopen() {
+#[tokio::test]
+async fn toml_authority_and_sqlite_metadata_survive_reopen() {
     let path = config_path("single-authority");
     let store = ConfigStore::open(&path).unwrap();
     let configured = configure_provider(&store, 0, "openai");
@@ -1538,30 +1536,26 @@ fn toml_authority_and_sqlite_metadata_survive_reopen() {
         provider_id("openai")
     );
     assert!(path.with_extension("toml").exists());
-    let columns: Vec<String> = rusqlite::Connection::open(&path)
-        .unwrap()
-        .prepare("PRAGMA table_info(config_metadata)")
-        .unwrap()
-        .query_map([], |row| row.get(1))
-        .unwrap()
-        .map(Result::unwrap)
-        .collect();
+    let columns: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM pragma_table_info('config_metadata')")
+            .fetch_all(&mut test_database(&path).await)
+            .await
+            .unwrap();
     assert!(!columns.iter().any(|column| column == "document_json"));
     remove_config_files(&path);
 }
 
-#[test]
-fn legacy_sqlite_document_is_migrated_once_into_toml() {
+#[tokio::test]
+async fn legacy_sqlite_document_is_migrated_once_into_toml() {
     let path = config_path("legacy-document-migration");
     let provider = ModelProviderConfig::new(provider_id("openai"));
     let document = UserConfigDocument {
         connections: BTreeMap::from([(connection_id("openai"), provider)]),
         ..UserConfigDocument::default()
     };
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute_batch(
-            "CREATE TABLE ash_schema_migrations (
+    let mut connection = test_database(&path).await;
+    sqlx::raw_sql(
+        "CREATE TABLE ash_schema_migrations (
                  component TEXT PRIMARY KEY,
                  version INTEGER NOT NULL
              );
@@ -1580,18 +1574,19 @@ fn legacy_sqlite_document_is_migrated_once_into_toml() {
                  result_revision INTEGER NOT NULL,
                  result_generation INTEGER NOT NULL
              );",
-        )
-        .unwrap();
+    )
+    .execute(&mut connection)
+    .await
+    .unwrap();
     let mut legacy_document = serde_json::to_value(&document).unwrap();
     legacy_document
         .as_object_mut()
         .unwrap()
         .remove("languageServers");
-    connection
-        .execute(
-            "INSERT INTO config_authority VALUES (1, 7, 7, 9, ?1)",
-            [serde_json::to_string(&legacy_document).unwrap()],
-        )
+    sqlx::query("INSERT INTO config_authority VALUES (1, 7, 7, 9, ?1)")
+        .bind(serde_json::to_string(&legacy_document).unwrap())
+        .execute(&mut connection)
+        .await
         .unwrap();
     drop(connection);
 
@@ -1619,32 +1614,29 @@ fn legacy_sqlite_document_is_migrated_once_into_toml() {
             });
         }
     });
-    let old_table: i64 = rusqlite::Connection::open(&path)
-        .unwrap()
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_master
+    let old_table: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master
              WHERE type = 'table' AND name = 'config_authority'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    )
+    .fetch_one(&mut test_database(&path).await)
+    .await
+    .unwrap();
     assert_eq!(old_table, 0);
     remove_config_files(&path);
 }
 
-#[test]
-fn newer_database_document_schema_does_not_create_a_missing_toml() {
+#[tokio::test]
+async fn newer_database_document_schema_does_not_create_a_missing_toml() {
     let path = config_path("newer-database-document-schema");
     let store = ConfigStore::open(&path).unwrap();
     let config_path = store.config_path().to_owned();
     drop(store);
-    let connection = rusqlite::Connection::open(&path).unwrap();
+    let mut connection = test_database(&path).await;
     let newer_version = CONFIG_FILE_SCHEMA_VERSION + 1;
-    connection
-        .execute(
-            "UPDATE config_metadata SET document_schema_version = ?1",
-            [newer_version],
-        )
+    sqlx::query("UPDATE config_metadata SET document_schema_version = ?1")
+        .bind(newer_version)
+        .execute(&mut connection)
+        .await
         .unwrap();
     std::fs::remove_file(&config_path).unwrap();
 
@@ -1657,8 +1649,8 @@ fn newer_database_document_schema_does_not_create_a_missing_toml() {
     remove_config_files(&path);
 }
 
-#[test]
-fn additive_document_schema_upgrade_keeps_revision_and_generation() {
+#[tokio::test]
+async fn additive_document_schema_upgrade_keeps_revision_and_generation() {
     let path = config_path("document-schema-upgrade");
     let config_path = path.with_extension("toml");
     std::fs::write(
@@ -1666,10 +1658,9 @@ fn additive_document_schema_upgrade_keeps_revision_and_generation() {
         toml::to_string_pretty(&UserConfigDocument::default()).unwrap(),
     )
     .unwrap();
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute_batch(
-            "CREATE TABLE ash_schema_migrations (
+    let mut connection = test_database(&path).await;
+    sqlx::raw_sql(
+        "CREATE TABLE ash_schema_migrations (
                  component TEXT PRIMARY KEY,
                  version INTEGER NOT NULL
              );
@@ -1689,22 +1680,22 @@ fn additive_document_schema_upgrade_keeps_revision_and_generation() {
                  result_revision INTEGER NOT NULL,
                  result_generation INTEGER NOT NULL
              );",
-        )
-        .unwrap();
+    )
+    .execute(&mut connection)
+    .await
+    .unwrap();
     drop(connection);
 
     let store = ConfigStore::open(&path).unwrap();
     let snapshot = store.read_snapshot().unwrap();
     assert_eq!(snapshot.revision, ConfigRevision::new(7));
     assert_eq!(snapshot.generation, ConfigGeneration::new(9));
-    let document_schema_version: u32 = rusqlite::Connection::open(&path)
-        .unwrap()
-        .query_row(
-            "SELECT document_schema_version FROM config_metadata WHERE authority_id = 1",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let document_schema_version: u32 = sqlx::query_scalar(
+        "SELECT document_schema_version FROM config_metadata WHERE authority_id = 1",
+    )
+    .fetch_one(&mut test_database(&path).await)
+    .await
+    .unwrap();
     assert_eq!(document_schema_version, CONFIG_FILE_SCHEMA_VERSION as u32);
     drop(store);
     remove_config_files(&path);
@@ -2173,8 +2164,8 @@ fn provider_entries_validate_their_key_and_static_settings() {
     remove_config_files(&path);
 }
 
-#[test]
-fn command_replay_returns_its_original_revision_without_copying_a_snapshot() {
+#[tokio::test]
+async fn command_replay_returns_its_original_revision_without_copying_a_snapshot() {
     let path = config_path("command-replay");
     let store = ConfigStore::open(&path).unwrap();
     let configured = configure_provider(&store, 0, "openai");
@@ -2202,18 +2193,16 @@ fn command_replay_returns_its_original_revision_without_copying_a_snapshot() {
         Some(model_ref("openai", "model-b"))
     );
 
-    let receipt_count: i64 = rusqlite::Connection::open(&path)
-        .unwrap()
-        .query_row("SELECT COUNT(*) FROM config_command_receipts", [], |row| {
-            row.get(0)
-        })
+    let receipt_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM config_command_receipts")
+        .fetch_one(&mut test_database(&path).await)
+        .await
         .unwrap();
     assert_eq!(receipt_count, 3);
     remove_config_files(&path);
 }
 
-#[test]
-fn config_command_reopens_after_a_failure_on_either_side_of_the_toml_replace() {
+#[tokio::test]
+async fn config_command_reopens_after_a_failure_on_either_side_of_the_toml_replace() {
     let path = config_path("recover-command");
     let store = ConfigStore::open(&path).unwrap();
     let configured = configure_provider(&store, 0, "openai");
@@ -2223,31 +2212,32 @@ fn config_command_reopens_after_a_failure_on_either_side_of_the_toml_replace() {
         configured.revision.get(),
         Patch::Value(model_ref("openai", "model-a")),
     );
-    let database = rusqlite::Connection::open(&path).unwrap();
-    database
-        .busy_timeout(std::time::Duration::from_secs(5))
-        .unwrap();
-    database
-        .execute_batch(
-            "CREATE TRIGGER reject_receipt BEFORE INSERT ON config_command_receipts
+    let mut database = test_database(&path).await;
+
+    sqlx::raw_sql(
+        "CREATE TRIGGER reject_receipt BEFORE INSERT ON config_command_receipts
          BEGIN SELECT RAISE(ABORT, 'receipt failed'); END;",
-        )
-        .unwrap();
+    )
+    .execute(&mut database)
+    .await
+    .unwrap();
     assert!(store.apply(request.clone()).is_err());
     assert_eq!(std::fs::read(store.config_path()).unwrap(), original);
-    database
-        .execute_batch(
-            "DROP TRIGGER reject_receipt;
+    sqlx::raw_sql(
+        "DROP TRIGGER reject_receipt;
          CREATE TRIGGER reject_metadata BEFORE UPDATE ON config_metadata
          BEGIN SELECT RAISE(ABORT, 'metadata failed'); END;",
-        )
-        .unwrap();
+    )
+    .execute(&mut database)
+    .await
+    .unwrap();
     assert!(store.apply(request.clone()).is_err());
     assert_ne!(std::fs::read(store.config_path()).unwrap(), original);
     assert_eq!(store.committed_snapshot().revision, configured.revision);
     drop(store);
-    database
-        .execute_batch("DROP TRIGGER reject_metadata")
+    sqlx::raw_sql("DROP TRIGGER reject_metadata")
+        .execute(&mut database)
+        .await
         .unwrap();
     drop(database);
 
@@ -2384,10 +2374,9 @@ fn valid_external_toml_edits_advance_revision_and_publish() {
     remove_config_files(&path);
 }
 
-#[test]
-fn external_migration_waits_for_the_config_writer_even_if_the_values_match() {
-    use rusqlite::TransactionBehavior;
-    use std::time::Duration;
+#[tokio::test]
+async fn external_migration_waits_for_the_config_writer_even_if_the_values_match() {
+    use sqlx::Connection;
 
     let path = config_path("external-migration-write-lock");
     let store = ConfigStore::open(&path).unwrap();
@@ -2400,21 +2389,23 @@ fn external_migration_waits_for_the_config_writer_even_if_the_values_match() {
     );
     assert_ne!(legacy, current);
 
-    let mut writer = rusqlite::Connection::open(&path).unwrap();
-    let observer = rusqlite::Connection::open(&path).unwrap();
-    observer.busy_timeout(Duration::ZERO).unwrap();
-    let transaction = writer
-        .transaction_with_behavior(TransactionBehavior::Immediate)
+    let mut writer = test_database(&path).await;
+    let mut observer = test_database(&path).await;
+    sqlx::query("PRAGMA busy_timeout = 0")
+        .execute(&mut observer)
+        .await
         .unwrap();
+    let transaction = writer.begin_with("BEGIN IMMEDIATE").await.unwrap();
     std::fs::write(store.config_path(), &legacy).unwrap();
 
-    let result = crate::store::reconcile_external_snapshot(&observer, store.config_path());
+    let result =
+        crate::store::reconcile_external_snapshot(&mut observer, store.config_path()).await;
     assert_eq!(persisted_config_document(&path), legacy);
     assert!(
         result.is_err(),
         "observer should need the writer lock to migrate the restored file"
     );
-    transaction.commit().unwrap();
+    transaction.commit().await.unwrap();
 
     let result = store
         .apply(update_preferences(
@@ -2425,8 +2416,9 @@ fn external_migration_waits_for_the_config_writer_even_if_the_values_match() {
         .unwrap();
     // The migration changes the file format but must not invalidate the command revision.
     assert_eq!(result.revision, configured.revision.next());
-    let observed =
-        crate::store::reconcile_external_snapshot(&observer, store.config_path()).unwrap();
+    let observed = crate::store::reconcile_external_snapshot(&mut observer, store.config_path())
+        .await
+        .unwrap();
     assert_eq!(observed.generation, result.generation);
     assert_eq!(
         observed.values.model,
@@ -2439,8 +2431,8 @@ fn external_migration_waits_for_the_config_writer_even_if_the_values_match() {
     remove_config_files(&path);
 }
 
-#[test]
-fn invalid_external_toml_does_not_replace_the_last_valid_metadata() {
+#[tokio::test]
+async fn invalid_external_toml_does_not_replace_the_last_valid_metadata() {
     let path = config_path("invalid-external-toml");
     let store = ConfigStore::open(&path).unwrap();
     let configured = configure_provider(&store, 0, "openai");
@@ -2449,14 +2441,11 @@ fn invalid_external_toml_does_not_replace_the_last_valid_metadata() {
     std::fs::write(store.config_path(), "unknown = true").unwrap();
 
     assert!(store.read_snapshot().is_err());
-    let metadata_revision: i64 = rusqlite::Connection::open(&path)
-        .unwrap()
-        .query_row(
-            "SELECT revision FROM config_metadata WHERE authority_id = 1",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let metadata_revision: i64 =
+        sqlx::query_scalar("SELECT revision FROM config_metadata WHERE authority_id = 1")
+            .fetch_one(&mut test_database(&path).await)
+            .await
+            .unwrap();
     assert_eq!(metadata_revision as u64, configured.revision.get());
     assert_eq!(store.committed_snapshot(), accepted);
     assert!(
@@ -4142,8 +4131,8 @@ fn execution_defaults_persist_reset_and_reject_unknown_modes() {
     remove_config_files(&path);
 }
 
-#[test]
-fn directory_receipts_upgrade_once_and_replay_with_only_current_command_tags() {
+#[tokio::test]
+async fn directory_receipts_upgrade_once_and_replay_with_only_current_command_tags() {
     let path = config_path("directory-receipt-upgrade");
     let store = ConfigStore::open(&path).unwrap();
     let request = ConfigCommandRequest {
@@ -4159,23 +4148,22 @@ fn directory_receipts_upgrade_once_and_replay_with_only_current_command_tags() {
     };
     let original = store.apply(request.clone()).unwrap();
     drop(store);
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute("UPDATE config_metadata SET document_schema_version=10", [])
+    let mut connection = test_database(&path).await;
+    sqlx::query("UPDATE config_metadata SET document_schema_version=10")
+        .execute(&mut connection)
+        .await
         .unwrap();
-    connection.execute("UPDATE config_command_receipts SET command_json=replace(command_json,'setDirectoryGrant','setDirPermissions')", []).unwrap();
+    sqlx::query(
+        "UPDATE config_command_receipts SET command_json=replace(command_json,'setDirectoryGrant','setDirPermissions')",
+    ).execute(&mut connection).await.unwrap();
     drop(connection);
     let store = ConfigStore::open(&path).unwrap();
     let replay = store.apply(request).unwrap();
     assert_eq!(replay.revision, original.revision);
     assert_eq!(replay.generation, original.generation);
-    let persisted: String = rusqlite::Connection::open(&path)
-        .unwrap()
-        .query_row(
-            "SELECT command_json FROM config_command_receipts",
-            [],
-            |row| row.get(0),
-        )
+    let persisted: String = sqlx::query_scalar("SELECT command_json FROM config_command_receipts")
+        .fetch_one(&mut test_database(&path).await)
+        .await
         .unwrap();
     assert!(persisted.contains("setDirectoryGrant"));
     assert!(!persisted.contains("setDirPermissions"));
@@ -4565,4 +4553,15 @@ connection = "{connection}"
             provider_id(connection)
         );
     }
+}
+
+async fn test_database(path: &std::path::Path) -> sqlx::SqliteConnection {
+    use sqlx::Connection;
+    sqlx::SqliteConnection::connect_with(
+        &sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap()
 }

@@ -207,8 +207,8 @@ fn local_tool_suite<B: SandboxBackend>(path: &std::path::Path, backend: B) -> Lo
     )
 }
 
-#[test]
-fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
+#[tokio::test]
+async fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
     use ash_protocol::LocalAttachmentKind;
     use ash_protocol::UserInput;
     use std::path::Path;
@@ -230,7 +230,7 @@ fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
     let session = SessionId::new("attachment-session").unwrap();
     let thread = ThreadId::new("attachment-thread").unwrap();
     let peer = ThreadId::new("peer-thread").unwrap();
-    let start = |target: &ThreadId, id: &str, input| {
+    let start = async |target: &ThreadId, id: &str, input| {
         threads
             .start_turn(
                 target,
@@ -251,6 +251,7 @@ fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
                     input,
                 },
             )
+            .await
             .unwrap()
             .turn_id
     };
@@ -265,6 +266,7 @@ fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
                 thread_id: target.clone(),
                 title: "inspect attachments".into(),
             })
+            .await
             .unwrap();
     }
     let config = super::super::LocalToolConfig::default();
@@ -278,14 +280,16 @@ fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
         enabled: false,
         revision: ActionPolicyRevision::new("test-policy-v1"),
     });
-    let resolve = |path: &Path, permission| {
-        suite.resolve(
-            path.to_str().unwrap(),
-            false,
-            Some(&session),
-            Some(&thread),
-            permission,
-        )
+    let resolve = async |path: &Path, permission| {
+        suite
+            .resolve(
+                path.to_str().unwrap(),
+                false,
+                Some(&session),
+                Some(&thread),
+                permission,
+            )
+            .await
     };
     let file = crate::local_attachments::input(uri(&picked), LocalAttachmentKind::File).unwrap();
     let directory =
@@ -297,7 +301,7 @@ fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
         crate::local_attachments::input("https://example.org/a".into(), LocalAttachmentKind::File)
             .is_none()
     );
-    assert!(resolve(&picked, Permission::ReadFiles).is_err());
+    assert!(resolve(&picked, Permission::ReadFiles).await.is_err());
 
     let turn = start(
         &thread,
@@ -312,39 +316,53 @@ fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
                 local_attachment: None,
             },
         ],
-    );
-    let granted = resolve(&picked, Permission::ReadFiles).unwrap();
+    )
+    .await;
+    let granted = resolve(&picked, Permission::ReadFiles).await.unwrap();
     assert!(
         !granted
             .authorization
             .path_policy()
             .allows(Path::new("other.txt"), ash_file_access::PathOperation::Read)
     );
-    assert!(resolve(&other, Permission::ReadFiles).is_err());
-    assert!(resolve(outside.path(), Permission::BrowseFiles).is_err());
-    assert!(resolve(&picked, Permission::WriteFiles).is_err());
-    assert!(resolve(&folder, Permission::ExecuteCommands).is_err());
-    assert!(resolve(&folder, Permission::SearchFiles).is_ok());
-    assert!(resolve(&folder, Permission::BrowseFiles).is_ok());
-    assert!(resolve(&child, Permission::ReadFiles).is_ok());
-    assert!(resolve(&child, Permission::WriteFiles).is_err());
-    assert!(resolve(&folder.join("../other.txt"), Permission::ReadFiles).is_err());
+    assert!(resolve(&other, Permission::ReadFiles).await.is_err());
+    assert!(
+        resolve(outside.path(), Permission::BrowseFiles)
+            .await
+            .is_err()
+    );
+    assert!(resolve(&picked, Permission::WriteFiles).await.is_err());
+    assert!(resolve(&folder, Permission::ExecuteCommands).await.is_err());
+    assert!(resolve(&folder, Permission::SearchFiles).await.is_ok());
+    assert!(resolve(&folder, Permission::BrowseFiles).await.is_ok());
+    assert!(resolve(&child, Permission::ReadFiles).await.is_ok());
+    assert!(resolve(&child, Permission::WriteFiles).await.is_err());
+    assert!(
+        resolve(&folder.join("../other.txt"), Permission::ReadFiles)
+            .await
+            .is_err()
+    );
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(&other, folder.join("escape")).unwrap();
-        assert!(resolve(&folder.join("escape"), Permission::ReadFiles).is_err());
+        assert!(
+            resolve(&folder.join("escape"), Permission::ReadFiles)
+                .await
+                .is_err()
+        );
     }
     threads
         .complete_turn(&thread, &turn, "done".into())
+        .await
         .unwrap();
     let follow_up = || {
         vec![UserInput::Text {
             text: "read the file again".into(),
         }]
     };
-    start(&thread, "follow-up", follow_up());
-    let peer_turn = start(&peer, "peer", follow_up());
-    assert!(resolve(&picked, Permission::ReadFiles).is_ok());
+    start(&thread, "follow-up", follow_up()).await;
+    let peer_turn = start(&peer, "peer", follow_up()).await;
+    assert!(resolve(&picked, Permission::ReadFiles).await.is_ok());
     assert!(
         suite
             .resolve(
@@ -354,6 +372,7 @@ fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
                 Some(&thread),
                 Permission::ReadFiles
             )
+            .await
             .is_ok()
     );
     assert!(
@@ -365,12 +384,14 @@ fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
                 Some(&peer),
                 Permission::ReadFiles
             )
+            .await
             .is_err()
     );
     threads
         .complete_turn(&peer, &peer_turn, "done".into())
+        .await
         .unwrap();
-    let mut rewound = threads.read_thread(&thread).unwrap();
+    let mut rewound = threads.read_thread(&thread).await.unwrap();
     rewound.items.retain(|item| {
         !matches!(item, ash_protocol::ThreadItem::UserContext { name, .. } if name == "selected file.txt")
     });
@@ -387,8 +408,8 @@ fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
         let linked =
             crate::local_attachments::input(uri(&selected), LocalAttachmentKind::Directory)
                 .unwrap();
-        start(&peer, "select-link", vec![linked]);
-        let snapshot = threads.read_thread(&peer).unwrap();
+        start(&peer, "select-link", vec![linked]).await;
+        let snapshot = threads.read_thread(&peer).await.unwrap();
         let canonical_child = fs::canonicalize(&child).unwrap();
         for path in [&selected.join("nested/notes.txt"), &canonical_child] {
             assert!(
@@ -405,12 +426,16 @@ fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
 
         fs::rename(&folder, outside.path().join("original")).unwrap();
         std::os::unix::fs::symlink(outside.path(), &folder).unwrap();
-        assert!(resolve(&folder.join("other.txt"), Permission::ReadFiles).is_err());
+        assert!(
+            resolve(&folder.join("other.txt"), Permission::ReadFiles)
+                .await
+                .is_err()
+        );
     }
 }
 
-#[test]
-fn relative_paths_do_not_move_to_an_extra_root_when_cwd_lacks_permission() {
+#[tokio::test]
+async fn relative_paths_do_not_move_to_an_extra_root_when_cwd_lacks_permission() {
     let cwd = tempfile::tempdir().unwrap();
     let extra = tempfile::tempdir().unwrap();
     let mut suite = text_edit_suite(cwd.path());
@@ -441,6 +466,7 @@ fn relative_paths_do_not_move_to_an_extra_root_when_cwd_lacks_permission() {
                 None,
                 Permission::WriteFiles
             )
+            .await
             .is_err()
     );
     let absolute = extra.path().join("created.txt");
@@ -452,6 +478,7 @@ fn relative_paths_do_not_move_to_an_extra_root_when_cwd_lacks_permission() {
             None,
             Permission::WriteFiles,
         )
+        .await
         .unwrap();
     assert_eq!(
         resolved.absolute,
@@ -486,8 +513,8 @@ fn relative_paths_do_not_move_to_an_extra_root_when_cwd_lacks_permission() {
     );
 }
 
-#[test]
-fn command_scope_keeps_cwd_read_only_and_includes_explicit_extra_write_roots() {
+#[tokio::test]
+async fn command_scope_keeps_cwd_read_only_and_includes_explicit_extra_write_roots() {
     let cwd = tempfile::tempdir().unwrap();
     let extra = tempfile::tempdir().unwrap();
     let mut suite = text_edit_suite(cwd.path());
@@ -510,6 +537,7 @@ fn command_scope_keeps_cwd_read_only_and_includes_explicit_extra_write_roots() {
     let command = suite.grant.authorize(Permission::ExecuteCommands).unwrap();
     let scope = suite
         .sandbox_scope_for(&command, Some(&session), None)
+        .await
         .unwrap();
     let files = scope
         .resolve_filesystem_with_continuous_patterns(
@@ -523,13 +551,14 @@ fn command_scope_keeps_cwd_read_only_and_includes_explicit_extra_write_roots() {
     assert!(
         suite
             .sandbox_scope_for(&command, Some(&session), None)
+            .await
             .is_err()
     );
 }
 
 #[cfg(target_os = "macos")]
-#[test]
-fn command_scope_enforces_cwd_and_extra_root_permissions_in_a_real_process() {
+#[tokio::test]
+async fn command_scope_enforces_cwd_and_extra_root_permissions_in_a_real_process() {
     let cwd = tempfile::tempdir().unwrap();
     let extra = tempfile::tempdir().unwrap();
     let mut suite = text_edit_suite(cwd.path());
@@ -555,6 +584,7 @@ fn command_scope_enforces_cwd_and_extra_root_permissions_in_a_real_process() {
     let command = suite.grant.authorize(Permission::ExecuteCommands).unwrap();
     let scope = suite
         .sandbox_scope_for(&command, Some(&session), None)
+        .await
         .unwrap();
     let shell = LocalShellSessions::new_with_action_policy_revision(
         command.clone(),
@@ -664,6 +694,24 @@ fn local_catalog_reports_file_grants_for_optional_tools() {
                 .any(|cap| cap.kind() == &CapabilityKind::FileWrite),
             entry.authority == ToolAuthorityDto::DirectoryWrite,
             "{name}",
+        );
+    }
+}
+
+#[test]
+fn execution_policy_only_admits_parallel_calls_from_opted_in_handlers() {
+    let dir = tempfile::tempdir().unwrap();
+    let suite = tools_with_shell(text_edit_suite(dir.path()));
+    for name in ["read_file", "grep", "glob"] {
+        assert!(
+            suite.supports_parallel(&tool_call(name, json!({}))),
+            "{name}"
+        );
+    }
+    for name in ["edit", "shell-command", "unknown"] {
+        assert!(
+            !suite.supports_parallel(&tool_call(name, json!({}))),
+            "{name}"
         );
     }
 }
@@ -959,8 +1007,8 @@ impl SandboxBackend for PassThroughBackend {
     }
 }
 
-#[test]
-fn dir_resolution_is_bound_to_the_exact_session_and_grant() {
+#[tokio::test]
+async fn dir_resolution_is_bound_to_the_exact_session_and_grant() {
     let cwd_dir = tempfile::tempdir().unwrap();
     let session_dir = tempfile::tempdir().unwrap();
     let session_file = session_dir.path().join("extra.txt");
@@ -1005,6 +1053,7 @@ fn dir_resolution_is_bound_to_the_exact_session_and_grant() {
             None,
             Permission::InspectRepository,
         )
+        .await
         .unwrap();
     assert_eq!(
         resolved.absolute,
@@ -1052,26 +1101,32 @@ fn dir_resolution_is_bound_to_the_exact_session_and_grant() {
     let denied = session_dir.path().join(".env");
     std::fs::write(&denied, "secret").unwrap();
     for permission in [Permission::InspectRepository, Permission::MutateRepository] {
-        let Err(error) = suite.resolve(
-            &denied.display().to_string(),
-            true,
-            Some(&session_id),
-            None,
-            permission,
-        ) else {
+        let Err(error) = suite
+            .resolve(
+                &denied.display().to_string(),
+                true,
+                Some(&session_id),
+                None,
+                permission,
+            )
+            .await
+        else {
             panic!("denied path unexpectedly resolved")
         };
         assert!(error.contains("denied by the local filesystem policy"));
     }
     let alias = session_dir.path().join("alias");
     std::fs::hard_link(&denied, &alias).unwrap();
-    let Err(error) = suite.resolve(
-        &alias.display().to_string(),
-        true,
-        Some(&session_id),
-        None,
-        Permission::InspectRepository,
-    ) else {
+    let Err(error) = suite
+        .resolve(
+            &alias.display().to_string(),
+            true,
+            Some(&session_id),
+            None,
+            Permission::InspectRepository,
+        )
+        .await
+    else {
         panic!("hard-link alias unexpectedly resolved")
     };
     assert!(error.contains("hard links"));
@@ -1085,6 +1140,7 @@ fn dir_resolution_is_bound_to_the_exact_session_and_grant() {
                 None,
                 Permission::InspectRepository,
             )
+            .await
             .is_err()
     );
 
@@ -1101,6 +1157,7 @@ fn dir_resolution_is_bound_to_the_exact_session_and_grant() {
                 None,
                 Permission::InspectRepository,
             )
+            .await
             .is_err()
     );
 }
@@ -1225,29 +1282,28 @@ fn shell_session_tool_returns_early_then_drives_the_same_process() {
     );
     let cancellation = ash_async_utils::CancellationSource::new();
     let authority = ToolAuthorization::Sandboxed(super::super::shell_sandbox());
-    let start = suite
-        .shell_session(
-            &tool_call(
-                "shell-session",
-                serde_json::json!({
-                    "action": "start",
-                    "session_id": null,
-                    "program": program,
-                    "arguments": arguments,
-                    "working_directory": cwd_dir.path().display().to_string(),
-                    "input": null,
-                    "stdout_cursor": null,
-                    "stderr_cursor": null,
-                    "wait_ms": 0,
-                }),
-            ),
-            &authority,
-            &cancellation.token(),
-            &session_id,
-            &thread_id,
-            None,
-        )
-        .unwrap();
+    let start = ash_async_utils::block_on(suite.shell_session(
+        &tool_call(
+            "shell-session",
+            serde_json::json!({
+                "action": "start",
+                "session_id": null,
+                "program": program,
+                "arguments": arguments,
+                "working_directory": cwd_dir.path().display().to_string(),
+                "input": null,
+                "stdout_cursor": null,
+                "stderr_cursor": null,
+                "wait_ms": 0,
+            }),
+        ),
+        &authority,
+        &cancellation.token(),
+        &session_id,
+        &thread_id,
+        None,
+    ))
+    .unwrap();
     let ToolExecutionOutput::Success(start) = start else {
         panic!("session start failed")
     };
@@ -1272,42 +1328,40 @@ fn shell_session_tool_returns_early_then_drives_the_same_process() {
             .stop_background_shell(&session_id, &foreign_thread, &id)
             .unwrap()
     );
-    suite
-        .shell_session(
+    ash_async_utils::block_on(suite.shell_session(
+        &tool_call(
+            "shell-session",
+            serde_json::json!({"action":"write","session_id":command_id,"input":"hello\n"}),
+        ),
+        &authority,
+        &cancellation.token(),
+        &session_id,
+        &thread_id,
+        None,
+    ))
+    .unwrap();
+    let mut stdout = String::new();
+    let mut stdout_cursor = 0;
+    let mut stderr_cursor = 0;
+    loop {
+        let read = ash_async_utils::block_on(suite.shell_session(
             &tool_call(
                 "shell-session",
-                serde_json::json!({"action":"write","session_id":command_id,"input":"hello\n"}),
+                serde_json::json!({
+                    "action":"wait",
+                    "session_id":command_id,
+                    "stdout_cursor":stdout_cursor,
+                    "stderr_cursor":stderr_cursor,
+                    "wait_ms":1000,
+                }),
             ),
             &authority,
             &cancellation.token(),
             &session_id,
             &thread_id,
             None,
-        )
+        ))
         .unwrap();
-    let mut stdout = String::new();
-    let mut stdout_cursor = 0;
-    let mut stderr_cursor = 0;
-    loop {
-        let read = suite
-            .shell_session(
-                &tool_call(
-                    "shell-session",
-                    serde_json::json!({
-                        "action":"wait",
-                        "session_id":command_id,
-                        "stdout_cursor":stdout_cursor,
-                        "stderr_cursor":stderr_cursor,
-                        "wait_ms":1000,
-                    }),
-                ),
-                &authority,
-                &cancellation.token(),
-                &session_id,
-                &thread_id,
-                None,
-            )
-            .unwrap();
         let ToolExecutionOutput::Success(read) = read else {
             panic!("session read failed")
         };
@@ -1345,23 +1399,22 @@ fn start_input_session(
     cwd: &std::path::Path,
     cancellation: &CancellationToken,
 ) -> CommandSessionId {
-    let output = suite
-        .shell_session(
-            &tool_call(
-                "shell-session",
-                json!({
-                    "action": "start", "program": "/bin/sh",
-                    "arguments": ["-c", "read line; printf '%s' \"$line\" > accepted.txt"],
-                    "working_directory": cwd, "wait_ms": 0,
-                }),
-            ),
-            &ToolAuthorization::Sandboxed(super::super::shell_sandbox()),
-            cancellation,
-            session,
-            &ThreadId::new("revocation-thread").unwrap(),
-            None,
-        )
-        .unwrap();
+    let output = ash_async_utils::block_on(suite.shell_session(
+        &tool_call(
+            "shell-session",
+            json!({
+                "action": "start", "program": "/bin/sh",
+                "arguments": ["-c", "read line; printf '%s' \"$line\" > accepted.txt"],
+                "working_directory": cwd, "wait_ms": 0,
+            }),
+        ),
+        &ToolAuthorization::Sandboxed(super::super::shell_sandbox()),
+        cancellation,
+        session,
+        &ThreadId::new("revocation-thread").unwrap(),
+        None,
+    ))
+    .unwrap();
     let ToolExecutionOutput::Success(output) = output else {
         panic!("session start failed")
     };
@@ -1371,7 +1424,7 @@ fn start_input_session(
 }
 
 #[cfg(unix)]
-fn assert_session_revoked(
+async fn assert_session_revoked(
     suite: &LocalToolSuite<PassThroughBackend>,
     session: &SessionId,
     id: &CommandSessionId,
@@ -1379,14 +1432,18 @@ fn assert_session_revoked(
     turn: &CancellationToken,
 ) {
     let owner = command_session_owner(session, &ThreadId::new("revocation-thread").unwrap());
-    let update = pollster::block_on(suite.shell.executor.wait_session(
-        &owner,
-        id,
-        CommandSessionCursor::default(),
-        Duration::from_secs(5),
-        turn,
-    ))
-    .unwrap();
+    let update = suite
+        .shell
+        .executor
+        .wait_session(
+            &owner,
+            id,
+            CommandSessionCursor::default(),
+            Duration::from_secs(5),
+            turn,
+        )
+        .await
+        .unwrap();
     assert_eq!(update.status, CommandSessionStatus::Cancelled);
     for action in ["write", "close_input", "interrupt", "resize"] {
         assert!(
@@ -1405,6 +1462,7 @@ fn assert_session_revoked(
                     &ThreadId::new("revocation-thread").unwrap(),
                     None,
                 )
+                .await
                 .is_err(),
             "{action} accepted after revocation"
         );
@@ -1416,9 +1474,9 @@ fn assert_session_revoked(
     );
 }
 
-#[test]
+#[tokio::test]
 #[cfg(unix)]
-fn shell_session_revocation_stops_process_without_ending_turn() {
+async fn shell_session_revocation_stops_process_without_ending_turn() {
     let cwd = tempfile::tempdir().unwrap();
     let extra = tempfile::tempdir().unwrap();
     let suite = text_edit_suite(cwd.path());
@@ -1455,7 +1513,7 @@ fn shell_session_revocation_stops_process_without_ending_turn() {
             )
             .is_err()
     );
-    assert_session_revoked(&suite, &session, &affected, extra.path(), &turn.token());
+    assert_session_revoked(&suite, &session, &affected, extra.path(), &turn.token()).await;
 
     suite
         .shell_session(
@@ -1469,15 +1527,20 @@ fn shell_session_revocation_stops_process_without_ending_turn() {
             &ThreadId::new("revocation-thread").unwrap(),
             None,
         )
+        .await
         .unwrap();
-    let update = pollster::block_on(suite.shell.executor.wait_session(
-        &command_session_owner(&other_session, &ThreadId::new("revocation-thread").unwrap()),
-        &unaffected,
-        CommandSessionCursor::default(),
-        Duration::from_secs(5),
-        &turn.token(),
-    ))
-    .unwrap();
+    let update = suite
+        .shell
+        .executor
+        .wait_session(
+            &command_session_owner(&other_session, &ThreadId::new("revocation-thread").unwrap()),
+            &unaffected,
+            CommandSessionCursor::default(),
+            Duration::from_secs(5),
+            &turn.token(),
+        )
+        .await
+        .unwrap();
     assert!(matches!(update.status, CommandSessionStatus::Exited(_)));
     assert_eq!(
         fs::read_to_string(cwd.path().join("accepted.txt")).unwrap(),
@@ -1485,9 +1548,9 @@ fn shell_session_revocation_stops_process_without_ending_turn() {
     );
 }
 
-#[test]
+#[tokio::test]
 #[cfg(unix)]
-fn shell_session_stopping_removes_only_the_selected_background_command() {
+async fn shell_session_stopping_removes_only_the_selected_background_command() {
     let cwd = tempfile::tempdir().unwrap();
     let suite = text_edit_suite(cwd.path());
     let session = SessionId::new("background-shell-stop").unwrap();
@@ -1500,14 +1563,18 @@ fn shell_session_stopping_removes_only_the_selected_background_command() {
             .stop_background_shell(&session, &thread, &stopped)
             .unwrap()
     );
-    let output = pollster::block_on(suite.shell.executor.wait_session(
-        &command_session_owner(&session, &thread),
-        &stopped,
-        CommandSessionCursor::default(),
-        Duration::from_secs(5),
-        &turn.token(),
-    ))
-    .unwrap();
+    let output = suite
+        .shell
+        .executor
+        .wait_session(
+            &command_session_owner(&session, &thread),
+            &stopped,
+            CommandSessionCursor::default(),
+            Duration::from_secs(5),
+            &turn.token(),
+        )
+        .await
+        .unwrap();
     assert_eq!(output.status, CommandSessionStatus::Terminated);
     let list = suite.background_shells(&session, &thread, None);
     assert_eq!(list.commands.len(), 1);
@@ -1515,9 +1582,9 @@ fn shell_session_stopping_removes_only_the_selected_background_command() {
     assert!(turn.token().check().is_ok());
 }
 
-#[test]
+#[tokio::test]
 #[cfg(unix)]
-fn shell_session_revocation_covers_extra_file_roots_and_permission_changes() {
+async fn shell_session_revocation_covers_extra_file_roots_and_permission_changes() {
     for permission in [Permission::ReadFiles, Permission::WriteFiles] {
         for remove in [false, true] {
             let cwd = tempfile::tempdir().unwrap();
@@ -1551,14 +1618,14 @@ fn shell_session_revocation_covers_extra_file_roots_and_permission_changes() {
                     )
                     .unwrap();
             }
-            assert_session_revoked(&suite, &session, &id, cwd.path(), &turn.token());
+            assert_session_revoked(&suite, &session, &id, cwd.path(), &turn.token()).await;
         }
     }
 }
 
-#[test]
+#[tokio::test]
 #[cfg(unix)]
-fn shell_session_input_rechecks_its_original_leases() {
+async fn shell_session_input_rechecks_its_original_leases() {
     let cwd = tempfile::tempdir().unwrap();
     let extra = tempfile::tempdir().unwrap();
     let suite = text_edit_suite(cwd.path());
@@ -1578,19 +1645,21 @@ fn shell_session_input_rechecks_its_original_leases() {
     // Bypass the owner's sweep: the input boundary must independently reject and
     // cancel stale sessions, even if a grant is revoked by another lifetime owner.
     grant.revoke();
-    let result = suite.shell_session(
-        &tool_call(
-            "shell-session",
-            json!({"action": "write", "session_id": id.as_str(), "input": "revoked\n"}),
-        ),
-        &ToolAuthorization::Sandboxed(super::super::shell_sandbox()),
-        &turn.token(),
-        &session,
-        &ThreadId::new("revocation-thread").unwrap(),
-        None,
-    );
+    let result = suite
+        .shell_session(
+            &tool_call(
+                "shell-session",
+                json!({"action": "write", "session_id": id.as_str(), "input": "revoked\n"}),
+            ),
+            &ToolAuthorization::Sandboxed(super::super::shell_sandbox()),
+            &turn.token(),
+            &session,
+            &ThreadId::new("revocation-thread").unwrap(),
+            None,
+        )
+        .await;
     assert!(result.is_err());
-    assert_session_revoked(&suite, &session, &id, cwd.path(), &turn.token());
+    assert_session_revoked(&suite, &session, &id, cwd.path(), &turn.token()).await;
 }
 
 #[test]
@@ -1650,8 +1719,8 @@ fn command_terminal_output_drains_after_turn_cancellation_until_its_grant_is_rev
 }
 
 #[cfg(windows)]
-#[test]
-fn command_terminal_input_is_owner_bound_and_released_on_connection_close() {
+#[tokio::test]
+async fn command_terminal_input_is_owner_bound_and_released_on_connection_close() {
     let dir = tempfile::tempdir().unwrap();
     // A successful launch must use the unrestricted branch even on a host
     // that also has a platform sandbox installed.
@@ -1698,11 +1767,13 @@ fn command_terminal_input_is_owner_bound_and_released_on_connection_close() {
                 &thread,
                 None
             )
+            .await
             .is_err(),
         "the execution grant cannot authorize a different directory"
     );
     let ToolExecutionOutput::Success(result) = suite
         .shell_session(&start, &authority, &turn.token(), &session, &thread, None)
+        .await
         .unwrap()
     else {
         panic!("expected shell-session success");
@@ -1789,14 +1860,18 @@ fn command_terminal_input_is_owner_bound_and_released_on_connection_close() {
     .unwrap();
     terminal(3, write()).unwrap();
     let owner = command_session_owner(&session, &thread);
-    let completed = pollster::block_on(suite.shell.executor.wait_session(
-        &owner,
-        &id,
-        CommandSessionCursor::default(),
-        Duration::from_secs(10),
-        &turn.token(),
-    ))
-    .unwrap();
+    let completed = suite
+        .shell
+        .executor
+        .wait_session(
+            &owner,
+            &id,
+            CommandSessionCursor::default(),
+            Duration::from_secs(10),
+            &turn.token(),
+        )
+        .await
+        .unwrap();
     let output = terminal(3, CommandTerminalAction::Read(0))
         .unwrap()
         .unwrap();
@@ -1841,16 +1916,15 @@ fn attached_command_terminals_drain_after_a_new_command_retires_the_tool_session
     let turn = ash_async_utils::CancellationSource::new();
     let authority = ToolAuthorization::Sandboxed(super::super::shell_sandbox());
     let shell = |arguments| {
-        let result = suite
-            .shell_session(
-                &tool_call("shell-session", arguments),
-                &authority,
-                &turn.token(),
-                &session,
-                &thread,
-                None,
-            )
-            .unwrap();
+        let result = ash_async_utils::block_on(suite.shell_session(
+            &tool_call("shell-session", arguments),
+            &authority,
+            &turn.token(),
+            &session,
+            &thread,
+            None,
+        ))
+        .unwrap();
         let ToolExecutionOutput::Success(result) = result else {
             panic!("expected shell-session success");
         };
@@ -2185,8 +2259,8 @@ impl crate::model_catalog::ModelCatalog for SelectedDocumentModel {
     }
 }
 
-#[test]
-fn rpc_agent_tools_use_unsaved_symbols_and_edit_through_the_originating_document() {
+#[tokio::test]
+async fn rpc_agent_tools_use_unsaved_symbols_and_edit_through_the_originating_document() {
     use crate::server::AppServer;
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("file.txt");
@@ -2262,6 +2336,7 @@ fn rpc_agent_tools_use_unsaved_symbols_and_edit_through_the_originating_document
         if let Some(followup) = followup {
             let snapshot = threads
                 .read_thread(&ash_protocol::ThreadId::new(session).unwrap())
+                .await
                 .unwrap();
             call(
                 &mut origin,
@@ -2335,6 +2410,7 @@ fn rpc_agent_tools_use_unsaved_symbols_and_edit_through_the_originating_document
             }));
             let snapshot = threads
                 .read_thread(&ash_protocol::ThreadId::new(session).unwrap())
+                .await
                 .unwrap();
             if let Some(interaction) = &snapshot.turns[turn_index].pending_interaction {
                 let ash_protocol::AgentRequest::Approval { request } = &interaction.request else {

@@ -1299,8 +1299,8 @@ fn concurrent_turns_keep_distinct_policies_for_the_same_action_and_call_id() {
     assert!(policy.decide(&older_review, &cancellation.token()).is_err());
 }
 
-#[test]
-fn policy_denial_releases_the_old_generation_before_the_turn_ends() {
+#[tokio::test]
+async fn policy_denial_releases_the_old_generation_before_the_turn_ends() {
     use std::sync::Mutex;
     use std::sync::Weak;
     use std::sync::mpsc;
@@ -1430,6 +1430,7 @@ fn policy_denial_releases_the_old_generation_before_the_turn_ends() {
             thread_id: thread_id.clone(),
             title: "Rejected tool".into(),
         })
+        .await
         .unwrap();
     let executor = ash_core::TurnExecutor::new(
         Arc::clone(&threads),
@@ -1461,8 +1462,9 @@ fn policy_denial_releases_the_old_generation_before_the_turn_ends() {
                 binding,
             },
         )
+        .await
         .unwrap();
-    executor.start(&thread_id, &turn.turn_id).unwrap();
+    executor.start(&thread_id, &turn.turn_id).await.unwrap();
     preparing.recv_timeout(Duration::from_secs(5)).unwrap();
     ports.replace(None);
     assert!(retired.upgrade().is_some());
@@ -2084,8 +2086,8 @@ fn code_mode_catalog_excludes_direct_model_only_tools_after_reloadable_compositi
     );
 }
 
-#[test]
-fn code_mode_only_keeps_model_tools_stable_across_third_party_catalog_changes() {
+#[tokio::test]
+async fn code_mode_only_keeps_model_tools_stable_across_third_party_catalog_changes() {
     use ash_async_utils::CancellationSource;
     use ash_core::CreateThreadRequest;
     use ash_core::InMemoryThreadStore;
@@ -2238,6 +2240,7 @@ fn code_mode_only_keeps_model_tools_stable_across_third_party_catalog_changes() 
             thread_id: thread_id.clone(),
             title: "third-party catalog changes".into(),
         })
+        .await
         .unwrap();
     let model = Arc::new(CatalogModel {
         requests: Mutex::new(Vec::new()),
@@ -2326,13 +2329,14 @@ fn code_mode_only_keeps_model_tools_stable_across_third_party_catalog_changes() 
                     }],
                 },
             )
+            .await
             .unwrap();
-        executor.start(&thread_id, &turn.turn_id).unwrap();
+        executor.start(&thread_id, &turn.turn_id).await.unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
         let cancellation = CancellationSource::new().token();
         let snapshot = loop {
             let changed = threads.thread_changed(&thread_id).unwrap();
-            let snapshot = threads.read_thread(&thread_id).unwrap();
+            let snapshot = threads.read_thread(&thread_id).await.unwrap();
             assert_ne!(
                 snapshot.turns[stage].status,
                 TurnStatus::Failed,
@@ -2343,12 +2347,9 @@ fn code_mode_only_keeps_model_tools_stable_across_third_party_catalog_changes() 
                 break snapshot;
             }
             assert!(Instant::now() < deadline, "catalog stage {stage} timed out");
-            pollster::block_on(ash_async_utils::wait_until(
-                changed,
-                deadline,
-                &cancellation,
-            ))
-            .unwrap();
+            ash_async_utils::wait_until(changed, deadline, &cancellation)
+                .await
+                .unwrap();
         };
         // The nested call commits before the real TurnExecutor releases its Turn resources.
         let Finished::Call(scope) = cleanup.recv_timeout(Duration::from_secs(5)).unwrap() else {

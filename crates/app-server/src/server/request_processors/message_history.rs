@@ -32,7 +32,7 @@ impl MessageHistoryRequestProcessor {
         self.store(authority).is_ok()
     }
 
-    pub(super) fn append(
+    pub(super) async fn append(
         &self,
         authority: ConnectionAuthority,
         value: &Value,
@@ -47,11 +47,14 @@ impl MessageHistoryRequestProcessor {
         };
         submission.validate().map_err(|_| invalid())?;
         result(&entry(
-            store.append(submission).map_err(|_| operation_failed())?,
+            store
+                .append(submission)
+                .await
+                .map_err(|_| operation_failed())?,
         ))
     }
 
-    pub(super) fn read(
+    pub(super) async fn read(
         &self,
         authority: ConnectionAuthority,
         value: &Value,
@@ -75,16 +78,17 @@ impl MessageHistoryRequestProcessor {
             limit: params.limit,
         };
         query.validate().map_err(|_| invalid())?;
-        let page = store.read(&query).map_err(|_| operation_failed())?;
+        let page = store.read(&query).await.map_err(|_| operation_failed())?;
         result(&PageDto {
             entries: page.entries.into_iter().map(entry).collect(),
             next_before: page.next_before.map(|id| id.to_string()),
         })
     }
 
-    pub(super) fn clear(&self, authority: ConnectionAuthority) -> Result<Value, RpcError> {
+    pub(super) async fn clear(&self, authority: ConnectionAuthority) -> Result<Value, RpcError> {
         self.store(authority)?
             .clear()
+            .await
             .map_err(|_| operation_failed())?;
         Ok(Value::Null)
     }

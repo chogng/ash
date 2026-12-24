@@ -24,12 +24,12 @@ use serde_json::Value;
 /// Coordinates the existing owners needed by the instruction import adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait InstructionImportRequestProcessorContext: Send + Sync {
-    fn file_system_service_for_session_directory(
+    async fn file_system_service_for_session_directory(
         &self,
         selector: &ash_app_server_protocol::protocol::environment::SessionDirSelector,
         permission: ash_file_access::Permission,
     ) -> Result<std::sync::Arc<dyn ash_file_system::FileSystem>, super::RpcError>;
-    fn session_dir_authorization(
+    async fn session_dir_authorization(
         &self,
         session_id: &ash_protocol::SessionId,
         root: &std::path::Path,
@@ -56,9 +56,13 @@ impl<'ctx, C: InstructionImportRequestProcessorContext + ?Sized>
 impl<'ctx, C: InstructionImportRequestProcessorContext + ?Sized>
     InstructionImportRequestProcessor<'ctx, C>
 {
-    pub(super) fn instruction_import_preview(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn instruction_import_preview(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let preview = self
-            .prepare_instruction_import(decode(params)?)?
+            .prepare_instruction_import(decode(params)?)
+            .await?
             .into_preview();
         result(&InstructionImportPreviewResult {
             digest: preview.digest,
@@ -75,22 +79,25 @@ impl<'ctx, C: InstructionImportRequestProcessorContext + ?Sized>
         })
     }
 
-    fn prepare_instruction_import(
+    async fn prepare_instruction_import(
         &self,
         params: InstructionImportPreviewParams,
     ) -> Result<InstructionImport, RpcError> {
         if params.sources.len() > ash_instruction_import::MAX_IMPORT_ITEMS {
             return Err(invalid());
         }
-        let authorization = self.context.session_dir_authorization(
-            &params.directory.session_id,
-            &params.directory.path,
-            Permission::ReadFiles,
-        )?;
-        let _source_browsing = self.context.file_system_service_for_session_directory(
-            &params.directory,
-            Permission::BrowseFiles,
-        )?;
+        let authorization = self
+            .context
+            .session_dir_authorization(
+                &params.directory.session_id,
+                &params.directory.path,
+                Permission::ReadFiles,
+            )
+            .await?;
+        let _source_browsing = self
+            .context
+            .file_system_service_for_session_directory(&params.directory, Permission::BrowseFiles)
+            .await?;
         let target_directory = match params.scope {
             InstructionScopeDto::Directory => params.directory.clone(),
             InstructionScopeDto::User => SessionDirSelector {
@@ -98,18 +105,22 @@ impl<'ctx, C: InstructionImportRequestProcessorContext + ?Sized>
                 path: self.home.as_ref().ok_or_else(invalid)?.root().to_path_buf(),
             },
         };
-        let target_authorization = self.context.session_dir_authorization(
-            &target_directory.session_id,
-            &target_directory.path,
-            Permission::ReadFiles,
-        )?;
-        let browsing = self.context.file_system_service_for_session_directory(
-            &target_directory,
-            Permission::BrowseFiles,
-        )?;
+        let target_authorization = self
+            .context
+            .session_dir_authorization(
+                &target_directory.session_id,
+                &target_directory.path,
+                Permission::ReadFiles,
+            )
+            .await?;
+        let browsing = self
+            .context
+            .file_system_service_for_session_directory(&target_directory, Permission::BrowseFiles)
+            .await?;
         let files = self
             .context
-            .file_system_service_for_session_directory(&target_directory, Permission::ReadFiles)?;
+            .file_system_service_for_session_directory(&target_directory, Permission::ReadFiles)
+            .await?;
         InstructionImport::prepare(
             match params.scope {
                 InstructionScopeDto::Directory => ImportScope::Project,
@@ -130,27 +141,32 @@ impl<'ctx, C: InstructionImportRequestProcessorContext + ?Sized>
         .map_err(|_| invalid())
     }
 
-    pub(super) fn instruction_import(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn instruction_import(&self, params: &Value) -> Result<Value, RpcError> {
         let params: InstructionImportParams = decode(params)?;
-        let import = self.prepare_instruction_import(InstructionImportPreviewParams {
-            scope: params.scope,
-            source: params.source,
-            directory: params.directory.clone(),
-            sources: params.sources,
-        })?;
+        let import = self
+            .prepare_instruction_import(InstructionImportPreviewParams {
+                scope: params.scope,
+                source: params.source,
+                directory: params.directory.clone(),
+                sources: params.sources,
+            })
+            .await?;
         let items = match import
             .review(&params.digest)
             .map_err(|_| RpcError::new(-32042, AppServerErrorName::FileSystemRevisionConflict))?
         {
             ReviewOutcome::Blocked(items) => items,
             ReviewOutcome::Ready(reviewed) => {
-                let files = self.context.file_system_service_for_session_directory(
-                    &SessionDirSelector {
-                        session_id: params.directory.session_id,
-                        path: reviewed.target_directory().to_owned(),
-                    },
-                    Permission::WriteFiles,
-                )?;
+                let files = self
+                    .context
+                    .file_system_service_for_session_directory(
+                        &SessionDirSelector {
+                            session_id: params.directory.session_id,
+                            path: reviewed.target_directory().to_owned(),
+                        },
+                        Permission::WriteFiles,
+                    )
+                    .await?;
                 reviewed.publish(files.as_ref())
             }
         };

@@ -41,7 +41,12 @@ fn time(at: u64, mode: TimeContextMode) -> TimeContext {
     .clone()
 }
 
-fn start(threads: &ThreadController, thread: &ThreadId, command: &str, input: &str) -> TurnId {
+async fn start(
+    threads: &ThreadController,
+    thread: &ThreadId,
+    command: &str,
+    input: &str,
+) -> TurnId {
     threads
         .start_turn(
             thread,
@@ -62,11 +67,12 @@ fn start(threads: &ThreadController, thread: &ThreadId, command: &str, input: &s
                 input: vec![UserInput::Text { text: input.into() }],
             },
         )
+        .await
         .unwrap()
         .turn_id
 }
 
-fn run(
+async fn run(
     threads: &Arc<ThreadController>,
     thread: &ThreadId,
     turn: &TurnId,
@@ -79,10 +85,10 @@ fn run(
         Arc::new(Advance(clock)),
         Arc::new(Policy),
     );
-    executor.start(thread, turn).unwrap();
+    executor.start(thread, turn).await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
-        let snapshot = threads.read_thread(thread).unwrap();
+        let snapshot = threads.read_thread(thread).await.unwrap();
         let turn = snapshot
             .turns
             .iter()
@@ -183,8 +189,8 @@ impl ActionPolicyService for Policy {
     }
 }
 
-#[test]
-fn time_context_refreshes_after_tools_and_keeps_input_reference_through_recovery_and_fork() {
+#[tokio::test]
+async fn time_context_refreshes_after_tools_and_keeps_input_reference_through_recovery_and_fork() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = Arc::new(ThreadController::with_store(store.clone()));
     let clock = Arc::new(Clock(Mutex::new(Some(time(BEFORE, TimeContextMode::Date)))));
@@ -205,13 +211,15 @@ fn time_context_refreshes_after_tools_and_keeps_input_reference_through_recovery
                 title: "time".into(),
             },
         )
+        .await
         .unwrap();
     let turn = start(
         &threads,
         &thread.thread_id,
         "start",
         "Inspect yesterday's logs.",
-    );
+    )
+    .await;
     let model = Arc::new(Model {
         advance: true,
         ..Model::default()
@@ -222,7 +230,8 @@ fn time_context_refreshes_after_tools_and_keeps_input_reference_through_recovery
         &turn,
         model.clone(),
         clock.clone(),
-    );
+    )
+    .await;
     let requests = model.requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
     let first = serde_json::to_string(&requests[0]).unwrap();
@@ -232,7 +241,7 @@ fn time_context_refreshes_after_tools_and_keeps_input_reference_through_recovery
     assert!(first.contains("date=\\\"2026-09-12\\\""));
     assert!(second.contains("date=\\\"2026-09-12\\\""));
     assert_eq!(requests[0].input[0], requests[1].input[0]);
-    let snapshot = threads.read_thread(&thread.thread_id).unwrap();
+    let snapshot = threads.read_thread(&thread.thread_id).await.unwrap();
     let user = snapshot
         .items
         .iter()
@@ -272,6 +281,7 @@ fn time_context_refreshes_after_tools_and_keeps_input_reference_through_recovery
                 retention_prompt: None,
             },
         )
+        .await
         .unwrap();
     let crate::context::ManualContextCompactionPreparation::NeedsCompaction { plan, .. } = threads
         .prepare_manual_context_compaction(
@@ -279,6 +289,7 @@ fn time_context_refreshes_after_tools_and_keeps_input_reference_through_recovery
             &compact.turn_id,
             ContextBudget::provider_managed(),
         )
+        .await
         .unwrap()
     else {
         panic!("completed history should be compactable")
@@ -286,12 +297,13 @@ fn time_context_refreshes_after_tools_and_keeps_input_reference_through_recovery
     assert!(plan.source_items.iter().any(|item| matches!(item, ThreadItem::UserMessage { text, .. } if text.contains("date=\"2026-09-12\""))));
     threads
         .complete_turn_without_agent_message(&thread.thread_id, &compact.turn_id)
+        .await
         .unwrap();
     let encoded = serde_json::to_vec(&store.events()).unwrap();
     let decoded: Vec<ash_history::StoredEvent> = serde_json::from_slice(&encoded).unwrap();
     assert_eq!(decoded, store.events());
     let recovered = ThreadController::with_store(store);
-    let recovered_snapshot = recovered.recover_thread(&thread.thread_id).unwrap();
+    let recovered_snapshot = recovered.recover_thread(&thread.thread_id).await.unwrap();
     assert_eq!(
         recovered_snapshot.user_time_contexts,
         snapshot.user_time_contexts
@@ -305,18 +317,20 @@ fn time_context_refreshes_after_tools_and_keeps_input_reference_through_recovery
                 title: "fork".into(),
             },
         )
+        .await
         .unwrap();
     assert_eq!(
         recovered
             .read_thread(&fork.thread_id)
+            .await
             .unwrap()
             .user_time_contexts,
         snapshot.user_time_contexts
     );
 }
 
-#[test]
-fn time_context_off_emits_no_time_and_legacy_input_is_not_assigned_a_new_reference() {
+#[tokio::test]
+async fn time_context_off_emits_no_time_and_legacy_input_is_not_assigned_a_new_reference() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = Arc::new(ThreadController::with_store(store));
     let clock = Arc::new(Clock::default());
@@ -337,13 +351,15 @@ fn time_context_off_emits_no_time_and_legacy_input_is_not_assigned_a_new_referen
                 title: "off".into(),
             },
         )
+        .await
         .unwrap();
     let turn = start(
         &threads,
         &thread.thread_id,
         "off",
         "Explain this algorithm.",
-    );
+    )
+    .await;
     let model = Arc::new(Model::default());
     run(
         &threads,
@@ -351,16 +367,17 @@ fn time_context_off_emits_no_time_and_legacy_input_is_not_assigned_a_new_referen
         &turn,
         model.clone(),
         clock.clone(),
-    );
+    )
+    .await;
     let off = serde_json::to_string(&model.requests.lock().unwrap()[0]).unwrap();
     assert!(!off.contains("time_context"));
     assert!(!off.contains("user_time"));
-    let old = threads.read_thread(&thread.thread_id).unwrap();
+    let old = threads.read_thread(&thread.thread_id).await.unwrap();
     assert!(old.user_time_contexts.is_empty());
     *clock.0.lock().unwrap() = Some(time(AFTER, TimeContextMode::Time));
-    let next = start(&threads, &thread.thread_id, "enabled", "Continue.");
+    let next = start(&threads, &thread.thread_id, "enabled", "Continue.").await;
     let model = Arc::new(Model::default());
-    run(&threads, &thread.thread_id, &next, model.clone(), clock);
+    run(&threads, &thread.thread_id, &next, model.clone(), clock).await;
     let enabled = serde_json::to_string(&model.requests.lock().unwrap()[0]).unwrap();
     assert!(enabled.contains("2026-09-13T00:00:05-07:00"));
     assert!(enabled.contains("unavailable=\\\"true\\\""));

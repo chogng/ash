@@ -292,37 +292,35 @@ impl RequestScheduler {
         connection_id: u64,
         scope: RequestSerializationScope,
     ) -> Result<RequestPermit, ConnectionClosed> {
-        let cancellation = CancellationSource::new();
-        self.acquire_with_cancellation(connection_id, scope, &cancellation.token())
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.schedule(
+            connection_id,
+            scope,
+            CancellationSource::new().token(),
+            move |permit| {
+                let _ = sender.send(permit);
+            },
+        );
+        receiver.recv().unwrap_or(Err(ConnectionClosed))
     }
 
-    pub(super) fn acquire_with_cancellation(
+    pub(super) async fn acquire_with_cancellation(
         &self,
         connection_id: u64,
         scope: RequestSerializationScope,
         cancellation: &CancellationToken,
     ) -> Result<RequestPermit, ConnectionClosed> {
-        let (sender, receiver) = std::sync::mpsc::channel();
+        let (sender, receiver) = tokio::sync::oneshot::channel();
         self.schedule(connection_id, scope, cancellation.clone(), move |permit| {
             let _ = sender.send(permit);
         });
-        loop {
-            if cancellation.is_cancelled() {
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => {
                 self.cancel_waiting_requests();
+                Err(ConnectionClosed)
             }
-            match receiver.recv_timeout(std::time::Duration::from_millis(25)) {
-                Ok(permit) => {
-                    if cancellation.is_cancelled() {
-                        drop(permit);
-                        return Err(ConnectionClosed);
-                    }
-                    return permit;
-                }
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(ConnectionClosed);
-                }
-            }
+            permit = receiver => permit.unwrap_or(Err(ConnectionClosed)),
         }
     }
 

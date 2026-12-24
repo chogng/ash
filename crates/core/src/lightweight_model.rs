@@ -29,7 +29,7 @@ impl<'a> LightweightModelService<'a> {
         }
     }
 
-    pub(crate) fn generate(
+    pub(crate) async fn generate(
         &self,
         threads: &crate::ThreadController,
         session: (&ash_protocol::SessionId, ash_protocol::SessionAccess),
@@ -73,6 +73,7 @@ impl<'a> LightweightModelService<'a> {
         let label = threads
             .usage
             .session_label(session_id)
+            .await
             .map_err(|err| CoreError::Journal(err.to_string()))?;
         let scope = service.billing_scope(selection)?;
         let started = crate::model_usage::now_ms()?;
@@ -120,6 +121,7 @@ impl<'a> LightweightModelService<'a> {
                     usage: response.usage.clone(),
                 },
             )
+            .await
             .map_err(|err| CoreError::Journal(err.to_string()))?;
         priced?;
         if response.stop_reason != StopReason::Completed || cancellation.is_cancelled() {

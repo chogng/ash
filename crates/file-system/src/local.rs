@@ -90,6 +90,91 @@ enum Authority {
 }
 
 impl LocalFileSystem {
+    fn open_snapshot(
+        files: &ScopedFiles,
+        path: &Path,
+        maximum_bytes: usize,
+    ) -> Result<(std::fs::File, FileReadStamp), FileSystemError> {
+        let file = files.open_file(path)?.into_std();
+        if !file.metadata().map_err(io_error)?.is_file() {
+            return Err(FileSystemError::NotFile(path.to_path_buf()));
+        }
+        let stamp = FileReadStamp::observe(&file)?;
+        if maximum_bytes == 0 || stamp.length > maximum_bytes as u64 {
+            return Err(FileSystemError::ReadLimitExceeded { maximum_bytes });
+        }
+        Ok((file, stamp))
+    }
+
+    fn finish_snapshot(
+        file: &std::fs::File,
+        stamp: FileReadStamp,
+        path: &Path,
+        mut bytes: Vec<u8>,
+        maximum_bytes: usize,
+    ) -> Result<FileReadSnapshot, FileSystemError> {
+        if maximum_bytes == 0 || bytes.len() > maximum_bytes {
+            return Err(FileSystemError::ReadLimitExceeded { maximum_bytes });
+        }
+        if stamp != FileReadStamp::observe(file)? {
+            return Err(FileSystemError::RevisionConflict(path.to_path_buf()));
+        }
+        bytes.shrink_to_fit();
+        Ok(FileReadSnapshot {
+            content: FileContent {
+                revision: file_revision(&bytes),
+                bytes,
+            },
+            stamp,
+        })
+    }
+
+    /// Read the same confined handle across all awaits. Never reopen a validated path by name.
+    pub async fn read_file_snapshot_async(
+        &self,
+        path: &Path,
+        maximum_bytes: usize,
+        cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<FileReadSnapshot, FileSystemError> {
+        use ash_async_utils::FutureCancellationExt;
+        use futures_lite::io::AsyncReadExt;
+        if cancellation.is_cancelled() {
+            return Err(FileSystemError::Cancelled);
+        }
+        let authorization = self.authorization(Permission::ReadFiles)?;
+        authorization
+            .execute_async(|| async {
+                let files = ScopedFiles::with_policy(
+                    self.files.dir.clone(),
+                    authorization.path_policy(),
+                    ash_file_access::PathOperation::Read,
+                );
+                let selected = path.to_owned();
+                let (file, stamp) = blocking::unblock(move || {
+                    Self::open_snapshot(&files, &selected, maximum_bytes)
+                })
+                .await?;
+                let observe = file.try_clone().map_err(io_error)?;
+                let mut bytes = Vec::with_capacity(stamp.length as usize);
+                let mut reader =
+                    async_fs::File::from(file).take((maximum_bytes as u64).saturating_add(1));
+                reader
+                    .read_to_end(&mut bytes)
+                    .with_cancellation(cancellation.clone())
+                    .await
+                    .map_err(|_| FileSystemError::Cancelled)?
+                    .map_err(io_error)?;
+                drop(reader);
+                let path = path.to_owned();
+                blocking::unblock(move || {
+                    Self::finish_snapshot(&observe, stamp, &path, bytes, maximum_bytes)
+                })
+                .await
+            })
+            .await
+            .map_err(|error| FileSystemError::PermissionDenied(error.to_string()))?
+    }
+
     /// Reads and hashes one bounded snapshot under ReadFiles authorization.
     pub fn read_file_snapshot(
         &self,
@@ -97,33 +182,13 @@ impl LocalFileSystem {
         maximum_bytes: usize,
     ) -> Result<FileReadSnapshot, FileSystemError> {
         self.execute(Permission::ReadFiles, |files| {
-            let mut file = files.open_file(path)?.into_std();
-            if !file.metadata().map_err(io_error)?.is_file() {
-                return Err(FileSystemError::NotFile(path.to_path_buf()));
-            }
-            let stamp = FileReadStamp::observe(&file)?;
-            if maximum_bytes == 0 || stamp.length > maximum_bytes as u64 {
-                return Err(FileSystemError::ReadLimitExceeded { maximum_bytes });
-            }
+            let (mut file, stamp) = Self::open_snapshot(files, path, maximum_bytes)?;
             let mut bytes = Vec::with_capacity(stamp.length as usize);
             Read::by_ref(&mut file)
                 .take((maximum_bytes as u64).saturating_add(1))
                 .read_to_end(&mut bytes)
                 .map_err(io_error)?;
-            if maximum_bytes == 0 || bytes.len() > maximum_bytes {
-                return Err(FileSystemError::ReadLimitExceeded { maximum_bytes });
-            }
-            if stamp != FileReadStamp::observe(&file)? {
-                return Err(FileSystemError::RevisionConflict(path.to_path_buf()));
-            }
-            bytes.shrink_to_fit();
-            Ok(FileReadSnapshot {
-                content: FileContent {
-                    revision: file_revision(&bytes),
-                    bytes,
-                },
-                stamp,
-            })
+            Self::finish_snapshot(&file, stamp, path, bytes, maximum_bytes)
         })
     }
 
@@ -194,11 +259,7 @@ impl LocalFileSystem {
         })
     }
 
-    fn execute<T>(
-        &self,
-        permission: Permission,
-        operation: impl FnOnce(&ScopedFiles) -> Result<T, FileSystemError>,
-    ) -> Result<T, FileSystemError> {
+    fn authorization(&self, permission: Permission) -> Result<Authorization, FileSystemError> {
         let authorization = match &self.authority {
             Authority::Grant(grant) => grant
                 .authorize(permission)
@@ -211,6 +272,15 @@ impl LocalFileSystem {
                     FileSystemError::PermissionDenied(format!("missing {permission} authorization"))
                 })?,
         };
+        Ok(authorization)
+    }
+
+    fn execute<T>(
+        &self,
+        permission: Permission,
+        operation: impl FnOnce(&ScopedFiles) -> Result<T, FileSystemError>,
+    ) -> Result<T, FileSystemError> {
+        let authorization = self.authorization(permission)?;
         authorization
             .execute(authorization.subject(), &self.files.dir, permission, || {
                 let files = ScopedFiles::with_policy(
@@ -304,7 +374,193 @@ impl LocalFileSystem {
     }
 }
 
+// Relative rename and parent fsync must use the pinned directory handle.
+async fn publish_on_worker(
+    operation: impl FnOnce() -> Result<FileMetadata, FileSystemError> + Send + 'static,
+) -> Result<FileMetadata, FileSystemError> {
+    blocking::unblock(move || std::panic::catch_unwind(std::panic::AssertUnwindSafe(operation)))
+        .await
+        .map_err(|_| FileSystemError::WriteOutcomeUnknown)?
+}
 impl FileSystem for LocalFileSystem {
+    fn write_file_with_condition_async(
+        self: std::sync::Arc<Self>,
+        path: PathBuf,
+        content: Vec<u8>,
+        maximum_bytes: usize,
+        condition: FileWriteCondition,
+        cancellation: ash_async_utils::CancellationToken,
+    ) -> crate::FileSystemFuture<'static, FileMetadata> {
+        Box::pin(async move {
+            use ash_async_utils::FutureCancellationExt;
+            use futures_lite::io::AsyncWriteExt;
+            if cancellation.is_cancelled() {
+                return Err(FileSystemError::Cancelled);
+            }
+            let authorization = self.authorization(Permission::WriteFiles)?;
+            let lease = authorization
+                .admit_async()
+                .await
+                .map_err(|error| FileSystemError::PermissionDenied(error.to_string()))?;
+            let files = ScopedFiles::with_policy(
+                self.files.dir.clone(),
+                authorization.path_policy(),
+                ash_file_access::PathOperation::Write,
+            );
+            let guard = files
+                .dir
+                .directory()
+                .lock_writes_async()
+                .with_cancellation(cancellation.clone())
+                .await
+                .map_err(|_| FileSystemError::Cancelled)?
+                .map_err(|e| FileSystemError::Io(e.to_string()))?;
+            if cancellation.is_cancelled() {
+                return Err(FileSystemError::Cancelled);
+            }
+            if let FileWriteCondition::UnlockAndReplace { expected_revision } = condition {
+                return publish_on_worker(move || {
+                    let _lease = lease;
+                    let _guard = guard;
+                    if cancellation.is_cancelled() {
+                        return Err(FileSystemError::Cancelled);
+                    }
+                    files.write_file_unlocked(&path, &content, maximum_bytes, &expected_revision)
+                })
+                .await;
+            };
+            let (access, destination, mut writer, previous) = blocking::unblock(move || {
+                let Some((publication, expected)) = files.publication(&path, &condition)? else {
+                    unreachable!()
+                };
+                let (parent, target, permissions) =
+                    files.write_destination(&path, &content, maximum_bytes)?;
+                let (staged, file) = PreparedWrite::create_stage(
+                    parent.try_clone().map_err(io_error)?,
+                    &target,
+                    &[],
+                    permissions.as_ref(),
+                )
+                .map_err(io_error)?;
+                let writer = async_fs::File::from(file.try_clone().map_err(io_error)?.into_std());
+
+                let previous = if let Some(expected) = expected {
+                    let file = parent
+                        .open_with(
+                            &target,
+                            OpenOptions::new().read(true).follow(FollowSymlinks::No),
+                        )
+                        .map(|file| file.into_std())
+                        .map_err(io_error)?;
+                    if !file.metadata().map_err(io_error)?.is_file() {
+                        return Err(FileSystemError::NotFile(path.clone()));
+                    }
+                    let stamp = FileReadStamp::observe(&file)?;
+                    if maximum_bytes == 0 || stamp.length > maximum_bytes as u64 {
+                        return Err(FileSystemError::ReadLimitExceeded { maximum_bytes });
+                    }
+
+                    Some((file, stamp, expected.to_owned()))
+                } else {
+                    None
+                };
+                let destination = WriteDestination {
+                    path,
+                    content,
+                    parent,
+                    target,
+                    publication,
+                    staged,
+                    file,
+                    permissions,
+                };
+                Ok(((lease, guard), destination, writer, previous))
+            })
+            .await?;
+            let WriteDestination {
+                path,
+                content,
+                parent,
+                target,
+                publication,
+                staged,
+                file,
+                permissions,
+            } = destination;
+            if cancellation.is_cancelled() {
+                return Err(FileSystemError::Cancelled);
+            }
+            writer.write_all(&content).await.map_err(io_error)?;
+            writer.flush().await.map_err(io_error)?;
+            if let Some(permissions) = permissions {
+                blocking::unblock(move || file.set_permissions(permissions))
+                    .await
+                    .map_err(io_error)?;
+            }
+            writer.sync_all().await.map_err(io_error)?;
+            drop(writer);
+            if cancellation.is_cancelled() {
+                return Err(FileSystemError::Cancelled);
+            }
+            let revision = if let Some((file, stamp, expected)) = previous {
+                use futures_lite::io::AsyncReadExt;
+                let mut reader =
+                    async_fs::File::from(file).take((maximum_bytes as u64).saturating_add(1));
+                let mut bytes = Vec::with_capacity(stamp.length as usize);
+                reader
+                    .read_to_end(&mut bytes)
+                    .with_cancellation(cancellation.clone())
+                    .await
+                    .map_err(|_| FileSystemError::Cancelled)?
+                    .map_err(io_error)?;
+                Some((stamp, bytes, expected))
+            } else {
+                None
+            };
+            // Keep the verified directory handle, authorization and directory lock
+            // together until publication and parent fsync have both finished.
+            publish_on_worker(move || {
+                let _access = access;
+                if let Some((stamp, bytes, expected)) = revision {
+                    let current = parent
+                        .open_with(
+                            &target,
+                            OpenOptions::new().read(true).follow(FollowSymlinks::No),
+                        )
+                        .map_err(io_error)?
+                        .into_std();
+                    if Self::finish_snapshot(&current, stamp, &path, bytes, maximum_bytes)?
+                        .content
+                        .revision
+                        != expected
+                    {
+                        return Err(FileSystemError::RevisionConflict(path));
+                    }
+                }
+                if cancellation.is_cancelled() {
+                    return Err(FileSystemError::Cancelled);
+                }
+                let mut staged = staged;
+                staged.content = &content;
+                ScopedFiles::publish_write(staged, publication, &path, &parent, &target)
+            })
+            .await
+        })
+    }
+    fn read_file_with_revision_async<'a>(
+        &'a self,
+        path: &'a Path,
+        maximum_bytes: usize,
+        cancellation: &'a ash_async_utils::CancellationToken,
+    ) -> crate::FileSystemFuture<'a, FileContent> {
+        Box::pin(async move {
+            Ok(self
+                .read_file_snapshot_async(path, maximum_bytes, cancellation)
+                .await?
+                .content)
+        })
+    }
+
     fn create_directory(&self, path: &Path) -> Result<FileMetadata, FileSystemError> {
         self.execute(Permission::WriteFiles, |files| {
             let _guard = files
@@ -1218,6 +1474,22 @@ impl ScopedFiles {
         maximum_bytes: usize,
         publication: WritePublication,
     ) -> Result<FileMetadata, FileSystemError> {
+        let (parent, target, permissions) = self.write_destination(path, content, maximum_bytes)?;
+        let staged = PreparedWrite::in_parent(
+            parent.try_clone().map_err(io_error)?,
+            &target,
+            content,
+            permissions,
+        )
+        .map_err(io_error)?;
+        Self::publish_write(staged, publication, path, &parent, &target)
+    }
+    fn write_destination(
+        &self,
+        path: &Path,
+        content: &[u8],
+        maximum_bytes: usize,
+    ) -> Result<(Directory, OsString, Option<cap_std::fs::Permissions>), FileSystemError> {
         if content.len() > maximum_bytes {
             return Err(FileSystemError::WriteLimitExceeded { maximum_bytes });
         }
@@ -1239,25 +1511,33 @@ impl ScopedFiles {
         };
         // Keep checks, staging, publication and returned metadata on this exact directory.
         // Reopening the resolved path would allow an external writer to redirect the save.
-        PreparedWrite::in_parent(
-            parent.try_clone().map_err(io_error)?,
-            target,
-            content,
+        Ok((
+            parent,
+            target.to_os_string(),
             existing_metadata
                 .as_ref()
                 .map(cap_std::fs::Metadata::permissions),
-        )
-        .and_then(|write| write.publish(publication))
-        .map_err(|error| match (publication, error.kind()) {
-            (WritePublication::Create, std::io::ErrorKind::AlreadyExists) => {
-                FileSystemError::AlreadyExists(path.to_path_buf())
-            }
-            (WritePublication::MissingOrEmpty, std::io::ErrorKind::AlreadyExists) => {
-                FileSystemError::RevisionConflict(path.to_path_buf())
-            }
-            _ => io_error(error),
-        })?;
-        metadata(&parent, Path::new(target))
+        ))
+    }
+    fn publish_write(
+        staged: PreparedWrite<'_>,
+        publication: WritePublication,
+        path: &Path,
+        parent: &Directory,
+        target: &OsStr,
+    ) -> Result<FileMetadata, FileSystemError> {
+        staged
+            .publish(publication)
+            .map_err(|error| match (publication, error.kind()) {
+                (WritePublication::Create, std::io::ErrorKind::AlreadyExists) => {
+                    FileSystemError::AlreadyExists(path.to_path_buf())
+                }
+                (WritePublication::MissingOrEmpty, std::io::ErrorKind::AlreadyExists) => {
+                    FileSystemError::RevisionConflict(path.to_path_buf())
+                }
+                _ => io_error(error),
+            })?;
+        metadata(parent, Path::new(target))
     }
 }
 
@@ -1324,30 +1604,36 @@ impl ScopedFiles {
             .directory()
             .lock_writes()
             .map_err(|_| FileSystemError::Io("directory write lock is poisoned".into()))?;
-        let publication = match condition {
-            FileWriteCondition::Unconditional => WritePublication::Replace,
-            FileWriteCondition::UnlockAndReplace { expected_revision } => {
-                return self.write_file_unlocked(path, content, maximum_bytes, expected_revision);
-            }
+        let Some((publication, expected)) = self.publication(path, condition)? else {
+            let FileWriteCondition::UnlockAndReplace { expected_revision } = condition else {
+                unreachable!()
+            };
+            return self.write_file_unlocked(path, content, maximum_bytes, expected_revision);
+        };
+        if let Some(expected) = expected
+            && file_revision(&self.read_file(path, maximum_bytes)?) != expected
+        {
+            return Err(FileSystemError::RevisionConflict(path.to_path_buf()));
+        }
+        self.write_file_inner(path, content, maximum_bytes, publication)
+    }
+    fn publication<'a>(
+        &self,
+        path: &Path,
+        condition: &'a FileWriteCondition,
+    ) -> Result<Option<(WritePublication, Option<&'a str>)>, FileSystemError> {
+        let result = match condition {
+            FileWriteCondition::Unconditional => (WritePublication::Replace, None),
+            FileWriteCondition::UnlockAndReplace { .. } => return Ok(None),
             FileWriteCondition::ExpectedRevision(expected) => {
-                let current = self.read_file(path, maximum_bytes)?;
-                if file_revision(&current) != *expected {
-                    return Err(FileSystemError::RevisionConflict(path.to_path_buf()));
-                }
-                WritePublication::Replace
+                (WritePublication::Replace, Some(expected.as_str()))
             }
-            FileWriteCondition::MissingOrEmpty => WritePublication::MissingOrEmpty,
+            FileWriteCondition::MissingOrEmpty => (WritePublication::MissingOrEmpty, None),
             FileWriteCondition::Options {
                 mode,
                 expected_revision,
             } => {
-                if let Some(expected) = expected_revision {
-                    let current = self.read_file(path, maximum_bytes)?;
-                    if file_revision(&current) != *expected {
-                        return Err(FileSystemError::RevisionConflict(path.to_path_buf()));
-                    }
-                }
-                match mode {
+                let publication = match mode {
                     FileWriteMode::Create => WritePublication::Create,
                     FileWriteMode::Replace => {
                         let existing = self.get_metadata(path)?;
@@ -1357,12 +1643,12 @@ impl ScopedFiles {
                         WritePublication::Replace
                     }
                     FileWriteMode::CreateOrReplace => WritePublication::Replace,
-                }
+                };
+                (publication, expected_revision.as_deref())
             }
         };
-        self.write_file_inner(path, content, maximum_bytes, publication)
+        Ok(Some(result))
     }
-
     fn write_file_unlocked(
         &self,
         path: &Path,
@@ -1836,6 +2122,17 @@ enum WritePublication {
     MissingOrEmpty,
 }
 
+struct WriteDestination {
+    path: PathBuf,
+    content: Vec<u8>,
+    parent: Directory,
+    target: OsString,
+    publication: WritePublication,
+    staged: PreparedWrite<'static>,
+    file: cap_std::fs::File,
+    permissions: Option<cap_std::fs::Permissions>,
+}
+
 struct PreparedWrite<'a> {
     parent: Directory,
     target: OsString,
@@ -1876,8 +2173,24 @@ impl<'a> PreparedWrite<'a> {
         permissions: Option<cap_std::fs::Permissions>,
         write: impl FnOnce(&mut cap_std::fs::File) -> std::io::Result<()>,
     ) -> std::io::Result<Self> {
+        let (staged, mut file) = Self::create_stage(parent, target, content, permissions.as_ref())?;
+        write(&mut file)?;
+        if let Some(permissions) = permissions {
+            file.set_permissions(permissions)?;
+        }
+        file.sync_all()?;
+        Ok(staged)
+    }
+    fn create_stage(
+        parent: Directory,
+        target: &OsStr,
+        content: &'a [u8],
+        permissions: Option<&cap_std::fs::Permissions>,
+    ) -> std::io::Result<(Self, cap_std::fs::File)> {
+        #[cfg(not(unix))]
+        let _ = permissions;
         static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let (temporary, mut file) = loop {
+        let (temporary, file) = loop {
             let name = format!(
                 ".ash-write-{}-{}",
                 std::process::id(),
@@ -1903,24 +2216,16 @@ impl<'a> PreparedWrite<'a> {
                 Err(error) => return Err(error),
             }
         };
-        let result = (|| {
-            write(&mut file)?;
-            if let Some(permissions) = permissions {
-                file.set_permissions(permissions)?;
-            }
-            file.sync_all()
-        })();
-        if let Err(error) = result {
-            let _ = parent.remove_file(&temporary);
-            return Err(error);
-        }
-        Ok(Self {
-            parent,
-            target: target.to_os_string(),
-            temporary,
-            content,
-            remove_temporary_on_drop: true,
-        })
+        Ok((
+            Self {
+                parent,
+                target: target.to_os_string(),
+                temporary,
+                content,
+                remove_temporary_on_drop: true,
+            },
+            file,
+        ))
     }
 
     fn publish(mut self, publication: WritePublication) -> std::io::Result<()> {

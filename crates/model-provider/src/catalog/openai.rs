@@ -146,39 +146,29 @@ impl ModelCatalogSource for HttpModelCatalogSource {
                 let mut ids = std::collections::BTreeSet::new();
                 let mut models = Vec::new();
                 loop {
-                    let client = Arc::clone(&diagnostic);
-                    let request = next.clone();
-                    let token = token.clone();
-                    let response = tokio::task::spawn_blocking(move || {
-                        client.execute_with_cancellation(&request, &token)
-                    })
-                    .await
-                    .map_err(|_| {
-                        CatalogSourceError::new(
-                            CatalogSourceErrorKind::Transient,
-                            "Model catalog worker stopped",
-                        )
-                    })?
-                    .map_err(|error| {
-                        CatalogSourceError::new(
-                            match error {
-                                ash_client::ClientError::Cancelled(_) => {
-                                    CatalogSourceErrorKind::Cancelled
-                                }
-                                ash_client::ClientError::InvalidRequest(_) => {
-                                    CatalogSourceErrorKind::InvalidRequest
-                                }
-                                ash_client::ClientError::Transport(_) => {
-                                    CatalogSourceErrorKind::Unreachable
-                                }
-                                ash_client::ClientError::InvalidResponse(_)
-                                | ash_client::ClientError::Framing(_) => {
-                                    CatalogSourceErrorKind::InvalidPayload
-                                }
-                            },
-                            "Could not fetch model list",
-                        )
-                    })?;
+                    let response = diagnostic
+                        .execute_async(&next, &token, None)
+                        .await
+                        .map_err(|error| {
+                            CatalogSourceError::new(
+                                match error {
+                                    ash_client::ClientError::Cancelled(_) => {
+                                        CatalogSourceErrorKind::Cancelled
+                                    }
+                                    ash_client::ClientError::InvalidRequest(_) => {
+                                        CatalogSourceErrorKind::InvalidRequest
+                                    }
+                                    ash_client::ClientError::Transport(_) => {
+                                        CatalogSourceErrorKind::Unreachable
+                                    }
+                                    ash_client::ClientError::InvalidResponse(_)
+                                    | ash_client::ClientError::Framing(_) => {
+                                        CatalogSourceErrorKind::InvalidPayload
+                                    }
+                                },
+                                "Could not fetch model list",
+                            )
+                        })?;
                     if !response.is_success() {
                         let kind = match response.status() {
                             401 => CatalogSourceErrorKind::Authentication,
