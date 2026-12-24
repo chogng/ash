@@ -1,3 +1,12 @@
+import { ChangesActionModel, ChangesHasActionsContext, IChangesPullRequestService } from './changesActionBar.js';
+import { constObservable } from '../../../../base/common/observable.js';
+import { IMenuService } from '../../../../platform/actions/common/actions.js';
+import { ChangesEmptyState } from './changesEmptyState.js';
+import { ChangesHasRepositoriesContext, ChangesViewModel, changesScopeLabel } from './changesViewService.js';
+import { pickChangesItem, pickChangesScope } from './changesPicker.js';
+import { changeRepositories, pickChangesRepository } from './changesRepositoryPicker.js';
+import { IChangesViewService, type ChangesSelection, type IChangesRepository } from '../../sessions/common/changesViewService.js';
+import { branchRef, pickBaseBranch } from './changesBaseBranchPicker.js';
 import { createChangesFileActions, createChangesFileListActions } from './changesFileActions.js';
 import { observeWindowActivity, WindowActivity } from '../../../services/userActivity/browser/domActivityTracker.js';
 import { getMultiDiffEditorFileListViewMode, isMultiDiffEditorFileListEnabled, onDidChangeMultiDiffEditorFileList } from '../../multiDiffEditor/common/multiDiffEditor.js';
@@ -17,11 +26,11 @@ import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import type { IEditorPaneWithViewState } from '../../../browser/parts/editor/editorWithViewState.js';
 import { getSessionById, ISessionsManagementService } from '../../sessions/common/sessionsManagement.js';
 import { createTurnChangesSelectionInput, createTurnMultiDiffEditorInput } from './turnMultiDiffSource.js';
-import { createThreadMultiDiffEditorInput } from '../../chat/browser/chatEditing/chatEditingActions.js';
+import { readThreadChangesComparison } from '../../chat/browser/chatEditing/chatEditingActions.js';
 import type { MultiDiffEditorInput, MultiDiffEditorInputItem } from '../../multiDiffEditor/browser/multiDiffEditorInput.js';
 import { CodeEditorConfiguration } from '../../codeEditor/common/editorConfiguration.js';
 import { MultiDiffEditor } from '../../multiDiffEditor/browser/multiDiffEditor.js';
-import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
+import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IAccessibleViewService, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -34,29 +43,18 @@ import { ISessionChangesService, type SessionCommitCandidate } from '../../../se
 import { SessionChangesEditorInput } from './sessionChangesEditorInput.js';
 import { createGitComparisonEditorInput, getDraftChangesTarget } from './gitComparisonEditorInput.js';
 import { SESSION_CHANGES_EDITOR_ID, migrateChangesViewMode, getCapturedTurnIds, type IChangesThreadFileItem } from '../../sessions/common/changes.js';
-import { chatExecutionWorkspace, matchesSessionFileChange, type ISessionFileChange, sessionWorkspaceUri } from '../../../services/sessions/common/session.js';
+import { chatExecutionWorkspace, matchesSessionFileChange, type ISessionChangeset, type ISessionFileChange, SessionChangesetOperationScope, SessionChangesetOperationStatus, sessionWorkspaceUri } from '../../../services/sessions/common/session.js';
 import { ISessionsService } from '../../sessions/browser/sessionsService.js';
 import { URI } from '../../../../base/common/uri.js';
 import type { MultiDiffEditorViewState } from '../../../../editor/browser/widget/multiDiffEditor/multiDiffEditorViewModel.js';
 import type { DiffEditorWidget } from '../../../../editor/browser/widget/diffEditor/diffEditorWidget.js';
 
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import type { GitRepositoryContext, GitSessionComparison } from '../../../../platform/git/common/localGitService.js';
-import { ISessionProviderScopeService, type ISessionProviderScope } from '../../sessions/browser/sessionProviderScope.js';
+import { ISessionProviderScopeService } from '../../sessions/browser/sessionProviderScope.js';
 
-export type ChangesScope = 'all' | 'turn' | 'uncommitted' | 'branch';
+export type ChangesScope = ChangesSelection['scope'];
 export const ChangesScopeContext = new RawContextKey<ChangesScope>('sessions.changes.scope', 'all');
 export const ChangesHasWorkspaceContext = new RawContextKey<boolean>('sessions.changes.hasWorkspace', false);
-export const ChangesCanPreviewCommitContext = new RawContextKey<boolean>('sessions.changes.canPreviewCommit', false);
-
-interface GitComparison {
-	readonly provider: ISessionProviderScope;
-	readonly directory: { readonly sessionId: string; readonly path: string; };
-	readonly repository: GitRepositoryContext;
-	readonly root: URI;
-	readonly comparison: Exclude<GitSessionComparison, { kind: 'branches'; }>;
-	readonly label: string;
-}
 
 interface SessionChangesEditorOptions {
 	readonly showFileList?: boolean;
@@ -71,6 +69,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	public readonly viewStateTypeId = SessionChangesEditor.ID;
 	private comparison: MultiDiffEditor | undefined;
 	private domNode!: HTMLDivElement;
+	private emptyState!: ChangesEmptyState;
 	private messageDomNode!: HTMLParagraphElement;
 	private input: IResourceEditorInput | undefined;
 	private comparisonInput: MultiDiffEditorInput | undefined;
@@ -83,15 +82,18 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	private readonly navigation = this._register(new MutableDisposable<DisposableStore>());
 	private readonly scopeRequest = this._register(new MutableDisposable<IDisposable>());
 	private activity = WindowActivity.Active;
-	private nextUncommittedRefresh = 0;
-	private readonly uncommittedWatch = this._register(new MutableDisposable<DisposableStore>());
-	private readonly uncommittedRefresh = this._register(new RunOnceScheduler(() => { void this.refreshUncommitted(); }, 4_000));
+	private nextWorktreeRefresh = 0;
+	private readonly worktreeWatch = this._register(new MutableDisposable<DisposableStore>());
+	private readonly worktreeRefresh = this._register(new RunOnceScheduler(() => { void this.refreshWorktree(); }, 4_000));
 	private readonly scopeContext;
 	private readonly hasWorkspace;
-	private readonly canPreviewCommit;
-	private commitCandidates: readonly SessionCommitCandidate[] = [];
+	private readonly hasActions;
+	private readonly multipleRepositories;
+	private pullRequestResource?: URI;
+	readonly headerActions = this._register(new ChangesActionModel());
 	private draftTarget: ReturnType<typeof getDraftChangesTarget>;
-	private gitComparison: GitComparison | undefined;
+	readonly changesView: ChangesViewModel;
+	private gitRoot?: URI;
 
 	constructor(
 		private readonly options: SessionChangesEditorOptions,
@@ -102,14 +104,26 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IThemeService themeService: IThemeService,
 		@IStorageService private readonly fileListStorage: IStorageService,
+		@IChangesViewService private readonly views: IChangesViewService,
 		@ISessionChangesService private readonly changesService: ISessionChangesService,
 		@IFileService private readonly files: IFileService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		super(SessionChangesEditor.ID, themeService, fileListStorage);
 		this.scopeContext = ChangesScopeContext.bindTo(contextKeys);
+		this.changesView = new ChangesViewModel(views);
+		this.multipleRepositories = contextKeys.createKey<boolean>(ChangesHasRepositoriesContext, false);
+		this._register(this.changesView.state.onDidChange(() => {
+			if (!this.visible) return;
+			const state = this.changesView.state.get();
+			this.scopeContext.set(state.scope);
+			this.multipleRepositories.set(state.repositories.length > 1 || (!!state.repositoryId && !state.pending && state.repositories.some(repo => repo.id !== state.repositoryId)));
+		}));
 		this.hasWorkspace = ChangesHasWorkspaceContext.bindTo(contextKeys);
-		this.canPreviewCommit = ChangesCanPreviewCommitContext.bindTo(contextKeys);
+		this.hasActions = ChangesHasActionsContext.bindTo(contextKeys);
+		this._register(this.headerActions.state.onDidChange(state => {
+			if (this.visible) this.hasActions.set(state.actions.length > 0);
+		}));
 		if (options.showFileList) {
 			migrateChangesViewMode(fileListStorage);
 			this.updateFileListPreferences();
@@ -129,7 +143,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 			}));
 		}
 		this._register(chat.onDidUpdateTurnChanges(event => {
-			if (!this.gitComparison && this.input?.resource.path === `/${event.sessionId}` && new URLSearchParams(this.input.resource.query).get('thread') === event.threadId) {
+			if (!this.changesView.isGit && this.input?.resource.path === `/${event.sessionId}` && new URLSearchParams(this.input.resource.query).get('thread') === event.threadId) {
 				void this.refresh();
 			}
 		}));
@@ -138,7 +152,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		}));
 		this._register(chat.onDidUpdateThread(event => {
 			if (event.update.type !== 'committed' || event.update.event.type !== 'threadHistoryMoved') { return; }
-			if (!this.gitComparison && this.input?.resource.path === `/${event.sessionId}` && new URLSearchParams(this.input.resource.query).get('thread') === event.threadId) { void this.refresh(); }
+			if (!this.changesView.isGit && this.input?.resource.path === `/${event.sessionId}` && new URLSearchParams(this.input.resource.query).get('thread') === event.threadId) { void this.refresh(); }
 		}));
 	}
 
@@ -165,16 +179,17 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		}));
 		updateHint();
 		this.domNode.append(this.messageDomNode);
+		this.emptyState = this._register(this.instantiation.createInstance(ChangesEmptyState, this.domNode, context));
 		parent.append(this.domNode);
 		super.create(this.domNode);
 		this._register(observeWindowActivity(parent.ownerDocument, state => {
 			if (state === this.activity) return;
 			this.activity = state;
-			if (state !== WindowActivity.Active) this.uncommittedRefresh.cancel();
-			if (state >= WindowActivity.Idle) this.uncommittedWatch.clear();
+			if (state !== WindowActivity.Active) this.worktreeRefresh.cancel();
+			if (state >= WindowActivity.Idle) this.worktreeWatch.clear();
 			if (state === WindowActivity.Active) {
-				if (!this.uncommittedWatch.value) this.updateUncommittedWatch();
-				if (this.uncommittedWatch.value) this.uncommittedRefresh.schedule(0);
+				if (!this.worktreeWatch.value) this.updateWorktreeWatch();
+				if (this.worktreeWatch.value) this.worktreeRefresh.schedule(0);
 			}
 		}));
 		this._register(toDisposable(() => this.domNode.remove()));
@@ -188,13 +203,12 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		}
 		if (this.input !== input) {
 			this.scopeRequest.clear();
-			this.gitComparison = undefined;
-			this.updateUncommittedWatch();
+			this.gitRoot = undefined;
+			this.updateWorktreeWatch();
 		}
 		this.input = input;
 		const selection = input instanceof SessionChangesEditorInput ? input.changesetSelection : undefined;
-		const scope = input.resource.path.startsWith('/draft/') ? 'uncommitted' : selection && (selection.kind !== 'id' || selection.id) ? 'turn' : 'all';
-		this.scopeContext.set(this.gitComparison?.comparison.kind ?? scope);
+		this.changesView.bind(input.resource, selection);
 		this.updateWorkspaceContext();
 		const inputRequest = ++this.inputRequest;
 		let loading = this.refresh(signal);
@@ -222,16 +236,18 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		this.inputRequest++;
 		this.input = undefined;
 		this.draftTarget = undefined;
-		this.hasWorkspace.reset();
+		if (this.visible) this.resetHeaderContext();
+		this.pullRequestResource = undefined;
+		this.headerActions.bindPullRequests(undefined);
 		this.scopeRequest.clear();
-		this.gitComparison = undefined;
-		this.updateUncommittedWatch();
-		this.scopeContext.reset();
+		this.gitRoot = undefined;
+		this.updateWorktreeWatch();
 		this.clearComparison();
-		this.setCommitCandidates([]);
+		this.headerActions.clear();
 		this.viewState = undefined;
 		this.revision++;
 		this.pending.clear();
+		this.emptyState?.hide();
 		this.domNode?.setAttribute('aria-busy', 'false');
 	}
 
@@ -277,7 +293,8 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		return items?.map(item => this.isDeferred(item) ? item.label : item.unavailableMessage
 			? `${item.label}\n${item.unavailableMessage}`
 			: localize('sessions.changes.editorComparison', '{0}\nBefore:\n{1}\nAfter:\n{2}', item.label, item.original.initialText ?? '', item.modified.initialText ?? '')).join('\n\n')
-			?? (this.messageDomNode.hidden ? localize('sessions.changes.empty', 'No changes in this session.') : this.messageDomNode.textContent);
+			?? this.emptyState.accessibleContent
+			?? (this.messageDomNode.hidden ? this.emptyState.defaultTitle : this.messageDomNode.textContent);
 	}
 
 	public override setVisible(visibility: boolean): void {
@@ -289,8 +306,9 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		if (this.visible === visible) {
 			return;
 		}
+		if (!visible) this.resetHeaderContext();
 		this.visible = visible;
-		this.updateUncommittedWatch();
+		this.updateWorktreeWatch();
 		this.updateWorkspaceContext();
 		if (this.visible) {
 			void this.refresh();
@@ -299,7 +317,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 			this.scopeRequest.clear();
 			this.pending.clear();
 			this.clearComparison();
-			this.setCommitCandidates([]);
+			this.headerActions.clear();
 		}
 	}
 
@@ -309,11 +327,27 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		return getDraftChangesTarget(this.sessions.untitledSessions.find(candidate => candidate.untitledSessionId === id));
 	}
 
+	// A replaced pane can be disposed after its successor has populated the same group keys.
+	private resetHeaderContext(): void {
+		this.contextKeys.bufferChangeEvents(() => {
+			this.scopeContext.reset();
+			this.hasWorkspace.reset();
+			this.hasActions.reset();
+			this.multipleRepositories.reset();
+		});
+	}
+
 	private updateWorkspaceContext(): void {
 		const selection = this.options.showFileList && this.visible && this.input
 			? this.instantiation.get(ISessionsService).activeSelection : undefined;
-		if (selection?.kind !== 'session' || !extUri.isEqual(this.input?.resource, new SessionChangesEditorInput(selection).resource)) {
-			this.hasWorkspace.set(false);
+		const resource = selection?.kind === 'session' && extUri.isEqual(this.input?.resource, new SessionChangesEditorInput(selection).resource)
+			? this.input?.resource : undefined;
+		if (!extUri.isEqual(resource, this.pullRequestResource)) {
+			this.pullRequestResource = resource;
+			this.headerActions.bindPullRequests(resource && this.instantiation.getOptional(IChangesPullRequestService), resource, this.changesView.state);
+		}
+		if (!resource || selection?.kind !== 'session') {
+			if (this.visible) this.hasWorkspace.set(false);
 			return;
 		}
 		const { session, threadId } = selection.active;
@@ -345,7 +379,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		const controller = new AbortController();
 		lifetime.add(toDisposable(() => controller.abort()));
 		try {
-			const selected = await this.pickScopeItem(input.items.map(item => ({ label: getChangePath(item), item })),
+			const selected = await pickChangesItem(this.instantiation.get(IQuickInputService), input.items.map(item => ({ label: getChangePath(item), item })),
 				localize('sessions.changes.goToFile', 'Go to File'), controller.signal);
 			if (!selected || controller.signal.aborted || input !== this.comparisonInput) return;
 			const { original, modified } = selected.item;
@@ -361,14 +395,14 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		showChangesSearch(this.comparison, this.instantiation.get(IQuickInputService), this.navigation.value = new DisposableStore());
 	}
 
-	public async previewCommit(): Promise<void> {
-		if (!this.visible || !this.input || !this.commitCandidates.length) return;
+	private async previewCommit(candidates: readonly SessionCommitCandidate[]): Promise<void> {
+		if (!this.visible || !this.input || !candidates.length) return;
 		const cancellation = new CancellationTokenSource();
 		const request = toDisposable(() => cancellation.dispose(true));
 		this.scopeRequest.value = request;
 		try {
 			const input = this.input instanceof SessionChangesEditorInput ? this.input : new SessionChangesEditorInput(this.input.resource);
-			await this.changesService.previewCommit(input.sessionResource, this.commitCandidates, cancellation.token);
+			await this.changesService.previewCommit(input.sessionResource, candidates, cancellation.token);
 		} catch (error) {
 			if (!cancellation.token.isCancellationRequested) throw error;
 		} finally {
@@ -376,123 +410,117 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		}
 	}
 
-	public async selectScope(scope: ChangesScope, groupId: number): Promise<void> {
+	public async selectScope(requested: ChangesScope | 'picker' | 'repository', groupId: number): Promise<void> {
 		const input = this.input;
 		const threadId = input && new URLSearchParams(input.resource.query).get('thread');
 		if (!input || !threadId || !this.visible) return;
-		this.scopeRequest.clear();
-		if (scope === 'all') {
-			if (input instanceof SessionChangesEditorInput && input.changesetSelection) {
-				this.gitComparison = undefined;
-				this.updateUncommittedWatch();
-				this.scopeContext.reset();
-				await this.changesService.openChangesEditor(input.sessionResource, { forceReload: true }, { groupId });
-			} else if (this.gitComparison) {
-				await this.setGitComparison(undefined);
-			}
-			return;
-		}
 		const session = getSessionById(this.sessions, input.resource.path.slice(1));
 		if (!session) return;
 		const controller = new AbortController();
+		const signal = controller.signal;
 		const request = toDisposable(() => controller.abort());
 		this.scopeRequest.value = request;
 		try {
-			if (scope === 'turn') {
-				const captures = await raceCancellationError(this.chat.listTurnChanges(session.sessionId, threadId), controller.signal);
+			const quickInput = this.instantiation.get(IQuickInputService);
+			const previous = this.changesView.selection;
+			const state = this.changesView.state.get();
+			const workspace = chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === threadId));
+			const scope = requested === 'picker' ? (await pickChangesScope(quickInput, state, !!workspace, signal))?.scope
+				: requested === 'repository' ? previous.scope : requested;
+			if (!scope || signal.aborted) return;
+			let selection: ChangesSelection;
+			if (requested === 'repository' && (previous.scope === 'all' || previous.scope === 'turn')) {
+				const picked = await pickChangesRepository(quickInput, state.repositories, previous.repositoryId, true, signal);
+				if (!picked || signal.aborted || picked.id === previous.repositoryId) return;
+				selection = { ...previous, repositoryId: picked.id };
+			} else if (scope === 'all') {
+				selection = { scope };
+			} else if (scope === 'turn') {
+				const captures = await raceCancellationError(this.chat.listTurnChanges(session.sessionId, threadId), signal);
 				const items = getCapturedTurnIds(captures).map((turnId, index) => ({
-					turnId, label: localize('sessions.changes.turn', 'Turn {0}', index + 1),
+					turnId, label: localize('sessions.changes.turn', 'Turn {0}', index + 1), picked: previous.scope === 'turn' && previous.turnId === turnId,
 				}));
 				if (!items.length) throw new Error(localize('sessions.changes.noTurns', 'No Turn changes are available.'));
-				const selected = await this.pickScopeItem(items, localize('sessions.changes.chooseTurn', 'Changes from Turn'), controller.signal);
-				if (!selected || controller.signal.aborted) return;
-				await this.changesService.openChangesEditor(new SessionChangesEditorInput(input.resource).sessionResource, {
-					changesetSelection: { kind: 'turn', turnId: selected.turnId },
-				}, { groupId });
+				const picked = await pickChangesItem(quickInput, items, changesScopeLabel('turn'), signal);
+				if (!picked || signal.aborted) return;
+				selection = { scope, turnId: picked.turnId };
+			} else {
+				const { provider, directory, repositories } = await this.gitContext(input.resource, signal);
+				const current = this.changesView.isGit ? previous.repositoryId : undefined;
+				let repository = requested === 'repository' ? undefined : repositories.find(repo => repo.id === current);
+				if (!repository) {
+					const id = repositories.length === 1 ? repositories[0].id
+						: (await pickChangesRepository(quickInput, repositories, current, false, signal))?.id;
+					repository = repositories.find(repo => repo.id === id);
+				}
+				if (!repository || signal.aborted) return;
+				const repositoryId = repository.id;
+				if (scope === 'branch') {
+					if (!repository.head.objectId) throw new Error(localize('sessions.changes.noHead', 'The repository has no current commit to compare.'));
+					const base = this.views.getBaseBranch(input.resource, repositoryId);
+					let baseRef = requested === 'repository' ? base : undefined;
+					if (!baseRef) {
+						const branch = await pickBaseBranch(quickInput, base, async () => {
+							const result = await provider.services.host.localGit.readSessionComparison(directory, repositoryId, { kind: 'branches' }, signal);
+							provider.assertCurrent();
+							return result;
+						}, signal);
+						if (!branch || signal.aborted) return;
+						baseRef = branchRef(branch);
+					}
+					selection = { scope, repositoryId, baseRef };
+				} else {
+					selection = { scope, repositoryId };
+				}
+				provider.assertCurrent();
+			}
+			if (signal.aborted || this.input !== input) return;
+			const explicit = input instanceof SessionChangesEditorInput && input.changesetSelection;
+			if (!explicit && structuralEquals(previous, selection) && (this.comparisonInput || this.emptyState.accessibleContent)) return;
+			if (explicit) {
+				this.views.setSelection(input.resource, selection);
+				await this.changesService.openChangesEditor(input.sessionResource, { forceReload: true }, { groupId });
 				return;
 			}
-			const workspace = chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === threadId));
-			if (!workspace) throw new Error(localize('sessions.changes.noRepository', 'No Git repository is available in this session directory.'));
-			const provider = this.instantiation.get(ISessionProviderScopeService).getScope(session.sessionId);
-			const host = provider.services.host;
-			const directory = { sessionId: provider.backendIdentity(session.sessionId), path: workspace.root };
-			using cancellation = new CancellationTokenSource();
-			using cancel = addDisposableListener(controller.signal, 'abort', () => cancellation.cancel(), { once: true });
-			const repositories = await host.localGit.readRepositoryContexts(directory, cancellation.token);
-			if (controller.signal.aborted) return;
-			provider.assertCurrent();
-			if (!repositories.length) throw new Error(localize('sessions.changes.noRepository', 'No Git repository is available in this session directory.'));
-			const repository = repositories.length === 1 ? repositories[0] : (await this.pickScopeItem(repositories.map(repository => ({
-				label: repository.label, description: repository.rootPath, repository,
-			})), localize('sessions.changes.chooseRepository', 'Choose a session repository'), controller.signal))?.repository;
-			if (!repository || controller.signal.aborted) return;
-			const root = sessionWorkspaceUri(workspace).with({ path: URI.file(repository.rootPath).path });
-			let comparison: GitComparison['comparison'] = { kind: 'uncommitted' };
-			let label = localize('sessions.changes.uncommittedChanges', 'Uncommitted Changes');
-			if (scope === 'branch') {
-				const headObjectId = repository.head.objectId;
-				if (!headObjectId) throw new Error(localize('sessions.changes.noHead', 'The repository has no current commit to compare.'));
-				const result = await host.localGit.readSessionComparison(directory, repository.id, { kind: 'branches' }, controller.signal);
-				if (controller.signal.aborted || result.kind !== 'branches') return;
-				const branches = result.references.filter(ref => !ref.name.endsWith('/HEAD'));
-				if (!branches.length) throw new Error(localize('sessions.changes.noBranches', 'There are no other branches to compare.'));
-				const branch = await this.pickScopeItem(branches.map(ref => ({ label: ref.name, objectId: ref.objectId })),
-					localize('sessions.changes.chooseComparisonBranch', 'Choose a branch to compare against'), controller.signal);
-				if (!branch || controller.signal.aborted) return;
-				comparison = { kind: 'branch', headObjectId, baseObjectId: branch.objectId };
-				label = localize('sessions.changes.branchComparison', '{0} compared with {1}', repository.head.name || headObjectId.slice(0, 7), branch.label);
-			}
-			provider.assertCurrent();
-			await this.setGitComparison({ provider, directory, repository, root, comparison, label });
+			this.changesView.select(selection);
+			this.gitRoot = undefined;
+			this.updateWorktreeWatch();
+			this.clearComparison();
+			this.viewState = undefined;
+			await this.refresh();
 		} catch (error) {
-			if (!controller.signal.aborted) throw error;
+			if (!signal.aborted && !isCancellationError(error)) throw error;
 		} finally {
 			if (this.scopeRequest.value === request) this.scopeRequest.clear();
 		}
 	}
 
-	private async pickScopeItem<T extends IQuickPickItem>(items: readonly T[], placeholder: string, signal: AbortSignal): Promise<T | undefined> {
-		if (signal.aborted) return undefined;
-		using resources = new DisposableStore();
-		const picker = resources.add(this.instantiation.get(IQuickInputService).createQuickPick<T>());
-		picker.items = items;
-		picker.ariaLabel = picker.placeholder = placeholder;
-		return await new Promise<T | undefined>(resolve => {
-			resources.add(picker.onDidHide(() => resolve(undefined)));
-			resources.add(addDisposableListener(signal, 'abort', () => resolve(undefined), { once: true }));
-			resources.add(picker.onDidAccept(() => resolve(picker.selectedItems[0])));
-			picker.show();
-		});
-	}
-
-	private async loadGitComparison(resource: URI, scope: GitComparison, signal: AbortSignal): Promise<MultiDiffEditorInput> {
-		const { provider, directory, repository, root, comparison, label } = scope;
+	private async gitContext(resource: URI, signal: AbortSignal) {
+		throwIfCancelled(signal);
+		const session = getSessionById(this.sessions, resource.path.slice(1));
+		const thread = new URLSearchParams(resource.query).get('thread');
+		const workspace = session && chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === thread));
+		if (!session || !workspace) throw new Error(localize('sessions.changes.noRepository', 'No Git repository is available in this session directory.'));
+		const provider = this.instantiation.get(ISessionProviderScopeService).getScope(session.sessionId);
+		const directory = { sessionId: provider.backendIdentity(session.sessionId), path: workspace.root };
+		using cancellation = new CancellationTokenSource();
+		using cancel = addDisposableListener(signal, 'abort', () => cancellation.cancel(), { once: true });
+		const repositories = await provider.services.host.localGit.readRepositoryContexts(directory, cancellation.token);
+		throwIfCancelled(signal);
 		provider.assertCurrent();
-		const result = await provider.services.host.localGit.readSessionComparison(directory, repository.id, comparison, signal);
-		provider.assertCurrent();
-		if (result.kind !== 'changes') throw new TypeError('Expected Git comparison files');
-		const source = resource.with({ scheme: 'ash-session-git-diff', fragment: JSON.stringify([repository.id, comparison]) });
-		return createGitComparisonEditorInput(source, root, result.files, label);
+		if (!repositories.length) throw new Error(localize('sessions.changes.noRepository', 'No Git repository is available in this session directory.'));
+		return { provider, directory, repositories, workspace };
 	}
 
-	private setGitComparison(comparison: GitComparison | undefined): Promise<void> {
-		this.gitComparison = comparison;
-		this.updateUncommittedWatch();
-		this.scopeContext.set(comparison?.comparison.kind ?? 'all');
-		this.clearComparison();
-		this.viewState = undefined;
-		return this.refresh();
-	}
-
-	private updateUncommittedWatch(): void {
-		this.uncommittedRefresh.cancel();
-		this.uncommittedWatch.clear();
+	private updateWorktreeWatch(): void {
+		this.worktreeRefresh.cancel();
+		this.worktreeWatch.clear();
 		const root = this.draftTarget ? sessionWorkspaceUri(this.draftTarget.workspace)
-			: this.gitComparison?.comparison.kind === 'uncommitted' ? this.gitComparison.root : undefined;
+			: this.gitRoot;
 		if (!this.visible || this.activity >= WindowActivity.Idle || !root) return;
 		const watch = new DisposableStore();
-		this.uncommittedWatch.value = watch;
-		this.nextUncommittedRefresh = 0;
+		this.worktreeWatch.value = watch;
+		this.nextWorktreeRefresh = 0;
 		if (this.files.hasProvider(root)) watch.add(this.files.watch(root, { recursive: true, excludes: [] }));
 		watch.add(this.files.onDidChangeFiles(({ resources }) => {
 			if (this.activity !== WindowActivity.Active || this.domNode.ownerDocument.visibilityState === 'hidden') return;
@@ -500,18 +528,18 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 				|| extUriBiasedIgnorePathCase.isEqualOrParent(root, resource))) {
 				// Refresh isolated saves promptly. Coalesce a burst without postponing
 				// the trailing read indefinitely under continuous writes.
-				this.uncommittedRefresh.schedule(Math.max(0, this.nextUncommittedRefresh - performance.now()));
+				this.worktreeRefresh.schedule(Math.max(0, this.nextWorktreeRefresh - performance.now()));
 			}
 		}));
 	}
 
-	private async refreshUncommitted(): Promise<void> {
-		const watch = this.uncommittedWatch.value;
+	private async refreshWorktree(): Promise<void> {
+		const watch = this.worktreeWatch.value;
 		if (!watch) return;
-		this.nextUncommittedRefresh = performance.now() + 150;
+		this.nextWorktreeRefresh = performance.now() + 150;
 		const pending = this.pending.value;
 		await pending?.completion;
-		if (this.activity === WindowActivity.Active && this.uncommittedWatch.value === watch && this.pending.value === pending) await this.refresh(undefined, true);
+		if (this.activity === WindowActivity.Active && this.worktreeWatch.value === watch && this.pending.value === pending) await this.refresh(undefined, true);
 	}
 
 	public override layout(dimension: IDimension): void {
@@ -521,7 +549,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 
 	public override focus(): void {
 		if (this.comparisonInput) this.comparison?.focus();
-		else this.domNode.focus();
+		else if (!this.emptyState.focus()) this.domNode.focus();
 	}
 
 	public override getControl(): DiffEditorWidget | undefined {
@@ -545,7 +573,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		const input = this.input;
 		const item = this.findComparisonItem(resource);
 		const signal = this.pending.value?.signal;
-		if (this.gitComparison || !this.visible || !input || this.draftTarget || !comparison || !item || !signal) { return undefined; }
+		if (this.changesView.isGit || !this.visible || !input || this.draftTarget || !comparison || !item || !signal) { return undefined; }
 		// A cumulative comparison may start in an earlier Turn; its modified side identifies the capture being reviewed.
 		const currentResource = item.modified.resource;
 		if (currentResource.scheme === 'ash-thread-change') {
@@ -600,13 +628,9 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		const hadFocus = this.domNode.contains(this.domNode.ownerDocument.activeElement);
 		this.clearComparison();
 		this.changesService.setChangesCount(resource, 0);
-		const message = this.gitComparison?.comparison.kind === 'branch'
-			? localize('sessions.changes.noBranchChanges', 'There are no changes between these branches.')
-			: this.gitComparison || this.draftTarget ? localize('sessions.changes.noUncommittedChanges', 'There are no uncommitted changes.')
-				: localize('sessions.changes.empty', 'No changes in this session.');
-		if (this.messageDomNode.textContent !== message) this.messageDomNode.textContent = message;
-		this.messageDomNode.hidden = false;
-		if (hadFocus && !this.domNode.contains(this.domNode.ownerDocument.activeElement)) this.domNode.focus();
+		this.messageDomNode.hidden = true;
+		this.emptyState.show(this.changesView.selection.scope === 'branch' ? 'branch' : this.changesView.isGit || this.draftTarget ? 'uncommitted' : 'session');
+		if (hadFocus && !this.domNode.contains(this.domNode.ownerDocument.activeElement)) this.focus();
 	}
 
 	private refresh(signal?: AbortSignal, background = false): Promise<void> {
@@ -615,18 +639,19 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		return loading;
 	}
 
-	private setCommitCandidates(candidates: readonly SessionCommitCandidate[]): void {
-		this.commitCandidates = candidates;
-		this.canPreviewCommit.set(candidates.length > 0);
-	}
-
 	private async updateCommitCandidates(input: IResourceEditorInput, comparison: MultiDiffEditorInput, signal: AbortSignal): Promise<void> {
-		if (!this.options.showFileList || this.gitComparison || this.draftTarget) return;
+		if (!this.options.showFileList || this.changesView.isGit || this.draftTarget) return;
 		const sessionResource = new SessionChangesEditorInput(input.resource).sessionResource;
 		// A capture lookup failure only affects commit eligibility. The loaded comparison is still readable.
 		const candidates = await this.changesService.resolveCommitCandidates(sessionResource, comparison.items.map(item => item.modified.resource), signal).catch(() => []);
-		if (!signal.aborted && this.comparisonInput === comparison) {
-			this.setCommitCandidates(candidates);
+		if (!signal.aborted && this.comparisonInput === comparison && candidates.length) {
+			this.headerActions.setSource({
+				operations: constObservable([{
+					id: 'preview', label: localize('sessions.changes.previewCommit', 'Preview commit…'),
+					scopes: [SessionChangesetOperationScope.Changeset], status: SessionChangesetOperationStatus.Idle,
+				}]),
+				invokeOperation: () => this.previewCommit(candidates),
+			});
 		}
 	}
 
@@ -636,28 +661,33 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 			return;
 		}
 		const revision = ++this.revision;
-		this.setCommitCandidates([]);
+		this.headerActions.clear();
 		// The shared pane replaces the comparison model and restores this snapshot once it is ready.
 		this.viewState = this.saveViewState();
 		this.pending.clear();
-		this.messageDomNode.hidden = !!this.comparisonInput;
-		if (!background) this.changesService.setChangesCount(input.resource, undefined);
+		if (!background) {
+			this.changesView.begin();
+			this.changesService.setChangesCount(input.resource, undefined);
+		}
 		const threadId = new URLSearchParams(input.resource.query).get('thread');
 		const session = threadId ? getSessionById(this.sessions, input.resource.path.slice(1)) : undefined;
 		const draft = this.getDraftTarget(input.resource);
 		if (!structuralEquals(this.draftTarget, draft)) {
 			this.draftTarget = draft;
-			this.updateUncommittedWatch();
+			this.updateWorktreeWatch();
 		}
 		if (!draft && !session) {
+			this.changesView.finish(undefined, []);
 			this.clearComparison();
 			this.domNode.setAttribute('aria-busy', 'false');
+			this.emptyState.hide();
 			this.messageDomNode.textContent = '';
 			this.messageDomNode.hidden = true;
 			this.layout(this.dimension);
 			return;
 		}
 		if (!background) {
+			this.emptyState.hide();
 			this.messageDomNode.textContent = localize('sessions.changes.loading', 'Loading changes…');
 			this.messageDomNode.hidden = false;
 			this.domNode.setAttribute('aria-busy', 'true');
@@ -669,10 +699,18 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 			abortListener?.dispose();
 			controller.abort();
 		}), { signal: controller.signal });
+		let repositories: readonly IChangesRepository[] = [];
+		const failures = new Map<string, string>();
+		const failRepository = (id: string, error: unknown) => {
+			failures.set(id, error instanceof Error ? error.message : String(error));
+		};
+		let scopeLabel: string | undefined;
 		try {
-			const selected = input instanceof SessionChangesEditorInput ? input.changesetSelection : undefined;
-			const gitComparison = this.gitComparison;
 			let comparison: MultiDiffEditorInput;
+			let operationSource: ISessionChangeset | undefined;
+			const selection = this.changesView.selection;
+			const selected = selection.scope === 'turn' ? { kind: 'turn' as const, turnId: selection.turnId }
+				: input instanceof SessionChangesEditorInput ? input.changesetSelection : undefined;
 			if (draft) {
 				const provider = this.instantiation.get(ISessionProviderScopeService).getProviderScope(draft.providerId);
 				const result = await provider.services.host.localGit.readWorktreeChanges(draft.workspace.root, 'diff', controller.signal);
@@ -683,49 +721,94 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 				comparison = createGitComparisonEditorInput(source, root, result.files, localize('sessions.changes.uncommittedChanges', 'Uncommitted Changes'));
 			} else if (!session || !threadId) {
 				return;
-			} else if (gitComparison) {
-				comparison = await this.loadGitComparison(input.resource, gitComparison, controller.signal);
+			} else if (selection.scope === 'branch' || selection.scope === 'uncommitted') {
+				const context = await this.gitContext(input.resource, controller.signal);
+				repositories = context.repositories;
+				const repository = context.repositories.find(repo => repo.id === selection.repositoryId);
+				if (!repository) throw new Error(localize('sessions.changes.repositoryChanged', 'The repository or branch changed. Start the operation again.'));
+				const root = sessionWorkspaceUri(context.workspace).with({ path: URI.file(repository.rootPath).path });
+				if (!extUri.isEqual(this.gitRoot, root)) {
+					this.gitRoot = root;
+					this.updateWorktreeWatch();
+				}
+				const query = selection.scope === 'branch' ? { kind: 'branch' as const, baseRef: selection.baseRef } : { kind: 'uncommitted' as const };
+				const result = await context.provider.services.host.localGit.readSessionComparison(context.directory, repository.id, query, controller.signal);
+				context.provider.assertCurrent();
+				if (result.kind !== 'changes') throw new TypeError('Expected Git comparison files');
+				const source = input.resource.with({ scheme: 'ash-session-git-diff', fragment: JSON.stringify([repository.id, query]) });
+				comparison = createGitComparisonEditorInput(source, root, result.files, this.changesView.state.get().label);
 			} else if (selected?.kind === 'transient' || selected?.kind === 'turn') {
 				const read = <T>(promise: Promise<T>) => raceCancellationError(promise, controller.signal);
 				const sessionResource = new SessionChangesEditorInput(input.resource).sessionResource;
 				const captures = selected.kind === 'turn' ? await read(this.chat.listTurnChanges(session.sessionId, threadId)) : [];
+				const turn = selected.kind === 'turn' ? captures.filter(capture => capture.turnId === selected.turnId && capture.captureState !== 'discarded' && capture.statistics.files > 0) : [];
+				repositories = changeRepositories(turn.map(capture => capture.repositoryId));
+				if (selection.scope === 'turn' && !(input instanceof SessionChangesEditorInput && input.changesetSelection)
+					&& (!turn.length || (selection.repositoryId && !repositories.some(repo => repo.id === selection.repositoryId)))) {
+					throwIfCancelled(controller.signal);
+					this.changesView.select(turn.length ? { scope: 'turn', turnId: selection.turnId } : { scope: 'all' });
+					return this.refresh(signal);
+				}
+				if (selected.kind === 'turn') {
+					const number = getCapturedTurnIds(captures).indexOf(selected.turnId) + 1;
+					if (number) scopeLabel = localize('sessions.changes.turn', 'Turn {0}', number);
+				}
 				const changesets = selected.kind === 'transient' ? [selected.changeset] : await Promise.all(
-					captures
-						.filter(capture => capture.turnId === selected.turnId && capture.captureState !== 'discarded' && capture.statistics.files > 0)
-						.map(capture => read(this.changesService.resolveChangeset(sessionResource, capture.changeSetId))),
+					turn.filter(capture => !selection.repositoryId || capture.repositoryId === selection.repositoryId)
+						.map(async capture => {
+							try {
+								return await read(this.changesService.resolveChangeset(sessionResource, capture.changeSetId));
+							} catch (error) {
+								if (selection.repositoryId || repositories.length < 2 || isCancellationError(error)) throw error;
+								failRepository(capture.repositoryId, error);
+								return undefined;
+							}
+						}),
 				);
 				if (this.isDisposed || revision !== this.revision || controller.signal.aborted) { return; }
-				const changes = changesets.flatMap(changeset => changeset.isEnabled.get()
+				if (changesets.length === 1) operationSource = changesets[0];
+				const changes = changesets.flatMap(changeset => changeset?.isEnabled.get()
 					? changeset.changes.get().map(change => ({ change, canReview: changeset.capabilities?.review === true })) : []);
 				if (!changes.length) {
+					if (failures.size) throw new Error([...failures.values()].join('\n'));
 					this.showEmptyComparison(input.resource);
 					return;
 				}
 				const label = selected.kind === 'transient' ? selected.changeset.label
-					: localize('sessions.changes.turn', 'Turn {0}', getCapturedTurnIds(captures).indexOf(selected.turnId) + 1);
+					: scopeLabel ?? changesScopeLabel('turn');
 				const resource = selected.kind === 'transient' ? input.resource
 					: input.resource.with({ scheme: 'ash-multi-diff', fragment: selected.turnId });
-				comparison = await createTurnChangesSelectionInput(this.chat, resource, label, changes, controller.signal);
+				comparison = await createTurnChangesSelectionInput(this.chat, resource, label, changes, controller.signal,
+					repositories.length > 1 && !selection.repositoryId ? failRepository : undefined);
 			} else if (!selected?.id) {
-				comparison = await createThreadMultiDiffEditorInput(this.chat, session.sessionId, threadId, undefined, controller.signal, selected?.repositoryId,
-					this.configuration.getValue(CodeEditorConfiguration.diffReviewPreview));
-				comparison = { ...comparison, items: comparison.items.map(item => ({ ...item, contextKeys: { ...item.contextKeys, 'sessions.changesCanReview': true } })) };
+				const result = await readThreadChangesComparison(this.chat, session.sessionId, threadId, undefined, controller.signal,
+					selection.repositoryId ? { repositoryId: selection.repositoryId } : undefined, this.configuration.getValue(CodeEditorConfiguration.diffReviewPreview), failRepository);
+				repositories = changeRepositories(result.summary.repositories.map(repo => repo.repositoryId));
+				comparison = { ...result.input, items: result.input.items.map(item => ({ ...item, contextKeys: { ...item.contextKeys, 'sessions.changesCanReview': true } })) };
 			} else {
 				const changes = await raceCancellationError(this.chat.listTurnChanges(session.sessionId, threadId), controller.signal);
 				if (this.isDisposed || revision !== this.revision || controller.signal.aborted) { return; }
 				const candidates = selected?.id ? changes.filter(change => change.changeSetId === selected.id && (!selected.repositoryId || change.repositoryId === selected.repositoryId)) : changes;
+				const turn = candidates[0] && getCapturedTurnIds(changes).indexOf(candidates[0].turnId) + 1;
+				if (turn) scopeLabel = localize('sessions.changes.turn', 'Turn {0}', turn);
 				if (!candidates.some(change => change.captureState !== 'discarded' && change.statistics.files > 0)) {
 					this.showEmptyComparison(input.resource);
 					return;
 				}
-				if (selected?.id) { await raceCancellationError(this.changesService.resolveChangeset(new SessionChangesEditorInput(input.resource).sessionResource, selected.id), controller.signal); }
+				if (selected?.id) { operationSource = await raceCancellationError(this.changesService.resolveChangeset(new SessionChangesEditorInput(input.resource).sessionResource, selected.id), controller.signal); }
 				if (this.isDisposed || revision !== this.revision || controller.signal.aborted) { return; }
 				comparison = await createTurnMultiDiffEditorInput(this.chat, { session, threadId }, 'throughCurrentTurn', selected?.id ? [selected.id] : undefined, controller.signal);
 			}
 			if (this.isDisposed || revision !== this.revision || controller.signal.aborted) {
 				return;
 			}
+			if (selection.scope === 'all' && selection.repositoryId && !repositories.some(repo => repo.id === selection.repositoryId)
+				&& !(input instanceof SessionChangesEditorInput && input.changesetSelection)) {
+				this.changesView.select({ scope: 'all' });
+				return this.refresh(signal);
+			}
 			if (!comparison.items.length) {
+				if (failures.size) throw new Error([...failures.values()].join('\n'));
 				this.showEmptyComparison(input.resource);
 				return;
 			}
@@ -778,19 +861,25 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 				return;
 			}
 			this.comparisonInput = comparison;
+			this.emptyState.hide();
 			this.messageDomNode.hidden = true;
 			this.changesService.setChangesCount(input.resource, comparison.items.length);
 			// A new conversation starts at the header; cancel deferred first-change
 			// navigation just as restoring an existing conversation's state does.
 			this.restoreViewState(this.viewState ?? { scrollTop: 0, collapsedItemIds: [], itemViewStates: [] });
 			pane.setVisible(true);
-			void this.updateCommitCandidates(input, comparison, controller.signal);
+			if (!failures.size && this.options.showFileList && session && !this.changesView.isGit && !draft) {
+				this.headerActions.bindMenus(this.instantiation.get(IMenuService), this.contextKeys, session);
+				if (operationSource) this.headerActions.setSource(operationSource);
+				else void this.updateCommitCandidates(input, comparison, controller.signal);
+			}
 		} catch (error) {
 			if (!this.isDisposed && revision === this.revision && !controller.signal.aborted) {
 				const hadFocus = this.domNode.contains(this.domNode.ownerDocument.activeElement);
 				// A failed capture cannot keep the previous comparison available for review.
 				this.clearComparison();
 				this.changesService.setChangesCount(input.resource, undefined);
+				this.emptyState.hide();
 				this.messageDomNode.textContent = localize('sessions.changes.error', 'Could not load changes: {0}', String(error));
 				this.messageDomNode.hidden = false;
 				if (hadFocus) { this.domNode.focus(); }
@@ -799,10 +888,14 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 			// The caller's open operation ends here; an open comparison owns its lazy models.
 			abortListener?.dispose();
 			if (!this.isDisposed && revision === this.revision) {
+				if (!controller.signal.aborted) {
+					if (failures.size) repositories = repositories.map(repo => ({ ...repo, failure: failures.get(repo.id) }));
+					this.changesView.finish(this.comparisonInput?.items ?? (this.emptyState.accessibleContent ? [] : undefined), repositories, scopeLabel);
+				}
 				this.domNode.setAttribute('aria-busy', 'false');
 				this.layout(this.dimension);
 				// Session worktrees may have no renderer-visible file events. Recheck only while this scope is visible.
-				if (this.activity === WindowActivity.Active && this.uncommittedWatch.value && !this.uncommittedRefresh.isScheduled()) this.uncommittedRefresh.schedule();
+				if (this.activity === WindowActivity.Active && this.worktreeWatch.value && !this.worktreeRefresh.isScheduled()) this.worktreeRefresh.schedule();
 			}
 		}
 	}

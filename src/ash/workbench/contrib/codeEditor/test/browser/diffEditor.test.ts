@@ -844,7 +844,7 @@ suite('diff browser component', () => {
 		await openDiffPage(page, locale);
 		await page.evaluate(() => window.ashDiffIntegration.openSessionChanges());
 		await page.evaluate(() => window.ashDiffIntegration.setSessionAvailability('empty'));
-		const message = page.locator('#session-changes .ash-sessions-editor-message');
+		const message = page.locator('#session-changes .ash-sessions-empty-state');
 		await expect(message).toBeVisible();
 		await page.evaluate(() => window.ashDiffIntegration.selectSessionCapture('review-change', 'transient'));
 		await expect(message).toBeHidden();
@@ -862,7 +862,7 @@ suite('diff browser component', () => {
 		await first.getByRole('button', { name: localized(locale, 'Go to File', '转到文件'), exact: true }).click();
 		await expect.poll(() => page.evaluate(() => window.ashDiffIntegration.sessionOpenedFiles())).toEqual(['file:///workspace/file-0.ts']);
 		await page.evaluate(() => window.ashDiffIntegration.selectSessionCapture('review-change', 'disabled'));
-		await expect(message).toHaveText(localized(locale, 'No changes in this session.', '当前会话没有更改。'));
+		await expect(message.locator('.ash-sessions-empty-state-title')).toHaveText(localized(locale, 'No changes to show', '暂无更改'));
 		expect(errors).toEqual([]);
 	});
 
@@ -896,10 +896,21 @@ suite('diff browser component', () => {
 		const count = () => label.evaluate(element => getComputedStyle(element, '::after').content);
 		await expect.poll(count).toBe('"8"');
 		await page.evaluate(() => window.ashDiffIntegration.setSessionAvailability('empty'));
-		await expect(page.locator('#session-changes .ash-sessions-editor-message')).toHaveText(localized(locale, 'No changes in this session.', '当前会话没有更改。'));
+		const empty = page.locator('#session-changes .ash-sessions-empty-state');
+		await expect(empty.locator('.ash-sessions-empty-state-title')).toHaveText(localized(locale, 'No changes to show', '暂无更改'));
+		await expect(empty.locator('.ash-sessions-empty-state-description')).toHaveText(localized(locale, 'Changes to this session’s files appear here.', '此会话中的文件更改会显示在这里。'));
+		await expect(empty.locator('.ash-icon-diff-changes')).toBeVisible();
+		await expect(page.locator('#session-changes .ash-multi-diff-file-list')).toBeHidden();
+		const offset = await empty.evaluate(element => {
+			const pane = element.parentElement!.getBoundingClientRect();
+			const content = element.firstElementChild!.getBoundingClientRect();
+			return Math.max(Math.abs(content.left + content.right - pane.left - pane.right), Math.abs(content.top + content.bottom - pane.top - pane.bottom));
+		});
+		expect(offset).toBeLessThanOrEqual(2);
 		await expect.poll(count).toBe('"0"');
 		await page.evaluate(() => window.ashDiffIntegration.setSessionAvailability('failed'));
 		await expect(page.locator('#session-changes .ash-sessions-editor-message')).toContainText('Unavailable');
+		await expect(empty).toBeHidden();
 		await expect(label).not.toHaveClass(/ash-decoration-badge/u);
 		await page.evaluate(() => window.ashDiffIntegration.setSessionAvailability('available'));
 		await expect(page.locator('#session-changes .ash-sessions-editor-message')).toBeHidden();

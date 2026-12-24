@@ -477,6 +477,35 @@ suite('Session GitHub associations', () => {
 		assert.deepEqual(requests.map(request => [request.number, request.state]), [[11, 'unavailable'], [12, 'open'], [13, 'open']]);
 	});
 
+	for (const id of ['pr-mark-ready', 'pr-disable-auto-merge']) {
+		test(id + ' rechecks the artifact and refuses a changed base or state', async () => {
+			const reference = { repository: { host: 'github.com', owner: 'team', name: 'repo' }, number: 7, isArtifact: true, artifactId: 'a'.repeat(32) };
+			const initial = { ...pullRequest, mergeable: true, draft: id === 'pr-mark-ready', autoMerge: id === 'pr-disable-auto-merge' };
+			let pr = initial;
+			const writes: unknown[] = [];
+			using context = fixture({
+				listSessionPullRequests: async () => [reference],
+				readPullRequest: async () => pr,
+				readRepository: async () => ({ defaultBranch: 'main', fullName: 'team/repo', allowMergeCommit: true, allowSquashMerge: true, allowRebaseMerge: false, allowAutoMerge: false }),
+				markPullRequestReadyForReview: async (_repo, number, target) => { writes.push(['pr-mark-ready', number, target]); },
+				disableAutoMerge: async (_repo, number, target) => { writes.push(['pr-disable-auto-merge', number, target]); },
+			});
+			const [request] = await context.load();
+			for (const changed of [{ ...initial, baseBranch: 'release' }, { ...initial, draft: false, autoMerge: false }]) {
+				pr = initial;
+				await assert.rejects(context.service.invokePullRequestArtifact('session', request, async binding => {
+					assert.deepEqual(binding.actions.map(action => action.id), [id, 'review']);
+					pr = changed;
+					return binding.actions[0];
+				}), /changed/);
+			}
+			assert.deepEqual(writes, []);
+			pr = initial;
+			await context.service.invokePullRequestArtifact('session', request, async binding => binding.actions[0]);
+			assert.deepEqual(writes, [[id, 7, { commit: initial.headCommit, baseBranch: 'main', artifact: { sessionId: 'session', artifactId: reference.artifactId } }]]);
+		});
+	}
+
 	test('PR artifact merge rejects a head change after selection and dispatches against a fresh head', async () => {
 		const reference = { repository: { host: 'github.com', owner: 'team', name: 'repo' }, number: 7, isArtifact: true };
 		let headCommit = 'a'.repeat(40);
@@ -866,6 +895,26 @@ suite('sessionGitHub browser component', () => {
 		await expect(remove).toHaveCount(0);
 	});
 
+	test('Changes marks a draft ready only after confirmation and refreshes the primary action', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessionGitHub.html?noWorkspace');
+		await page.evaluate(() => sessionStorage.setItem('test-backend-pr-references', JSON.stringify([
+			{ repository: { host: 'github.com', owner: 'team', name: 'two' }, number: 8, isArtifact: true, artifactId: 'b'.repeat(32) },
+		])));
+		await page.reload();
+		const ready = page.locator('.ash-changes-actions-bar').getByRole('button', { name: /Mark ready for review/ });
+		await ready.press('Enter');
+		const confirm = page.getByRole('dialog').getByRole('button', { name: 'Mark ready for review', exact: true });
+		await expect(confirm).toBeVisible();
+		await page.keyboard.press('Escape');
+		const writes = () => page.evaluate(() => window.ashSessionGitHub.requests.filter(request => request.method === 'github/pullRequest/markReady').map(request => request.params));
+		expect(await writes()).toEqual([]);
+		await ready.click();
+		await confirm.click();
+		await expect(page.locator('.ash-changes-actions-bar')).toContainText('Merge #8');
+		expect(await writes()).toEqual([expect.objectContaining({ number: 8, commit: '8'.repeat(40), baseBranch: 'main', artifact: { sessionId: 'session', artifactId: 'b'.repeat(32) } })]);
+	});
+
 	test('PR artifact actions require explicit selection before dispatching GitHub auto-merge', async function () {
 		const { page } = browserTests;
 		await page.goto('/sessionGitHub.html?noWorkspace');
@@ -888,8 +937,18 @@ suite('sessionGitHub browser component', () => {
 		await expect.poll(() => page.evaluate(() => window.ashSessionGitHub.requests.filter(request => request.method === 'github/pullRequest/autoMerge').map(request => ({
 			number: request.params.number, method: request.params.method, commit: request.params.commit,
 		})))).toEqual([{ number: 7, method: 'squash', commit: '7'.repeat(40) }]);
-		await actions.click();
+		const disable = page.locator('.ash-changes-actions-bar').getByRole('button', { name: /关闭自动合并/ });
+		await disable.click();
 		await expect(action).toHaveCount(0);
+		const confirm = page.getByRole('dialog').getByRole('button', { name: '关闭自动合并', exact: true });
+		await expect(confirm).toBeVisible();
+		await page.keyboard.press('Escape');
+		const disables = () => page.evaluate(() => window.ashSessionGitHub.requests.filter(request => request.method === 'github/pullRequest/disableAutoMerge').map(request => request.params));
+		expect(await disables()).toEqual([]);
+		await disable.click();
+		await confirm.click();
+		await expect(disable).toHaveCount(0);
+		expect(await disables()).toEqual([expect.objectContaining({ number: 7, commit: '7'.repeat(40), baseBranch: 'main' })]);
 	});
 
 	test('Chinese PR Autopilot authorizes and pauses one persisted artifact generation', async function () {
@@ -1117,7 +1176,8 @@ suite('sessionGitHub browser component', () => {
 			expect(await page.evaluate(() => window.ashSessionGitHub.requests.filter(request => request.method === 'github/pullRequest/merge'))).toHaveLength(0);
 
 			const otherPanel = panelFor('team/two #8');
-			await triggerFor('team/two #8').press('Enter');
+			await trigger.press('ArrowDown');
+			await page.getByRole('menuitem', { name: zh ? 'team/two #8 的拉取请求操作' : 'Pull request actions for team/two #8' }).click();
 			await expect(otherPanel.getByRole('button', { name: autopilotLabel, exact: true })).toHaveAttribute('aria-expanded', 'false');
 			await expect(otherPanel.getByRole('button', { name: activitiesLabel, exact: true })).toHaveAttribute('aria-expanded', 'false');
 			await page.keyboard.press('Escape');

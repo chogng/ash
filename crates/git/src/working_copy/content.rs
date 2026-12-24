@@ -676,6 +676,26 @@ impl GitClient {
         .await
     }
 
+    /// Reads a scoped path at the pinned merge base and in the working tree.
+    pub async fn branch_worktree_file(
+        &self,
+        repository: &GitRepository,
+        base: &str,
+        original_path: &Path,
+        modified_path: Option<&Path>,
+        maximum_bytes: usize,
+    ) -> GitResult<GitChangeFile> {
+        crate::objects::validate_object_id(base, "merge base")?;
+        let original = self
+            .read_file_at_object(repository, original_path, base, maximum_bytes)
+            .await?;
+        let modified = match modified_path {
+            Some(path) => read_worktree_file(repository, path, maximum_bytes)?,
+            None => None,
+        };
+        Ok(GitChangeFile { original, modified })
+    }
+
     /// Reads current comparison contents at paths resolved by the caller's status owner.
     pub async fn change_file_at_paths(
         &self,

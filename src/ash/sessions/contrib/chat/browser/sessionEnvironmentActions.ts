@@ -7,7 +7,6 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import type { ChatWidgetModel } from '../../../browser/chatWidgetModel.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ChecksWidget } from '../../github/browser/checksWidget.js';
-import { CreatePullRequestRailAction } from '../../github/browser/createPullRequestContextView.js';
 import { ISessionGitActionsService } from '../../../../workbench/contrib/sessions/browser/sessionGitActionsService.js';
 
 /** Composes repository actions and PR checks for the visible Code conversation. */
@@ -18,7 +17,6 @@ export class SessionEnvironmentActions extends Disposable {
 	private readonly status: HTMLParagraphElement;
 	private readonly checksHost: HTMLElement;
 	private readonly checks = this._register(new MutableDisposable<ChecksWidget>());
-	private readonly pullRequest: CreatePullRequestRailAction;
 	private readonly statusRefresh = this._register(new RunOnceScheduler(() => { void this.refreshStatus(); }, 60_000));
 	private statusRequest = 0;
 	private statusRoot: string | undefined;
@@ -51,7 +49,6 @@ export class SessionEnvironmentActions extends Disposable {
 			if (!this.ownsSelection) { return; }
 			if (action === 'sync' || action === 'publish') { void git.run(action === 'sync' ? 'sync' : 'git.publish'); }
 		}));
-		this.pullRequest = this._register(instantiation.createInstance(CreatePullRequestRailAction, actions, model));
 		this.status = h(document, 'p', { className: 'ash-session-environment-repository-status' });
 		this.status.setAttribute('role', 'status');
 		this.status.hidden = true;
@@ -85,12 +82,11 @@ export class SessionEnvironmentActions extends Disposable {
 			&& target.active.session.sessionId === active.active.session.sessionId && target.active.threadId === active.active.threadId;
 	}
 
-	get hasOpenPopup(): boolean { return this.pullRequest.hasOpenPopup || this.git.hasOpenPicker; }
+	get hasOpenPopup(): boolean { return this.git.hasOpenPicker; }
 
 	setVisible(visible: boolean): void {
 		if (this.visible === visible) { return; }
 		this.visible = visible;
-		if (!visible) { this.pullRequest.closePopup(); }
 		this.update();
 	}
 

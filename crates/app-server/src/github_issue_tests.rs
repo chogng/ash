@@ -1019,6 +1019,30 @@ fn github_repository_rpc_supports_issue_and_pr_management_without_a_local_checko
             vec![json!({"sha":"b".repeat(40),"merged":true,"message":"Merged"})],
         ),
         (
+            "github/pullRequest/markReady",
+            json!({"number":7,"commit":commit,"baseBranch":"main"}),
+            vec![
+                {
+                    let mut draft = pr.clone();
+                    draft["draft"] = json!(true);
+                    draft
+                },
+                json!({"data":{"change":{"pullRequest":{"id":"pr7","headRefOid":commit,"baseRefName":"main","isDraft":false}}}}),
+            ],
+        ),
+        (
+            "github/pullRequest/disableAutoMerge",
+            json!({"number":7,"commit":commit,"baseBranch":"main"}),
+            vec![
+                {
+                    let mut auto = pr.clone();
+                    auto["auto_merge"] = json!({});
+                    auto
+                },
+                json!({"data":{"change":{"pullRequest":{"id":"pr7","headRefOid":commit,"baseRefName":"main","autoMergeRequest":null}}}}),
+            ],
+        ),
+        (
             "github/pullRequest/autoMerge",
             json!({"number":7,"commit":commit,"method":"squash"}),
             vec![

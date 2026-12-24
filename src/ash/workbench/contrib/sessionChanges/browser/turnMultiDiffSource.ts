@@ -1,3 +1,4 @@
+import { isCancellationError } from '../../../../base/common/errors.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { throwIfCancelled } from '../../../../base/common/cancellation.js';
@@ -119,25 +120,43 @@ export async function createTurnChangesSelectionInput(
 	label: string,
 	changes: readonly { readonly change: ISessionFileChange; readonly canReview: boolean; }[],
 	signal: AbortSignal,
+	onRepositoryError?: (id: string, error: unknown) => void,
 ): Promise<MultiDiffEditorInput> {
 	const repositories = [...new Set(changes.map(({ change }) => change.summary.repositoryId))];
-	const items = await Promise.all(changes.map(async ({ change, canReview }): Promise<MultiDiffEditorInputItem> => {
-		const contents = await readTurnFileContents(chat, change, signal);
-		return {
-			label: change.file.previousPath ? `${change.file.previousPath} → ${change.file.path}` : change.file.path, binary: contents.binary,
-			fileList: {
-				path: change.file.path, originalPath: change.file.previousPath,
-				status: change.file.kind === 'typeChanged' ? 'modified' : change.file.kind,
-				group: turnFileListGroup(repositories, change.summary.repositoryId),
-				statistics: contents.binary ? undefined : { additions: change.file.additions, deletions: change.file.deletions },
-			},
-			contextKeys: turnReviewContextKeys(change.summary, change.file.path, canReview),
-			original: turnSnapshotSide(change.originalUri, contents.before),
-			modified: turnSnapshotSide(change.modifiedUri, contents.after),
-		};
+	const groups = new Map<string, (typeof changes)[number][]>();
+	for (const entry of changes) {
+		const id = entry.change.summary.repositoryId;
+		const group = groups.get(id) ?? [];
+		group.push(entry);
+		groups.set(id, group);
+	}
+	const results = await Promise.all([...groups].map(async ([id, group]) => {
+		try {
+			const items = await Promise.all(group.map(async ({ change, canReview }): Promise<MultiDiffEditorInputItem> => {
+				const contents = await readTurnFileContents(chat, change, signal);
+				return {
+					label: change.file.previousPath ? `${change.file.previousPath} → ${change.file.path}` : change.file.path, binary: contents.binary,
+					fileList: {
+						path: change.file.path, originalPath: change.file.previousPath,
+						status: change.file.kind === 'typeChanged' ? 'modified' : change.file.kind,
+						group: turnFileListGroup(repositories, change.summary.repositoryId),
+						statistics: contents.binary ? undefined : { additions: change.file.additions, deletions: change.file.deletions },
+					},
+					contextKeys: turnReviewContextKeys(change.summary, change.file.path, canReview),
+					original: turnSnapshotSide(change.originalUri, contents.before),
+					modified: turnSnapshotSide(change.modifiedUri, contents.after),
+				};
+			}));
+			const captures = new Map(group.map(({ change }) => [JSON.stringify([change.summary.sessionId, change.summary.threadId, change.summary.changeSetId]), change.summary]));
+			await Promise.all([...captures.values()].map(summary => assertTurnCaptureCurrent(chat, summary, signal)));
+			return items;
+		} catch (error) {
+			if (!onRepositoryError || signal.aborted || isCancellationError(error)) throw error;
+			onRepositoryError(id, error);
+			return [];
+		}
 	}));
-	const captures = new Map(changes.map(({ change }) => [JSON.stringify([change.summary.sessionId, change.summary.threadId, change.summary.changeSetId]), change.summary]));
-	await Promise.all([...captures.values()].map(summary => assertTurnCaptureCurrent(chat, summary, signal)));
+	const items = results.flat();
 	return createMultiDiffEditorInput(resource, items, label, { kind: 'snapshot', label });
 }
 

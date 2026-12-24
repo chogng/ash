@@ -264,6 +264,20 @@ pub(crate) async fn dispatch(client: &GitHub, request: GitHubRequest) -> Result<
             .merge_pull_request(&repository, number, &commit, method)
             .await
             .map(GitHubResponse::MergePullRequest),
+        GitHubRequest::MarkReady {
+            repository,
+            pull_request,
+        } => client
+            .mark_ready(&repository, &pull_request)
+            .await
+            .map(GitHubResponse::MarkReady),
+        GitHubRequest::DisableAutoMerge {
+            repository,
+            pull_request,
+        } => client
+            .disable_auto_merge(&repository, &pull_request)
+            .await
+            .map(GitHubResponse::DisableAutoMerge),
         GitHubRequest::EnableAutoMerge {
             repository,
             pull_request,

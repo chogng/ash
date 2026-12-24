@@ -280,8 +280,8 @@ pub enum GitSessionComparisonDto {
     Branches,
     Uncommitted,
     Branch {
-        base_object_id: String,
-        head_object_id: String,
+        #[schemars(length(min = 1, max = 1024))]
+        base_ref: String,
     },
 }
 
@@ -291,6 +291,10 @@ pub enum GitSessionComparisonDto {
 pub enum GitSessionComparisonResult {
     Branches {
         references: Vec<GitReferenceDto>,
+        /// Remote-tracking branch named by the selected remote's symbolic HEAD.
+        #[serde(rename = "defaultRef")]
+        #[ts(rename = "defaultRef")]
+        default_ref: Option<String>,
     },
     Changes {
         files: Vec<GitSessionComparisonFileDto>,

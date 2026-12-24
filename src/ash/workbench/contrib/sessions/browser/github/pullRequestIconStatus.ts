@@ -13,6 +13,7 @@ export interface IResolvedSessionPullRequest {
 	readonly number: number;
 	readonly title: string;
 	readonly headCommit?: string;
+	readonly autoMerge?: boolean;
 	readonly mergedAt?: number;
 	readonly state: ChatPullRequestState | 'unavailable';
 	readonly status: IPullRequestIconStatus;

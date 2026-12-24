@@ -165,3 +165,23 @@
 .ash-sessions-changes-editor .ash-diff-hidden-region > .ash-button::after {
 	content: none;
 }
+
+.ash-sessions-window .ash-editor-header-primary:has(.ash-changes-picker) {
+	flex-shrink: 1;
+
+	& .ash-changes-picker {
+		min-width: 0;
+		max-width: 32ch;
+		gap: var(--ash-spacing-size40);
+	}
+
+	& .ash-changes-picker > .ash-icon {
+		--ash-icon-font-size: var(--ash-lxiconFontSize-compact);
+		color: var(--ash-description-foreground);
+	}
+
+	& .ash-changes-picker > [hidden],
+	& .ash-changes-stats:empty {
+		display: none;
+	}
+}

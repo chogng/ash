@@ -1,3 +1,4 @@
+import { isCancellationError } from '../../../../../base/common/errors.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { OPEN_CHAT_CHANGES_COMMAND_ID, type ChatChangedFileTarget } from '../../common/chat.js';
@@ -223,7 +224,7 @@ export async function createThreadMultiDiffEditorInput(chat: IChatService, sessi
 }
 
 /** Returns the comparison and the metadata from the same checkpoint revision. */
-export async function readThreadChangesComparison(chat: IChatService, sessionId: string, threadId: string, expectedRevision?: string, signal?: AbortSignal, target?: { readonly repositoryId: string; readonly path?: string; }, deferFiles = false) {
+export async function readThreadChangesComparison(chat: IChatService, sessionId: string, threadId: string, expectedRevision?: string, signal?: AbortSignal, target?: { readonly repositoryId: string; readonly path?: string; }, deferFiles = false, onRepositoryError?: (id: string, error: unknown) => void) {
 	const read = <T>(promise: Promise<T>): Promise<T> => signal ? raceCancellationError(promise, signal) : promise;
 	if (signal) { throwIfCancelled(signal); }
 	const summary = await read(chat.readThreadChanges(sessionId, threadId));
@@ -232,33 +233,40 @@ export async function readThreadChangesComparison(chat: IChatService, sessionId:
 	let selectedResource: URI | undefined;
 	for (const [index, repository] of summary.repositories.entries()) {
 		if (target && repository.repositoryId !== target.repositoryId) continue;
-		for (const file of repository.files) {
-			if (target?.path !== undefined && file.path !== target.path) continue;
-			if (signal) { throwIfCancelled(signal); }
-			const contents = deferFiles ? undefined : await read(chat.readThreadChangeFile(sessionId, threadId, summary.revision, repository.repositoryId, file.path));
-			const binary = contents?.binary ?? file.binary;
-			if (contents?.truncated && !binary) throw new Error(localize('sessions.changes.truncated', 'This change is too large to compare in full.'));
-			const resource = createThreadChangeFileResource(sessionId, threadId, summary.revision, repository.repositoryId, file.path);
-			if (target?.path !== undefined) selectedResource = resource.with({ scheme: 'ash-multi-diff', path: `/conversation-file${resource.path}` });
-			let label = file.previousPath ? `${file.previousPath} → ${file.path}` : file.path;
-			if (summary.repositories.length > 1) label = `${repository.repositoryId}: ${label}`;
-			if (file.beforeMode && file.afterMode && file.beforeMode !== file.afterMode) {
-				label = localize('sessions.changes.modeLabel', '{0} (mode {1} → {2})', label, file.beforeMode, file.afterMode);
+		const start = items.length;
+		try {
+			for (const file of repository.files) {
+				if (target?.path !== undefined && file.path !== target.path) continue;
+				if (signal) { throwIfCancelled(signal); }
+				const contents = deferFiles ? undefined : await read(chat.readThreadChangeFile(sessionId, threadId, summary.revision, repository.repositoryId, file.path));
+				const binary = contents?.binary ?? file.binary;
+				if (contents?.truncated && !binary) throw new Error(localize('sessions.changes.truncated', 'This change is too large to compare in full.'));
+				const resource = createThreadChangeFileResource(sessionId, threadId, summary.revision, repository.repositoryId, file.path);
+				if (target?.path !== undefined) selectedResource = resource.with({ scheme: 'ash-multi-diff', path: `/conversation-file${resource.path}` });
+				let label = file.previousPath ? `${file.previousPath} → ${file.path}` : file.path;
+				if (summary.repositories.length > 1) label = `${repository.repositoryId}: ${label}`;
+				if (file.beforeMode && file.afterMode && file.beforeMode !== file.afterMode) {
+					label = localize('sessions.changes.modeLabel', '{0} (mode {1} → {2})', label, file.beforeMode, file.afterMode);
+				}
+				items.push({
+					label, binary,
+					fileList: {
+						path: file.path,
+						originalPath: file.previousPath,
+						status: file.kind === 'typeChanged' ? 'modified' : file.kind,
+						statistics: binary ? undefined : { additions: file.additions, deletions: file.deletions },
+						...(summary.repositories.length > 1 ? {
+							group: { id: JSON.stringify([repository.repositoryId]), label: localize('sessions.changes.repository', 'Repository {0}', index + 1) },
+						} : {})
+					},
+					original: { resource: resource.with({ query: `${resource.query}&side=before` }), initialText: contents ? contents.before ?? '' : undefined, readOnly: true },
+					modified: { resource: resource.with({ query: `${resource.query}&side=after` }), initialText: contents ? contents.after ?? '' : undefined, readOnly: true },
+				});
 			}
-			items.push({
-				label, binary,
-				fileList: {
-					path: file.path,
-					originalPath: file.previousPath,
-					status: file.kind === 'typeChanged' ? 'modified' : file.kind,
-					statistics: binary ? undefined : { additions: file.additions, deletions: file.deletions },
-					...(summary.repositories.length > 1 ? {
-						group: { id: JSON.stringify([repository.repositoryId]), label: localize('sessions.changes.repository', 'Repository {0}', index + 1) },
-					} : {})
-				},
-				original: { resource: resource.with({ query: `${resource.query}&side=before` }), initialText: contents ? contents.before ?? '' : undefined, readOnly: true },
-				modified: { resource: resource.with({ query: `${resource.query}&side=after` }), initialText: contents ? contents.after ?? '' : undefined, readOnly: true },
-			});
+		} catch (error) {
+			if (!onRepositoryError || target?.path !== undefined || summary.repositories.length === 1 || signal?.aborted || isCancellationError(error)) throw error;
+			items.length = start;
+			onRepositoryError(repository.repositoryId, error);
 		}
 	}
 	if (target?.path !== undefined && !selectedResource) throw new ThreadChangesNotCurrentError();

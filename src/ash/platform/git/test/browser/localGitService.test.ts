@@ -8,6 +8,25 @@ import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import type { ServerNotification } from '../../../../../../.build/protocol/typescript/index.js';
 
+test('comparison branches preserve the symbolic default or an explicit null', async () => {
+	const references = [
+		{ name: 'stable', kind: 'localBranch', objectId: 'a'.repeat(40), remoteName: null, current: false },
+		{ name: 'origin/stable', kind: 'remoteBranch', objectId: 'b'.repeat(40), remoteName: 'origin', current: false },
+	];
+	for (const defaultRef of [null, 'origin/stable']) {
+		const service = new AppServerLocalGitService({
+			generation: 1, state: 'ready', onStateChange: Event.None,
+			request: async () => decodeAppServerResult('git/sessionComparison', {
+				kind: 'branches', references, defaultRef,
+			}),
+		} as unknown as AppServerProtocolClient);
+		const result = await service.readSessionComparison({ sessionId: 'session', path: '/repo' }, 'repo', { kind: 'branches' }, new AbortController().signal);
+		assert.equal(result.kind, 'branches');
+		assert.equal(result.defaultRef, defaultRef);
+		assert.deepEqual(result.references.map(ref => ref.remote), [false, true]);
+	}
+});
+
 test('read-only worktree deltas restore exact line endings and distinguish deletion from an empty line', async () => {
 	const edits = [
 		{ start: 0, end: 0, replacement: '' },

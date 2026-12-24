@@ -84,6 +84,12 @@ test('PR creation captures the selected remote Thread checkout and attaches the 
 	assert.deepEqual(context.recorded, { repository: { host: 'github.com', owner: 'team', name: 'repo' }, number: 7, isArtifact: true });
 });
 
+test('PR creation never falls back to another checkout when the selected repository disappears', async () => {
+	using context = fixture();
+	await assert.rejects(context.view.show(document.body, 'removed-repository'), /No Git repository/);
+	assert.deepEqual(context.calls, ['repos:same-session:/historical']);
+});
+
 test('a retired PR scope cannot dispatch a write through a replacement host', async () => {
 	using context = fixture();
 	await context.view.show(document.body);

@@ -172,7 +172,11 @@ export class AppServerLocalGitService implements ILocalGitService {
 			const result = await request(ids ? { knownBaselines: ids } : {});
 			if (signal.aborted || generation !== this.connection.generation || this.connection.state !== 'ready') throw canceled();
 			if (result.kind === 'branches') {
-				return { kind: 'branches', references: result.references.map(({ name, objectId }) => ({ name, objectId })) };
+				return {
+					kind: 'branches',
+					defaultRef: result.defaultRef,
+					references: result.references.map(({ name, objectId, kind }) => ({ name, objectId, remote: kind === 'remoteBranch' })),
+				};
 			}
 			if (result.kind !== 'changes' && result.kind !== 'diff') throw new Error('Unexpected Git comparison response');
 			const files = this.baselines.decode(result.files, scope, ids);

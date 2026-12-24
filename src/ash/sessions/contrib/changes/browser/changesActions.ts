@@ -1,3 +1,10 @@
+import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { CHANGES_HEADER_ACTIONS_ID, ChangesActionsBarActionViewItem, ChangesHasActionsContext } from '../../../../workbench/contrib/sessionChanges/browser/changesActionBar.js';
+import type { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
+import { ChangesPickerActionItem, VERSIONS_PICKER_ACTION_ID } from '../../../../workbench/contrib/sessionChanges/browser/changesPicker.js';
+import { CHANGES_REPOSITORY_PICKER_ID, ChangesRepositoryPickerActionItem } from '../../../../workbench/contrib/sessionChanges/browser/changesRepositoryPicker.js';
+import { ChangesHasRepositoriesContext } from '../../../../workbench/contrib/sessionChanges/browser/changesViewService.js';
 import { Menus } from '../../../browser/menus.js';
 import { MultiDiffEditorAllCollapsed } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditor.js';
 import { getMultiDiffEditorFileListViewMode, MultiDiffEditorFileListAvailableContext, MultiDiffEditorFileListEnabledContext, setMultiDiffEditorFileListViewMode, toggleMultiDiffEditorFileList } from '../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
@@ -16,13 +23,13 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { ActiveEditorContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
-import { ChangesCanPreviewCommitContext, ChangesHasWorkspaceContext, ChangesScopeContext, SessionChangesEditor } from '../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
+import { SessionChangesEditor } from '../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
 
 const listPositionMenu = new MenuId('SessionsChangesFileListPosition');
 const moreSettingsMenu = new MenuId('SessionsChangesMoreSettings');
 
 /** Contributes actions for the Changes editor group in the Agent Window. */
-export function registerChangesEditorTitleActions(editor: IEditorPart): IDisposable {
+export function registerChangesEditorTitleActions(editor: IEditorPart, presentations?: IActionViewItemService): IDisposable {
 	const disposables = new DisposableStore();
 	const getGroup = (arg: unknown) =>
 		(isRecord(arg) ? editor.groups.find(group => group.id === arg.groupId) : undefined) ?? editor.activeGroup;
@@ -124,36 +131,41 @@ export function registerChangesEditorTitleActions(editor: IEditorPart): IDisposa
 	add({
 		id: 'ash.sessions.changes.reload', title: localize2('sessions.changes.reload', 'Reload'), menu: menu('5_reload', 1),
 	}, inPane(pane => pane.reload()));
-	const previewCommitId = 'ash.sessions.changes.previewCommit';
-	disposables.add(CommandsRegistry.register(previewCommitId, (_accessor, arg) => {
-		const pane = getGroup(arg)?.activePane;
-		return pane instanceof SessionChangesEditor ? pane.previewCommit() : undefined;
-	}));
+	const headerTitle = localize2('sessions.changes.headerActions', 'Changes Actions');
+	disposables.add(CommandsRegistry.register(CHANGES_HEADER_ACTIONS_ID, inPane(pane => pane.headerActions.state.get().actions[0]?.run())));
 	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
-		command: { id: previewCommitId, title: localize2('sessions.changes.previewCommit', 'Preview commit…') },
-		when: ContextKeyExpr.and(changesTool, ChangesHasWorkspaceContext.isEqualTo(true), ChangesCanPreviewCommitContext.isEqualTo(true),
-			ContextKeyExpr.or(ChangesScopeContext.isEqualTo('all'), ChangesScopeContext.isEqualTo('turn'))),
-		group: '1_changes', order: 0,
+		command: { id: CHANGES_HEADER_ACTIONS_ID, title: headerTitle }, group: 'navigation', order: 0,
+		when: ContextKeyExpr.and(changesTool, ChangesHasActionsContext.isEqualTo(true)),
 	}));
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorHeaderPrimary, {
-		submenu: Menus.SessionsChangesScope, title: localize2('sessions.changes.title', 'Changes'),
-		when: changesTool, group: 'navigation',
-	}));
-	for (const [order, [scope, title]] of ([
-		['all', localize2('sessions.changes.allChanges', 'All Changes')],
-		['turn', localize2('sessions.changes.chooseTurn', 'Changes from Turn')],
-		['uncommitted', localize2('sessions.changes.uncommittedChanges', 'Uncommitted Changes')],
-		['branch', localize2('sessions.changes.compareAgainst', 'Compare Against…')],
-	] as const).entries()) {
-		const id = `ash.sessions.changesScope.${scope}`;
+	if (presentations) {
+		disposables.add(presentations.register(Menus.SessionsEditorTitle, CHANGES_HEADER_ACTIONS_ID, (action, options, services) => {
+			const context = options.actionContext;
+			return new ChangesActionsBarActionViewItem(action, options, editor, () => {
+				const group = isRecord(context) ? editor.groups.find(candidate => candidate.id === context.groupId) : editor.activeGroup;
+				return group?.activePane instanceof SessionChangesEditor ? group.activePane.headerActions : undefined;
+			}, services.get(IContextMenuService), services.get(INotificationService));
+		}));
+	}
+	for (const [id, title, scope, Item, when, order] of [
+		[VERSIONS_PICKER_ACTION_ID, localize2('sessions.changes.title', 'Changes'), 'picker', ChangesPickerActionItem, changesTool, 0],
+		[CHANGES_REPOSITORY_PICKER_ID, localize2('sessions.changes.chooseRepository', 'Choose a session repository'), 'repository',
+			ChangesRepositoryPickerActionItem, ContextKeyExpr.and(changesTool, ContextKeyExpr.has(ChangesHasRepositoriesContext)), 1],
+	] as const) {
 		disposables.add(CommandsRegistry.register(id, (_accessor, arg) => {
 			const group = getGroup(arg);
 			if (group?.activePane instanceof SessionChangesEditor) return group.activePane.selectScope(scope, group.id);
 			return undefined;
 		}));
-		disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsChangesScope, {
-			command: { id, title, toggled: ChangesScopeContext.isEqualTo(scope) }, group: 'navigation', order,
+		disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorHeaderPrimary, {
+			command: { id, title }, when, group: 'navigation', order,
 		}));
+		if (presentations) {
+			disposables.add(presentations.register(Menus.SessionsEditorHeaderPrimary, id, (action, options) =>
+				new Item(action, options, editor, () => {
+					const pane = getGroup(options.actionContext)?.activePane;
+					return pane instanceof SessionChangesEditor ? pane.changesView : undefined;
+				})));
+		}
 	}
 
 	const toggleList = {

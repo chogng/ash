@@ -286,7 +286,7 @@ export class GitHubService extends Disposable implements IGitHubService {
 				scope.github.readRepository(repository, token),
 			]);
 			assertCurrent();
-			if (pr.state !== 'open' || pr.draft || pr.mergedAt || !pr.headCommit) {
+			if (pr.state !== 'open' || pr.mergedAt || !pr.headCommit) {
 				throw new Error(localize('sessions.github.artifactMergeUnavailable', 'This pull request is no longer available to merge.'));
 			}
 			return { repository, account, pr, info, artifactId: record.artifactId };
@@ -311,15 +311,60 @@ export class GitHubService extends Disposable implements IGitHubService {
 		].filter(option => target.info[option.permission]);
 		const preferred = this.configuration.getValue<string>(gitHubPullRequestMergeMethod);
 		methods.sort((left, right) => Number(right.method === preferred) - Number(left.method === preferred));
-		const unavailableReason = methods.length ? await readMergeBlock(target) : undefined;
+		const canMerge = !target.pr.draft && !target.pr.autoMerge;
+		const unavailableReason = canMerge && methods.length ? await readMergeBlock(target) : undefined;
+		const revalidate = async () => {
+			const current = await readTarget();
+			if (current.account.id !== target.account.id || current.account.credentialRevision !== target.account.credentialRevision
+				|| current.pr.headCommit !== target.pr.headCommit || current.pr.baseBranch !== target.pr.baseBranch
+				|| current.pr.draft !== target.pr.draft || current.pr.autoMerge !== target.pr.autoMerge) {
+				throw new Error(localize('sessions.github.artifactTargetChanged', 'The pull request or GitHub account changed. Open its actions again.'));
+			}
+			return current;
+		};
+		const refresh = () => {
+			if (!this.isDisposed) {
+				this.operation.value?.cancel();
+				this.refresh.schedule(0);
+			}
+		};
+		const prepareLifecycle = async (action: 'pr-mark-ready' | 'pr-disable-auto-merge') => {
+			const current = await revalidate();
+			const expected = {
+				commit: current.pr.headCommit, baseBranch: current.pr.baseBranch,
+				...(current.artifactId ? { artifact: { sessionId: scope.backendSessionId, artifactId: current.artifactId } } : {}),
+			};
+			return async () => {
+				assertCurrent();
+				try {
+					if (action === 'pr-mark-ready') {
+						await scope.github.markPullRequestReadyForReview(current.repository, reference.number, expected);
+					} else {
+						await scope.github.disableAutoMerge(current.repository, reference.number, expected);
+					}
+				} finally { refresh(); }
+			};
+		};
 		const actions: ArtifactAction[] = [];
-		for (const option of methods) {
+		if (target.pr.draft) {
+			actions.push({
+				id: 'pr-mark-ready', label: localize('sessions.github.markReady', 'Mark ready for review'),
+				description: localize('sessions.github.markReadyEffect', 'Mark commit {0} against {1} as ready for review. This does not merge the pull request.', target.pr.headCommit, target.pr.baseBranch),
+				prepare: () => prepareLifecycle('pr-mark-ready'),
+			});
+		}
+		if (target.pr.autoMerge) {
+			actions.push({
+				id: 'pr-disable-auto-merge', label: localize('sessions.github.disableAutoMerge', 'Disable auto-merge'),
+				description: localize('sessions.github.disableAutoMergeEffect', 'Stop GitHub from merging this pull request automatically into {0}. The pull request stays open.', target.pr.baseBranch),
+				prepare: () => prepareLifecycle('pr-disable-auto-merge'),
+			});
+		}
+		for (const option of canMerge ? methods : []) {
 			const prepare = async (auto: boolean): Promise<() => Promise<void>> => {
-				const current = await readTarget();
-				if (current.account.id !== target.account.id || current.account.credentialRevision !== target.account.credentialRevision
-					|| current.pr.headCommit !== target.pr.headCommit || current.pr.baseBranch !== target.pr.baseBranch
-					|| !current.info[option.permission]
-					|| (auto ? !current.info.allowAutoMerge || current.pr.autoMerge : current.pr.mergeable !== true)) {
+				const current = await revalidate();
+				if (!current.info[option.permission]
+					|| (auto ? !current.info.allowAutoMerge : current.pr.mergeable !== true)) {
 					throw new Error(localize('sessions.github.artifactTargetChanged', 'The pull request or GitHub account changed. Open its actions again.'));
 				}
 				if (!auto) {
@@ -341,12 +386,7 @@ export class GitHubService extends Disposable implements IGitHubService {
 								throw new Error(localize('sessions.github.artifactMergeFailed', 'GitHub did not merge the pull request.'));
 							}
 						}
-					} finally {
-						if (!this.isDisposed) {
-							this.operation.value?.cancel();
-							this.refresh.schedule(0);
-						}
-					}
+					} finally { refresh(); }
 				};
 			};
 			if (target.pr.mergeable === true && !unavailableReason) {
@@ -356,7 +396,7 @@ export class GitHubService extends Disposable implements IGitHubService {
 					prepare: () => prepare(false),
 				});
 			}
-			if (target.info.allowAutoMerge && !target.pr.autoMerge) {
+			if (target.info.allowAutoMerge) {
 				actions.push({
 					id: `autoMerge:${option.method}`,
 					label: localize('sessions.github.artifactAutoMerge', 'Enable GitHub auto-merge ({0})', option.label),
@@ -369,11 +409,7 @@ export class GitHubService extends Disposable implements IGitHubService {
 			id: 'review', label: localize('sessions.github.requestReview', 'Ask agent to review'),
 			description: localize('sessions.github.reviewEffect', 'Send a review request for commit {0} to this session.', target.pr.headCommit),
 			preparePrompt: async () => {
-				const current = await readTarget();
-				if (current.account.id !== target.account.id || current.account.credentialRevision !== target.account.credentialRevision
-					|| current.pr.headCommit !== target.pr.headCommit || current.pr.baseBranch !== target.pr.baseBranch) {
-					throw new Error(localize('sessions.github.artifactTargetChanged', 'The pull request or GitHub account changed. Open its actions again.'));
-				}
+				const current = await revalidate();
 				return localize('sessions.github.reviewPrompt', 'Review the changes in pull request {0} at commit {1}. Report findings in this session.', artifact.resource, current.pr.headCommit);
 			},
 		});
@@ -755,6 +791,7 @@ export class GitHubService extends Disposable implements IGitHubService {
 			number: pullRequest.number,
 			title: pullRequest.title,
 			headCommit: pullRequest.headCommit,
+			autoMerge: pullRequest.autoMerge,
 			mergedAt: parseGitHubTimestamp(pullRequest.mergedAt),
 			state,
 			status,

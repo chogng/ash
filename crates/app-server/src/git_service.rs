@@ -920,26 +920,41 @@ impl GitService {
         })
     }
 
-    /// Reads a projected path from an already enumerated comparison of two commits.
-    pub(crate) fn commit_file_at_paths(
+    pub(crate) fn branch_worktree_changes(
         &self,
         repository: &GitRepository,
-        object_id: &str,
-        base_object_id: &str,
-        original_path: Option<&Path>,
-        path: &Path,
-    ) -> Result<GitCommitFile, GitServiceError> {
+        snapshot: &GitRepositorySnapshot,
+        base_ref: &str,
+        cancellation: &CancellationToken,
+    ) -> Result<(String, Vec<GitCommitChange>), GitServiceError> {
+        self.ensure_readable()?;
+        let client = self.client();
+        run(&self.runtime, async {
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => Err(GitServiceError::Cancelled),
+                result = client.branch_worktree_changes(repository, snapshot, base_ref) => result.map_err(GitServiceError::Git),
+            }
+        })
+    }
+
+    pub(crate) fn branch_worktree_file(
+        &self,
+        repository: &GitRepository,
+        base: &str,
+        original: &Path,
+        modified: Option<&Path>,
+    ) -> Result<GitChangeFile, GitServiceError> {
         self.ensure_readable()?;
         let prefix = self.repository_prefix(repository)?;
-        let original_path = original_path.map(|path| prefix.join(path));
+        let modified = modified.map(|path| prefix.join(path));
         run(&self.runtime, async {
             self.client()
-                .commit_file(
+                .branch_worktree_file(
                     repository,
-                    object_id,
-                    Some(base_object_id),
-                    &prefix.join(path),
-                    original_path.as_deref(),
+                    base,
+                    &prefix.join(original),
+                    modified.as_deref(),
                     MAX_COMMIT_FILE_BYTES,
                 )
                 .await

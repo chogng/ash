@@ -101,6 +101,7 @@ use ash_app_server_protocol::protocol::github::GitHubPullRequestChecksStatus;
 use ash_app_server_protocol::protocol::github::GitHubPullRequestCreateParams;
 use ash_app_server_protocol::protocol::github::GitHubPullRequestFile;
 use ash_app_server_protocol::protocol::github::GitHubPullRequestFilesResult;
+use ash_app_server_protocol::protocol::github::GitHubPullRequestLifecycleParams;
 use ash_app_server_protocol::protocol::github::GitHubPullRequestListParams;
 use ash_app_server_protocol::protocol::github::GitHubPullRequestListResult;
 use ash_app_server_protocol::protocol::github::GitHubPullRequestMergeParams;
@@ -429,6 +430,8 @@ impl GitHubRequestProcessor {
                 | ClientMethod::GitHubPullRequestReview
                 | ClientMethod::GitHubPullRequestMerge
                 | ClientMethod::GitHubPullRequestAutoMerge
+                | ClientMethod::GitHubPullRequestMarkReady
+                | ClientMethod::GitHubPullRequestDisableAutoMerge
                 | ClientMethod::GitHubCheckDetails
                 | ClientMethod::GitHubCheckLog
                 | ClientMethod::GitHubCheckRerun
@@ -448,31 +451,67 @@ impl GitHubRequestProcessor {
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
-        if !matches!(
-            method,
-            ClientMethod::GitHubPullRequestMerge | ClientMethod::GitHubPullRequestAutoMerge
-        ) || params.get("artifact").is_none_or(Value::is_null)
-        {
+        if params.get("artifact").is_none_or(Value::is_null) {
             return self.request(method, params, cancellation).await;
         }
-        let p: GitHubPullRequestMergeParams = decode(params)?;
-        let scope = p
-            .artifact
-            .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
+        let (scope, operation_id, target, number, commit, action, strategy) = match method {
+            ClientMethod::GitHubPullRequestMerge | ClientMethod::GitHubPullRequestAutoMerge => {
+                let p: GitHubPullRequestMergeParams = decode(params)?;
+                let strategy = match p.method {
+                    GitHubMergeMethod::Merge => "merge",
+                    GitHubMergeMethod::Rebase => "rebase",
+                    GitHubMergeMethod::Squash => "squash",
+                };
+                let action = if method == ClientMethod::GitHubPullRequestMerge {
+                    "merge"
+                } else {
+                    "autoMerge"
+                };
+                (
+                    p.artifact,
+                    p.operation_id,
+                    p.repository,
+                    p.number,
+                    p.commit,
+                    action,
+                    strategy,
+                )
+            }
+            ClientMethod::GitHubPullRequestMarkReady
+            | ClientMethod::GitHubPullRequestDisableAutoMerge => {
+                let p: GitHubPullRequestLifecycleParams = decode(params)?;
+                let action = if method == ClientMethod::GitHubPullRequestMarkReady {
+                    "markReady"
+                } else {
+                    "disableAutoMerge"
+                };
+                (
+                    p.artifact,
+                    p.operation_id,
+                    p.repository,
+                    p.number,
+                    p.commit,
+                    action,
+                    "",
+                )
+            }
+            _ => return self.request(method, params, cancellation).await,
+        };
+        let scope =
+            scope.ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
         if scope.artifact_id.len() != 32
             || !scope.artifact_id.bytes().all(|c| c.is_ascii_hexdigit())
-            || p.operation_id.is_empty()
-            || p.operation_id.len() > 128
-            || !matches!(p.commit.len(), 40 | 64)
-            || !p.commit.bytes().all(|c| c.is_ascii_hexdigit())
+            || operation_id.is_empty()
+            || operation_id.len() > 128
+            || !matches!(commit.len(), 40 | 64)
+            || !commit.bytes().all(|c| c.is_ascii_hexdigit())
         {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
         let thread = ash_protocol::ThreadId::new(scope.session_id.as_str())
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-        let repository =
-            github::Repository::new(p.repository.host, p.repository.owner, p.repository.name)
-                .map_err(github_error)?;
+        let repository = github::Repository::new(target.host, target.owner, target.name)
+            .map_err(github_error)?;
         let store =
             store.ok_or_else(|| RpcError::new(-32070, AppServerErrorName::GitHubUnavailable))?;
         let storage_error = |error: thread_store::ThreadStoreError| {
@@ -482,25 +521,16 @@ impl GitHubRequestProcessor {
                 error.to_string(),
             )
         };
-        let action = if method == ClientMethod::GitHubPullRequestMerge {
-            "merge"
-        } else {
-            "autoMerge"
-        };
         store
             .begin_artifact_action(ash_state::ArtifactActionRequest {
                 thread: &thread,
                 artifact: &scope.artifact_id,
-                operation_id: &p.operation_id,
+                operation_id: &operation_id,
                 repository: &repository,
-                number: p.number,
+                number,
                 action,
-                method: match p.method {
-                    GitHubMergeMethod::Merge => "merge",
-                    GitHubMergeMethod::Rebase => "rebase",
-                    GitHubMergeMethod::Squash => "squash",
-                },
-                head: &p.commit,
+                method: strategy,
+                head: &commit,
             })
             .map_err(storage_error)?;
         // A transport error or process exit leaves the request unconfirmed. Never resend it on reconnect.
@@ -517,16 +547,16 @@ impl GitHubRequestProcessor {
                         | AppServerErrorName::GitHubConflict
                 ) {
                     store
-                        .finish_artifact_action(&p.operation_id, false)
+                        .finish_artifact_action(&operation_id, false)
                         .map_err(storage_error)?;
                 }
                 return Err(error);
             }
         };
-        let accepted = method == ClientMethod::GitHubPullRequestAutoMerge
+        let accepted = method != ClientMethod::GitHubPullRequestMerge
             || response["merged"].as_bool() == Some(true);
         store
-            .finish_artifact_action(&p.operation_id, accepted)
+            .finish_artifact_action(&operation_id, accepted)
             .map_err(storage_error)?;
         Ok(response)
     }
@@ -1178,6 +1208,23 @@ impl GitHubRequestProcessor {
                         merged: merged.merged,
                         message: merged.message,
                     })
+                })
+            }
+            ClientMethod::GitHubPullRequestMarkReady
+            | ClientMethod::GitHubPullRequestDisableAutoMerge => {
+                operation!(GitHubPullRequestLifecycleParams, |p, repository| {
+                    let pr = client.pull_request(&repository, p.number).await?;
+                    if !pr.head.sha.eq_ignore_ascii_case(&p.commit) || pr.base.name != p.base_branch
+                    {
+                        return Err(github::Error::Conflict(
+                            "Pull request target changed since review".into(),
+                        ));
+                    }
+                    if method == ClientMethod::GitHubPullRequestMarkReady {
+                        client.mark_ready(&repository, &pr).await
+                    } else {
+                        client.disable_auto_merge(&repository, &pr).await
+                    }
                 })
             }
             ClientMethod::GitHubPullRequestAutoMerge => {

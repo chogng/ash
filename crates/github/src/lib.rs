@@ -813,6 +813,38 @@ impl GitHub {
             _ => Err(Error::SubmissionUncertain),
         }
     }
+    pub async fn mark_ready(
+        &self,
+        repository: &Repository,
+        pull_request: &PullRequest,
+    ) -> Result<()> {
+        match self
+            .invoke(GitHubRequest::MarkReady {
+                repository: repository.clone(),
+                pull_request: pull_request.clone(),
+            })
+            .await?
+        {
+            GitHubResponse::MarkReady(value) => Ok(value),
+            _ => Err(Error::SubmissionUncertain),
+        }
+    }
+    pub async fn disable_auto_merge(
+        &self,
+        repository: &Repository,
+        pull_request: &PullRequest,
+    ) -> Result<()> {
+        match self
+            .invoke(GitHubRequest::DisableAutoMerge {
+                repository: repository.clone(),
+                pull_request: pull_request.clone(),
+            })
+            .await?
+        {
+            GitHubResponse::DisableAutoMerge(value) => Ok(value),
+            _ => Err(Error::SubmissionUncertain),
+        }
+    }
     pub async fn enable_auto_merge(
         &self,
         repository: &Repository,

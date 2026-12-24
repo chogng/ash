@@ -1809,6 +1809,8 @@ use crate::protocol::github::GitHubMergeResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::github::GitHubPullRequestFilesResult;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::github::GitHubPullRequestLifecycleParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::github::GitHubPullRequestMergeParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::github::GitHubPullRequestReview;
@@ -6089,6 +6091,8 @@ client_methods! {
     GitHubPullRequestReview => "github/pullRequest/review" { params: GitHubPullRequestReviewParams, response: GitHubPullRequestReview, serialization: HostedRepositoryExclusive, cancellation: "operationId" => PreserveOutcome, },
     GitHubPullRequestMerge => "github/pullRequest/merge" { params: GitHubPullRequestMergeParams, response: GitHubMergeResult, serialization: HostedRepositoryExclusive, cancellation: "operationId" => PreserveOutcome, },
     GitHubPullRequestAutoMerge => "github/pullRequest/autoMerge" { params: GitHubPullRequestMergeParams, response: (), serialization: HostedRepositoryExclusive, cancellation: "operationId" => PreserveOutcome, },
+    GitHubPullRequestMarkReady => "github/pullRequest/markReady" { params: GitHubPullRequestLifecycleParams, response: (), serialization: HostedRepositoryExclusive, cancellation: "operationId" => PreserveOutcome, },
+    GitHubPullRequestDisableAutoMerge => "github/pullRequest/disableAutoMerge" { params: GitHubPullRequestLifecycleParams, response: (), serialization: HostedRepositoryExclusive, cancellation: "operationId" => PreserveOutcome, },
     GitHubCheckDetails => "github/check/details" { params: GitHubCheckDetailsParams, response: GitHubCheckDetailsResult, serialization: HostedRepositorySharedRead, cancellation: "operationId", },
     GitHubCheckLog => "github/check/log" { params: GitHubCheckParams, response: GitHubCheckLogResult, serialization: HostedRepositorySharedRead, cancellation: "operationId", },
     GitHubCheckRerun => "github/check/rerun" { params: GitHubCheckParams, response: (), serialization: HostedRepositoryExclusive, cancellation: "operationId" => PreserveOutcome, },
@@ -7184,6 +7188,7 @@ typescript_bindings! {
     crate::protocol::github::GitHubPullRequestReview,
     crate::protocol::github::GitHubPullRequestReviewsResult,
     crate::protocol::github::GitHubPullRequestReviewParams,
+    crate::protocol::github::GitHubPullRequestLifecycleParams,
     crate::protocol::github::GitHubPullRequestMergeParams,
     crate::protocol::github::GitHubMergeResult,
     crate::protocol::github::GitHubChecksParams,

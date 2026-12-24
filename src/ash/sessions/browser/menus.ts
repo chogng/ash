@@ -1,10 +1,12 @@
 import { isMacintosh } from '../../base/common/platform.js';
 import { MenuId } from '../../platform/actions/common/actions.js';
 import { RawContextKey } from '../../platform/contextkey/common/contextkey.js';
+import { Menus as workbenchMenus } from '../../workbench/contrib/sessions/browser/menus.js';
 
 export const menuDeleteKey = isMacintosh ? 'Backspace' : 'Delete';
 
 export const Menus = {
+	...workbenchMenus,
 	ActivityBar: new MenuId('SessionsActivityBar'),
 	ActivityBarItemToolbar: new MenuId('SessionsActivityBarItemToolbar'),
 	ActivityBarContext: new MenuId('SessionsActivityBarContext'),
@@ -58,7 +60,6 @@ export const Menus = {
 	SessionsEditorHeaderPrimary: new MenuId('SessionsEditorHeaderPrimary'),
 	SessionsEditorHeaderLayout: new MenuId('SessionsEditorHeaderLayout'),
 	DetailsPosition: new MenuId('SessionsDetailsPosition'),
-	SessionsChangesScope: new MenuId('SessionsChangesScope'),
 	SessionsTerminalSplit: new MenuId('SessionsTerminalSplit'),
 	SessionsEditorTitle: new MenuId('SessionsEditorTitle'),
 	SessionsEditorTabsBarAddTabCanvas: new MenuId('SessionsEditorTabsBarAddTabCanvas'),

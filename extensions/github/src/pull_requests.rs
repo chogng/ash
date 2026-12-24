@@ -177,6 +177,64 @@ impl GitHub {
         .await
     }
 
+    pub async fn mark_ready(&self, repository: &Repository, pr: &PullRequest) -> Result<()> {
+        if !pr.draft {
+            return Err(Error::Conflict("Pull request is no longer a draft".into()));
+        }
+        self.change_pull_request_state(repository, pr,
+            "mutation($input:MarkPullRequestReadyForReviewInput!){change:markPullRequestReadyForReview(input:$input){pullRequest{id headRefOid baseRefName isDraft}}}",
+            "isDraft", json!(false)).await
+    }
+
+    pub async fn disable_auto_merge(
+        &self,
+        repository: &Repository,
+        pr: &PullRequest,
+    ) -> Result<()> {
+        if pr.auto_merge.is_none() {
+            return Err(Error::Conflict("Auto-merge is no longer enabled".into()));
+        }
+        self.change_pull_request_state(repository, pr,
+            "mutation($input:DisablePullRequestAutoMergeInput!){change:disablePullRequestAutoMerge(input:$input){pullRequest{id headRefOid baseRefName autoMergeRequest{enabledAt}}}}",
+            "autoMergeRequest", json!(null)).await
+    }
+
+    async fn change_pull_request_state(
+        &self,
+        repository: &Repository,
+        pr: &PullRequest,
+        query: &str,
+        field: &str,
+        expected: serde_json::Value,
+    ) -> Result<()> {
+        validate_commit(&pr.head.sha)?;
+        if !valid_pull_request(repository, pr) || pr.state != "open" || pr.merged_at.is_some() {
+            return Err(Error::Conflict(
+                "Pull request is no longer available".into(),
+            ));
+        }
+        // Neither mutation accepts expectedHeadOid. Verify the returned target before confirming the write.
+        let response = self
+            .graphql(
+                repository,
+                query,
+                json!({"input":{"pullRequestId":pr.node_id}}),
+                Operation::Write,
+            )
+            .await?;
+        let updated = response
+            .pointer("/data/change/pullRequest")
+            .ok_or(Error::SubmissionUncertain)?;
+        if updated["id"] != pr.node_id
+            || updated["headRefOid"] != pr.head.sha
+            || updated["baseRefName"] != pr.base.name
+            || updated.get(field) != Some(&expected)
+        {
+            return Err(Error::SubmissionUncertain);
+        }
+        Ok(())
+    }
+
     /// Auto-merge is enabled for the reviewed head, with GitHub's expectedHeadOid gate.
     pub async fn enable_auto_merge(
         &self,

@@ -1,3 +1,9 @@
+import { ChangesActionModel, ChangesActionsBar } from '../../../../../../workbench/contrib/sessionChanges/browser/changesActionBar.js';
+import type { IChangesPickerState } from '../../../../../../workbench/contrib/sessions/common/changesViewService.js';
+import { ChangesPullRequestService } from '../../../browser/changesPullRequestService.js';
+import { BrowserContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
+import { IKeybindingService } from '../../../../../../platform/keybinding/common/keybinding.js';
 import { TestConfigurationService } from '../../../../../../workbench/services/configuration/test/common/testServices.js';
 import { IQuickInputService } from '../../../../../../platform/quickinput/common/quickInput.js';
 import { TestSessionsList } from '../../../../../test/browser/testSessionsList.js';
@@ -180,6 +186,14 @@ class Transport implements AppServerTransport {
 			case 'github/repository/read':
 				this.reply(request, { defaultBranch: 'main', fullName: 'team/one', allowMergeCommit: true, allowSquashMerge: true, allowRebaseMerge: false, allowAutoMerge: true });
 				break;
+			case 'github/pullRequest/markReady':
+				this.states.set(number, 'open');
+				this.reply(request, null);
+				break;
+			case 'github/pullRequest/disableAutoMerge':
+				this.autoMerge = false;
+				this.reply(request, null);
+				break;
 			case 'github/pullRequest/autoMerge':
 				this.autoMerge = true;
 				this.reply(request, null);
@@ -303,6 +317,19 @@ toolbarServices.registerInstance(IOpenerService, opener);
 toolbarServices.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body)));
 toolbarServices.registerInstance(IEditorService, { openEditor: async input => { opened.push(input.resource.toString()); } } as IEditorService);
 toolbarServices.registerInstance<IBrowserViewWorkbenchService | undefined>(IBrowserViewWorkbenchService, undefined);
+toolbarServices.registerInstance(IKeybindingService, {
+	inChordMode: false, onDidUpdateKeybindings: Event.None,
+	getKeybindings: () => [], enableKeybindingHoldMode: () => undefined, registerSchemaContribution: () => toDisposable(() => {}),
+	resolveKeybinding() { throw new Error('No keybinding in this fixture'); },
+	resolveUserBinding: () => undefined, lookupKeybindings: () => [], lookupKeybinding: () => undefined,
+});
+const actionHost = document.createElement('header');
+main.append(actionHost);
+const actionModel = resources.add(new ChangesActionModel());
+actionModel.bindPullRequests(toolbarServices.createInstance(ChangesPullRequestService), URI.parse('ash-session-changes:/session?thread=thread'),
+	constObservable<IChangesPickerState>({ scope: 'all', label: 'Changes', repositories: [], pending: false, draft: false }));
+const actionMenus = resources.add(new BrowserContextMenuService(listMenus, resources.add(new ContextKeyService()), toolbarServices.get(IKeybindingService), toolbarServices.get(IContextViewService), notifications));
+resources.add(new ChangesActionsBar(actionHost, actionModel, actionMenus, notifications)).setTabbable(true);
 const toolbar = resources.add(toolbarServices.createInstance(SessionChatInputToolbar, main, () => input.focus(), undefined));
 if (inputStack) {
 	// Exercise the real PR producer against the same slot contract used by NewChatWidget.

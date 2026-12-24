@@ -193,6 +193,14 @@ pub enum GitHubRequest {
         commit: String,
         method: MergeMethod,
     },
+    MarkReady {
+        repository: Repository,
+        pull_request: PullRequest,
+    },
+    DisableAutoMerge {
+        repository: Repository,
+        pull_request: PullRequest,
+    },
     EnableAutoMerge {
         repository: Repository,
         pull_request: PullRequest,
@@ -356,6 +364,8 @@ impl GitHubRequest {
             | Self::CreateLinkedIssueBranch { .. }
             | Self::ReviewPullRequest { .. }
             | Self::MergePullRequest { .. }
+            | Self::MarkReady { .. }
+            | Self::DisableAutoMerge { .. }
             | Self::EnableAutoMerge { .. }
             | Self::RerunCheck { .. }
             | Self::CreatePullRequest { .. }
@@ -454,6 +464,8 @@ pub enum GitHubResponse {
     PullRequestReviews(Page<PullRequestReview>),
     ReviewPullRequest(PullRequestReview),
     MergePullRequest(MergeResult),
+    MarkReady(()),
+    DisableAutoMerge(()),
     EnableAutoMerge(()),
     MergeOptions(MergeOptions),
     FindPullRequest(Option<PullRequest>),

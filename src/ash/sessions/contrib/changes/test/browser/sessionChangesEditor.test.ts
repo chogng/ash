@@ -1,5 +1,11 @@
 import { IFileService, type IFileChangeEvent } from '../../../../../platform/files/common/files.js';
-import { IMenuService } from '../../../../../platform/actions/common/actions.js';
+import { IMenuService, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { createTestMenuToolbarServices } from '../../../../../platform/actions/test/browser/testMenuToolbarServices.js';
+import { IChangesViewService } from '../../../../../workbench/contrib/sessions/common/changesViewService.js';
+import { ChangesViewService } from '../../../../../workbench/contrib/sessionChanges/browser/changesViewService.js';
+import { ChangesEmptyState } from '../../../../../workbench/contrib/sessionChanges/browser/changesEmptyState.js';
+import { getBaseBranchItems } from '../../../../../workbench/contrib/sessionChanges/browser/changesBaseBranchPicker.js';
+import { Menus } from '../../../../browser/menus.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { CommandService } from '../../../../../workbench/services/commands/common/commandService.js';
@@ -31,8 +37,9 @@ import type { ThreadChangesSummary, TurnChangeSetSummary } from '../../../../../
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
-import type { GitSessionComparisonSnapshot } from '../../../../../platform/git/common/localGitService.js';
-import { ChangesCanPreviewCommitContext, SessionChangesEditor } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
+import type { GitSessionComparison, GitSessionComparisonSnapshot } from '../../../../../platform/git/common/localGitService.js';
+import { ChangesActionModel, ChangesActionsBar, ChangesHasActionsContext } from '../../../../../workbench/contrib/sessionChanges/browser/changesActionBar.js';
+import { SessionChangesEditor } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
 import { URI } from '../../../../../base/common/uri.js';
 import '../../browser/changes.contribution.js';
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
@@ -49,18 +56,85 @@ import { Event } from '../../../../../base/common/event.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IDiffService } from '../../../../../workbench/services/diff/common/diffService.js';
 import { IMultiDiffSourceResolverService, MultiDiffSourceResolverService } from '../../../../../workbench/contrib/multiDiffEditor/browser/multiDiffSourceResolverService.js';
+import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { SessionChangesetOperationScope, SessionChangesetOperationStatus } from '../../../../../workbench/services/sessions/common/session.js';
 import { constObservable } from '../../../../../base/common/observable.js';
 import { createSessionFileChange } from '../../../../../workbench/services/sessions/common/session.js';
 import { SessionChangesEditorInput } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
 import { resetNlsResolver, setNlsMessages, setNlsResolver } from '../../../../../nls.js';
 import { productLanguagePackCatalogs } from '../../../../../workbench/services/localization/common/localizationCatalogs.js';
 
+function registerChangesView(services: InstantiationService): InstantiationService {
+	services.registerSingleton(IChangesViewService, () => services.createInstance(ChangesViewService));
+	return services;
+}
+
 const emptySummary: ThreadChangesSummary = { sequence: 1, revision: 'empty', statistics: { files: 0, additions: 0, deletions: 0 }, repositories: [], warnings: [] };
+
+test('Changes action bar gives a menu contribution priority, supports keyboard dropdown and drops stale actions', async () => {
+	const dom = new JSDOM('<!doctype html><body><header></header></body>');
+	using domOwner = toDisposable(() => dom.window.close());
+	using context = new ContextKeyService();
+	using commands = new InstantiationService();
+	using model = new ChangesActionModel();
+	const root = dom.window.document.querySelector('header')!;
+	let items: readonly IAction[] = [];
+	let calls = 0;
+	using contribution = MenusRegistry.appendMenuItem(Menus.ChangesOperationsDropdown, {
+		command: { id: 'test.changes.primary', title: 'Review' }, group: 'primary',
+	});
+	model.bindMenus(new MenuService(new CommandService(commands), context), context, {});
+	model.setSource({
+		operations: constObservable([{ id: 'preview', label: 'Preview', scopes: [SessionChangesetOperationScope.Changeset], status: SessionChangesetOperationStatus.Idle }]),
+		invokeOperation: async () => { calls++; },
+	});
+	using bar = new ChangesActionsBar(root, model, {
+		showContextMenu(delegate: IContextMenuDelegate) { items = delegate.getActions(); },
+	} as IContextMenuService, { error: assert.fail } as unknown as INotificationService);
+	bar.setTabbable(true);
+	bar.focus();
+	const button = root.querySelector('button')!;
+	assert.equal(dom.window.document.activeElement, button);
+	assert.equal(button.textContent, 'Review');
+	button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+	const preview = items.find(item => item.id === 'preview')!;
+	assert.ok(preview);
+	await preview.run();
+	assert.equal(calls, 1);
+	model.clear();
+	assert.equal(root.hidden, true);
+	await preview.run();
+	assert.equal(calls, 1);
+});
+
+test('Changes empty state keeps contributed actions across scope changes and focuses only visible actions', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using domOwner = toDisposable(() => dom.window.close());
+	using context = new ContextKeyService();
+	using commands = new InstantiationService();
+	using services = createTestMenuToolbarServices(new MenuService(new CommandService(commands), context), { showContextMenu() { } });
+	const parent = dom.window.document.body;
+	using state = services.createInstance(ChangesEmptyState, parent, context);
+	state.show('branch');
+	assert.equal(state.accessibleContent, 'No differences\nThe working tree matches the common ancestor.');
+	assert.equal(state.focus(), false);
+	using action = MenusRegistry.appendMenuItem(Menus.EmptyChangesActions, {
+		command: { id: 'test.changes.open', title: 'Open Files' }, group: 'navigation',
+	});
+	assert.equal(state.focus(), true);
+	const focused = parent.ownerDocument.activeElement;
+	state.show('uncommitted');
+	assert.equal(state.accessibleContent, 'No uncommitted changes');
+	assert.equal(parent.ownerDocument.activeElement, focused);
+	state.hide();
+	assert.equal(state.focus(), false);
+	assert.equal(state.accessibleContent, undefined);
+});
 
 test('Changes creates its editor without constructing the standalone Changes view', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using domOwner = toDisposable(() => dom.window.close());
-	using services = registerTestComponentServices(new InstantiationService());
+	using services = registerChangesView(registerTestComponentServices(new InstantiationService()));
 	using context = new ContextKeyService();
 	using configuration = new InMemoryConfigurationService();
 	services.registerInstance(IConfigurationService, configuration);
@@ -83,7 +157,7 @@ suite('Changes editor overlapping opens', () => {
 	for (const cancelFirst of [false, true]) test(`a ${cancelFirst ? 'cancelled' : 'replaced'} open finishes without clearing a retry of the same input`, async () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		using domOwner = toDisposable(() => dom.window.close());
-		using services = registerTestComponentServices(new InstantiationService());
+		using services = registerChangesView(registerTestComponentServices(new InstantiationService()));
 		using context = new ContextKeyService();
 		services.registerInstance(IContextKeyService, context);
 		using configuration = new InMemoryConfigurationService();
@@ -114,7 +188,7 @@ suite('Changes editor overlapping opens', () => {
 		changes.fire({ sessionId: 'a', threadId: 'a-thread' });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(requests, 3);
-		assert.equal(pane.getAccessibleContent(), 'No changes in this session.');
+		assert.equal(pane.getAccessibleContent(), 'No changes to show\nChanges to this session’s files appear here.');
 		assert.deepEqual(counts, [undefined, undefined, 0, undefined, 0]);
 		pane.dispose();
 		await assert.rejects(pane.setInput(input, new AbortController().signal), { name: 'CancellationError' });
@@ -148,7 +222,7 @@ test('a hidden Changes editor ignores a late ledger result and loads fresh conte
 		onDidBecomeReady: ready.event,
 		readThreadChanges: () => ++requests === 1 ? pending.p : failed ? Promise.reject(new Error('Unavailable')) : Promise.resolve(emptySummary),
 	} as unknown as IChatService);
-	using pane = registerTestComponentServices(services).createInstance(SessionChangesEditor, {});
+	using pane = registerChangesView(registerTestComponentServices(services)).createInstance(SessionChangesEditor, {});
 	pane.create(dom.window.document.body);
 	const resource = URI.parse('ash-session-changes:/a?thread=a-thread');
 	const changesService = services.get(ISessionChangesService);
@@ -164,7 +238,7 @@ test('a hidden Changes editor ignores a late ledger result and loads fresh conte
 	pane.setVisible(true);
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(requests, 2);
-	assert.equal(pane.getAccessibleContent(), 'No changes in this session.');
+	assert.equal(pane.getAccessibleContent(), 'No changes to show\nChanges to this session’s files appear here.');
 	assert.equal((await decorations!.provideDecorations(resource, CancellationToken.None))?.letter, '0');
 	services.registerInstance(IEditorPart, { activePane: pane } as unknown as IEditorPart);
 	const accessibility = AccessibleViewRegistry.getImplementations().filter(provider => provider.name.startsWith('sessionsChangesEditor.'));
@@ -208,7 +282,7 @@ test('a hidden Changes editor ignores a late ledger result and loads fresh conte
 
 function createComparisonServices(configuration: IConfigurationService, document: Document, openEditor: IEditorService['openEditor'] = async () => assert.fail('Unexpected editor open')): InstantiationService {
 	document.defaultView!.HTMLCanvasElement.prototype.getContext = () => null;
-	const services = createTestEditorServices(configuration, undefined, document);
+	const services = registerChangesView(createTestEditorServices(configuration, undefined, document));
 	services.registerSingleton(ICommandService, () => new CommandService(services));
 	services.registerSingleton(IMenuService, () => services.createInstance(MenuService));
 	registerCodeEditorServices(services);
@@ -396,7 +470,99 @@ test('draft Changes reloads the selected worktree without opening a separate dif
 	assert.deepEqual(reads, [root, other, other, other]);
 	pane.setVisible(false);
 	assert.equal(watched.size, 0);
-	assert.equal(pane.getAccessibleContent(), 'There are no uncommitted changes.');
+	assert.equal(pane.getAccessibleContent(), 'No uncommitted changes');
+});
+
+test('Changes pins the current base and remote default once, even when names or commits coincide', () => {
+	const local = { name: 'origin/stable', objectId: 'base', remote: false };
+	const remote = { ...local, remote: true };
+	const candidates = {
+		kind: 'branches', defaultRef: remote.name, references: [
+			{ ...remote, name: 'origin/HEAD' }, { ...local, name: 'topic' }, remote, local, { ...remote, name: 'origin/dev' },
+		]
+	} as const;
+	const rows = getBaseBranchItems(candidates, 'refs/heads/origin/stable');
+	assert.deepEqual(rows.map(row => row.label), ['Current Base', local.name, 'Default Branch', remote.name, 'Local Branches', 'topic', 'Remote Branches', 'origin/dev']);
+	assert.deepEqual(rows.flatMap(row => 'branch' in row && row.picked ? [row.branch] : []), [local]);
+	const same = getBaseBranchItems(candidates, 'refs/remotes/origin/stable');
+	assert.deepEqual(same.slice(0, 2).map(row => row.label), ['Default Branch', remote.name]);
+	assert.equal(same.filter(row => 'branch' in row && row.branch === remote).length, 1);
+});
+
+test('Changes follows the selected base ref and cancels a picker when its editor hides', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using domOwner = toDisposable(() => dom.window.close());
+	using configuration = new InMemoryConfigurationService();
+	using fixture = createComparisonServices(configuration, dom.window.document);
+	using services = fixture.createChild();
+	const root = URI.file('/workspace').fsPath;
+	const comparisons: GitSessionComparison[] = [];
+	const branch = { name: 'stable', remote: false, objectId: 'base' };
+	const pending = new DeferredPromise<GitSessionComparisonSnapshot>();
+	let loading: AbortSignal | undefined;
+	let delay = false;
+	const localGit = {
+		readRepositoryContexts: async () => [{ id: 'repo', rootPath: root, head: { name: 'feature', objectId: 'head' } }],
+		readSessionComparison: async (_directory: unknown, _id: string, comparison: GitSessionComparison, signal: AbortSignal) => {
+			if (comparison.kind === 'branches') {
+				loading = signal;
+				return delay ? pending.p : { kind: 'branches', references: [branch], defaultRef: null };
+			}
+			comparisons.push(comparison);
+			return { kind: 'changes', files: [] };
+		},
+	};
+	services.registerInstance(ISessionProviderScopeService, {
+		getScope: () => ({
+			assertCurrent() { }, backendIdentity: () => 'session', services: { host: { localGit } },
+		})
+	} as unknown as ISessionProviderScopeService);
+	services.registerInstance(ISessionsManagementService, { sessions: [{ sessionId: 'session', chats: [], workspace: { root, authorityId: 'local' } }] } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionChangesService, { setChangesCount() { } } as unknown as ISessionChangesService);
+	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
+	services.registerInstance(IChatService, {
+		onDidUpdateThread: Event.None, onDidUpdateTurnChanges: Event.None, onDidBecomeReady: Event.None, readThreadChanges: async () => emptySummary,
+	} as unknown as IChatService);
+	using accept = new Emitter<void>();
+	const picker = Object.assign(toDisposable(() => { }), {
+		items: [] as ReturnType<typeof getBaseBranchItems>, busy: false, show() { }, onDidAccept: accept.event, onDidHide: Event.None,
+		selectedItems: [{ branch }],
+	});
+	services.registerInstance(IQuickInputService, { createQuickPick: () => picker } as unknown as IQuickInputService);
+	using pane = services.createInstance(SessionChangesEditor, {});
+	pane.create(dom.window.document.body);
+	pane.setVisible(true);
+	await pane.setInput({ resource: URI.parse('ash-session-changes:/session?thread=thread') }, new AbortController().signal);
+	for (const picked of [false, true]) {
+		const choosing = pane.selectScope('branch', 0);
+		await new Promise<void>(resolve => setImmediate(resolve));
+		const item = picker.items.find(row => 'branch' in row);
+		assert.equal(item?.picked, picked);
+		accept.fire();
+		await choosing;
+	}
+	assert.deepEqual(comparisons, [{ kind: 'branch', baseRef: 'refs/heads/stable' }]);
+	assert.equal(pane.changesView.state.get().label, 'stable → working tree');
+	const resource = URI.parse('ash-session-changes:/session?thread=thread');
+	const views = services.get(IChangesViewService);
+	assert.deepEqual(views.getSelection(resource.with({ query: 'thread=other' })), { scope: 'all' });
+	assert.equal(views.getBaseBranch(resource, 'another-repository'), undefined);
+	pane.clearInput();
+	await pane.setInput({ resource }, new AbortController().signal);
+	assert.equal(pane.changesView.state.get().scope, 'branch');
+	assert.deepEqual(comparisons[1], { kind: 'branch', baseRef: 'refs/heads/stable' });
+	await pane.selectScope('uncommitted', 0);
+	assert.equal(views.getBaseBranch(resource, 'repo'), 'refs/heads/stable');
+	assert.equal(comparisons[2].kind, 'uncommitted');
+	delay = true;
+	const choosing = pane.selectScope('branch', 0);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(picker.busy, true);
+	pane.setVisible(false);
+	await choosing;
+	assert.equal(loading?.aborted, true);
+	await pending.complete({ kind: 'branches', references: [], defaultRef: null });
+	assert.equal(comparisons.length, 3);
 });
 
 test('Git Changes keeps all files and reads preview omissions in Simplified Chinese', async () => {
@@ -484,6 +650,7 @@ async function checkCheckpoint(preview: boolean): Promise<void> {
 		readThreadChanges: async () => summary,
 		readThreadChangeFile: async (_session: string, _thread: string, revision: string, repository: string, path: string) => {
 			assert.equal(revision, summary.revision);
+			if (revision === 'failed' && repository === 'other') throw new Error('Repository unavailable');
 			reads.push(`${repository}/${path}`);
 			return { path, before: 'baseline', after: `${repository}/${path}`, binary: false, truncated: false };
 		},
@@ -507,12 +674,51 @@ async function checkCheckpoint(preview: boolean): Promise<void> {
 	assert.equal(change?.file.path, 'repo/main.ts');
 	assert.ok(change && !('summary' in change));
 	assert.equal(change.repositoryId, 'repo');
+	assert.deepEqual(pane.changesView.state.get().summary, { files: 3, additions: 3, deletions: 0 });
+	using accept = new Emitter<void>();
+	let selectedId: string | undefined = 'other';
+	let labels: string[] = [];
+	services.registerInstance(IQuickInputService, {
+		createQuickPick: () => {
+			const picker = Object.assign(toDisposable(() => { }), {
+				items: [] as { id?: string; label: string; }[], selectedItems: [] as { id?: string; }[],
+				onDidAccept: accept.event, onDidHide: Event.None,
+				show() {
+					labels = picker.items.map(item => item.label);
+					picker.selectedItems = picker.items.filter(item => item.id === selectedId);
+					accept.fire();
+				},
+			});
+			return picker;
+		},
+	} as unknown as IQuickInputService);
+	await pane.selectScope('repository', 0);
+	assert.deepEqual(labels, ['All Repositories', 'repo', 'other']);
+	assert.deepEqual(pane.changesView.state.get().summary, { files: 1, additions: 1, deletions: 0 });
+	assert.equal(pane.changesView.state.get().repositoryId, 'other');
+	assert.equal(await pane.getFileChange(nested, { review: true }), undefined);
+	if (!preview) {
+		summary = { ...summary, revision: 'failed' };
+		await pane.reload();
+		assert.equal(pane.changesView.state.get().repositories.find(repo => repo.id === 'other')?.failure, 'Repository unavailable');
+		assert.equal(pane.changesView.state.get().summary, undefined);
+		summary = { ...summary, revision: 'recovered' };
+	}
+	selectedId = undefined;
+	await pane.selectScope('repository', 0);
+	assert.equal(pane.changesView.state.get().summary?.files, 3);
+	selectedId = 'other';
+	await pane.selectScope('repository', 0);
+	summary = { ...summary, revision: 'single', repositories: summary.repositories.slice(0, 1) };
+	await pane.reload();
+	assert.equal(pane.changesView.state.get().repositoryId, undefined);
+	assert.equal(pane.changesView.state.get().summary?.files, 2);
 	summary = { ...emptySummary, sequence: 3, revision: 'undone' };
 	assert.equal(await pane.getFileChange(nested, { review: true }), undefined);
 	history.fire({ sessionId: 'session', threadId: 'thread', durableSequence: 3, update: { type: 'committed', event: { type: 'threadHistoryMoved' } } });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(counts.at(-1), 0);
-	assert.equal(pane.getAccessibleContent(), 'No changes in this session.');
+	assert.equal(pane.getAccessibleContent(), 'No changes to show\nChanges to this session’s files appear here.');
 }
 
 test('a Turn Changes editor includes every repository capture for that turn and excludes other turns', async () => {
@@ -529,6 +735,7 @@ test('a Turn Changes editor includes every repository capture for that turn and 
 	let captures = [capture('first', 'older', 'a'), capture('second', 'selected', 'a'), capture('third', 'selected', 'b')];
 	const file = { path: 'main.ts', kind: 'modified' as const, binary: false, additions: 1, deletions: 0 };
 	const fileReads: string[] = [];
+	let unavailable = false;
 	using changes = new Emitter<{ sessionId: string; threadId: string; }>();
 	services.registerInstance(ISessionsManagementService, { sessions: [{ sessionId: 'session', chats: [{ threadId: 'thread' }] }] } as unknown as ISessionsManagementService);
 	services.registerInstance(ISessionsService, { onDidChange: Event.None } as unknown as ISessionsService);
@@ -544,6 +751,7 @@ test('a Turn Changes editor includes every repository capture for that turn and 
 		listTurnChanges: async () => captures,
 		readTurnChange: async (_session: string, _thread: string, id: string) => ({ summary: captures.find(summary => summary.changeSetId === id)!, files: [file] }),
 		readTurnChangeFile: async (_session: string, _thread: string, id: string) => {
+			if (unavailable && id === 'third') throw new Error('Repository unavailable');
 			fileReads.push(id);
 			return { before: 'baseline', after: id, binary: false, truncated: false };
 		},
@@ -551,7 +759,7 @@ test('a Turn Changes editor includes every repository capture for that turn and 
 	using pane = services.createInstance(SessionChangesEditor, { showFileList: true });
 	pane.create(dom.window.document.body);
 	pane.setVisible(true);
-	const canPreview = () => services.get(IContextKeyService).contextMatchesRules(ChangesCanPreviewCommitContext.isEqualTo(true));
+	const canPreview = () => services.get(IContextKeyService).contextMatchesRules(ChangesHasActionsContext.isEqualTo(true));
 	assert.equal(canPreview(), false);
 	await pane.setInput(new SessionChangesEditorInput(URI.parse('ash-session-changes:/session?thread=thread'), { kind: 'turn', turnId: 'selected' }), new AbortController().signal);
 	await new Promise<void>(resolve => setImmediate(resolve));
@@ -568,8 +776,13 @@ test('a Turn Changes editor includes every repository capture for that turn and 
 		: summary);
 	changes.fire({ sessionId: 'session', threadId: 'thread' });
 	assert.equal(canPreview(), false);
-	await pane.previewCommit();
+	assert.deepEqual(pane.headerActions.state.get().actions, []);
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(canPreview(), false);
 	assert.match(pane.getAccessibleContent(), /After:\nsecond[\s\S]*After:\nthird/u);
+	unavailable = true;
+	await pane.reload();
+	assert.match(pane.getAccessibleContent(), /After:\nsecond/u);
+	assert.doesNotMatch(pane.getAccessibleContent(), /After:\nthird/u);
+	assert.equal(pane.changesView.state.get().repositories.find(repo => repo.id === 'b')?.failure, 'Repository unavailable');
 });

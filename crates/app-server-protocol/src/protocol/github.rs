@@ -618,6 +618,23 @@ pub struct GitHubArtifactActionRecord {
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GitHubPullRequestLifecycleParams {
+    pub operation_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub artifact: Option<GitHubArtifactActionContext>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub account_id: Option<String>,
+    pub repository: IssueRepository,
+    #[ts(type = "number")]
+    pub number: u64,
+    pub commit: String,
+    pub base_branch: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GitHubPullRequestMergeParams {
     pub operation_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

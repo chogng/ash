@@ -237,22 +237,27 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	ResourceSchemeContext.bindTo(contextKeys).set('ash-session-changes');
 	contextKeys.setContext('sessions.changes.hasWorkspace', true);
 	contextKeys.setContext('sessions.changes.scope', 'all');
-	assert.ok(!desktopIds().includes('ash.sessions.changes.previewCommit'));
-	contextKeys.setContext('sessions.changes.canPreviewCommit', true);
+	assert.ok(!desktopIds().includes('workbench.changesView.headerActions'));
+	contextKeys.setContext('sessions.changes.hasActions', true);
 	contextKeys.setContext('multiDiffEditorFileListAvailable', true);
 	contextKeys.setContext('multiDiffEditorFileListEnabled', true);
 	assert.ok(!headerActions().some(action => action.id === 'ash.sessions.changes.showFileList'));
 	assert.equal(desktopTitle.getActions().find(([group]) => group === 'navigation')?.[1].find(action => action.id === 'ash.sessions.changes.showFileList')?.checked, true);
 	assert.ok(!headerActions().some(action => action.id === 'ash.sessions.changes.createPullRequest'));
-	assert.ok(desktopIds().includes('ash.sessions.changes.previewCommit'));
-	using changesScopes = menus.createMenu(Menus.SessionsChangesScope);
-	assert.ok(changesScopes.getActions().flatMap(([, actions]) => actions).some(action => action.id === 'ash.sessions.changesScope.turn'));
-	for (const [scope, canPreview] of [['all', true], ['turn', true], ['uncommitted', false], ['branch', false]] as const) {
+	assert.ok(desktopIds().includes('workbench.changesView.headerActions'));
+	using primary = menus.createMenu(Menus.SessionsEditorHeaderPrimary);
+	const primaryIds = () => primary.getActions().flatMap(([, actions]) => actions.map(action => action.id));
+	assert.ok(primaryIds().includes('chatEditing.versionsPicker'));
+	assert.ok(!primaryIds().includes('sessions.changes.pickRepository'));
+	contextKeys.setContext('sessions.changesHasRepositories', true);
+	assert.ok(primaryIds().includes('sessions.changes.pickRepository'));
+	contextKeys.setContext('sessions.changesHasRepositories', false);
+	for (const scope of ['all', 'turn', 'uncommitted', 'branch']) {
 		contextKeys.setContext('sessions.changes.scope', scope);
-		assert.equal(desktopIds().includes('ash.sessions.changes.previewCommit'), canPreview);
-		contextKeys.setContext('sessions.changes.canPreviewCommit', false);
-		assert.ok(!desktopIds().includes('ash.sessions.changes.previewCommit'));
-		contextKeys.setContext('sessions.changes.canPreviewCommit', true);
+		assert.ok(desktopIds().includes('workbench.changesView.headerActions'));
+		contextKeys.setContext('sessions.changes.hasActions', false);
+		assert.ok(!desktopIds().includes('workbench.changesView.headerActions'));
+		contextKeys.setContext('sessions.changes.hasActions', true);
 	}
 	contextKeys.setContext('sessions.changes.scope', 'all');
 	ActiveEditorContext.bindTo(contextKeys).reset();

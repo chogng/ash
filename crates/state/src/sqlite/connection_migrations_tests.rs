@@ -200,7 +200,7 @@ fn team_and_event_stores_can_install_their_schemas_in_either_order() {
             versions,
             [
                 ("event-store".into(), 19),
-                ("github-artifact-actions".into(), 1),
+                ("github-artifact-actions".into(), 2),
                 ("session-mcp".into(), 1),
                 ("teams".into(), 1),
                 ("thread-completions".into(), 1),

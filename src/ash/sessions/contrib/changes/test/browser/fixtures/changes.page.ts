@@ -1,3 +1,6 @@
+import { ChangesActionModel, ChangesActionsBar } from '../../../../../../workbench/contrib/sessionChanges/browser/changesActionBar.js';
+import type { IChangesPickerState } from '../../../../../../workbench/contrib/sessions/common/changesViewService.js';
+import { ChangesPullRequestService } from '../../../../github/browser/changesPullRequestService.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { Range } from '../../../../../../editor/common/core/range.js';
 import { ILanguageFeaturesService } from '../../../../../../editor/common/services/languageFeatures.js';
@@ -153,6 +156,7 @@ let activeTurn = false;
 let publishedHead = 'commit';
 services.registerInstance(ISessionGitHubService, {
 	onDidChange: Event.None,
+	watchSessionPullRequests: () => Disposable.None,
 	getSessionPullRequests: () => [{ uri: URI.parse('https://github.com/team/repo/pull/7'), owner: 'team', repo: 'repo', number: 7, state: 'open' }],
 } as unknown as ISessionGitHubService);
 services.registerInstance(IGitHubApi, {
@@ -328,6 +332,15 @@ const counterValue = observableValue<number | undefined>('counter', undefined);
 const counterHost = document.createElement('div');
 counterHost.id = 'counter';
 document.body.append(counterHost);
+
+if (fixtureParams.has('prActions')) {
+	const header = document.createElement('header');
+	document.body.append(header);
+	const model = resources.add(new ChangesActionModel());
+	model.bindPullRequests(services.createInstance(ChangesPullRequestService), URI.parse('ash-session-changes:/session?thread=thread'),
+		observableValue<IChangesPickerState>('header', { scope: 'all', label: 'Changes', repositories: [], pending: false, draft: false }));
+	resources.add(new ChangesActionsBar(header, model, services.get(IContextMenuService), services.get(INotificationService))).setTabbable(true);
+}
 
 let rail: SessionInfoRail | undefined;
 function openSessionRail(): void {

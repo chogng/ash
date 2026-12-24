@@ -449,12 +449,20 @@ pub(super) fn session_comparison(
             references.retain(|reference| {
                 reference.kind != GitReferenceKindDto::Tag && !reference.current
             });
-            return Ok(GitSessionComparisonResult::Branches { references });
+            let default_ref = state
+                .base_reference
+                .as_ref()
+                .map(|reference| reference.name().to_owned());
+            return Ok(GitSessionComparisonResult::Branches {
+                references,
+                default_ref,
+            });
         }
-        GitSessionComparisonDto::Branch {
-            base_object_id,
-            head_object_id,
-        } => Some((base_object_id, head_object_id)),
+        GitSessionComparisonDto::Branch { base_ref } => Some(
+            service
+                .branch_worktree_changes(&repository, &snapshot, &base_ref, cancellation)
+                .map_err(GitRuntimeError::Service)?,
+        ),
         GitSessionComparisonDto::Uncommitted => None,
     };
     let files = repository_diff(
@@ -662,50 +670,33 @@ fn repository_diff(
     repository: &GitRepository,
     snapshot: &GitRepositorySnapshot,
     prefix: &Path,
-    branch: Option<(String, String)>,
+    branch: Option<(String, Vec<GitCommitChange>)>,
     prepared: Option<PreviewFiles>,
     contents: ComparisonContents<'_>,
 ) -> Result<Vec<GitSessionComparisonFileDto>, GitRuntimeError> {
     let mut files = Vec::new();
     let mut remaining = COMPARISON_BYTES;
-    if let Some((base_object_id, head_object_id)) = branch {
-        let valid_oid = |id: &str| {
-            matches!(id.len(), 40 | 64) && id.bytes().all(|byte| byte.is_ascii_hexdigit())
-        };
-        if !valid_oid(&base_object_id)
-            || !valid_oid(&head_object_id)
-            || !matches!(snapshot.head(), GitHead::Branch { object_id, .. } | GitHead::Detached { object_id } if object_id == &head_object_id)
-        {
-            return Err(GitRuntimeError::Boundary);
-        }
-        let changes = service
-            .compare_changes(
-                &head_object_id,
-                &base_object_id,
-                ash_git::GitComparisonMode::Direct,
-            )
-            .map_err(GitRuntimeError::Service)?;
+    if let Some((base, changes)) = branch {
         for change in changes
-            .changes
             .iter()
             .filter_map(|change| dir_commit_change(change, prefix))
         {
             let change = change?;
+            let deleted = change.status == GitChangeStatusDto::Deleted;
             files.push(repository_diff_file(
                 &mut remaining,
                 change.path,
                 change.original_path,
                 contents,
                 |path, original| {
-                    service.commit_file_at_paths(
+                    service.branch_worktree_file(
                         repository,
-                        &head_object_id,
-                        &base_object_id,
-                        original.map(Path::new),
-                        Path::new(path),
+                        &base,
+                        Path::new(original.unwrap_or(path)),
+                        (!deleted).then(|| Path::new(path)),
                     )
                 },
-                |contents| (contents.original(), contents.modified()),
+                |file| (file.original(), file.modified()),
             )?);
         }
     } else {

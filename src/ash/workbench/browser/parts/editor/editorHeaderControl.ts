@@ -113,6 +113,7 @@ export class EditorHeaderControl extends Disposable {
 			this._register(instantiationService.createInstance(MenuWorkbenchToolBar, primary, viewOptions.menuIds.headerPrimary, {
 				contextMenuProvider: actions.contextMenuProvider,
 				highlightToggledItems: true,
+				actionContext: group === undefined ? undefined : { groupId: group },
 				ariaLabel: localize({ bundle: 'ash.regions', key: 'editorActions' }, 'Editor actions'),
 				contextKeyService: actions.contextKeyService,
 				menuOptions: group === undefined ? undefined : { arg: { groupId: group } },
@@ -144,6 +145,7 @@ export class EditorHeaderControl extends Disposable {
 					ariaLabel: localize({ bundle: 'ash.regions', key: 'editorActions' }, 'Editor actions'),
 					highlightToggledItems: true,
 					hoverAnchorPosition: AnchorPosition.Below,
+					actionContext: group === undefined ? undefined : { groupId: group },
 					contextKeyService: actions.contextKeyService,
 					menuOptions: group === undefined ? undefined : { arg: { groupId: group } },
 				},

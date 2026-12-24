@@ -39,10 +39,18 @@ pub(super) fn migrate_actions(
 ) -> Result<(), ThreadStoreError> {
     ash_sqlite::Migrator::new(
         "github-artifact-actions",
-        &[ash_sqlite::Migration::sql(
-            1,
-            include_str!("../../migrations/github-artifact-actions/0001_manual_actions.sql"),
-        )],
+        &[
+            ash_sqlite::Migration::sql(
+                1,
+                include_str!("../../migrations/github-artifact-actions/0001_manual_actions.sql"),
+            ),
+            ash_sqlite::Migration::sql(
+                2,
+                include_str!(
+                    "../../migrations/github-artifact-actions/0002_pull_request_lifecycle.sql"
+                ),
+            ),
+        ],
     )
     .run(connection)
     .map_err(storage)

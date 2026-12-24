@@ -1,3 +1,5 @@
+import { ChangesPullRequestService } from './changesPullRequestService.js';
+import { IChangesPullRequestService } from '../../../../workbench/contrib/sessionChanges/browser/changesActionBar.js';
 import './createSessionFromPullRequestAction.js';
 import { isHTMLElement } from '../../../../base/browser/dom.js';
 import { localize } from '../../../../nls.js';
@@ -9,6 +11,7 @@ import { IChecksOperationService } from '../common/checksOperationService.js';
 import { CreatePullRequestFocusedContext } from '../../../../workbench/contrib/sessions/common/changes.js';
 import { ChecksOperationService } from './checksOperationService.js';
 
+registerSingleton(IChangesPullRequestService, ChangesPullRequestService, InstantiationType.Delayed);
 registerSingleton(IChecksOperationService, ChecksOperationService, InstantiationType.Delayed);
 
 for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {

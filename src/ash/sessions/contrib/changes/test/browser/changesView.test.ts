@@ -328,14 +328,12 @@ suite('changes browser component', () => {
 		expect(errors).toEqual([]);
 	});
 
-	test('Session information sends the prepared PR request to the initiating Thread and restores allowed form preferences', async function () {
+	test('Changes action bar sends the prepared PR request to the initiating Thread and restores allowed form preferences', async function () {
 		const { page } = browserTests;
 
-		await page.goto('/changes.html?readyForReview');
+		await page.goto('/changes.html?prActions&readyForReview');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.evaluate(() => window.ashChangesIntegration.openSessionRail());
-		const rail = page.getByRole('complementary', { name: 'Session information' });
-		const create = rail.getByRole('button', { name: 'Create pull request', exact: true });
+		const create = page.locator('.ash-changes-actions-bar').getByRole('button', { name: 'Create pull request', exact: true });
 		await create.click();
 		const form = page.getByRole('dialog', { name: 'Create pull request' });
 		await expect(form.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('feature');
@@ -383,7 +381,7 @@ suite('changes browser component', () => {
 		await page.evaluate(() => window.ashChangesIntegration.openSessionRail());
 		const rail = page.getByRole('complementary', { name: 'Session information' });
 		await expect(rail.locator('.ash-session-environment-repository-status')).toContainText('origin/feature: 1 incoming · 2 outgoing · 3 uncommitted files');
-		await expect(rail.getByRole('button', { name: 'Create pull request', exact: true })).toBeVisible();
+		await expect(rail.getByRole('button', { name: 'Create pull request', exact: true })).toHaveCount(0);
 		const checks = page.getByRole('button', { name: 'Checks', exact: true });
 		await expect(checks).toHaveAttribute('aria-expanded', 'false');
 		await checks.press('Enter');
@@ -412,16 +410,14 @@ suite('changes browser component', () => {
 		await page.evaluate(() => window.ashChangesIntegration.closeSessionRail());
 	});
 
-	test('Session information creates and attaches the edited PR, and cancellation restores keyboard focus', async function () {
+	test('Changes action bar creates and attaches the edited PR, and cancellation restores keyboard focus', async function () {
 		const { page } = browserTests;
 
 		const errors: string[] = [];
 		page.on('pageerror', error => errors.push(error.message));
-		await page.goto('/changes.html');
+		await page.goto('/changes.html?prActions');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.evaluate(() => window.ashChangesIntegration.openSessionRail());
-		const rail = page.getByRole('complementary', { name: 'Session information' });
-		const create = rail.getByRole('button', { name: 'Create pull request', exact: true });
+		const create = page.locator('.ash-changes-actions-bar').getByRole('button', { name: 'Create pull request', exact: true });
 		await create.focus();
 		await create.press('Enter');
 		const form = page.getByRole('dialog', { name: 'Create pull request' });
@@ -432,7 +428,7 @@ suite('changes browser component', () => {
 		await expect(form.getByRole('button', { name: 'Pull request action' })).toBeFocused();
 		await page.keyboard.press('Escape');
 		await expect(form).toBeHidden();
-		await expect(rail).toBeVisible();
+		await expect(create).toBeVisible();
 		await expect(create).toBeFocused();
 		await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.created())).toEqual([]);
 		await create.press('Enter');
@@ -456,14 +452,12 @@ suite('changes browser component', () => {
 		expect(errors).toEqual([]);
 	});
 
-	test('Session information rejects a PR after a branch change and closes the form on account changes', async function () {
+	test('Changes action bar rejects a PR after a branch change and closes the form on account changes', async function () {
 		const { page } = browserTests;
 
-		await page.goto('/changes.html');
+		await page.goto('/changes.html?prActions');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.evaluate(() => window.ashChangesIntegration.openSessionRail());
-		const rail = page.getByRole('complementary', { name: 'Session information' });
-		const create = rail.getByRole('button', { name: 'Create pull request', exact: true });
+		const create = page.locator('.ash-changes-actions-bar').getByRole('button', { name: 'Create pull request', exact: true });
 		await create.click();
 		const form = page.getByRole('dialog', { name: 'Create pull request' });
 		await expect(form.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('feature');
@@ -479,14 +473,15 @@ suite('changes browser component', () => {
 	test('Session information uses the selected Chinese locale for Git actions, checks and the PR form', async function () {
 		const { page } = browserTests;
 
-		await page.goto('/changes.html?locale=zh-CN');
+		await page.goto('/changes.html?prActions&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashChangesIntegration.openSessionRail());
 		const rail = page.getByRole('complementary', { name: '会话信息' });
 		await expect(rail.getByRole('link', { name: 'Tests · 失败 · team/repo #7' })).toBeVisible();
 		await expect(rail.locator('.ash-session-environment-repository-status')).toContainText('origin/feature：1 个传入 · 2 个传出 · 3 个未提交文件');
 		await expect(rail.getByRole('combobox', { name: 'Git 分支操作' }).locator('option')).toHaveText(['Git 分支操作', '同步更改', '发布分支']);
-		await rail.getByRole('button', { name: '创建拉取请求', exact: true }).click();
+		await page.evaluate(() => window.ashChangesIntegration.closeSessionRail());
+		await page.locator('.ash-changes-actions-bar').getByRole('button', { name: '创建拉取请求', exact: true }).click();
 		const form = page.getByRole('dialog', { name: '创建拉取请求' });
 		await expect(form.getByRole('textbox', { name: '标题', exact: true })).toHaveValue('feature');
 		await expect(form.getByRole('textbox', { name: '目标分支' })).toHaveValue('main');
@@ -497,14 +492,12 @@ suite('changes browser component', () => {
 		await expect(form).toBeHidden();
 	});
 
-	test('Session information enables the selected auto-merge method only for the captured local head', async function () {
+	test('Changes action bar enables the selected auto-merge method only for the captured local head', async function () {
 		const { page } = browserTests;
 
-		await page.goto('/changes.html?readyForReview');
+		await page.goto('/changes.html?prActions&readyForReview');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.evaluate(() => window.ashChangesIntegration.openSessionRail());
-		const rail = page.getByRole('complementary', { name: 'Session information' });
-		const create = rail.getByRole('button', { name: 'Create pull request', exact: true });
+		const create = page.locator('.ash-changes-actions-bar').getByRole('button', { name: 'Create pull request', exact: true });
 		const form = page.getByRole('dialog', { name: 'Create pull request' });
 		await create.click();
 		await form.getByRole('combobox', { name: 'Merge mode' }).selectOption('SQUASH');

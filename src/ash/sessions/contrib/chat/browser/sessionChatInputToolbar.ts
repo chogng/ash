@@ -1,6 +1,4 @@
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { PullRequestFollowUpWidget } from '../../github/browser/pullRequestFollowUpWidget.js';
-import { ArtifactDetailsContextView } from '../../../../workbench/contrib/sessions/browser/chat/artifactDetailsContextView.js';
 import { ChatPillsWidget, chatPillButtonClassName, chatPillsRowClassName, createChatPillButton, type IChatPill } from '../../../../workbench/browser/chatPills.js';
 import { createUuid } from '../../../../base/common/uuid.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -18,10 +16,8 @@ import { localize } from '../../../../nls.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { colorCssVariable } from '../../../../platform/theme/common/colorUtils.js';
-import type { ArtifactAction, IArtifactIntegrationBinding } from '../../../../platform/artifactIntegrations/common/artifactIntegration.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
-import { CancellationTokenSource, type CancellationToken } from '../../../../base/common/cancellation.js';
-import { isCancellationError } from '../../../../base/common/errors.js';
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { getIssueLabel, type IResolvedSessionIssue } from '../../../../workbench/contrib/sessions/common/github/types.js';
@@ -179,10 +175,7 @@ export class SessionChatInputToolbar extends Disposable {
 				status(localize('sessions.github.detached', 'Pull request attachment removed.'));
 			}
 		};
-		const invoke = async (request: IResolvedSessionPullRequest, select: (binding: IArtifactIntegrationBinding, token: CancellationToken) => Promise<ArtifactAction | undefined>) => {
-			if (sessionId) { await this.github.invokePullRequestArtifact(sessionId, request, select); }
-		};
-		return this.instantiation.createInstance(PullRequestEntry, this.element.ownerDocument, request, detach, sessionId, invoke);
+		return this.instantiation.createInstance(PullRequestEntry, this.element.ownerDocument, request, detach);
 	}
 
 	private createIssueEntry(issue: IResolvedSessionIssue): IssueEntry {
@@ -241,20 +234,15 @@ class PullRequestEntry extends Disposable implements IChatPill<IResolvedSessionP
 	private readonly iconDomNode: HTMLSpanElement;
 	private readonly labelDomNode: HTMLSpanElement;
 	private readonly removeDomNode: HTMLButtonElement;
-	private readonly actionsDomNode: HTMLButtonElement;
-	private readonly artifactDetails: ArtifactDetailsContextView;
 	private request: IResolvedSessionPullRequest;
 
 	constructor(
 		document: Document,
 		request: IResolvedSessionPullRequest,
 		detach: (reference: NonNullable<IResolvedSessionPullRequest['recordedReference']>) => Promise<void>,
-		private readonly sessionId: string | undefined,
-		invoke: (request: IResolvedSessionPullRequest, select: (binding: IArtifactIntegrationBinding, token: CancellationToken) => Promise<ArtifactAction | undefined>) => Promise<void>,
 		@IOpenerService opener: IOpenerService,
 		@INotificationService notifications: INotificationService,
 		@IEditorService editors: IEditorService,
-		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		super();
 		this.request = request;
@@ -280,24 +268,7 @@ class PullRequestEntry extends Disposable implements IChatPill<IResolvedSessionP
 			const resource = this.request.uri.with({ scheme: 'ash-github', query: '', fragment: '' });
 			void editors.openEditor({ resource, label: getPullRequestLabel(this.request), readOnly: true, showBreadcrumbs: false }).catch(error => notifications.error(error));
 		}));
-		this.actionsDomNode = this._register(createChatPillButton(this.element, {
-			label: localize('sessions.github.artifactActions', 'PR Actions'), presentation: 'secondary',
-		})).element;
-		this.actionsDomNode.classList.add('ash-session-chat-input-pr-action');
-		this.artifactDetails = this._register(instantiation.createInstance(ArtifactDetailsContextView, this.actionsDomNode));
-		this._register(addDisposableListener(this.actionsDomNode, 'click', () => {
-			if (this.actionsDomNode.disabled) { return; }
-			this.actionsDomNode.disabled = true;
-			void invoke(this.request, (binding, token) => this.selectAction(binding, token)).catch(error => {
-				if (!isCancellationError(error)) notifications.error(error);
-			}).finally(() => {
-				this.actionsDomNode.disabled = false;
-				if (!this.isDisposed && this.actionsDomNode.ownerDocument.activeElement === this.actionsDomNode.ownerDocument.body) {
-					(this.actionsDomNode.hidden ? this.domNode : this.actionsDomNode).focus();
-				}
-			});
-		}));
-		this.element.append(this.domNode, reviewDomNode, this.actionsDomNode, this.removeDomNode);
+		this.element.append(this.domNode, reviewDomNode, this.removeDomNode);
 		this._register(addDisposableListener(this.domNode, 'click', event => {
 			event.preventDefault();
 			void opener.open(this.request.uri, { openExternal: true }).catch(error => notifications.error(error));
@@ -311,23 +282,8 @@ class PullRequestEntry extends Disposable implements IChatPill<IResolvedSessionP
 		this._register(toDisposable(() => this.element.remove()));
 	}
 
-	private async selectAction(binding: IArtifactIntegrationBinding, token: CancellationToken): Promise<ArtifactAction | undefined> {
-		const sessionId = this.sessionId;
-		if (!sessionId || this.isDisposed || this.actionsDomNode.hidden || this.request.artifact?.id !== binding.artifact.id) return undefined;
-		return this.artifactDetails.choose(binding, (container, cardState) =>
-			this.instantiation.createInstance(PullRequestFollowUpWidget, container, { sessionId, id: binding.artifact.id, cardState }), token);
-	}
-
 	public update(request: IResolvedSessionPullRequest): void {
-		if (this.request.artifact?.id !== request.artifact?.id) this.artifactDetails.close();
 		this.request = request;
-		const actionsAvailable = !!request.artifact && request.state === 'open';
-		if (!actionsAvailable) {
-			if (this.actionsDomNode.ownerDocument.activeElement === this.actionsDomNode) { this.domNode.focus(); }
-			this.artifactDetails.close();
-		}
-		this.actionsDomNode.hidden = !actionsAvailable;
-		this.actionsDomNode.setAttribute('aria-label', localize('sessions.github.artifactActionsLabel', 'Pull request actions for {0}/{1} #{2}', request.owner, request.repo, request.number));
 		this.removeDomNode.hidden = !request.recordedReference;
 		this.removeDomNode.setAttribute('aria-label', request.recordedReference?.isArtifact
 			? localize('sessions.github.removeArtifactLabel', 'Remove pull request artifact {0}/{1} #{2}', request.owner, request.repo, request.number)

@@ -165,6 +165,19 @@ fn manual_artifact_action_is_durable_and_scoped_to_its_attachment() {
         method: "squash",
         head: &head,
     };
+    for action in ["markReady", "disableAutoMerge"] {
+        let lifecycle = |id| crate::ArtifactActionRequest {
+            action,
+            method: "",
+            ..request(id)
+        };
+        store.begin_artifact_action(lifecycle(action)).unwrap();
+        assert!(store.begin_artifact_action(lifecycle("duplicate")).is_err());
+        store.finish_artifact_action(action, true).unwrap();
+        let recorded = &store.latest_artifact_actions(&root).unwrap()[&artifact];
+        assert_eq!(recorded.action, action);
+        assert_eq!(recorded.state, "accepted");
+    }
     store.begin_artifact_action(request("first")).unwrap();
     drop(store);
     let store = SqliteThreadStore::open(&path).unwrap();

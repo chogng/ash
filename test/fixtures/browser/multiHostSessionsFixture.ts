@@ -124,6 +124,12 @@ export function installMultiHostSessionsFixture(): {
 					calls.push({ host: name, method, sessionId, threadId });
 				};
 				const changedPaths = params.has('changesMenu') ? ['src/main.ts', 'test/app.test.ts', 'build/task.ts', 'dist/app.js'] : [];
+				const capture = {
+					sessionId: 'same', threadId: 'same', repositoryId: 'repo', turnId: 'turn', changeSetId: 'capture',
+					revision: 1, captureState: 'sealed', messageState: 'unconfigured', commitState: 'idle', committedPaths: [],
+					statistics: { files: changedPaths.length, additions: changedPaths.length, deletions: changedPaths.length },
+					dependencies: [], externalDependencyPaths: [], conflictPaths: [], warnings: [],
+				};
 				const chat = {
 					onDidSubmitRequest: Event.None, onDidChangeSession: Event.None, onDidUpdateThread: Event.None, onDidUpdateThreadTranscript: Event.None, onDidUpdateGoal: Event.None, onDidBecomeReady: Event.None, onDidUpdateTurnChanges: Event.None, onDidChangeQueue: Event.None, onDidChangeInteractionOffer: Event.None,
 					getInteractionOffer: () => undefined, listSlashCommands: async () => [], readAdvisorDefault: async () => null,
@@ -131,7 +137,10 @@ export function installMultiHostSessionsFixture(): {
 					subscribeThread: async (sessionId: string, threadId: string) => { record('subscribe', sessionId, threadId); return { ...read(sessionId, threadId), updates: [] }; },
 					unsubscribeThread: async (sessionId: string, threadId: string) => { record('unsubscribe', sessionId, threadId); },
 					readContextUsage: async () => ({ estimatedTokens: 0, categories: [] }), readQueue: async () => [],
-					listTurnChanges: async () => [],
+					listTurnChanges: async () => params.has('changesActions') ? [capture] : [],
+					readTurnChange: async () => ({
+						summary: capture, files: changedPaths.map(path => ({ path, kind: 'modified', binary: false, additions: 1, deletions: 1 })),
+					}),
 					readThreadChanges: async () => ({
 						sequence: 1, revision: '1', warnings: [],
 						statistics: { files: changedPaths.length, additions: changedPaths.length, deletions: changedPaths.length },
@@ -206,7 +215,11 @@ export function installMultiHostSessionsFixture(): {
 						},
 					} : host.session,
 					appServer: { ...host.appServer, getConnectionState: async () => 'ready' },
-					localGit: { ...host.localGit, readRepositoryContexts: async () => [] },
+					localGit: { ...host.localGit, readRepositoryContexts: async () => params.has('changesPR') ? [{
+						id: 'repo', label: 'repo', path: session.workspace!.root, rootPath: session.workspace!.root,
+						head: { type: 'branch', name: 'feature', objectId: 'a'.repeat(40) },
+						remotes: [{ name: 'origin', identity: { provider: 'github', host: repository.host, owner: repository.owner, repository: repository.name } }],
+					}] : [] },
 					completions: sideChatHostSwitch ? {
 						onDidChangeConnection: Event.None,
 						getTriggerCharacters: () => ['$'],
@@ -231,7 +244,11 @@ export function installMultiHostSessionsFixture(): {
 					},
 					github: {
 						...host.github,
-						listAccounts: async () => pullRequestNumbers.length ? [{ id: 'github', host: repository.host, login: 'owner', status: 'ready', credentialRevision: 1n }] : [],
+						...(params.has('changesPR') ? {
+							readRepository: async () => ({ defaultBranch: 'main', fullName: 'team/repo', allowAutoMerge: true, allowSquashMerge: true, allowRebaseMerge: false, allowMergeCommit: false }),
+							listPullRequests: async () => ({ items: [], nextPage: null }),
+						} : {}),
+						listAccounts: async () => pullRequestNumbers.length || params.has('changesPR') ? [{ id: 'github', host: repository.host, login: 'owner', status: 'ready', credentialRevision: 1n }] : [],
 						listSessionPullRequests: async () => pullRequestNumbers.map(number => ({ repository, number, isArtifact: true })),
 						listSessionIssues: async () => [],
 						...(pullRequestNumbers.length ? {

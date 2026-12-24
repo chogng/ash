@@ -1,5 +1,4 @@
-import { CancellationError, getErrorMessage, isCancellationError } from '../../../../base/common/errors.js';
-import { Button } from '../../../../base/browser/ui/button/button.js';
+import { CancellationError } from '../../../../base/common/errors.js';
 import { ContextView, ContextViewFocusRestore } from '../../../../base/browser/ui/contextview/contextview.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -13,58 +12,13 @@ import { GitHubError, GitHubIssueState, GitHubMergeMethod, type GitHubRepository
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { sessionWorkspaceUri, chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
 import { URI } from '../../../../base/common/uri.js';
 import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
-import type { ChatWidgetModel } from '../../../browser/chatWidgetModel.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { ISessionPullRequestCreation, ISessionPullRequestOptions, SessionPullRequestMergeMethod } from '../../../../workbench/contrib/sessions/common/pullRequestCreation.js';
 import { CreatePullRequestChatRequest } from './createPullRequestChatRequest.js';
 import { CreatePullRequestWidget, type ICreatePullRequestWidgetOptions } from './createPullRequestWidget.js';
-
-/** Anchors the existing form to the Code conversation's Environment section. */
-export class CreatePullRequestRailAction extends Disposable {
-	private readonly popup = this._register(new MutableDisposable<CreatePullRequestContextView>());
-
-	constructor(
-		container: HTMLElement,
-		model: Pick<ChatWidgetModel, 'selectedSession' | 'onDidChange'>,
-		@IInstantiationService instantiation: IInstantiationService,
-		@ISessionsService sessions: ISessionsService,
-		@INotificationService notifications: INotificationService,
-	) {
-		super();
-		const button = this._register(new Button(container, {
-			...defaultButtonStyles, presentation: 'secondary', size: 'small',
-			label: localize('sessions.changes.createPR', 'Create pull request'),
-			onClick: () => {
-				const target = model.selectedSession;
-				const active = sessions.activeSelection;
-				if (target.kind !== 'session' || active?.kind !== 'session'
-					|| target.active.session.sessionId !== active.active.session.sessionId || target.active.threadId !== active.active.threadId) return;
-				const view = instantiation.createInstance(CreatePullRequestContextView);
-				this.popup.value = view;
-				void view.show(button.element).catch(error => {
-					if (!view.isDisposed && !isCancellationError(error)) notifications.error(getErrorMessage(error));
-					view.dispose();
-				});
-			},
-		}));
-		button.element.setAttribute('aria-haspopup', 'dialog');
-		const update = () => {
-			const selection = model.selectedSession;
-			button.hidden = selection.kind !== 'session' || !chatExecutionWorkspace(selection.active.session,
-				selection.active.session.chats.find(chat => chat.threadId === selection.active.threadId));
-			if (button.hidden) this.closePopup();
-		};
-		this._register(model.onDidChange(update));
-		update();
-	}
-
-	get hasOpenPopup(): boolean { return this.popup.value?.isDisposed === false; }
-	closePopup(): void { this.popup.clear(); }
-}
 
 /** Captures the Session's repository before mounting a transient creation form. */
 export class CreatePullRequestContextView extends Disposable {
@@ -107,9 +61,9 @@ export class CreatePullRequestContextView extends Disposable {
 		return JSON.stringify([session.sessionId, threadId, workspace]);
 	}
 
-	public async show(anchor: HTMLElement, creation?: ISessionPullRequestCreation): Promise<void> {
+	public async show(anchor: HTMLElement, repositoryId?: string): Promise<void> {
 		let operation: ISessionPullRequestCreation | undefined;
-		try { operation = creation ?? await this.prepareCreation(); }
+		try { operation = await this.prepareCreation(repositoryId); }
 		catch (error) {
 			if (error instanceof GitHubError) { throw new Error(localize('sessions.changes.prAccountsError', 'Could not load GitHub accounts. Reconnect GitHub and try again.')); }
 			throw error;
@@ -169,7 +123,7 @@ export class CreatePullRequestContextView extends Disposable {
 		});
 	}
 
-	private async prepareCreation(): Promise<ISessionPullRequestCreation | undefined> {
+	private async prepareCreation(repositoryId?: string): Promise<ISessionPullRequestCreation | undefined> {
 		const selected = this.sessions.activeSelection;
 		if (selected?.kind !== 'session') { return undefined; }
 		const { session, threadId } = selected.active;
@@ -196,9 +150,9 @@ export class CreatePullRequestContextView extends Disposable {
 		const [accounts, repositories] = await Promise.all([github.listAccounts(this.pending.token), repositoriesForSession()]);
 		assertHostCurrent();
 		if (this.isDisposed) { return undefined; }
-		const sessionRepositories = repositories.filter(repository =>
+		const sessionRepositories = repositories.filter(repository => (!repositoryId || repository.id === repositoryId) && (
 			extUriBiasedIgnorePathCase.isEqualOrParent(repository.root, root)
-			|| extUriBiasedIgnorePathCase.isEqualOrParent(root, repository.root));
+			|| extUriBiasedIgnorePathCase.isEqualOrParent(root, repository.root)));
 		if (!sessionRepositories.length) { throw new Error(localize('sessions.changes.noRepository', 'No Git repository is available in this session directory.')); }
 		const branches = sessionRepositories.filter(repository => repository.head.type === 'branch' && repository.head.objectId);
 		if (!branches.length) { throw new Error(localize('sessions.changes.prNeedsBranch', 'Create a commit on a named branch before creating a pull request.')); }

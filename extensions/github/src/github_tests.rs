@@ -411,6 +411,50 @@ async fn issue_search_encodes_keywords_handles_numbers_and_reports_limits() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn pull_request_lifecycle_checks_preconditions_and_mutation_results() {
+    let http = Arc::new(FakeHttp::default());
+    let client = github(http.clone());
+    let mut pr = pull_request();
+    pr.auto_merge = None;
+    assert!(client.mark_ready(&repository(), &pr).await.is_err());
+    assert!(client.disable_auto_merge(&repository(), &pr).await.is_err());
+    assert!(http.requests.lock().unwrap().is_empty());
+    pr.draft = true;
+    let mut updated = json!({"id":pr.node_id,"headRefOid":pr.head.sha,"baseRefName":pr.base.name,"isDraft":false});
+    http.push(200, json!({"data":{"change":{"pullRequest":updated}}}));
+    client.mark_ready(&repository(), &pr).await.unwrap();
+    pr.draft = false;
+    pr.auto_merge = Some(json!({}));
+    http.push(200, json!({"data":{"change":{"pullRequest":updated}}}));
+    assert!(matches!(
+        client.disable_auto_merge(&repository(), &pr).await,
+        Err(Error::SubmissionUncertain)
+    ));
+    updated["autoMergeRequest"] = json!(null);
+    http.push(200, json!({"data":{"change":{"pullRequest":updated}}}));
+    client.disable_auto_merge(&repository(), &pr).await.unwrap();
+    updated["headRefOid"] = json!("b".repeat(40));
+    http.push(200, json!({"data":{"change":{"pullRequest":updated}}}));
+    assert!(matches!(
+        client.disable_auto_merge(&repository(), &pr).await,
+        Err(Error::SubmissionUncertain)
+    ));
+    let requests = http.requests.lock().unwrap();
+    for (index, request) in requests.iter().enumerate() {
+        let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
+        assert_eq!(
+            body["variables"]["input"],
+            json!({"pullRequestId":pr.node_id})
+        );
+        assert!(body["query"].as_str().unwrap().contains(if index == 0 {
+            "markPullRequestReadyForReview"
+        } else {
+            "disablePullRequestAutoMerge"
+        }));
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn auto_merge_is_an_explicit_mutation_bound_to_the_reviewed_head() {
     let http = Arc::new(FakeHttp::default());
     let pr = pull_request();

@@ -16,7 +16,7 @@ export interface GitRepositoryContext {
 }
 
 export type GitSessionComparison = { readonly kind: 'branches'; } | { readonly kind: 'uncommitted'; }
-	| { readonly kind: 'branch'; readonly headObjectId: string; readonly baseObjectId: string; };
+	| { readonly kind: 'branch'; readonly baseRef: string; };
 
 export type GitSessionComparisonContent = { readonly kind: 'text'; readonly text: string; } | { readonly kind: 'binary' | 'missing'; };
 
@@ -33,8 +33,14 @@ export interface GitComparisonFile {
 	readonly omission?: 'fileSizeLimit' | 'comparisonSizeLimit';
 }
 
+export interface GitComparisonBranch {
+	readonly name: string;
+	readonly objectId: string;
+	readonly remote: boolean;
+}
+
 export type GitSessionComparisonSnapshot =
-	| { readonly kind: 'branches'; readonly references: readonly { readonly name: string; readonly objectId: string; }[]; }
+	| { readonly kind: 'branches'; readonly references: readonly GitComparisonBranch[]; readonly defaultRef: string | null; }
 	| { readonly kind: 'changes'; readonly files: readonly GitComparisonFile[]; };
 
 export type GitWorktreeChangesSnapshot = { readonly kind: 'summary'; readonly files: number; }

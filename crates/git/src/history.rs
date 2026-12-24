@@ -324,14 +324,7 @@ impl GitClient {
         let base = self.resolve_commit(repository, base_reference).await?;
         let base = match mode {
             GitComparisonMode::Direct => base,
-            GitComparisonMode::MergeBase => {
-                let output = self
-                    .run_query(repository.worktree_root(), ["merge-base", &base, object_id])
-                    .await?;
-                let base = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                validate_object_id(&base)?;
-                base
-            }
+            GitComparisonMode::MergeBase => self.merge_base(repository, &base, object_id).await?,
         };
         if let Some((Some(base), changes)) =
             self.cached_history_changes(repository, object_id, Some(&base))
@@ -362,6 +355,78 @@ impl GitClient {
             Some(base.clone()),
             &changes,
         );
+        Ok((base, changes))
+    }
+
+    async fn merge_base(
+        &self,
+        repository: &GitRepository,
+        base: &str,
+        head: &str,
+    ) -> GitResult<String> {
+        let output = self
+            .run_query(repository.worktree_root(), ["merge-base", base, head])
+            .await?;
+        let oid = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        validate_object_id(&oid)?;
+        Ok(oid)
+    }
+
+    /// Compares a branch's fork point with the working tree without changing the index.
+    pub async fn branch_worktree_changes(
+        &self,
+        repository: &GitRepository,
+        snapshot: &crate::GitRepositorySnapshot,
+        base_ref: &str,
+    ) -> GitResult<(String, Vec<GitCommitChange>)> {
+        let head = match snapshot.head() {
+            crate::GitHead::Branch { object_id, .. } | crate::GitHead::Detached { object_id } => {
+                object_id
+            }
+            crate::GitHead::Unborn { .. } => {
+                return Err(GitError::runtime("branch comparison", "HEAD has no commit"));
+            }
+        };
+        if !base_ref.starts_with("refs/heads/") && !base_ref.starts_with("refs/remotes/") {
+            return Err(GitError::runtime(
+                "branch comparison",
+                "expected a branch reference",
+            ));
+        }
+        let root = repository.worktree_root();
+        self.run_query(root, ["check-ref-format", base_ref]).await?;
+        let base = self.merge_base(repository, base_ref, head).await?;
+        let output = self
+            .run_query(
+                root,
+                [
+                    "diff",
+                    "--name-status",
+                    &self.rename_argument(),
+                    "-z",
+                    &base,
+                    "--",
+                ],
+            )
+            .await?;
+        let mut changes = parse_commit_changes(&output.stdout, &output.command)?;
+        // A staged deletion with an untracked replacement is a single modification.
+        let mut untracked: std::collections::BTreeSet<_> = snapshot
+            .changes()
+            .iter()
+            .filter(|change| change.worktree_status() == GitChangeStatus::Untracked)
+            .map(|change| change.path().to_owned())
+            .collect();
+        for change in &mut changes {
+            if untracked.remove(&change.path) && change.status == GitChangeStatus::Deleted {
+                change.status = GitChangeStatus::Modified;
+            }
+        }
+        changes.extend(untracked.into_iter().map(|path| GitCommitChange {
+            path,
+            original_path: None,
+            status: GitChangeStatus::Untracked,
+        }));
         Ok((base, changes))
     }
 
@@ -501,7 +566,7 @@ impl GitClient {
         Ok(GitCommitFile { original, modified })
     }
 
-    async fn read_file_at_object(
+    pub(crate) async fn read_file_at_object(
         &self,
         repository: &GitRepository,
         path: &Path,

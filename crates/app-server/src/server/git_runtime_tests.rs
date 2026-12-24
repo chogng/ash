@@ -3615,7 +3615,98 @@ fn native_previews_reference_only_the_acknowledged_original_for_this_request() {
 }
 
 #[test]
-fn native_comparison_uses_the_pinned_head_and_final_worktree() {
+fn session_comparison_reports_the_remote_default_without_switching_branches() {
+    use ash_app_server_protocol::protocol::git::GitSessionComparisonDto;
+    use ash_app_server_protocol::protocol::git::GitSessionComparisonResult;
+
+    let repository = TestRepository::init();
+    repository.write("note.txt", "content");
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "Base"]);
+    repository.git(&["remote", "add", "origin", "."]);
+    repository.git(&["update-ref", "refs/remotes/origin/stable", "HEAD"]);
+    repository.git(&["remote", "set-head", "origin", "stable"]);
+    let head = repository.git_output(&["symbolic-ref", "HEAD"]);
+    let authorization = inspection_authorization(repository.root());
+    let cancellation = ash_async_utils::CancellationSource::new();
+    let repository_id =
+        super::repository_descriptor(None, &authorization, authorization.dir().canonical_path())
+            .unwrap()
+            .id;
+    let GitSessionComparisonResult::Branches {
+        references,
+        default_ref,
+    } = super::session_comparison(
+        &authorization,
+        &repository_id,
+        GitSessionComparisonDto::Branches,
+        None,
+        &cancellation.token(),
+    )
+    .unwrap()
+    else {
+        panic!("expected comparison branches")
+    };
+    assert_eq!(default_ref.as_deref(), Some("origin/stable"));
+    assert!(references.iter().any(|entry| entry.name == "origin/stable"));
+    assert_eq!(repository.git_output(&["symbolic-ref", "HEAD"]), head);
+}
+
+#[test]
+fn branch_comparison_tracks_the_fork_point_and_final_worktree() {
+    use ash_app_server_protocol::protocol::git::GitSessionComparisonDto;
+    use ash_app_server_protocol::protocol::git::GitSessionComparisonResult;
+
+    let repository = TestRepository::init();
+    repository.write("shared", "base");
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "Base"]);
+    repository.git(&["branch", "feature-review"]);
+    repository.git(&["checkout", "-b", "base-review"]);
+    repository.write("upstream", "only upstream");
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "Upstream"]);
+    repository.git(&["checkout", "feature-review"]);
+    repository.write("feature", "committed");
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "Feature"]);
+    repository.write("staged", "staged");
+    repository.git(&["add", "staged"]);
+    repository.write("shared", "unstaged");
+    repository.write("new", "untracked");
+    let grant = inspection_authorization(repository.root());
+    let cancellation = ash_async_utils::CancellationSource::new();
+    let id = super::repository_descriptor(None, &grant, grant.dir().canonical_path())
+        .unwrap()
+        .id;
+    let compare = || {
+        let GitSessionComparisonResult::Changes { files } = super::session_comparison(
+            &grant,
+            &id,
+            GitSessionComparisonDto::Branch {
+                base_ref: "refs/heads/base-review".into(),
+            },
+            None,
+            &cancellation.token(),
+        )
+        .unwrap() else {
+            panic!("expected branch changes")
+        };
+        let mut paths: Vec<_> = files.into_iter().map(|file| file.path).collect();
+        paths.sort();
+        paths
+    };
+    assert_eq!(compare(), ["feature", "new", "shared", "staged"]);
+    repository.git(&["branch", "-f", "base-review", "HEAD"]);
+    assert_eq!(compare(), ["new", "shared", "staged"]);
+    assert_eq!(
+        repository.git_output(&["diff", "--cached", "--name-only"]),
+        "staged"
+    );
+}
+
+#[test]
+fn native_comparison_uses_the_merge_base_and_final_worktree() {
     use ash_app_server_protocol::protocol::git::GitCommitFileContentDto;
     use ash_app_server_protocol::protocol::git::GitComparisonTargetDto;
     use ash_app_server_protocol::protocol::git::GitSessionComparisonDto;
@@ -3627,7 +3718,7 @@ fn native_comparison_uses_the_pinned_head_and_final_worktree() {
     repository.write("note.txt", "first\nbase\nlast\n");
     repository.git(&["add", "."]);
     repository.git(&["commit", "-m", "Base"]);
-    let base = repository.git_output(&["rev-parse", "HEAD"]);
+    repository.git(&["branch", "base-review"]);
     repository.write("note.txt", "first\nstaged\nlast\n");
     repository.git(&["add", "."]);
     repository.write("note.txt", "first\nworktree\nlast\n");
@@ -3673,8 +3764,7 @@ fn native_comparison_uses_the_pinned_head_and_final_worktree() {
         &authorization,
         &repository_id,
         GitSessionComparisonDto::Branch {
-            base_object_id: base,
-            head_object_id: repository.git_output(&["rev-parse", "HEAD"]),
+            base_ref: "refs/heads/base-review".into(),
         },
         Some(super::super::git_previews::GitPreviews::default().scope(None, None, None)),
         &token,
@@ -3682,7 +3772,7 @@ fn native_comparison_uses_the_pinned_head_and_final_worktree() {
     .unwrap() else {
         panic!("expected branch snapshot")
     };
-    assert_delta(&files[0], "staged");
+    assert_delta(&files[0], "worktree");
 }
 
 #[test]
@@ -3711,7 +3801,7 @@ fn repository_comparisons_preserve_files_when_preview_limits_are_exceeded() {
     }
     repository.git(&["add", "."]);
     repository.git(&["commit", "-m", "Base"]);
-    let base = repository.git_output(&["rev-parse", "HEAD"]);
+    repository.git(&["branch", "base-review"]);
     for (path, size) in sizes {
         repository.write(path, &"b".repeat(size));
     }
@@ -3791,8 +3881,7 @@ fn repository_comparisons_preserve_files_when_preview_limits_are_exceeded() {
         &authorization,
         &repository_id,
         GitSessionComparisonDto::Branch {
-            base_object_id: base,
-            head_object_id: repository.git_output(&["rev-parse", "HEAD"]),
+            base_ref: "refs/heads/base-review".into(),
         },
         None,
         &token,

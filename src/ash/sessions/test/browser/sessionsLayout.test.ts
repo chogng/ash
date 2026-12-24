@@ -4640,9 +4640,16 @@ suite('sessions browser component', () => {
 		await expect(details).toBeHidden();
 		await expect(details.locator('.ash-sessions-files-view')).toBeHidden();
 		expect(await details.evaluate((node, previous) => node === previous, detailsOwner)).toBe(true);
-		await expect(group.locator('[data-action-id="submenu.SessionsChangesScope"]')).toBeVisible();
+		const changesPicker = group.locator('[data-action-id="chatEditing.versionsPicker"] button');
+		await expect(changesPicker).toHaveAccessibleName(/^All Changes/);
+		await changesPicker.click();
+		const scopes = page.getByRole('combobox', { name: 'Choose changes to show' });
+		await expect(scopes).toBeVisible();
+		await expect(page.getByText('Changes from Turn', { exact: true })).toBeVisible();
+		await scopes.press('Escape');
+		await expect(scopes).toBeHidden();
 		await expect(group.locator('[data-action-id="ash.sessions.changes.toggleCollapseAll"]')).toHaveCount(0);
-		await expect(titlebar.locator('[data-action-id="submenu.SessionsChangesScope"]')).toHaveCount(0);
+		await expect(titlebar.locator('[data-action-id="chatEditing.versionsPicker"]')).toHaveCount(0);
 		const runReview = group.getByRole('button', { name: 'Run Code Review', exact: true });
 		await expect(runReview).toBeVisible();
 		await expect(titlebar.getByRole('button', { name: 'Run Code Review', exact: true })).toHaveCount(0);
@@ -4690,9 +4697,9 @@ suite('sessions browser component', () => {
 		await expect(editor.locator('.ash-sessions-changes-editor')).toBeVisible();
 	});
 
-	async function openChangesWithFiles(page: Page) {
+	async function openChangesWithFiles(page: Page, actions = false) {
 		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto('/sessions.html?multiHost&changesMenu');
+		await page.goto('/sessions.html?multiHost&changesMenu' + (actions ? '&changesActions' : ''));
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
@@ -4705,6 +4712,54 @@ suite('sessions browser component', () => {
 		const toggleFiles = header.locator('[data-action-id="ash.sessions.changes.toggleCollapseAll"] button');
 		return { header, comparison, more, toggleFiles };
 	}
+
+	test('Changes switches PR actions between hosts even with no file changes', async function () {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto('/sessions.html?multiHost&changesPR&inboxMergeReady');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const tasks = page.locator('.ash-sessions-list:visible');
+		await tasks.getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
+		const bar = page.locator('.ash-editor-group-header:visible .ash-changes-actions-bar');
+		const create = bar.getByRole('button', { name: 'Create pull request', exact: true });
+		await create.press('Enter');
+		const form = page.getByRole('dialog', { name: 'Create pull request' });
+		await expect(form.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('feature');
+		await page.keyboard.press('Escape');
+		await expect(create).toBeFocused();
+		const other = tasks.getByRole('button', { name: /^Task from Host B(?:\.|$)/u });
+		await other.click();
+		await expect(other).toHaveAttribute('aria-current', 'page');
+		await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
+		await expect(bar).toBeVisible();
+		await bar.getByRole('button', { name: 'Pull request actions for team/repo #7' }).click();
+		const panel = page.getByRole('dialog', { name: 'team/repo #7' });
+		await expect(panel).toBeVisible();
+		await expect(create).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(panel).toBeHidden();
+	});
+
+	test('Changes action bar opens the commit picker from the keyboard and recovers after cancellation', async () => {
+		const { page } = browserTests;
+		const { header, more } = await openChangesWithFiles(page, true);
+		const bar = header.locator('.ash-changes-actions-bar');
+		const preview = bar.getByRole('button', { name: 'Preview commit…' });
+		await expect(preview).toBeVisible();
+		await expect(more).toBeVisible();
+		await preview.press('Enter');
+		const picker = page.getByPlaceholder('Choose files for the commit');
+		await expect(picker).toBeVisible();
+		await expect(preview).toBeDisabled();
+		await expect(bar).toHaveAttribute('aria-busy', 'true');
+		await picker.press('Escape');
+		await expect(preview).toBeEnabled();
+		await expect(bar).toHaveAttribute('aria-busy', 'false');
+		await more.click();
+		await expect(page.getByRole('menuitem', { name: 'Preview commit…' })).toHaveCount(0);
+	});
 
 	test('Changes toolbar follows file folding and keeps keyboard focus on the next action', async () => {
 		const { page } = browserTests;
@@ -4907,7 +4962,7 @@ suite('sessions browser component', () => {
 			expect(diffBox.width).toBeGreaterThan(0);
 			expect(filesBox.width + diffBox.width).toBeLessThanOrEqual((await changesEditor.boundingBox())!.width);
 			if (side === 'Left') {
-				const scope = header.locator('[data-action-id="submenu.SessionsChangesScope"]');
+				const scope = header.locator('[data-action-id="chatEditing.versionsPicker"]');
 				await expect(toggleList).toHaveAttribute('aria-pressed', 'true');
 				const left = (await toggleList.boundingBox())!;
 				expect(left.x + left.width).toBeLessThanOrEqual((await scope.boundingBox())!.x);
@@ -5013,7 +5068,7 @@ suite('sessions browser component', () => {
 			await expect(editor.locator('[data-editor-tool="files"] .ash-editor-group:not(.ash-code-page-group):visible')).toHaveCSS('border-radius', '0px');
 			const header = editor.locator('[data-editor-tool="files"] .ash-editor-group-header:visible');
 			const firstTab = page.locator('[data-part="titlebar"] .ash-tab').first();
-			const scope = header.getByRole('button', { name: 'Changes', exact: true });
+			const scope = header.getByRole('button', { name: /^All Changes/ });
 			await expect(firstTab).toBeVisible();
 			await expect(scope).toBeVisible();
 			expect((await scope.boundingBox())!.x).toBeCloseTo((await firstTab.boundingBox())!.x, 0);

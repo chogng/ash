@@ -1,3 +1,4 @@
+import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
 import { discardUntitledArtifact, isUntitledArtifact, onDidResolveUntitledArtifact } from '../../../common/untitledArtifact.js';
 import { OpenChatDebugCommandId } from '../../../../workbench/contrib/chat/common/chatDebug.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -392,7 +393,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			await this.workingSets.whenSettled();
 		}));
 		this._register(registerEditorTabActions(editorParts, layout, contextKeys, this.documentContent, runOperation, () => this.openChatFiles(), runCode));
-		this._register(registerChangesEditorTitleActions(editor));
+		this._register(registerChangesEditorTitleActions(editor, this.instantiation.get(IActionViewItemService)));
 		this._register(registerSessionsTerminalTitleActions(editor, contextKeys, configuration));
 		this._register(registerSessionsModalEditorActions(editorParts, () => this.isDocumentContent));
 		this._register(registerHideEditorToolAction(editorParts, layout, contextKeys, this.documentContent, runOperation));

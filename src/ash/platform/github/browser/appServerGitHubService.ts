@@ -14,7 +14,7 @@ import { APP_SERVER_METHODS } from '../../../../../.build/protocol/typescript/in
 import type { AppServerMethod, MethodParams, MethodResult } from '../../../../../.build/protocol/typescript/index.js';
 import { GitHubError, GitHubErrorCode, GitHubDiffSide, GitHubReviewerChange } from '../common/githubService.js';
 import { GitHubManagedSettingsReadMode, type GitHubManagedSettingsSnapshot } from '../common/githubService.js';
-import type { IGitHubService, GitHubAccount, GitHubNotificationFilter, GitHubNotification, GitHubCreateFork, GitHubFork, GitHubRequestedReviewers, GitHubCommit, GitHubRepository, GitHubRepositoryInfo, GitHubIssueState, GitHubIssuePage, GitHubIssueDetails, GitHubCreateIssue, GitHubUpdateIssue, GitHubIssue, GitHubComment, GitHubPage, GitHubPullRequest, GitHubCreatePullRequest, GitHubUpdatePullRequest, GitHubPullRequestFiles, GitHubPullRequestReview, GitHubReview, GitHubMerge, GitHubMergeResult, GitHubChecks, GitHubLabel, GitHubFileContent, GitHubReviewDiff, GitHubReviewThreads, GitHubReviewComments, GitHubReviewComment, GitHubReviewThreadState } from '../common/githubService.js';
+import type { IGitHubService, GitHubAccount, GitHubNotificationFilter, GitHubNotification, GitHubCreateFork, GitHubFork, GitHubRequestedReviewers, GitHubCommit, GitHubRepository, GitHubRepositoryInfo, GitHubIssueState, GitHubIssuePage, GitHubIssueDetails, GitHubCreateIssue, GitHubUpdateIssue, GitHubIssue, GitHubComment, GitHubPage, GitHubPullRequest, GitHubCreatePullRequest, GitHubUpdatePullRequest, GitHubPullRequestFiles, GitHubPullRequestReview, GitHubReview, GitHubPullRequestTarget, GitHubMerge, GitHubMergeResult, GitHubChecks, GitHubLabel, GitHubFileContent, GitHubReviewDiff, GitHubReviewThreads, GitHubReviewComments, GitHubReviewComment, GitHubReviewThreadState } from '../common/githubService.js';
 
 type GitHubMethod = Exclude<Extract<AppServerMethod, `github/${string}`>, 'github/cancel' | `github/session/${string}`>;
 enum RequestKind { Read, Write }
@@ -236,10 +236,16 @@ export class AppServerGitHubService implements IGitHubService {
 		return { ...await this.request('github/pullRequest/review', { repository, number, ...review, comments: [...(review.comments ?? [])] }, RequestKind.Write, token) };
 	}
 	public async mergePullRequest(repository: GitHubRepository, number: number, merge: GitHubMerge, token?: CancellationToken): Promise<GitHubMergeResult> {
-		return { ...await this.request('github/pullRequest/merge', { repository, number, commit: merge.commit, method: merge.method, ...(this.connection.capabilities?.contracts.githubArtifactActions?.version === 1 && merge.artifact ? { artifact: merge.artifact } : {}) }, RequestKind.Write, token) };
+		return { ...await this.request('github/pullRequest/merge', { ...merge, repository, number }, RequestKind.Write, token) };
+	}
+	public async markPullRequestReadyForReview(repository: GitHubRepository, number: number, target: GitHubPullRequestTarget, token?: CancellationToken): Promise<void> {
+		await this.request('github/pullRequest/markReady', { ...target, repository, number }, RequestKind.Write, token);
+	}
+	public async disableAutoMerge(repository: GitHubRepository, number: number, target: GitHubPullRequestTarget, token?: CancellationToken): Promise<void> {
+		await this.request('github/pullRequest/disableAutoMerge', { ...target, repository, number }, RequestKind.Write, token);
 	}
 	public async enableAutoMerge(repository: GitHubRepository, number: number, merge: GitHubMerge, token?: CancellationToken): Promise<void> {
-		await this.request('github/pullRequest/autoMerge', { repository, number, commit: merge.commit, method: merge.method, ...(this.connection.capabilities?.contracts.githubArtifactActions?.version === 1 && merge.artifact ? { artifact: merge.artifact } : {}) }, RequestKind.Write, token);
+		await this.request('github/pullRequest/autoMerge', { ...merge, repository, number }, RequestKind.Write, token);
 	}
 	public async readCheckDetails(repository: GitHubRepository, target: GitHubCheckTarget, page: number, token?: CancellationToken): Promise<GitHubCheckDetails> {
 		const details = await this.request('github/check/details', { repository, ...target, page }, RequestKind.Read, token);
@@ -315,7 +321,7 @@ export function createDisconnectedGitHubService(): IGitHubService {
 		searchRepositories: unavailable, createRepository: unavailable, listRepositoryBranches: unavailable, readBranchProtection: unavailable, shareLink: unavailable, readRepository: unavailable, listIssues: unavailable, readIssue: unavailable, createIssue: unavailable, updateIssue: unavailable,
 		listComments: unavailable, createComment: unavailable, updateComment: unavailable, deleteComment: unavailable,
 		listPullRequests: unavailable, readPullRequest: unavailable, createPullRequest: unavailable, updatePullRequest: unavailable,
-		listPullRequestFiles: unavailable, listPullRequestReviews: unavailable, reviewPullRequest: unavailable, mergePullRequest: unavailable, enableAutoMerge: unavailable,
+		listPullRequestFiles: unavailable, listPullRequestReviews: unavailable, reviewPullRequest: unavailable, mergePullRequest: unavailable, enableAutoMerge: unavailable, markPullRequestReadyForReview: unavailable, disableAutoMerge: unavailable,
 		readReviewDiff: unavailable, readRepositoryTree: unavailable, readRepositoryBlob: unavailable, readFile: unavailable, listReviewThreads: unavailable, readReviewThreadComments: unavailable, replyReviewThread: unavailable, resolveReviewThread: unavailable,
 		readCheckDetails: unavailable, readCheckLog: unavailable, rerunCheck: unavailable, readChecks: unavailable, readPullRequestChecks: unavailable, listLabels: unavailable, createLabel: unavailable, updateLabelColor: unavailable, listAssignees: unavailable,
 	};

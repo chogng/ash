@@ -177,6 +177,11 @@ export interface GitHubReviewThread {
 export interface GitHubReviewThreads { readonly threads: readonly GitHubReviewThread[]; readonly nextCursor: string | null; }
 export interface GitHubReviewDiff { readonly baseCommit: string; readonly files: GitHubPullRequestFiles; }
 /** The commit identifies the head the caller actually reviewed; GitHub enforces it during submission. */
+export interface GitHubPullRequestTarget {
+	readonly commit: string;
+	readonly baseBranch: string;
+	readonly artifact?: { readonly sessionId: string; readonly artifactId: string; };
+}
 export interface GitHubMerge {
 	readonly commit: string;
 	readonly method: GitHubMergeMethod;
@@ -260,6 +265,8 @@ export interface IGitHubService {
 	resolveReviewThread(repository: GitHubRepository, number: number, threadId: string, state: GitHubReviewThreadState, token?: CancellationToken): Promise<void>;
 	reviewPullRequest(repository: GitHubRepository, number: number, review: GitHubReview, token?: CancellationToken): Promise<GitHubPullRequestReview>;
 	mergePullRequest(repository: GitHubRepository, number: number, merge: GitHubMerge, token?: CancellationToken): Promise<GitHubMergeResult>;
+	markPullRequestReadyForReview(repository: GitHubRepository, number: number, target: GitHubPullRequestTarget, token?: CancellationToken): Promise<void>;
+	disableAutoMerge(repository: GitHubRepository, number: number, target: GitHubPullRequestTarget, token?: CancellationToken): Promise<void>;
 	enableAutoMerge(repository: GitHubRepository, number: number, merge: GitHubMerge, token?: CancellationToken): Promise<void>;
 	readCheckDetails(repository: GitHubRepository, target: GitHubCheckTarget, page: number, token?: CancellationToken): Promise<GitHubCheckDetails>;
 	readCheckLog(repository: GitHubRepository, target: GitHubCheckTarget, token?: CancellationToken): Promise<string>;

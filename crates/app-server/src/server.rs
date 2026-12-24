@@ -3873,6 +3873,8 @@ impl AppServer {
                 | ClientMethod::GitHubPullRequestReview
                 | ClientMethod::GitHubPullRequestMerge
                 | ClientMethod::GitHubPullRequestAutoMerge
+                | ClientMethod::GitHubPullRequestMarkReady
+                | ClientMethod::GitHubPullRequestDisableAutoMerge
                 | ClientMethod::GitHubCheckDetails
                 | ClientMethod::GitHubCheckLog
                 | ClientMethod::GitHubCheckRerun
