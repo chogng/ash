@@ -1,4 +1,4 @@
-import { SessionsSearchBox } from './sessionsSearchBox.js';
+import { SessionsSearchBox } from '../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import './sessionsSearchDialog.css';
 import { h } from '../../../base/browser/dom.js';
 import { Button } from '../../../base/browser/ui/button/button.js';

@@ -1,3 +1,4 @@
+import { AgentSessionsControl } from '../../chat/browser/agentSessions/agentSessionsControl.js';
 import '../../webview/browser/webview.contribution.js';
 import { IImageResizeService } from '../../../../platform/imageResize/common/imageResizeService.js';
 import { ImageResizeService } from '../../../../platform/imageResize/browser/imageResizeService.js';
@@ -172,7 +173,7 @@ class ChatPreviewPane extends ChatViewPane {
 			this.entries.push({ id, label, pane });
 		}
 		this.openedPaneIds = this.entries.map(entry => entry.id);
-		this.initializeSessionsControl(() => this.activatePane(this.entries[1]!.id), () => [], () => this.focusInput());
+		this.initializeSessionsControl(() => this.activatePane(this.entries[1]!.id), parent => this.instantiationService.createInstance(AgentSessionsControl, parent, { getActions: () => [] }), () => this.focusInput());
 		this.activatePane(this.entries[0]!.id);
 		this.updateSessionsLayout();
 		createPreviewDraft = () => this.activatePane(this.entries[1]!.id);

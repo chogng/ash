@@ -17,8 +17,8 @@ import { describeMcpServerState, getMarketplaceMcpServerId } from '../../../../w
 import { AbstractCustomView, ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
-import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
-import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
+import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 import type { PluginSection, Task, PluginViewSpec } from './pluginViewModel.js';
 import './media/pluginView.css';
 

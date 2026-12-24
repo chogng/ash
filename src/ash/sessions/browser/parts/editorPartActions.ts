@@ -11,8 +11,8 @@ import { EditorInputCapabilities } from '../../../workbench/common/editor.js';
 import { DockedEditorInput } from '../../../workbench/browser/parts/editor/dockedEditorInput.js';
 import type { IEditorGroupView } from '../../../workbench/browser/parts/editor/editor.js';
 import type { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
-import { ChatConversationPageContext } from '../../common/contextkeys.js';
-import { EditorHasMultipleToolsContext, Menus } from '../menus.js';
+import { ChatConversationPageContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { EditorHasMultipleToolsContext, Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 import type { IAgentWorkbenchLayoutService } from '../workbench.js';
 import type { EditorParts } from './editorParts.js';
 

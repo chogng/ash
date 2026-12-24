@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { TestConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
-import { observeGreetingName, ProfileConfiguration } from '../../../../common/profile.js';
+import { observeGreetingName, ProfileConfiguration } from '../../../../../workbench/contrib/sessions/common/profile.js';
 import { Registry } from '../../../../../platform/registry/common/platform.js';
 import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../../../../../platform/configuration/common/configurationRegistry.js';
 import { NEW_SESSION_WELCOME_MESSAGES_SETTING, NEW_SESSION_WELCOME_PHRASES_SETTING } from '../../../../../workbench/contrib/sessions/common/chatConstants.js';

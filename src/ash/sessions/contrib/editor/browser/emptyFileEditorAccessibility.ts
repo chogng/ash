@@ -2,7 +2,7 @@ import { localize } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import { EmptyFileEditorFocusedContext } from '../../../common/contextkeys.js';
+import { EmptyFileEditorFocusedContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { EmptyFileEditor } from './emptyFileEditor.js';
 

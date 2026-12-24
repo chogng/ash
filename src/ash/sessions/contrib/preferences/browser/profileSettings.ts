@@ -20,7 +20,7 @@ import type { SettingsCompositionItem, SettingsCompositionModel, SettingsSection
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { DefaultSettings } from '../../../../workbench/services/preferences/common/preferencesModels.js';
 import { changeAvatarLabel, chooseAvatarLabel, createAvatarUpload, maxAvatarSizeMB, pickAvatar, resetAvatarLabel } from '../../../browser/ui/avatar.js';
-import { ProfileConfiguration } from '../../../common/profile.js';
+import { ProfileConfiguration } from '../../../../workbench/contrib/sessions/common/profile.js';
 import { bindProfileAvatar, readProfileAvatar, setProfileAvatar } from '../../accounts/browser/profileAvatar.js';
 
 export function createProfileSettings(instantiation: IInstantiationService, context: SettingsSectionContext): SettingsCompositionModel {

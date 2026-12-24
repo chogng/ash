@@ -1,10 +1,10 @@
-import { SIDE_CHAT_EDITOR_INPUT_ID } from '../../../common/chatWorkspace.js';
+import { SIDE_CHAT_EDITOR_INPUT_ID } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { URI } from '../../../../base/common/uri.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { DockedEditorInput } from '../../../../workbench/browser/parts/editor/dockedEditorInput.js';
 import type { IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
-import { readUntitledSession } from '../../../services/sessions/browser/sessionGridState.js';
+import { readUntitledSession } from '../../../../workbench/services/sessions/browser/sessionGridState.js';
 import { EditorInputSerializers, requireRecord, requireString } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
 import type { IEditorCloseHandler } from '../../../../workbench/common/editor/editorInput.js';
 

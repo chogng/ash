@@ -1,4 +1,4 @@
-import { isUntitledArtifact, onDidResolveUntitledArtifact } from '../../../common/untitledArtifact.js';
+import { isUntitledArtifact, onDidResolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { isUuid } from '../../../../base/common/uuid.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
@@ -18,7 +18,7 @@ import { IDocsService } from '../common/docsService.js';
 import { DOCS_EDITOR_ID, DOCX_CONTENT_TYPE, DOCX_MAX_BYTES, isDocsResource, isLocalDocx } from '../common/docs.js';
 import { Event } from '../../../../base/common/event.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { artifactSessionBindingKeyPrefix, readArtifactSessionBindings, updateCreatedArtifactTitle } from '../../../common/artifactSessionBinding.js';
+import { artifactSessionBindingKeyPrefix, readArtifactSessionBindings, updateCreatedArtifactTitle } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { localize } from '../../../../nls.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
@@ -26,7 +26,7 @@ import { basename, dirname, extUri } from '../../../../base/common/resources.js'
 import { observableFromEvent } from '../../../../base/common/observable.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
-import { getArtifactTitle } from '../../artifact/browser/artifactKindPresentation.js';
+import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { registerArtifactCatalogSource, type ArtifactCard } from '../../artifact/browser/artifactWorkspaceRegistry.js';
 
 export function isRetainedDocsInput(input: IResourceEditorInput, generated: IArtifactCatalogService, docs: IDocsService): boolean {

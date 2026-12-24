@@ -5,7 +5,7 @@ import { Emitter, Event } from '../../../base/common/event.js';
 import type { AgentSessionChange, SessionOperationInput } from '../../../platform/agentHost/common/agent.js';
 import type { IAgentSessionService } from '../../../platform/agentHost/common/agentService.js';
 import type { IChatListItem } from '../../../workbench/contrib/chat/common/model/chatViewModel.js';
-import { SessionResourceProtection } from '../../browser/sessionResourceProtection.js';
+import { SessionResourceProtection } from '../../../workbench/contrib/sessions/browser/sessionResourceProtection.js';
 
 const stop = { threadId: 'root', stoppedAtUnixMs: 10, usedGb: 35, installedGb: 16, lifted: false };
 const session = { sessionId: 'chat' };

@@ -5,7 +5,7 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../common/agentHostSessionsProvide
 import { IGitHubService } from './github/githubService.js';
 import { ISessionsService } from './sessionsService.js';
 import { ISessionsManagementService } from '../common/sessionsManagement.js';
-import type { ISession, ThreadId } from '../../../services/sessions/common/session.js';
+import { getMainChat, type ISession, type ThreadId } from '../../../services/sessions/common/session.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import type { IResolvedSessionPullRequest } from './github/pullRequestIconStatus.js';
 
@@ -64,7 +64,7 @@ export class BlockedSessions implements IBlockedSessionsIndicatorService {
 					continue;
 				}
 				const chats = session.chats.filter(chat => chat.status === 'active' && chat.origin.type !== 'agentSpawn');
-				const main = chats.find(chat => chat.origin.type === 'root') ?? chats[0];
+				const main = getMainChat(session, chats) ?? chats[0];
 				if (!main) continue;
 				const waiting = chats.find(chat => chat.management?.status === 'needsInput');
 				let item: IBlockedSession | undefined;

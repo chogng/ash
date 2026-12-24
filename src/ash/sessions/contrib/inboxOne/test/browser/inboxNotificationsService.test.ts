@@ -13,7 +13,7 @@ import { IAgentWorkbenchLayoutService, type SessionsPartVisibilityChangeEvent } 
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { IChatListCatalog } from '../../../chat/browser/chatListModel.js';
+import { IChatListCatalog } from '../../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { IGitHubService } from '../../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import type { IResolvedSessionPullRequest } from '../../../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
 import { InboxNotificationsService } from '../../browser/inboxNotificationsService.js';

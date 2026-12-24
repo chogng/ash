@@ -10,9 +10,9 @@ import './agentHostDelegation.js';
 import './chatRunAnotherVersionActions.js';
 import './chatCompareResultsActions.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
-import { ChatViewFactory, IChatViewFactory } from './chatViewFactory.js';
+import { ChatViewFactory, IChatViewFactory } from '../../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
 import { ISessionsChatViewStateService, SessionsChatViewStateService } from '../../../../workbench/contrib/sessions/browser/chat/chatViewStateService.js';
-import { AGENT_SESSIONS_SCOPED_INPUT_HISTORY_SETTING } from './sessionsChatHistory.js';
+import { AGENT_SESSIONS_SCOPED_INPUT_HISTORY_SETTING } from '../../../../workbench/contrib/sessions/browser/chat/sessionsChatHistory.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -23,14 +23,14 @@ import { NEW_SESSION_WELCOME_MESSAGES_SETTING, NEW_SESSION_WELCOME_PHRASES_SETTI
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { parseSessionIdentity } from '../../../../workbench/services/sessions/common/session.js';
 
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { IChatTipService } from '../../../../workbench/contrib/chat/browser/chatTipService.js';
 
 import { SessionsChatCopyActionRendering } from './chatCopyActionRendering.js';
 import { INativeChatModelPreferencesService, NativeChatModelPreferencesService } from './nativeChatModelPreferencesService.js';
-import { ChatWorkspaceListModel, IChatWorkspaceListModel } from './chatListModel.js';
+import { ChatWorkspaceListModel, IChatWorkspaceListModel } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 
 registerWorkbenchContribution(SessionsChatCopyActionRendering.ID, WorkbenchPhase.BlockStartup, accessor => accessor.get(IInstantiationService).createInstance(SessionsChatCopyActionRendering));
 

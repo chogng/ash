@@ -49,13 +49,13 @@ import { IPaneCompositePartService } from '../../../../../workbench/services/pan
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SESSIONS_NAVIGATION_CONTAINER_ID } from '../../../sessions/browser/views/sessionsView.js';
-import { ISessionsConversationService } from '../../../../services/sessions/common/sessionsConversation.js';
-import { SessionsEditorPageHasConversationContext } from '../../../../common/contextkeys.js';
+import { ISessionsConversationService } from '../../../../../workbench/services/sessions/common/sessionsConversation.js';
+import { SessionsEditorPageHasConversationContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { AgentWindowService, documentEntry } from '../../browser/agentWindowService.js';
 import { SessionChangesEditorInput } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
-import { IAgentWindowService, type IAgentWindowEntry } from '../../../../services/agentWindow/common/agentWindowService.js';
-import { ASH_CHAT_SOURCE, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../common/chatWorkspace.js';
+import { IAgentWindowService, type IAgentWindowEntry } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
+import { ASH_CHAT_SOURCE, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../../workbench/services/sessions/common/chatWorkspace.js';
 
 suite('AgentWindowService lifecycle and focus', () => {
 	suiteSetup(() => { getWindows(); });

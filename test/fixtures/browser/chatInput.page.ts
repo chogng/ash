@@ -166,10 +166,10 @@ import { setARIAContainer } from '../../../src/ash/base/browser/ui/aria/aria.js'
 import { IClipboardService } from '../../../src/ash/platform/clipboard/common/clipboardService.js';
 import { BrowserLayoutService, ILayoutService } from '../../../src/ash/platform/layout/browser/layoutService.js';
 import '../../../src/ash/sessions/browser/media/style.css';
-import '../../../src/ash/sessions/contrib/chat/browser/media/chatInputCard.css';
+import '../../../src/ash/workbench/contrib/sessions/browser/chat/media/chatInputCard.css';
 import { ChatDraftProjectPicker, type ChatDraftProjectPickerSource, type ChatDraftProjectPickerState } from '../../../src/ash/sessions/contrib/chat/browser/chatDraftProjectPicker.js';
 import { IProjectService } from '../../../src/ash/platform/projects/common/projectService.js';
-import { IProjectsViewService, type ProjectsState } from '../../../src/ash/sessions/contrib/projects/browser/projectsViewService.js';
+import { IProjectsViewService, type ProjectsState } from '../../../src/ash/workbench/contrib/sessions/browser/projects/projectsView.js';
 import type { ChatInputControlHosts } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/chatInputSurface.js';
 import { IHostService } from '../../../src/ash/workbench/services/host/browser/host.js';
 import { IChatSessionNavigationService } from '../../../src/ash/workbench/services/chat/common/chatSessionNavigationService.js';

@@ -35,11 +35,11 @@ const { CommandRegistry, CommandsRegistry, ICommandService } = await import('../
 const { CommandService } = await import('../../../workbench/services/commands/common/commandService.js');
 const { IEditorService } = await import('../../../workbench/services/editor/common/editorService.js');
 const { IEditorPart } = await import('../../../workbench/browser/parts/editor/editorPart.js');
-const { IAgentWindowService, pointerNavigation } = await import('../../services/agentWindow/common/agentWindowService.js');
-const { IProjectsViewService } = await import('../../contrib/projects/browser/projectsViewService.js');
+const { IAgentWindowService, pointerNavigation } = await import('../../../workbench/services/sessions/common/agentWindowService.js');
+const { IProjectsViewService } = await import('../../../workbench/contrib/sessions/browser/projects/projectsView.js');
 const { DisposableStore } = await import('../../../base/common/lifecycle.js');
-const { Menus } = await import('../../browser/menus.js');
-const { ActivityBarItemContext } = await import('../../common/contextkeys.js');
+const { Menus } = await import('../../../workbench/contrib/sessions/browser/menus.js');
+const { ActivityBarItemContext } = await import('../../../workbench/contrib/sessions/common/sessionContextKeys.js');
 const { Lxicon } = await import('../../../base/common/lxicons.js');
 const { IStorageService, StorageScope, StorageTarget } = await import('../../../platform/storage/common/storage.js');
 const { BrowserStorageService } = await import('../../../workbench/services/storage/browser/storageService.js');
@@ -322,7 +322,7 @@ test('sidebar order and visibility are scoped to each mode and restored in a new
 
 test('workspace mode controls switch retained pages and follow their owner selection', async () => {
 	const { WindowModeControl } = await import('../../browser/parts/titlebar/windowModeControl.js');
-	const { OPEN_AGENT_WINDOW_MODE_COMMAND } = await import('../../services/agentWindow/common/agentWindowService.js');
+	const { OPEN_AGENT_WINDOW_MODE_COMMAND } = await import('../../../workbench/services/sessions/common/agentWindowService.js');
 	const { observableValue } = await import('../../../base/common/observable.js');
 	const ownerDocument = browser.window.document;
 	ownerDocument.body.replaceChildren();
@@ -380,9 +380,9 @@ function registerMenus(services: InstanceType<typeof InstantiationService>, regi
 			const id = entry.activityContext?.match(/^sessions\.activity\.(.+)Selected$/u)?.[1];
 			if (id) select(id);
 		}
-	} as unknown as import('../../services/agentWindow/common/agentWindowService.js').IAgentWindowService);
+	} as unknown as import('../../../workbench/services/sessions/common/agentWindowService.js').IAgentWindowService);
 	services.registerInstance(IEditorPart, { activePane: undefined } as unknown as import('../../../workbench/browser/parts/editor/editorPart.js').IEditorPart);
-	services.registerInstance(IProjectsViewService, { state: { get: () => ({ selectedId: undefined, conversationProjectId: undefined }) } } as import('../../contrib/projects/browser/projectsViewService.js').IProjectsViewService);
+	services.registerInstance(IProjectsViewService, { state: { get: () => ({ selectedId: undefined, conversationProjectId: undefined }) } } as import('../../../workbench/contrib/sessions/browser/projects/projectsView.js').IProjectsViewService);
 	resources.add(registry.register('sessions.open.customize', CommandsRegistry.getCommand('sessions.open.customize')!));
 	resources.add(registry.register('sessions.newSession', () => select(contexts.getValue('sessions.agentWindowMode') === 'code' ? 'code' : 'chat')));
 	for (const id of ['chat', 'discussions', 'teams', 'code', 'symphony']) { resources.add(registry.register(`sessions.open.${id}`, () => select(id))); }

@@ -1,7 +1,7 @@
 import type { ISessionsListTools } from '../../../services/appTools/browser/appTools.js';
 import { ISessionGroupsService, type ISessionGroup } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionsListModelService } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 
 /** App tools operate on the same section model as the Sessions sidebar. */

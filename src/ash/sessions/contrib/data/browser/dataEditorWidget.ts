@@ -19,9 +19,9 @@ import { ServiceCollection } from '../../../../platform/instantiation/common/ser
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { ArtifactKindContext } from '../../../common/contextkeys.js';
+import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
-import { Menus } from '../../../browser/menus.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactContextMenu, artifactDropdownProvider } from '../../artifact/browser/widget/artifactContextMenu.js';
 import { IArtifactDraftService } from '../../artifact/common/artifactDraftService.js';
 import { parseTableText } from '../../../common/delimitedText.js';

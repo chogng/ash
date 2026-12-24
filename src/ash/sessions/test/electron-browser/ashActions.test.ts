@@ -18,7 +18,7 @@ import { IChatSessionNavigationService, type IPreparedChatConversation } from '.
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
 import { IAppServerRemoteAgentService } from '../../../workbench/services/remote/common/appServerRemoteAgentService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID, sshAgentHostProviderId } from '../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { AgentWindowModeContext } from '../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import type { ISession, ISessionWorkspace } from '../../../workbench/services/sessions/common/session.js';

@@ -22,12 +22,12 @@ import { CommandsRegistry, ICommandService } from '../../../../platform/commands
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { pointerNavigation, OPEN_AGENT_WINDOW_MODE_COMMAND, type AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
-import { Menus } from '../../menus.js';
-import { ActivityBarItemContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { pointerNavigation, OPEN_AGENT_WINDOW_MODE_COMMAND, type AgentWindowMode } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { ActivityBarItemContext, AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { CUSTOMIZE_SIDEBAR_COMMAND_ID } from '../../../common/sessionCommands.js';
 
-import { bindSidebarShortcut } from '../sidebar/sidebarShortcut.js';
+import { bindSidebarShortcut } from '../../../../workbench/contrib/sessions/browser/parts/sidebar/sidebarShortcut.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { showSidebarDialog } from './sidebarDialog.js';
 

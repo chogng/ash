@@ -20,8 +20,8 @@ import { ContextKeyService, IContextKeyService } from '../../../../../platform/c
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
-import { REMOVE_CODE_PROJECT_COMMAND } from '../../../../contrib/projects/browser/projectsActions.js';
-import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
+import { REMOVE_CODE_PROJECT_COMMAND } from '../../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
+import { AgentWindowModeContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();

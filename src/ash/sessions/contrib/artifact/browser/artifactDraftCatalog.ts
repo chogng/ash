@@ -1,12 +1,12 @@
-import { rememberArtifact } from '../../../common/untitledArtifact.js';
+import { rememberArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { Event } from '../../../../base/common/event.js';
 import { activeDraftKey } from './artifactStorage.js';
 import { isUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { creationIcons, getArtifactTitle } from './artifactKindPresentation.js';
-import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
+import { creationIcons, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
+import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { URI } from '../../../../base/common/uri.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';

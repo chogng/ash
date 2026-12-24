@@ -13,9 +13,9 @@ import { IGitHubService as IGitHubApi, GitHubError, GitHubErrorCode, type GitHub
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { IGitHubService } from '../../../../../workbench/contrib/sessions/browser/github/githubService.js';
-import { ChecksViewModel, type ChecksEntry } from '../../browser/checksViewModel.js';
+import { ChecksViewModel, type ChecksEntry } from '../../../../../workbench/contrib/sessions/browser/github/checksViewModel.js';
 import { getCheckStateLabel } from '../../../../../workbench/contrib/sessions/browser/fixCIChecks.js';
-import { IChecksOperationService } from '../../common/checksOperationService.js';
+import { IChecksOperationService } from '../../../../../workbench/contrib/sessions/common/github/checksOperationService.js';
 import { ChecksOperationService } from '../../browser/checksOperationService.js';
 
 function fixture(api: Partial<IGitHubApi> = {}, chat: Partial<IChatService> = {}, registerOperations = true) {

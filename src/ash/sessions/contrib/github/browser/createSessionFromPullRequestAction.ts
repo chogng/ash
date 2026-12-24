@@ -5,7 +5,7 @@ import { Action2, registerAction2 } from '../../../../platform/actions/common/ac
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { worktreeBranchPrefix } from '../../../common/configuration.js';
+import { worktreeBranchPrefix } from '../../../../workbench/services/sessions/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -18,7 +18,7 @@ import { getPullRequestContext } from '../../../../workbench/contrib/sessions/br
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
 import { IExtensionService } from '../../../../workbench/services/extensions/common/extensionService.js';
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';

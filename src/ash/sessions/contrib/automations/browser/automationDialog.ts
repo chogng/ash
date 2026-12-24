@@ -11,7 +11,7 @@ import { SelectBox, type SelectOption } from '../../../../base/browser/ui/select
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { INativeChatModelPreferencesService } from '../../chat/browser/nativeChatModelPreferencesService.js';
-import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, readLastCodeConversationModel, resolveCodeConversationModel, type CodeConversationDefaults } from '../../../common/codeConversationDefaults.js';
+import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, readLastCodeConversationModel, resolveCodeConversationModel, type CodeConversationDefaults } from '../../../../workbench/contrib/sessions/common/codeConversationDefaults.js';
 import { IProjectService, projectFolders } from '../../../../platform/projects/common/projectService.js';
 import type { ModelReasoningEffort, ModelRef } from '../../../../platform/models/common/agentModels.js';
 import type { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';

@@ -18,7 +18,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { defaultButtonStyles, defaultKeybindingLabelStyles, defaultMenuStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/editorParts.js';
 import { IChatWindowService } from '../../../../workbench/contrib/chatWindow/browser/chatWindow.js';
-import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { IAgentWorkbenchLayoutService, type SidePanePosition } from '../../workbench.js';
 import type { EditorParts } from '../editorParts.js';
 

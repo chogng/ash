@@ -4,7 +4,7 @@ import {
 	type ActionViewItemOptions,
 } from '../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button } from '../../../base/browser/ui/button/button.js';
-import type { SessionsSearchBox } from './sessionsSearchBox.js';
+import type { SessionsSearchBox } from '../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { IAction } from '../../../base/common/actions.js';
 import { Lxicon } from '../../../base/common/lxicons.js';
 import './toolbarSearchActionViewItem.css';

@@ -29,11 +29,11 @@ import { ILifecycleService, LifecyclePhase } from '../../../../workbench/service
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import type { ISession } from '../../../../workbench/services/sessions/common/session.js';
-import { Menus } from '../../../browser/menus.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { ChatConversationPageContext, SessionsSidePaneAvailable } from '../../../common/contextkeys.js';
-import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
+import { ChatConversationPageContext, SessionsSidePaneAvailable } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { LEGACY_CODE_BROWSER_STATE_KEY, conversationWorkingSetKey, isConversationWorkingSet, type ISessionEditorWorkingSetHost, type ISessionEditorWorkingSetRestoreState, type ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { hasSessionWorkspaceProjection } from '../../../services/workspace/browser/workspaceContextService.js';
 import { DOCS_EDITOR_ID } from '../../docs/common/docs.js';

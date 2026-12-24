@@ -1,6 +1,6 @@
 import type { IContextMenuProvider } from '../../../../../base/browser/contextmenu.js';
-import { IProjectsViewService } from '../../../projects/browser/projectsViewService.js';
-import { SessionsSearchBox } from '../../../../browser/ui/sessionsSearchBox.js';
+import { IProjectsViewService } from '../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
+import { SessionsSearchBox } from '../../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { createCatalogDropdown } from '../../../../browser/ui/catalogPage.js';
 import { readAutomationTemplates } from './automationTemplates.js';
 import { automationPlanStatus, type AutomationPlanStatus, getAutomationCatalogueMessage } from './automationCataloguePresentation.js';
@@ -23,7 +23,7 @@ import { getFlatActionBarActions } from '../../../../../platform/actions/browser
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
-import { Menus } from '../../../../browser/menus.js';
+import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import { scheduledTaskId, scheduledTaskMenu, scheduledTaskState } from './scheduledTask.js';
 import { ICustomViewService } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
@@ -50,9 +50,9 @@ import { AccessibilityVerbositySettingId } from '../../../../../platform/accessi
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { writeNewChatDraftState } from '../../../../../workbench/contrib/sessions/common/newChatDraftState.js';
-import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
-import { OPEN_AGENT_WINDOW_MODE_COMMAND } from '../../../../services/agentWindow/common/agentWindowService.js';
-import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../../../workbench/services/sessions/common/chatWorkspace.js';
+import { OPEN_AGENT_WINDOW_MODE_COMMAND } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
+import { AgentWindowModeContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Severity, INotificationService, type INotificationHandle } from '../../../../../platform/notification/common/notification.js';

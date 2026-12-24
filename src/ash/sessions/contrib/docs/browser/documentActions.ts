@@ -1,4 +1,4 @@
-import { registerUntitledArtifact, rememberArtifact } from '../../../common/untitledArtifact.js';
+import { registerUntitledArtifact, rememberArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { activeDocsKey, getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { IWorkingCopyBackupService } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
@@ -12,7 +12,7 @@ import { IInstantiationService, type ServicesAccessor } from '../../../../platfo
 import { localize } from '../../../../nls.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
-import { IAgentWindowService, type IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService, type IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { artifactDetailEntry, artifactPropertiesContainerId } from '../../artifact/common/artifactWorkspace.js';
 import { createDocsInput } from './docsEditorInput.js';
 import { createDocsPackage } from './docsWriter.js';

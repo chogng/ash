@@ -14,7 +14,7 @@ import { InstantiationService } from '../../../platform/instantiation/common/ins
 import { IQuickInputService, type IQuickPick, type IQuickPickItem } from '../../../platform/quickinput/common/quickInput.js';
 import { NEW_CHAT_COMMAND_ID, SHOW_CHAT_HISTORY_COMMAND_ID } from '../../../workbench/contrib/chat/common/chat.js';
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
-import { SHOW_SESSIONS_PICKER_COMMAND_ID } from '../../contrib/sessions/browser/sessionsActions.js';
+import { SHOW_SESSIONS_PICKER_COMMAND_ID } from '../../../workbench/contrib/sessions/browser/sessionsActions.js';
 import '../../browser/actions/sessionsChatActions.js';
 import '../../contrib/sessions/browser/sessionDetailsAction.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
@@ -25,11 +25,11 @@ import { writePendingCreationKind } from '../../../workbench/contrib/sessions/co
 import { addArtifactToChat, createArtifactSession, createChatArtifact } from '../../contrib/artifact/browser/newArtifactAction.js';
 import { IArtifactDraftService } from '../../contrib/artifact/common/artifactDraftService.js';
 import { openArtifactCommands } from '../../contrib/artifact/common/artifactWorkspace.js';
-import { artifactSessionBindingKeyPrefix, getActiveArtifactBinding, readArtifactSessionBindings, saveArtifactSessionBinding, selectArtifactBinding } from '../../common/artifactSessionBinding.js';
+import { artifactSessionBindingKeyPrefix, getActiveArtifactBinding, readArtifactSessionBindings, saveArtifactSessionBinding, selectArtifactBinding } from '../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../common/sessionCommands.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { URI } from '../../../base/common/uri.js';
-import { SHOW_ASH_CHAT_COMMAND } from '../../common/chatWorkspace.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../workbench/services/sessions/common/chatWorkspace.js';
 import '../../contrib/chat/browser/chat.contribution.js';
 import { registerNewChatActions } from '../../../workbench/contrib/chat/browser/actions/chatNewActions.js';
 import { registerChatActions } from '../../../workbench/contrib/chat/browser/actions/chatActions.js';
@@ -48,11 +48,11 @@ import type { IChatWidgetModel } from '../../../workbench/contrib/chat/browser/w
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
-import { IAgentWindowService } from '../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService } from '../../../workbench/services/sessions/common/agentWindowService.js';
 import { ILayoutService } from '../../../platform/layout/browser/layoutService.js';
 import { ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { IProjectService, type Project } from '../../../platform/projects/common/projectService.js';
-import '../../contrib/sessions/browser/views/sessionGroupAppearancePicker.js';
+import '../../../workbench/contrib/sessions/browser/views/sessionGroupAppearancePicker.js';
 
 registerNewChatActions();
 registerChatActions();

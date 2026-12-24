@@ -7,7 +7,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
-import { Menus } from '../../../browser/menus.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { TitlebarBreadcrumbsControl } from './titlebarBreadcrumbs.js';
 import { ITitlebarBreadcrumbsService, TitlebarBreadcrumbsService } from './titlebarBreadcrumbsService.js';
 

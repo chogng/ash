@@ -1,4 +1,4 @@
-import { createSessionsProfile } from '../../sessions/common/sessionsProfile.js';
+import { createSessionsProfile } from '../../workbench/services/sessions/common/sessionsProfile.js';
 
 /** Dedicated agent-session window for the Code product. */
 export const codeSessionsProfile = createSessionsProfile({

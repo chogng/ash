@@ -36,7 +36,7 @@ import { NO_GRID_EDGE_INSETS } from '../../workbench/browser/parts/partGrid/part
 import { WorkbenchPartView } from '../../workbench/browser/workbenchPartView.js';
 import type { ExtensionColorThemeService } from '../../workbench/services/extensions/browser/extensionColorThemeService.js';
 import { defaultSidebarWidth, minimumSidebarWidth, SessionsLayoutPolicy, sessionsPartIds, type SessionsPartId } from './layoutPolicy.js';
-import { ChatConversationPageContext, AgentWindowModeContext, SessionsEditorPageHasConversationContext, SessionsSidePaneAvailable } from '../common/contextkeys.js';
+import { ChatConversationPageContext, AgentWindowModeContext, SessionsEditorPageHasConversationContext, SessionsSidePaneAvailable } from '../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import {
 	Workbench,
 	type IWorkbenchOptions,
@@ -53,7 +53,7 @@ import { SessionsPart } from '../../workbench/browser/parts/sessions/sessionsPar
 import { TitlebarPart } from './parts/titlebarPart.js';
 import { Position } from '../../workbench/services/layout/browser/layoutService.js';
 import type { IAuxiliaryWindow, IAuxiliaryWindowService } from '../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
-import { agentWindowStateKey, type AgentWindowMode } from '../services/agentWindow/common/agentWindowService.js';
+import { agentWindowStateKey, type AgentWindowMode } from '../../workbench/services/sessions/common/agentWindowService.js';
 
 /** Selects the desktop layout while the shared Workbench owns window services and Parts. */
 export class DesktopWorkbench extends Workbench {

@@ -1,5 +1,5 @@
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { getActiveElement } from '../../../../../base/browser/dom.js';
 import { DisposableStore, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { getNLSLanguage, localize } from '../../../../../nls.js';

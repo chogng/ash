@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
-import { checksCollapseStateKey, checksThreadKey, legacyChecksCollapseStateKey, migrateChecksCollapseState, readCollapsedChecks, setChecksCollapsed } from '../../browser/checksViewState.js';
+import { checksCollapseStateKey, checksThreadKey, legacyChecksCollapseStateKey, migrateChecksCollapseState, readCollapsedChecks, setChecksCollapsed } from '../../../../../workbench/contrib/sessions/browser/github/checksViewState.js';
 
 suite('Checks collapse state migration', () => {
 	const sessionThread = checksThreadKey('session', 'thread');

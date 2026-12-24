@@ -4,10 +4,10 @@ import { OpenSettingsCommandId } from '../../../../workbench/contrib/preferences
 import { registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
-import { AGENT_WINDOW_CONTRIBUTION_ID, entryOpenOptions, IAgentWindowService, OPEN_AGENT_WINDOW_MODE_COMMAND, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
+import { AGENT_WINDOW_CONTRIBUTION_ID, entryOpenOptions, IAgentWindowService, OPEN_AGENT_WINDOW_MODE_COMMAND, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { SESSIONS_NAVIGATION_CONTAINER_ID } from '../../sessions/browser/views/sessionsView.js';
 import { AgentWindowService, documentEntry } from './agentWindowService.js';
-import { CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID } from '../../../common/chatWorkspace.js';
+import { CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
 
 class AgentWindowContribution extends Disposable {

@@ -1,4 +1,4 @@
-import { SIDE_CHAT_EDITOR_INPUT_ID } from '../../common/chatWorkspace.js';
+import { SIDE_CHAT_EDITOR_INPUT_ID } from '../../../workbench/services/sessions/common/chatWorkspace.js';
 import { isArtifactEditorInput } from '../../common/artifactEditors.js';
 import { isRecord } from '../../../base/common/types.js';
 import type { IResourceEditorInput } from '../../../workbench/common/editor.js';
@@ -7,7 +7,7 @@ import { TerminalEditorInput } from '../../../workbench/contrib/terminal/browser
 import { isSearchEditorInput, SearchEditorID } from '../../../workbench/contrib/searchEditor/browser/constants.js';
 import { URI } from '../../../base/common/uri.js';
 import { BrowserViewUri } from '../../../platform/browserView/common/browserViewUri.js';
-import type { DesktopEditorTool } from '../../common/contextkeys.js';
+import type { DesktopEditorTool } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 
 function toolForType(typeId: unknown): DesktopEditorTool | undefined {
 	if (typeId === SIDE_CHAT_EDITOR_INPUT_ID) return 'chat';

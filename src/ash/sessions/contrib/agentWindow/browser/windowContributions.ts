@@ -9,11 +9,11 @@ import { registerPreferences } from '../../preferences/browser/registerPreferenc
 import { registerConversationNavigation } from '../../sessions/browser/conversationNavigation.js';
 import { createSessionsEditorEmptyState, registerAddFileAsContextAction } from '../../editor/browser/editor.contribution.js';
 import { IAgentSessionActionsService } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { SessionActionsService } from '../../sessions/browser/sessionActionsService.js';
-import { IChatListCatalog } from '../../chat/browser/chatListModel.js';
+import { SessionActionsService } from '../../../../workbench/contrib/sessions/browser/sessionActionsService.js';
+import { IChatListCatalog } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { SessionComparisonControls } from '../../chat/browser/agentHostDelegation.js';
 import { IAppServerApi as AppServerApiId } from '../../../../platform/agentHost/common/appServerApi.js';
-import { registerSessionSelectionActions } from '../../sessions/browser/sessionsActions.js';
+import { registerSessionSelectionActions } from '../../../../workbench/contrib/sessions/browser/sessionsActions.js';
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import type { IBrowserViewWorkbenchService } from '../../../../workbench/contrib/browserView/common/browserView.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
@@ -29,13 +29,13 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
 import { SessionsAccountMenu } from '../../accounts/browser/sessionsAccountMenu.js';
 import { SubscriptionLogout } from '../../accounts/browser/subscriptionLogout.js';
-import { IAgentWindowService, type AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService, type AgentWindowMode } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { openLinkedArtifactCommand } from '../../artifact/common/artifactWorkspace.js';
 import { IArtifactPinService } from '../../artifact/browser/artifactPinService.js';
 import { registerSessionsTerminalContribution } from '../../terminal/browser/sessionsTerminalContribution.js';
 import { restoreLegacyCodeBrowserEditors } from '../../browserView/browser/sessionBrowserView.js';
 import { registerSideChatAction } from '../../chat/browser/sideChatActions.js';
-import type { SessionsGridContentOptions } from '../../../browser/parts/sessionsGridContent.js';
+import type { SessionsGridContentOptions } from '../../../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js';
 
 class WindowContributions implements IWindowContributions {
 	readonly registerViews = registerSessionsNavigation;

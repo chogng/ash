@@ -1,5 +1,5 @@
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
-import { discardUntitledArtifact, isUntitledArtifact, onDidResolveUntitledArtifact } from '../../../common/untitledArtifact.js';
+import { discardUntitledArtifact, isUntitledArtifact, onDidResolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { OpenChatDebugCommandId } from '../../../../workbench/contrib/chat/common/chatDebug.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
@@ -31,9 +31,9 @@ import { IPaneCompositePartService } from '../../../../workbench/services/paneco
 import type { PaneCompositePartService } from '../../../../workbench/browser/parts/paneCompositePartService.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
-import { AGENT_WINDOW_MODE_STORAGE_KEY, agentWindowStateKey, pointerNavigation, IAgentWindowService, type IConversationWorkingSet, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions, type IAgentWindowSidebarFile, type IAgentWindowSidebarFileOpenOptions, type AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
+import { AGENT_WINDOW_MODE_STORAGE_KEY, agentWindowStateKey, pointerNavigation, IAgentWindowService, type IConversationWorkingSet, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions, type IAgentWindowSidebarFile, type IAgentWindowSidebarFileOpenOptions, type AgentWindowMode } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { CODE_NAVIGATION_CONTAINER_ID, SESSIONS_NAVIGATION_CONTAINER_ID } from '../../sessions/browser/views/sessionsView.js';
-import { ChatConversationPageContext, ChatNavigationSelectedContext, CodeConversationPageContext, SessionsEditorPageHasConversationContext, SessionsEntryDetailsContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { ChatConversationPageContext, ChatNavigationSelectedContext, CodeConversationPageContext, SessionsEditorPageHasConversationContext, SessionsEntryDetailsContext, AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionEditorWorkingSetService, isConversationWorkingSet } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { refreshDockedEditors, registerHideEditorToolAction, showDocumentEditor } from '../../../browser/parts/editorPartActions.js';
 import type { IEditorGroupView } from '../../../../workbench/browser/parts/editor/editor.js';
@@ -45,9 +45,9 @@ import { registerChangesEditorTitleActions } from '../../changes/browser/changes
 import { registerSessionsModalEditorActions } from '../../editor/browser/editor.contribution.js';
 import { EmptyFileEditorInput } from '../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
 import { isSessionTerminal, registerSessionsTerminalTitleActions } from '../../terminal/browser/sessionsTerminalContribution.js';
-import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
+import { ISessionsConversationService } from '../../../../workbench/services/sessions/common/sessionsConversation.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { ASH_CHAT_SOURCE, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../common/chatWorkspace.js';
+import { ASH_CHAT_SOURCE, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { parseEditorWorkingSet, type EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
 
 export const documentEntry: IAgentWindowEntry = {

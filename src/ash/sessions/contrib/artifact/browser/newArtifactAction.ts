@@ -1,4 +1,4 @@
-import { discardUntitledArtifact } from '../../../common/untitledArtifact.js';
+import { discardUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { readPendingCreationKind, writePendingCreationKind } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
@@ -13,14 +13,14 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { ASH_CHAT_SELECTED_CONTEXT, CHAT_SELECTED_CONTEXT, SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
+import { ASH_CHAT_SELECTED_CONTEXT, CHAT_SELECTED_CONTEXT, SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { isChatCreationKind, type ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
-import { getActiveArtifactBinding, getThreadArtifactBindings, removeArtifactSessionBindings, saveArtifactSessionBinding, type ArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
+import { getActiveArtifactBinding, getThreadArtifactBindings, removeArtifactSessionBindings, saveArtifactSessionBinding, type ArtifactSessionBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { openChatDraftWith } from '../../chat/browser/chatDraftContext.js';
 import { ArtifactsView } from './artifactsView.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { selectedArtifactChat } from './artifactSessionEntry.js';
-import { getArtifactTitle } from './artifactKindPresentation.js';
+import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 
 export async function createArtifactSession(accessor: ServicesAccessor, kind: unknown): Promise<void> {
 	if (!isChatCreationKind(kind)) throw new TypeError(localize('sessions.artifacts.invalidMode', 'Invalid Artifacts document mode.'));

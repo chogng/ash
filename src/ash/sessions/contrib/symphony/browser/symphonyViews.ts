@@ -1,5 +1,5 @@
 import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
-import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
+import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { textMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, getWindow, h, type IDimension } from '../../../../base/browser/dom.js';
@@ -44,9 +44,9 @@ import { ISessionsManagementService } from '../../../../workbench/contrib/sessio
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { selectionFromWorkspace } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
-import { Menus } from '../../../browser/menus.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { WorkbenchObjectTree } from '../../../../platform/list/browser/listService.js';
-import { bindSidebarNavigation, sidebarNavigationRenderer, updateSidebarRows } from '../../../browser/parts/sidebar/sidebarRenderers.js';
+import { bindSidebarNavigation, sidebarNavigationRenderer, updateSidebarRows } from '../../../../workbench/contrib/sessions/browser/parts/sidebar/sidebarRenderers.js';
 import { projectBreadcrumbs } from '../../projects/browser/projectBreadcrumbs.js';
 import { ITitlebarBreadcrumbsService } from '../../titlebarBreadcrumbs/browser/titlebarBreadcrumbsService.js';
 import { accessibleIssues, boardStatus, SymphonyBoard } from './symphonyBoard.js';

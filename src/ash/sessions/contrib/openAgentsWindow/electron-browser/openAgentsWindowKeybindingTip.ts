@@ -21,7 +21,7 @@ import { OPEN_AGENTS_WINDOW_COMMAND_ID } from '../../../../workbench/contrib/cha
 import { selectSystemWideKeybindings } from '../../../../workbench/contrib/keybindings/electron-browser/systemWideKeybindings.js';
 import { IKeybindingEditingService } from '../../../../workbench/services/keybinding/common/keybindingEditing.js';
 import { IPreferencesService } from '../../../../workbench/services/preferences/common/preferences.js';
-import { OpenAgentsWindowSystemWideKeybindingContribution } from './openAgentsWindow.contribution.js';
+import { OpenAgentsWindowSystemWideKeybindingContribution } from '../../../../workbench/contrib/sessions/electron-browser/openAgentsWindow.contribution.js';
 
 const tipId = 'sessions.openAgentsWindowSystemWideKeybinding';
 const enableCommand = 'sessions.action.enableOpenAgentsWindowSystemWideKeybinding';

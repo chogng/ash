@@ -5,9 +5,9 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { readArtifactSessionBindings, selectArtifactBinding } from '../../../common/artifactSessionBinding.js';
-import { ASH_CHAT_SOURCE, ASH_CHAT_SELECTED_CONTEXT, CHAT_SELECTED_CONTEXT, SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
-import type { IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
+import { readArtifactSessionBindings, selectArtifactBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
+import { ASH_CHAT_SOURCE, ASH_CHAT_SELECTED_CONTEXT, CHAT_SELECTED_CONTEXT, SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
+import type { IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 
 export function selectedArtifactChat(view: ISessionsService): { sessionId: string; threadId: string; } | undefined {
 	if (CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)) {

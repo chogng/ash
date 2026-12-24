@@ -1,5 +1,5 @@
 import { status } from '../../../../base/browser/ui/aria/aria.js';
-import { menuDeleteKey } from '../../../browser/menus.js';
+import { menuDeleteKey } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import type { AgentRoleDefinition } from '../../../../platform/agentHost/common/agent.js';

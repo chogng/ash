@@ -10,8 +10,8 @@ import { SyncDescriptor } from '../../../../../platform/instantiation/common/des
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IStorageService, StorageScope, StorageTarget, type IStorageValueChangeEvent } from '../../../../../platform/storage/common/storage.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
-import { ChatListCatalog, groupChatList, type ChatListEntry, type ChatListForkEvidence, type ChatListForkReference, type ChatListSnapshot, type ChatListSource } from '../../browser/chatListModel.js';
-import { ChatListForks } from '../../browser/chatListForks.js';
+import { ChatListCatalog, groupChatList, type ChatListEntry, type ChatListForkEvidence, type ChatListForkReference, type ChatListSnapshot, type ChatListSource } from '../../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
+import { ChatListForks } from '../../../../../workbench/contrib/sessions/browser/chat/chatListForks.js';
 
 function forkRecoveryRow(id: string, title: string, loadForkEvidence: NonNullable<ChatListEntry['loadForkEvidence']>): ChatListEntry {
 	return { id, title, preferenceKey: id, defaultIcon: Lxicon.chatSession, selected: false, open: async () => { }, loadForkEvidence };

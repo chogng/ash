@@ -1,4 +1,4 @@
-import { isUntitledArtifact, resolveUntitledArtifact } from '../../../common/untitledArtifact.js';
+import { isUntitledArtifact, resolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { basename, dirname, extUri } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -17,7 +17,7 @@ import { IArtifactCatalogService } from '../../../../workbench/services/artifact
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { IWorkingCopyBackupService } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
 import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
-import { isCodeArtifactThread, migrateArtifactSessionBindings, readArtifactSessionBindings, removeArtifactSessionBindings, type ArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
+import { isCodeArtifactThread, migrateArtifactSessionBindings, readArtifactSessionBindings, removeArtifactSessionBindings, type ArtifactSessionBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
 import { DOCX_CONTENT_TYPE, isBoundDocsDraft } from '../../docs/common/docs.js';
 import { IArtifactDraftService } from '../../artifact/common/artifactDraftService.js';

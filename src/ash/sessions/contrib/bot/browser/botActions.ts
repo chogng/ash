@@ -9,7 +9,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService, type IContextMenuMenuDelegate } from '../../../../platform/contextview/browser/contextView.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { Menus } from '../../../browser/menus.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { changeAvatarLabel, pickAvatar } from '../../../browser/ui/avatar.js';
 import type { IBotEntry } from './bot.js';

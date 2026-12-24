@@ -1,9 +1,9 @@
-import './media/chatInputCard.css';
+import '../../../../workbench/contrib/sessions/browser/chat/media/chatInputCard.css';
 import { h } from '../../../../base/browser/dom.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
-import { IProjectsViewService } from '../../projects/browser/projectsViewService.js';
+import { IProjectsViewService } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 

@@ -1,4 +1,4 @@
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, derived, observableFromEvent } from '../../../../base/common/observable.js';

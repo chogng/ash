@@ -2,7 +2,7 @@ import { localize2 } from '../../../nls.js';
 
 import { MenuId, MenusRegistry } from '../../../platform/actions/common/actions.js';
 import { RETURN_TO_WORKBENCH_COMMAND_ID } from '../../common/windowNavigation.js';
-import { Menus } from '../menus.js';
+import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 
 const sections = [
 	[localize2({ bundle: 'ash.menu', key: 'file' }, 'File'), Menus.MenubarFileMenu, 1],

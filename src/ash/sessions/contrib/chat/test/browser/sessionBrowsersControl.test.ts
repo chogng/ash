@@ -14,7 +14,7 @@ import type { BrowserEditorInput } from '../../../../../workbench/contrib/browse
 import { IEditorGroupsService } from '../../../../../workbench/services/editor/common/editorGroupsService.js';
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
 import type { AgentTreeNode, ISession } from '../../../../../workbench/services/sessions/common/session.js';
-import { SessionBrowsersControl } from '../../browser/sessionBrowsersControl.js';
+import { SessionBrowsersControl } from '../../../../../workbench/contrib/sessions/browser/chat/sessionBrowsersControl.js';
 
 test('The Sessions browser menu opens only the viewed conversation and its delegated Agent pages', async () => {
 	const dom = new JSDOM('<!doctype html><body><textarea></textarea></body>');

@@ -10,7 +10,7 @@ import { CancellationTokenSource, CancellationToken } from '../../../base/common
 import { canceled } from '../../../base/common/errors.js';
 import { localize, localize2 } from '../../../nls.js';
 import { IDevContainerAgentHostService } from '../../../workbench/contrib/sessions/common/devContainerAgentHostService.js';
-import { AgentWindowModeContext } from '../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { SessionsCategories } from '../../../workbench/contrib/sessions/common/categories.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { selectionFromWorkspace } from '../../../workbench/services/sessions/common/workspaceSelection.js';

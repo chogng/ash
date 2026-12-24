@@ -1,4 +1,6 @@
 import { IsSessionsWindowContext } from '../../../../../../workbench/common/contextkeys.js';
+import { IHostService } from '../../../../../../workbench/services/host/browser/host.js';
+import { TestHostService } from '../../../../../../workbench/services/host/test/browser/testHostService.js';
 import { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';
 import { OpenSettingsCommandId } from '../../../../../../workbench/contrib/preferences/common/preferences.js';
 import { ConnectionsSettings } from '../../../../preferences/browser/sessionsPreferences.js';
@@ -8,7 +10,7 @@ import { BrowserStorageService } from '../../../../../../workbench/services/stor
 import { getWindows } from '../../../../../../base/browser/window.js';
 import { ILayoutService } from '../../../../../../platform/layout/browser/layoutService.js';
 import { MenuId, MenusRegistry, isMenuItem } from '../../../../../../platform/actions/common/actions.js';
-import { Menus } from '../../../../../browser/menus.js';
+import { Menus } from '../../../../../../workbench/contrib/sessions/browser/menus.js';
 import { registerTestWorkbenchHostServices } from '../../../../../../workbench/test/common/workbenchHostTestServices.js';
 import { IRemoteAgentHostService } from '../../../../../../platform/agentHost/common/remoteAgentHostService.js';
 import { IAgentConnection } from '../../../../../../platform/agentHost/common/agentService.js';
@@ -17,9 +19,9 @@ import { SessionFileSystemContribution } from '../../../agentHost/browser/sessio
 import { ISessionProviderScopeService } from '../../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { projectSession } from '../../../../../../workbench/contrib/sessions/common/sessionIdentity.js';
 import { sessionWorkspaceUri, type ISession } from '../../../../../../workbench/services/sessions/common/session.js';
-import { WSLAgentHostContribution } from '../../browser/wslAgentHost.contribution.js';
-import { TunnelAgentHostContribution } from '../../browser/tunnelAgentHost.contribution.js';
-import { RemoteAgentHostContribution } from '../../browser/remoteAgentHostContribution.js';
+import { WSLAgentHostContribution } from '../../../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/wslAgentHost.contribution.js';
+import { TunnelAgentHostContribution } from '../../../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/tunnelAgentHost.contribution.js';
+import { RemoteAgentHostContribution } from '../../../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/remoteAgentHostContribution.js';
 import { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { CommandsRegistry, ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { remoteAgentHostRoot, type RemoteAgentHostConnection } from '../../../../../../platform/agentHost/common/remoteAgentHostService.js';
@@ -61,7 +63,7 @@ import { productLanguagePackCatalogs } from '../../../../../../workbench/service
 import { TestNotificationService } from '../../../../../../workbench/services/notification/test/common/testNotificationService.js';
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ProviderAutomationService } from '../../../../../../workbench/contrib/sessions/browser/automations/providerAutomationService.js';
-import { SSHAgentHostContribution } from '../../browser/sshAgentHost.contribution.js';
+import { SSHAgentHostContribution } from '../../../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/sshAgentHost.contribution.js';
 import { IArtifactCatalogService } from '../../../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService } from '../../../../../test/common/testArtifactCatalogService.js';
 
@@ -306,6 +308,7 @@ function fixture(remoteConnections: readonly RemoteConnectionDefinition[] = targ
 	services.registerInstance(IAgentHostConnectionsService, lifetime.add(services.createInstance(AgentHostConnectionsService)));
 	const commands = lifetime.add(new CommandService(services));
 	services.registerInstance(ICommandService, commands);
+	services.registerInstance(IHostService, new TestHostService());
 	const scopeOwner = lifetime.add(services.createInstance(RemoteAgentHostContribution));
 	lifetime.add(services.createInstance(SSHAgentHostContribution));
 	lifetime.add(services.createInstance(WSLAgentHostContribution));

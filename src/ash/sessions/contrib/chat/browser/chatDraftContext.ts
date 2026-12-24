@@ -2,13 +2,13 @@ import { CommandsRegistry, ICommandService } from '../../../../platform/commands
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IChatWidgetService } from '../../../../workbench/contrib/chat/browser/chat.js';
-import type { ChatInputState } from '../../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
+import { canChangeChatContext } from '../../../../workbench/contrib/sessions/browser/chat/chatInputState.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
-import { ASH_CHAT_SELECTED_CONTEXT, CHAT_SELECTED_CONTEXT, SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { ASH_CHAT_SELECTED_CONTEXT, CHAT_SELECTED_CONTEXT, SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { AshChatModel } from './ashChatModel.js';
 
 /** A gallery visit can outlive its original composer. Never retain the widget itself. */
@@ -16,10 +16,6 @@ export interface ChatDraftTarget {
 	readonly id: string;
 	readonly generation: number;
 	readonly source: 'chat' | 'project';
-}
-
-export function canChangeChatContext(state: ChatInputState): boolean {
-	return !state.aiDisabled && state.phase !== 'submitting';
 }
 
 function draftSource(context: IContextKeyService): ChatDraftTarget['source'] | undefined {

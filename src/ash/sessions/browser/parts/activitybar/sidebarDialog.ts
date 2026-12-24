@@ -12,7 +12,7 @@ import { localize } from '../../../../nls.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions, type WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import type { AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
+import type { AgentWindowMode } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import './media/sidebarDialog.css';
 
 interface NavigationLayout {

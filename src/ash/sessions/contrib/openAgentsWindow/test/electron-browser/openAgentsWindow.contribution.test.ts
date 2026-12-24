@@ -24,7 +24,7 @@ import { CommandService } from '../../../../../workbench/services/commands/commo
 import { IKeybindingEditingService } from '../../../../../workbench/services/keybinding/common/keybindingEditing.js';
 import { TestNotificationService } from '../../../../../workbench/services/notification/test/common/testNotificationService.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
-import { OpenAgentsWindowSystemWideKeybindingContribution } from '../../electron-browser/openAgentsWindow.contribution.js';
+import { OpenAgentsWindowSystemWideKeybindingContribution } from '../../../../../workbench/contrib/sessions/electron-browser/openAgentsWindow.contribution.js';
 import { registerOpenAgentsWindowCommand } from '../../electron-browser/openAgentsWindowCommand.js';
 import { OpenAgentsWindowSystemWideKeybindingTip } from '../../electron-browser/openAgentsWindowKeybindingTip.js';
 

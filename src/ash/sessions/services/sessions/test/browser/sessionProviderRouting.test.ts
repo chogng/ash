@@ -1,7 +1,7 @@
 import { IDialogService, type IConfirmationDialogOptions } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IRemoteAgentHostService } from '../../../../../platform/agentHost/common/remoteAgentHostService.js';
 import { IRemoteConnectionService, type RemoteConnectionDefinition } from '../../../../../platform/remote/common/remoteConnectionService.js';
-import { SavedSSHConversationHost } from '../../../../browser/agentHost/savedSSHConversationHost.js';
+import { SavedSSHConversationHost } from '../../../../../workbench/contrib/sessions/browser/agentHost/savedSSHConversationHost.js';
 import { sshAgentHostProviderId } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { RemoteAgentHostContribution } from '../../../../../workbench/contrib/chat/browser/remoteAgentHost/remoteAgentHostChatContribution.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
@@ -9,7 +9,7 @@ import { IViewsService } from '../../../../../workbench/services/views/common/vi
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import { IAppServerApi } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
-import '../../../../contrib/chat/browser/workbenchChat.contribution.js';
+import '../../../../../workbench/contrib/sessions/browser/editorWindow/workbenchChat.contribution.js';
 import { IAgentConnection, IAgentHostInputCompletionService } from '../../../../../platform/agentHost/common/agentService.js';
 import { createTestLanguageModelToolsService } from '../../../../../workbench/contrib/chat/test/common/tools/testLanguageModelToolsService.js';
 import { ILanguageModelToolsService } from '../../../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
@@ -19,7 +19,7 @@ import type { AgentSessionChange } from '../../../../../platform/agentHost/commo
 import { AppServerChatDebugService } from '../../../../../workbench/contrib/chat/browser/chatDebug/appServerChatDebugService.js';
 import { diagnosticPayload } from '../../../../../workbench/contrib/chat/common/chatDebugEvents.js';
 import { SessionsAgentSessionService } from '../../../../browser/agentHost/sessionsAgentSessionService.js';
-import { SessionConversationLinks } from '../../../../browser/agentHost/sessionConversationLinks.js';
+import { SessionConversationLinks } from '../../../../../workbench/contrib/sessions/browser/agentHost/sessionConversationLinks.js';
 import { buildOpenSessionLinkUri, parseOpenSessionLinkUri } from '../../../../../platform/agentHost/common/openSessionLink.js';
 import type { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionFileSystemContribution } from '../../../../contrib/providers/agentHost/browser/sessionFileSystemContribution.js';

@@ -1,4 +1,4 @@
-import type { INewChatViewOptions } from '../../chat/browser/chatView.js';
+import type { INewChatViewOptions } from '../../../../workbench/contrib/sessions/browser/chat/newChatView.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import { canceled } from '../../../../base/common/errors.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
@@ -9,7 +9,7 @@ import { localize, localize2 } from '../../../../nls.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IChatService, type ChatAgent } from '../../../../workbench/services/chat/common/chatService.js';
 import { type IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
-import type { IChatWidgetRequest } from '../../../browser/chatWidgetModel.js';
+import type { IChatWidgetRequest } from '../../../../workbench/contrib/sessions/browser/chat/chatWidgetModel.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { registerBotItemAction } from './botActions.js';
 import { botDraftSelection, type BotSessionTarget, type IBotEntry, type IBotHost } from './bot.js';

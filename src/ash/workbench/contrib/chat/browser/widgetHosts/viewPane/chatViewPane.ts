@@ -20,7 +20,7 @@ import { IViewsService } from '../../../../../services/views/common/viewsService
 import type { IChatViewPane, IQuickChatSession, IChatWidgetViewOptions } from '../../chat.js';
 import { IChatLayoutService, toCssContentWidth } from '../../../common/widget/chatLayoutService.js';
 import type { ChatWidget, IChatWidgetModel } from '../../widget/chatWidget.js';
-import { AgentSessionsControl, type IAgentSessionsControlOptions } from '../../agentSessions/agentSessionsControl.js';
+import type { IChatViewSessionsListControl } from './chatViewSessionsList.js';
 import { AgentSessionsViewerOrientation } from '../../agentSessions/agentSessions.js';
 import {
 	SHOW_CHAT_HISTORY_COMMAND_ID,
@@ -76,7 +76,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 	protected readonly paneHost: HTMLDivElement;
 	private readonly body: HTMLDivElement;
 	private readonly sessionsSidebar: HTMLElement;
-	private sessionsControl!: AgentSessionsControl;
+	private sessionsControl!: IChatViewSessionsListControl;
 	private readonly sessionsSash: Sash;
 	protected sessionsSidebarWidth = defaultSessionsSidebarWidth;
 	private changingSessionsOrientation = false;
@@ -268,14 +268,14 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 	}
 
 	/** Connects a product-owned catalog after the adapter has initialized its state. */
-	protected initializeSessionsControl(onNewSession: () => void, getActions: IAgentSessionsControlOptions['getActions'], onDidOpenSession: (preserveFocus: boolean) => void): void {
+	protected initializeSessionsControl(onNewSession: () => void, createList: (container: HTMLElement) => IChatViewSessionsListControl, onDidOpenSession: (preserveFocus: boolean) => void): void {
 		this.onNewSession = onNewSession;
 		const createNewSession = () => {
 			onNewSession();
 			this.hideSessionsAfterSelection();
 			this.activePane?.focus();
 		};
-		this.sessionsControl = this._register(this.instantiationService.createInstance(AgentSessionsControl, this.sessionsSidebar, { getActions }));
+		this.sessionsControl = this._register(createList(this.sessionsSidebar));
 		this._register(observeElementSize(this.sessionsControl.element, size => this.sessionsControl.layout(size.height, size.width)));
 		this.sessionsControl.setVisible(false);
 		this._register(this.sessionsControl.onDidRequestNewSession(createNewSession));

@@ -6,16 +6,15 @@ import { BrowserViewUri } from '../../../../platform/browserView/common/browserV
 import { StorageScope, type IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import type { IWorkbenchContribution } from '../../../../workbench/common/contributions.js';
-import type { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { BrowserEditorInput } from '../../../../workbench/contrib/browserView/common/browserEditorInput.js';
 import { IBrowserViewWorkbenchService, type IBrowserViewFilterContext } from '../../../../workbench/contrib/browserView/common/browserView.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { findAgentNode, type AgentTreeNode, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { getSessionById, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { IAgentWindowService, type IConversationWorkingSet } from '../../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService, type IConversationWorkingSet } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
-import { AgentWindowModeContext, SessionBrowserTabsAvailableContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext, SessionBrowserTabsAvailableContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
 import { LEGACY_CODE_BROWSER_STATE_KEY } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
@@ -261,22 +260,4 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 		this.ownership.clear();
 		super.disposeCore();
 	}
-}
-
-export async function openChatBrowserTab(
-	initialUrl: string,
-	entries: IAgentWindowService,
-	browsers: IBrowserViewWorkbenchService,
-	editors: IEditorService,
-	reuseExisting = false,
-): Promise<boolean> {
-	let opened = false;
-	await entries.openConversationBrowser(async target => {
-		const existing = reuseExisting ? entries.conversationEditors.find((input): input is BrowserEditorInput =>
-			input instanceof BrowserEditorInput && input.model?.state.url === initialUrl) : undefined;
-		if (existing) await editors.openEditor(existing, { pinned: true }, target);
-		else await browsers.createBrowserView({ initialUrl, owner: { type: 'user' } }, undefined, { target });
-		opened = true;
-	});
-	return opened;
 }

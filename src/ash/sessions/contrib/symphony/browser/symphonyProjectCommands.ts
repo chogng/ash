@@ -1,5 +1,5 @@
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { SymphonyProjectSortOrder } from './symphonyService.js';
 
 export const SymphonyProjectCommands = {

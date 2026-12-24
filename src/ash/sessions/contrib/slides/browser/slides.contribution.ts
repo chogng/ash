@@ -2,7 +2,7 @@ import { registerCanvasDocumentOptions } from '../../canvasEditor/browser/canvas
 import { SlidesPropertiesViewPane } from './slidesPropertiesView.js';
 import { registerCanvasProperties } from '../../canvasEditor/browser/canvasProperties.js';
 import { registerCanvasDocument } from '../../canvasEditor/browser/canvasCatalog.js';
-import { creationIcons } from '../../artifact/browser/artifactKindPresentation.js';
+import { creationIcons } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { CanvasWorkspace, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';

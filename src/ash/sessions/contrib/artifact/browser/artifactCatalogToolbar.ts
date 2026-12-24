@@ -10,8 +10,8 @@ import { MenusRegistry, SubmenuItemAction } from '../../../../platform/actions/c
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { Menus } from '../../../browser/menus.js';
-import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { ToolbarSearchActionViewItem } from '../../../browser/ui/toolbarSearchActionViewItem.js';
 
 const commands = {

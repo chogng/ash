@@ -22,12 +22,12 @@ import { IsNewChatSessionContext } from '../../../../workbench/contrib/sessions/
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { ISessionChangesService } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
-import { Menus, SessionActivityBarVisibleContext } from '../../../browser/menus.js';
+import { Menus, SessionActivityBarVisibleContext } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { ChatConversationPageContext, NewSessionHasUsableWorkspaceContext, SessionBrowserTabsAvailableContext } from '../../../common/contextkeys.js';
-import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
-import { openChatBrowserTab } from '../../browserView/browser/sessionBrowserView.js';
+import { ChatConversationPageContext, NewSessionHasUsableWorkspaceContext, SessionBrowserTabsAvailableContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { openChatBrowserTab } from '../../../../workbench/contrib/sessions/browser/chat/chatBrowserTab.js';
 
 export const NEW_BROWSER_TAB_COMMAND_ID = 'ash.sessions.newBrowserTab';
 

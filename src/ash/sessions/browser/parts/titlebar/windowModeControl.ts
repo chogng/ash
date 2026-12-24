@@ -7,7 +7,7 @@ import { onDidChangeLanguage, localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { autorun, type IObservable } from '../../../../base/common/observable.js';
-import { OPEN_AGENT_WINDOW_MODE_COMMAND, type AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
+import { OPEN_AGENT_WINDOW_MODE_COMMAND, type AgentWindowMode } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 
 /** Switches between Chat and Code in the Agent Window. */
 export class WindowModeControl extends Disposable {

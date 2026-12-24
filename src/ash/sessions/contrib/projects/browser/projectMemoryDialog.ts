@@ -15,7 +15,7 @@ import { defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platf
 import { FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { createProjectFormDialog } from './projectFormDialog.js';
-import type { CatalogProjectDetails, CatalogProjectMemoryEditor } from '../../chat/browser/chatListModel.js';
+import type { CatalogProjectDetails, CatalogProjectMemoryEditor } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 
 export type ProjectMemoryTarget =
 	| { readonly localProjectId: string; }

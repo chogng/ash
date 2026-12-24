@@ -1,5 +1,6 @@
 import { Lazy } from '../../../../../base/common/lazy.js';
 import '../sessionsCoreServices.registration.js';
+import '../chatView/chatViewSessionsList.contribution.js';
 import '../../../../services/artifactCatalog/browser/artifactCatalog.contribution.js';
 import { IAgentConnection } from '../../../../../platform/agentHost/common/agentService.js';
 import { IAgentExecutionSettingsService } from '../../../../../platform/agentHost/common/agentExecutionSettingsService.js';

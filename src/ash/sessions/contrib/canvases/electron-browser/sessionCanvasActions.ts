@@ -11,7 +11,7 @@ import {
 } from '../../../../workbench/contrib/canvases/common/canvas.js';
 import { showCanvasContextPicker } from '../../../../workbench/contrib/canvases/browser/canvasContextPicker.js';
 import type { ISessionCanvasRegistryService } from '../common/sessionCanvas.js';
-import { Menus } from '../../../browser/menus.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { StringSHA1 } from '../../../../base/common/hash.js';
 import { DeferredPromise, disposableTimeout } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';

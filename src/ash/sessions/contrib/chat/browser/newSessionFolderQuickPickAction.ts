@@ -18,10 +18,10 @@ import { IWorkspacesService } from '../../../../platform/workspaces/common/works
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { ISessionFolderAuthorizationService } from '../../../services/workspace/common/sessionFolderAuthorizationService.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { ISessionFolderAuthorizationService } from '../../../../workbench/services/sessions/common/sessionFolderAuthorizationService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { projectForFolder, readLocalProjects } from './sessionWorkspaceProjects.js';
+import { projectForFolder, readLocalProjects } from '../../../../workbench/contrib/sessions/browser/chat/sessionWorkspaceProjects.js';
 
 interface FolderPick extends IQuickPickItem {
 	readonly folder?: URI;

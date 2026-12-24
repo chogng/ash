@@ -13,7 +13,7 @@ import './contrib/projects/electron-browser/projectMaterialFiles.contribution.js
 import './contrib/preferences/electron-browser/worktreeSettings.contribution.js';
 import './contrib/preferences/electron-browser/deviceStorageSettings.contribution.js';
 import '../workbench/contrib/splash/electron-browser/nativeSplashStorageService.js';
-import './contrib/providers/remoteAgentHost/browser/remoteAgentHost.contribution.js';
+import '../workbench/contrib/sessions/providers/remoteAgentHost/browser/remoteAgentHost.contribution.js';
 import '../workbench/services/imageEditor/electron-browser/nativeImageEditorService.js';
 import './contrib/agentsLauncher/electron-browser/agentsLauncher.contribution.js';
 import '../workbench/contrib/modernUI/electron-browser/frostedGlass.contribution.js';
@@ -52,7 +52,7 @@ import './contrib/openAgentsWindow/electron-browser/openAgentsWindowKeybindingTi
 import { registerOpenAgentsWindowCommand } from './contrib/openAgentsWindow/electron-browser/openAgentsWindowCommand.js';
 import { OpenAshWindowAction, OpenSessionInAshAction } from './electron-browser/actions/ashActions.js';
 import { MenusRegistry, registerAction2 } from '../platform/actions/common/actions.js';
-import { Menus } from './browser/menus.js';
+import { Menus } from '../workbench/contrib/sessions/browser/menus.js';
 import { WorktreeCleanupAction } from './contrib/sessions/browser/worktreeCleanupAction.js';
 import { IHostService } from '../workbench/services/host/browser/host.js';
 import { NativeHostService } from '../workbench/services/host/electron-browser/nativeHostService.js';

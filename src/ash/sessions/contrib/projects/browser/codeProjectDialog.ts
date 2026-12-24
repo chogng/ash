@@ -17,7 +17,7 @@ import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.
 import { IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import { ISessionFolderAuthorizationService } from '../../../services/workspace/common/sessionFolderAuthorizationService.js';
+import { ISessionFolderAuthorizationService } from '../../../../workbench/services/sessions/common/sessionFolderAuthorizationService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { ProjectAppearancePicker } from './projectAppearancePicker.js';

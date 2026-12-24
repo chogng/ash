@@ -17,8 +17,8 @@ import { isRecord } from '../../../base/common/types.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { Part } from '../../../workbench/browser/part.js';
 import { WorkbenchPartView } from '../../../workbench/browser/workbenchPartView.js';
-import type { DesktopEditorTool } from '../../common/contextkeys.js';
-import { EditorHasMultipleToolsContext, Menus } from '../menus.js';
+import type { DesktopEditorTool } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { EditorHasMultipleToolsContext, Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 import type { IEditorGroupViewOptions } from '../../../workbench/browser/parts/editor/editor.js';
 import { TerminalEditorInput } from '../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
 

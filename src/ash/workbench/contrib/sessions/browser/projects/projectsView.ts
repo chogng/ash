@@ -1,0 +1,48 @@
+import type { IObservable } from '../../../../../base/common/observable.js';
+import type { Project, ProjectAppearance, ProjectMaterial, ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
+import { createServiceIdentifier } from '../../../../../platform/instantiation/common/instantiation.js';
+
+export type ProjectSortOrder = 'updated' | 'created' | 'name';
+
+export type ProjectOrderEntry = Pick<ProjectSummary, 'id' | 'name' | 'updatedAtMs' | 'createdAtMs'>;
+
+export interface CatalogProjectAppearance extends ProjectAppearance {
+	save(draft: ProjectAppearance): void;
+}
+
+export interface ProjectsState {
+	readonly projects: readonly ProjectSummary[];
+	readonly selectedId: string | undefined;
+	readonly conversationProjectId?: string;
+	readonly selected: Project | undefined;
+	readonly sortOrder: ProjectSortOrder;
+	readonly hasLoaded: boolean;
+	readonly loading: boolean;
+	readonly busy: boolean;
+	readonly message: string | undefined;
+}
+
+/** Shared Projects navigation and view state; IProjectService owns the durable catalog. */
+export interface IProjectsViewService {
+	readonly state: IObservable<ProjectsState>;
+	setSortOrder(sortOrder: ProjectSortOrder): void;
+	openProject(id: string): Promise<void>;
+	openConversationProject(id: string): void;
+	showProjects(): void;
+	reload(): Promise<void>;
+	create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], appearance?: ProjectAppearance, open?: boolean): Promise<boolean>;
+	duplicate(id: string): Promise<boolean>;
+	update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[]): Promise<boolean>;
+	readProject(id: string): Promise<Project | undefined>;
+	archive(project: ProjectSummary): Promise<boolean>;
+	restore(project: ProjectSummary): Promise<boolean>;
+	remove(project: ProjectSummary): Promise<boolean>;
+	getCatalogProjectAppearance(key: string): CatalogProjectAppearance;
+	isPinned(id: string): boolean;
+	togglePinned(id: string): void;
+	getProjects(): readonly ProjectSummary[];
+	compareProjectOrder(left: ProjectOrderEntry, right: ProjectOrderEntry): number;
+	getAccessibleContent(): string;
+}
+
+export const IProjectsViewService = createServiceIdentifier<IProjectsViewService>('projectsService');

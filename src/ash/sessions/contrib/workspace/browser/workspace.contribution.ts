@@ -31,8 +31,8 @@ import {
 	AppServerRecoveryAvailableContext,
 	ReconnectAppServerCommandId,
 } from '../../../../workbench/contrib/remote/browser/remoteActions.js';
-import { Menus } from '../../../browser/menus.js';
-import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../services/workspace/browser/sessionFolderTrustRetryService.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../../workbench/services/sessions/browser/sessionFolderTrustRetryService.js';
 import { WorkspaceFolderManagementContribution } from './workspaceFolderManagement.js';
 
 const retryFolderTrustCommandId = 'sessions.workspace.retryFolderTrust';

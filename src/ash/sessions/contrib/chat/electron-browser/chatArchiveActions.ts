@@ -14,11 +14,11 @@ import { IBrowserViewWorkbenchService } from '../../../../workbench/contrib/brow
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import type { IChatSessionItemController } from '../../../../workbench/contrib/chat/common/chatSessionsService.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import { Menus } from '../../../browser/menus.js';
-import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
-import { ActivityBarItemContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
-import { openChatBrowserTab } from '../../browserView/browser/sessionBrowserView.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
+import { ActivityBarItemContext, AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { openChatBrowserTab } from '../../../../workbench/contrib/sessions/browser/chat/chatBrowserTab.js';
 
 const enabled = ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('chat'), ChatContextKeys.enabled.isEqualTo(true));
 const menu = {

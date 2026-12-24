@@ -9,13 +9,13 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { EditorInputCapabilities } from '../../../../workbench/common/editor.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
-import { Menus } from '../../../browser/menus.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { entryOpenOptions, pointerNavigation, IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
-import { groupChatList, IChatListCatalog } from '../../chat/browser/chatListModel.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { entryOpenOptions, pointerNavigation, IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { groupChatList, IChatListCatalog } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { CODE_NAVIGATION_CONTAINER_ID, SessionsView } from '../../sessions/browser/views/sessionsView.js';
 import { ProjectsEditor } from './projectsEditor.js';
-import { IProjectsViewService } from './projectsViewService.js';
+import { IProjectsViewService } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 
 const showProjectsCommand = 'sessions.show.projects';
 

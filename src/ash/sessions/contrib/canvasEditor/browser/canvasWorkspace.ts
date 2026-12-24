@@ -17,8 +17,8 @@ import { IInstantiationService, type ServicesAccessor } from '../../../../platfo
 import type { Constructor } from '../../../../platform/instantiation/common/descriptors.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { localize2, onDidChangeLanguage, type ILocalizedString } from '../../../../nls.js';
-import { Menus } from '../../../browser/menus.js';
-import { ArtifactKindContext } from '../../../common/contextkeys.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { isChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 
 import { createCanvasEditorContributionFactory } from './canvasEditorExtensions.js';

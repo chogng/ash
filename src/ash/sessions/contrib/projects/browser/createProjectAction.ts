@@ -7,10 +7,10 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import type { AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import type { AgentWindowMode } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { IProjectDialogService } from './projectDialogService.js';
-import type { CreatedLocalProject, ProjectSelectionOptions } from './projectsActions.js';
+import type { CreatedLocalProject, ProjectSelectionOptions } from '../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
 import { revealCodeProjectCreationTarget, revealProjectsEditor } from './projectsViewActions.js';
 
 function isSelection(value: unknown): value is ProjectSelectionOptions {

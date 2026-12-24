@@ -3,7 +3,7 @@ import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { DOCS_EDITOR_ID, isBoundDocsDraft, isLocalDocx } from '../common/docs.js';
 import { DocsWorkingCopy } from './docsWorkingCopy.js';
-import { resolveUntitledArtifact, isUntitledArtifact } from '../../../common/untitledArtifact.js';
+import { resolveUntitledArtifact, isUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { dirname } from '../../../../base/common/resources.js';

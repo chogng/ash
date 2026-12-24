@@ -26,8 +26,8 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { SessionsEditorToolContext, SessionsSidebarFocusContext } from '../../../common/contextkeys.js';
-import { Menus } from '../../../browser/menus.js';
+import { SessionsEditorToolContext, SessionsSidebarFocusContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { canSearchFiles, NEW_SEARCH_TAB_COMMAND_ID } from '../../editor/browser/addTabActions.js';
 import { EmptyFileEditorInput } from '../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
 import { ISessionsSearchService, SessionsSearchService } from './searchService.js';

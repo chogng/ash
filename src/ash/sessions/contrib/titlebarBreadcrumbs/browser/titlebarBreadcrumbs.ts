@@ -14,7 +14,7 @@ import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { setupRenameTitleHover, startRowRename } from '../../../browser/parts/titlebar/inlineRenameInput.js';
+import { setupRenameTitleHover, startRowRename } from '../../../../workbench/contrib/sessions/browser/parts/titlebar/inlineRenameInput.js';
 import { TitleMenuActionViewItem } from '../../../browser/parts/titlebar/titleMenuActionViewItem.js';
 import { ITitlebarBreadcrumbsService, type TitlebarBreadcrumbsProvider } from './titlebarBreadcrumbsService.js';
 

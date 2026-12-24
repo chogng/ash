@@ -7,7 +7,7 @@ import { registerArtifactDraftCatalog } from '../../artifact/browser/artifactDra
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { isResourceDiffEditorInput } from '../../../../workbench/common/editor.js';
-import { getArtifactTitle } from '../../artifact/browser/artifactKindPresentation.js';
+import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { SheetsEditor } from './sheetsEditor.js';
 
 registerArtifactProperties(SheetPropertiesViewPane);

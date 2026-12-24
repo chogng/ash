@@ -1,6 +1,6 @@
-import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../common/untitledArtifact.js';
+import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { updateCreatedArtifactTitle } from '../../../common/artifactSessionBinding.js';
+import { updateCreatedArtifactTitle } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { dirname, extUri } from '../../../../base/common/resources.js';
 import { ArtifactVersionHistory } from './artifactVersionHistory.js';

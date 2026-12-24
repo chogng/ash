@@ -1,6 +1,6 @@
 import { ISymphonyBackendService, type ISymphonyBackend } from '../../../../../platform/symphony/common/symphonyService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { menuDeleteKey } from '../../../../browser/menus.js';
+import { menuDeleteKey } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import { h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -11,16 +11,16 @@ import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
-import { groupChatList, IChatListCatalog, IChatWorkspaceListModel, type ChatListGroup } from '../../../chat/browser/chatListModel.js';
-import type { SessionsCatalogProject } from '../../../sessions/browser/views/sessionsCatalogList.js';
+import { groupChatList, IChatListCatalog, IChatWorkspaceListModel, type ChatListGroup } from '../../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
+import type { SessionsCatalogProject } from '../../../../../workbench/contrib/sessions/browser/views/sessionsCatalogList.js';
 import { getRegisteredIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { colorCssVariable } from '../../../../../platform/theme/common/colorUtils.js';
 import { IProjectDialogService } from '../projectDialogService.js';
-import { ProjectsActions, type ChatProjectEdit } from '../projectsActions.js';
+import { ProjectsActions, type ChatProjectEdit } from '../../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
 import type { ProjectsEditor } from '../projectsEditor.js';
-import { IProjectsViewService, type ProjectsState } from '../projectsViewService.js';
+import { IProjectsViewService, type ProjectsState } from '../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { ProjectCatalog, type ProjectCardOptions } from './projectCatalog.js';
 
 export class ProjectsList extends ProjectCatalog {

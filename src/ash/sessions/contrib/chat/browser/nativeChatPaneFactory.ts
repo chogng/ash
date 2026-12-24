@@ -2,10 +2,10 @@ import { SessionArtifacts } from '../../../../workbench/contrib/sessions/browser
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { ScopedSessionConversationPane } from '../../../browser/parts/scopedSessionConversationPane.js';
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
-import type { ISessionsConversationPane } from '../../../browser/parts/sessionView.js';
+import type { ISessionsConversationPane } from '../../../../workbench/contrib/sessions/browser/parts/sessionView.js';
 import { NativeChatWidget } from './widget/nativeChatWidget.js';
 import { AshChatModel } from './ashChatModel.js';
-import { ReplyChatInputFactory } from './replyChatInput.js';
+import { ReplyChatInputFactory } from '../../../../workbench/contrib/sessions/browser/chat/replyChatInput.js';
 import type { ChatInputDelegate } from '../../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import type { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';

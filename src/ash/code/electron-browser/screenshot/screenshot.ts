@@ -6,7 +6,7 @@ import { mountScreenshotTool, type ScreenshotToolInput } from '../../../workbenc
 import { getScreenshotAccessibilityHelp } from '../../../workbench/contrib/screenshotTool/browser/screenshotToolService.js';
 import { generateColorThemeCSS } from '../../../workbench/services/themes/browser/colorThemeCss.js';
 import { createColorTheme } from '../../../platform/theme/common/colorTheme.js';
-import { getSessionsWindowColorOverrides } from '../../../sessions/common/theme.js';
+import { getSessionsWindowColorOverrides } from '../../../workbench/contrib/sessions/common/theme.js';
 import '../../../workbench/browser/media/style.css';
 import '../../../sessions/browser/media/style.css';
 

@@ -8,7 +8,7 @@ import type { IFileDialogService } from '../../../../../platform/dialogs/common/
 import type { IFileService } from '../../../../../platform/files/common/files.js';
 import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import type { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import type { IAgentWindowService } from '../../../../services/agentWindow/common/agentWindowService.js';
+import type { IAgentWindowService } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
 import type { ArkdownEditorPane } from '../../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditorPane.js';
 import { DocsToolbar } from '../../browser/docsToolbar.js';
 import { defaultDocsTypography, DocsFontFamily, type DocsTypography } from '../../../../../workbench/contrib/markdown/common/arkdownTypography.js';

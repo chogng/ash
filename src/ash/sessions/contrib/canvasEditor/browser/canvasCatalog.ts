@@ -2,7 +2,7 @@ import { Event } from '../../../../base/common/event.js';
 import { observableFromEvent } from '../../../../base/common/observable.js';
 import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js';
 import { canvasModes, type CanvasKind } from '../common/canvasKinds.js';
-import { getArtifactTitle } from '../../artifact/browser/artifactKindPresentation.js';
+import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { registerArtifactCatalogSource } from '../../artifact/browser/artifactWorkspaceRegistry.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { ICanvasEditorService } from './canvasEditorService.js';

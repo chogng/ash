@@ -8,7 +8,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { localize } from '../../../../nls.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
-import { getThreadArtifactBindings, type ArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
+import { getThreadArtifactBindings, type ArtifactSessionBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import type { IArtifactHost } from '../../../services/artifact/common/artifactHost.js';
 import { getArtifactDraftHome } from './artifactStorage.js';
 import { ArtifactVersionHistory } from './artifactVersionHistory.js';

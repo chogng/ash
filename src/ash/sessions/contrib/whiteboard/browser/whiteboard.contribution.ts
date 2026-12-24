@@ -2,7 +2,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
-import { creationIcons } from '../../artifact/browser/artifactKindPresentation.js';
+import { creationIcons } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { ArtifactWorkspaceId, getArtifactWorkspaceTitle } from '../../artifact/common/artifactWorkspace.js';
 import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorExtensions.js';
 import { registerCanvasProperties } from '../../canvasEditor/browser/canvasProperties.js';

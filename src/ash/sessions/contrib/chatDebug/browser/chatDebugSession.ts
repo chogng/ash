@@ -3,8 +3,8 @@ import { CommandsRegistry } from '../../../../platform/commands/common/commands.
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
-import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 
 export function usesChatSelection(contexts: IContextKeyService): boolean {
 	return contexts.getValue(AgentWindowModeContext.key) === 'chat' && CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND);

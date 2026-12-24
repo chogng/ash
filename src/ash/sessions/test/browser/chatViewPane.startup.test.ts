@@ -3,7 +3,7 @@ import { ISessionsListModelService, SessionsListModelService } from '../../../wo
 import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { IChatService } from '../../../workbench/services/chat/common/chatService.js';
 import { IAgentSessionsService } from '../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { ChatHistoryModel } from '../../browser/chatHistoryModel.js';
+import { ChatHistoryModel } from '../../../workbench/contrib/sessions/browser/chatView/chatHistoryModel.js';
 import { IFileService } from '../../../platform/files/common/files.js';
 import { IEditorGroupsService } from '../../../workbench/services/editor/common/editorGroupsService.js';
 import { emptyEditorGroupsService } from '../../../workbench/test/common/testWorkbenchContextKeys.js';
@@ -77,7 +77,7 @@ for (const [name, value] of Object.entries({
 	Object.defineProperty(globalThis, name, { configurable: true, value });
 }
 
-const { SessionChatViewPane } = await import('../../browser/chatViewPane.js');
+const { SessionChatViewPane } = await import('../../../workbench/contrib/sessions/browser/chatView/sessionChatViewPane.js');
 await import('../../../workbench/contrib/chat/browser/chat.contribution.js');
 const { BrowserContextViewService } = await import('../../../platform/contextview/browser/contextViewService.js');
 const { BrowserLayoutService } = await import('../../../platform/layout/browser/layoutService.js');

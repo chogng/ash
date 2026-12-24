@@ -11,7 +11,7 @@ import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPan
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { getSessionById, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { NewChatView } from './chatView.js';
+import { NewChatView } from '../../../../workbench/contrib/sessions/browser/chat/newChatView.js';
 import { SessionSideChatEditorInput } from './sessionSideChatEditorInput.js';
 
 export class SessionSideChatEditor extends EditorPane {

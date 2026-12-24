@@ -1,5 +1,5 @@
 import { isUuid } from '../../../../base/common/uuid.js';
-import { entryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
+import { entryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { activeCanvasKey } from '../../artifact/browser/artifactStorage.js';
 import { openCanvasDocument, restoreCanvasCommand } from './canvasOpener.js';
 import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';

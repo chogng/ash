@@ -11,9 +11,9 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { ActiveEditorContext, IsSessionsWindowContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
-import { SessionsRunCodeReviewCommandId } from '../../../common/configuration.js';
-import { Menus } from '../../../browser/menus.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { SessionsRunCodeReviewCommandId } from '../../../../workbench/services/sessions/common/configuration.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ChangesHasWorkspaceContext, SessionChangesEditor } from '../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';

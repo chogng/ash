@@ -1,4 +1,5 @@
-import { IProjectsViewService, ProjectsViewService } from '../../../../projects/browser/projectsViewService.js';
+import { ProjectsViewService } from '../../../../projects/browser/projectsViewService.js';
+import { IProjectsViewService } from '../../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { ILanguageModelsService } from '../../../../../../workbench/contrib/chat/common/languageModels.js';
 import type { ModelCatalogEntry } from '../../../../../../workbench/services/chat/common/modelCatalog.js';
 import { IProjectService } from '../../../../../../platform/projects/common/projectService.js';
@@ -71,7 +72,7 @@ import { IThemeService } from '../../../../../../platform/theme/common/themeServ
 import { bindTestColorTheme } from '../../../../../../../../test/fixtures/browser/themeFixture.js';
 import { lightColorTheme, darkColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../../../../platform/theme/common/colorTheme.js';
 import { TestThemeService } from '../../../../../../platform/theme/test/common/testThemeService.js';
-import { Menus } from '../../../../../browser/menus.js';
+import { Menus } from '../../../../../../workbench/contrib/sessions/browser/menus.js';
 import '../../../../titlebarBreadcrumbs/browser/titlebarBreadcrumbs.contribution.js';
 import { ITitlebarBreadcrumbsService } from '../../../../titlebarBreadcrumbs/browser/titlebarBreadcrumbsService.js';
 import { MenuWorkbenchToolBar } from '../../../../../../platform/actions/browser/toolbar.js';
@@ -95,8 +96,8 @@ import { ISessionsProvidersService, SessionsProvidersService } from '../../../..
 import type { ISessionsProvider } from '../../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { ICustomViewService } from '../../../../../../workbench/contrib/sessions/browser/customView.js';
 import { INativeChatModelPreferencesService, NativeChatModelPreferences, NativeChatModelPreferencesService } from '../../../../chat/browser/nativeChatModelPreferencesService.js';
-import { codeConversationDefaultsSetting, lastCodeConversationModelKey, type CodeConversationDefaults } from '../../../../../common/codeConversationDefaults.js';
-import { IAgentWindowService } from '../../../../../services/agentWindow/common/agentWindowService.js';
+import { codeConversationDefaultsSetting, lastCodeConversationModelKey, type CodeConversationDefaults } from '../../../../../../workbench/contrib/sessions/common/codeConversationDefaults.js';
+import { IAgentWindowService } from '../../../../../../workbench/services/sessions/common/agentWindowService.js';
 import { CustomViewGridPart } from '../../../../../browser/parts/customViewGridPart.js';
 import { AgentHostAutomationStore } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/agentHostAutomationStore.js';
 
@@ -451,9 +452,9 @@ if (parameters.has('hosts')) {
 		connect: async () => { throw new Error('The Agents host picker must retain this window'); },
 	});
 	services.registerInstance(IRemoteConnectionService, resources.add(services.createInstance(RemoteConnectionService)));
-	const { RemoteAgentHostContribution } = await import('../../../../providers/remoteAgentHost/browser/remoteAgentHostContribution.js');
+	const { RemoteAgentHostContribution } = await import('../../../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/remoteAgentHostContribution.js');
 	resources.add(services.createInstance(RemoteAgentHostContribution));
-	const { SSHAgentHostContribution } = await import('../../../../providers/remoteAgentHost/browser/sshAgentHost.contribution.js');
+	const { SSHAgentHostContribution } = await import('../../../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/sshAgentHost.contribution.js');
 	resources.add(services.createInstance(SSHAgentHostContribution));
 	await import('../../../../preferences/browser/sessionsPreferences.js');
 	services.registerInstance(IDialogService, {} as IDialogService);

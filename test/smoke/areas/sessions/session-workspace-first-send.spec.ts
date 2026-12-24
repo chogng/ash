@@ -9,7 +9,7 @@ import { QuickAccess } from '../../../automation/quickaccess.js';
 import { readStorageEntries } from '../../../automation/storage.js';
 import { URI } from '../../../../src/ash/base/common/uri.js';
 import { StorageScope } from '../../../../src/ash/platform/storage/common/storage.js';
-import type { ISessionGridState } from '../../../../src/ash/sessions/services/sessions/browser/sessionGridState.js';
+import type { ISessionGridState } from '../../../../src/ash/workbench/services/sessions/browser/sessionGridState.js';
 import { APP_SERVER_METHODS, APPROVAL_MODE_DEFINITIONS } from '../../../../.build/protocol/typescript/index.js';
 import { DEVELOPMENT_DIR_PERMISSIONS } from '../../../../src/ash/platform/workspace/common/workspaceTrust.js';
 import { connectProfile, enableFixtureModel } from './sessionProfileFixture.js';

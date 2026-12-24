@@ -6,13 +6,13 @@ import { URI } from '../../../../../base/common/uri.js';
 import { IAgentSessionService } from '../../../../../platform/agentHost/common/agentService.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
-import { IAgentWindowService, type IAgentWindowEntry } from '../../../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService, type IAgentWindowEntry } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
-import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../../../workbench/services/sessions/common/chatWorkspace.js';
+import { AgentWindowModeContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { SessionsViewRegistry } from '../../../../common/views.js';
 import { MenusRegistry } from '../../../../../platform/actions/common/actions.js';
-import { Menus } from '../../../../browser/menus.js';
+import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import '../../browser/chatDebug.contribution.js';
 
 function registerHosts(services: InstantiationService, opened: IAgentWindowEntry[]): void {

@@ -11,7 +11,7 @@ import { inputBackground, inputBorder } from '../../../platform/theme/common/col
 import { menuBackground, menuForeground } from '../../../platform/theme/common/colors/menuColors.js';
 import { quickInputBackground } from '../../../platform/theme/common/colors/quickpickColors.js';
 import { ColorScheme } from '../../../platform/theme/common/theme.js';
-import { getSessionsWindowColorOverrides, sessionsConversationBackground } from '../../common/theme.js';
+import { getSessionsWindowColorOverrides, sessionsConversationBackground } from '../../../workbench/contrib/sessions/common/theme.js';
 
 function applyWindowOverrides(base = darkColorTheme, backgroundColor: 'warm' | 'cool' = 'warm') {
 	const overrides = getSessionsWindowColorOverrides(base, backgroundColor);

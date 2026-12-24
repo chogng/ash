@@ -12,7 +12,7 @@ import { createServiceIdentifier, IInstantiationService } from '../../../../plat
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { DiscussionsPageContext } from '../../../common/contextkeys.js';
+import { DiscussionsPageContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { IBotEntry } from './bot.js';
 import { IBotsViewState, type BotsViewState } from './botsViewState.js';
 

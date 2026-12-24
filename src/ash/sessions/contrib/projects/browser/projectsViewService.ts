@@ -2,58 +2,14 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { IProjectService, type Project, type ProjectAppearance, type ProjectMaterial, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
-import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { duplicateProject } from './duplicateProject.js';
-
-export type ProjectSortOrder = 'updated' | 'created' | 'name';
-
-type ProjectOrderEntry = Pick<ProjectSummary, 'id' | 'name' | 'updatedAtMs' | 'createdAtMs'>;
+import type { CatalogProjectAppearance, IProjectsViewService, ProjectOrderEntry, ProjectSortOrder, ProjectsState } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 
 const sortOrderStorageKey = 'sessions.projects.sortOrder';
 // Keep saved catalog project appearances in their original profile namespace.
 const catalogAppearancePrefix = 'sessions.chat.projectAppearance:';
-
-export interface CatalogProjectAppearance extends ProjectAppearance {
-	save(draft: ProjectAppearance): void;
-}
-
-export interface ProjectsState {
-	readonly projects: readonly ProjectSummary[];
-	readonly selectedId: string | undefined;
-	readonly conversationProjectId?: string;
-	readonly selected: Project | undefined;
-	readonly sortOrder: ProjectSortOrder;
-	readonly hasLoaded: boolean;
-	readonly loading: boolean;
-	readonly busy: boolean;
-	readonly message: string | undefined;
-}
-
-/** Shared Projects navigation and view state; IProjectService owns the durable catalog. */
-export interface IProjectsViewService {
-	readonly state: IObservable<ProjectsState>;
-	setSortOrder(sortOrder: ProjectSortOrder): void;
-	openProject(id: string): Promise<void>;
-	openConversationProject(id: string): void;
-	showProjects(): void;
-	reload(): Promise<void>;
-	create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], appearance?: ProjectAppearance, open?: boolean): Promise<boolean>;
-	duplicate(id: string): Promise<boolean>;
-	update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[]): Promise<boolean>;
-	readProject(id: string): Promise<Project | undefined>;
-	archive(project: ProjectSummary): Promise<boolean>;
-	restore(project: ProjectSummary): Promise<boolean>;
-	remove(project: ProjectSummary): Promise<boolean>;
-	getCatalogProjectAppearance(key: string): CatalogProjectAppearance;
-	isPinned(id: string): boolean;
-	togglePinned(id: string): void;
-	getProjects(): readonly ProjectSummary[];
-	compareProjectOrder(left: ProjectOrderEntry, right: ProjectOrderEntry): number;
-	getAccessibleContent(): string;
-}
-
-export const IProjectsViewService = createServiceIdentifier<IProjectsViewService>('projectsService');
 
 export class ProjectsViewService extends Disposable implements IProjectsViewService {
 	private readonly browsing = observableValue<ProjectsState>(this, { projects: [], selectedId: undefined, selected: undefined, sortOrder: 'updated', hasLoaded: false, loading: false, busy: false, message: undefined });

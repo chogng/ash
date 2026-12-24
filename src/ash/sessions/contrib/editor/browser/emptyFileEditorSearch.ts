@@ -1,5 +1,5 @@
 import { addDisposableListener } from '../../../../base/browser/dom.js';
-import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
+import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
@@ -17,8 +17,8 @@ import { IWorkspaceContextService } from '../../../../platform/workspace/common/
 import { SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { chatExecutionWorkspace, sessionFileWorkspaces, sessionWorkspaceUri } from '../../../../workbench/services/sessions/common/session.js';
-import { ChatConversationPageContext } from '../../../common/contextkeys.js';
-import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
+import { ChatConversationPageContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';

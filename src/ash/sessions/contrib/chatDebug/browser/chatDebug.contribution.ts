@@ -6,7 +6,7 @@ import { IAgentSessionService } from '../../../../platform/agentHost/common/agen
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { URI } from '../../../../base/common/uri.js';
-import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { OpenChatDebugCommandId, OpenChatDebugForSessionCommandId } from '../../../../workbench/contrib/chat/common/chatDebug.js';
 import { createChatDebugInput, createChatDebugResource, createChatDebugSessionResource, type ChatDebugSessionTarget } from '../../../../workbench/contrib/chat/browser/chatDebug/chatDebugEditorInput.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';

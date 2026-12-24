@@ -24,7 +24,7 @@ import { ISessionsService } from '../../../src/ash/workbench/contrib/sessions/br
 import type { ISessionsProvider } from '../../../src/ash/workbench/contrib/sessions/common/sessionsProvider.js';
 import { sessionIdentity, threadIdentity, type AgentTreeNode, type ISession, type ISessionGitBranch, type SessionGitBranch } from '../../../src/ash/workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../src/ash/workbench/services/sessions/common/workspaceSelection.js';
-import { saveSessionGridState } from '../../../src/ash/sessions/services/sessions/browser/sessionGridState.js';
+import { saveSessionGridState } from '../../../src/ash/workbench/services/sessions/browser/sessionGridState.js';
 import { referenceForSelection } from '../../../src/ash/workbench/services/sessions/browser/visibleSessions.js';
 import { IOpenerService } from '../../../src/ash/platform/opener/common/opener.js';
 import { buildOpenSessionLinkUri } from '../../../src/ash/platform/agentHost/common/openSessionLink.js';

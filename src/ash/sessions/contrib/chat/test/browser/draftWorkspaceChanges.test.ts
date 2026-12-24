@@ -7,7 +7,7 @@ import type { INotificationService } from '../../../../../platform/notification/
 import type { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import type { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import type { URI } from '../../../../../base/common/uri.js';
-import { DraftWorkspaceChanges } from '../../browser/draftWorkspaceChanges.js';
+import { DraftWorkspaceChanges } from '../../../../../workbench/contrib/sessions/browser/chat/draftWorkspaceChanges.js';
 
 test('quiet drafts cancel summary reads, refresh once on reveal and reuse the draft Changes editor', async () => {
 	const dom = new JSDOM('', { pretendToBeVisual: true });

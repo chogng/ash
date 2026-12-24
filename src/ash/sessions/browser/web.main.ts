@@ -1,4 +1,4 @@
-import { AGENT_WINDOW_CONTRIBUTION_ID } from '../services/agentWindow/common/agentWindowService.js';
+import { AGENT_WINDOW_CONTRIBUTION_ID } from '../../workbench/services/sessions/common/agentWindowService.js';
 import '../../workbench/services/imageResize/browser/imageResizeService.js';
 import '../../workbench/contrib/screenshotTool/browser/screenshotTool.web.contribution.js';
 import '../../workbench/services/imageEditor/browser/imageEditor.contribution.js';
@@ -29,7 +29,7 @@ import { BrowserHostColorSchemeService } from '../../workbench/services/themes/b
 import { BrowserContextMenuService } from '../../platform/contextview/browser/contextMenuService.js';
 import { connectBrowserWorkbenchHost } from '../../workbench/browser/web.host.js';
 import { workspaceFromIdentifier } from '../../platform/workspace/common/workspace.js';
-import type { SessionsProfile } from '../common/sessionsProfile.js';
+import type { SessionsProfile } from '../../workbench/services/sessions/common/sessionsProfile.js';
 import type { Workbench } from './workbench.js';
 import { createSessionsWorkbench } from './workbenchFactory.js';
 import { registerTitleService } from './titleService.js';

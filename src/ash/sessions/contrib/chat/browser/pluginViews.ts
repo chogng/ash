@@ -19,9 +19,9 @@ import { toSkillSelectors } from '../../../../workbench/contrib/chat/common/skil
 import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { ISessionPrimaryProviderServices, type ISessionProviderServices } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import type { SkillSelectorDefinition } from '../../../../workbench/services/chat/common/chatService.js';
-import { Menus } from '../../../browser/menus.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { pointerNavigation } from '../../../services/agentWindow/common/agentWindowService.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { pointerNavigation } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { pluginViewAsset, parsePluginView, type PluginViewOwner, type PluginViewSpec } from './pluginViewModel.js';
 import { PluginView } from './pluginView.js';
 

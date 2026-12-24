@@ -6,7 +6,7 @@ import { autorun, observableSignalFromEvent, observableValue, type IObservable }
 import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
+import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { IBotItemAction } from './botActions.js';
 import { DiscussionTree, type DiscussionItem } from './botList.js';
 import { IDiscussions, type Discussions } from './discussions.js';

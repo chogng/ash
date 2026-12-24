@@ -2,7 +2,7 @@ import { agentEditorContributionIds } from '../../../../.build/builtin/agentEdit
 import { IWindowContributions, type IConversationHost, type IWindowPreferences, type RestoreToolTabs } from './windowContributions.js';
 import { ISessionHost, type IPrimarySessionHost } from './sessionHost.js';
 import '../../workbench/services/editor/browser/editorResolverService.js';
-import { IArtifactAutoSaveService } from '../services/artifactAutoSave/common/artifactAutoSaveService.js';
+import { IArtifactAutoSaveService } from '../../workbench/services/sessions/common/artifactAutoSaveService.js';
 import { IBackupService } from '../../platform/backup/common/backup.js';
 import { IWorkingCopyBackupService } from '../../workbench/services/workingCopy/common/workingCopyBackupService.js';
 import { WorkingCopyBackupService } from '../../workbench/services/workingCopy/browser/workingCopyBackupService.js';
@@ -18,7 +18,7 @@ import { ISymphonyBackendService } from '../../platform/symphony/common/symphony
 import { IRemoteAgentHostService, NullRemoteAgentHostService } from '../../platform/agentHost/common/remoteAgentHostService.js';
 import { bindSashFeedbackPresentation } from '../../base/browser/ui/sash/sash.js';
 import { IAgentSessionsService } from '../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { ChatHistoryModel } from './chatHistoryModel.js';
+import { ChatHistoryModel } from '../../workbench/contrib/sessions/browser/chatView/chatHistoryModel.js';
 import { StatusbarService } from '../../workbench/browser/parts/statusbar/statusbarPart.js';
 import { ILanguageServerStatusService } from '../../workbench/services/language/common/languageServerStatusService.js';
 import { IProjectService } from '../../platform/projects/common/projectService.js';
@@ -175,9 +175,9 @@ import { IModelService } from '../../editor/common/services/model.js';
 import { ModelService } from '../../editor/common/services/modelService.js';
 import { ITextResourcePropertiesService } from '../../editor/common/services/textResourceConfiguration.js';
 import '../../workbench/services/textresourceProperties/common/textResourcePropertiesService.js';
-import { ISessionsConversationService } from '../services/sessions/common/sessionsConversation.js';
+import { ISessionsConversationService } from '../../workbench/services/sessions/common/sessionsConversation.js';
 import { ChatTipService, IChatTipService } from '../../workbench/contrib/chat/browser/chatTipService.js';
-import { ConversationCoveredContext, AgentWindowModeContext, SessionsPartHiddenContext } from '../common/contextkeys.js';
+import { ConversationCoveredContext, AgentWindowModeContext, SessionsPartHiddenContext } from '../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { IAccessibilityService } from '../../platform/accessibility/common/accessibility.js';
 import { AccessibilityService } from '../../platform/accessibility/browser/accessibilityService.js';
 import { NativeAccessibilityService } from '../../workbench/services/accessibility/electron-browser/accessibilityService.js';
@@ -306,17 +306,17 @@ import { IHostService } from '../../workbench/services/host/browser/host.js';
 import { IWorkbenchHostService } from '../../workbench/services/host/common/workbenchHostService.js';
 import { WorkbenchThemeService } from '../../workbench/services/themes/browser/workbenchThemeService.js';
 import { IHostColorSchemeService } from '../../workbench/services/themes/common/hostColorSchemeService.js';
-import type { SessionsProfile } from '../common/sessionsProfile.js';
+import type { SessionsProfile } from '../../workbench/services/sessions/common/sessionsProfile.js';
 import { RETURN_TO_WORKBENCH_COMMAND_ID } from '../common/windowNavigation.js';
 import { CUSTOMIZE_SIDEBAR_COMMAND_ID, OPEN_ASH_WINDOW_COMMAND_ID } from '../common/sessionCommands.js';
-import { SessionsConfiguration, type SessionsBackgroundColor } from '../common/configuration.js';
-import { getSessionsWindowColorOverrides } from '../common/theme.js';
+import { SessionsConfiguration, type SessionsBackgroundColor } from '../../workbench/services/sessions/common/configuration.js';
+import { getSessionsWindowColorOverrides } from '../../workbench/contrib/sessions/common/theme.js';
 import { SessionsManagementService } from '../../workbench/contrib/sessions/browser/sessionsManagementService.js';
 import { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionsService } from '../services/sessions/browser/sessionsService.js';
-import { AGENT_WINDOW_MODE_STORAGE_KEY, IAgentWindowService, type AgentWindowMode } from '../services/agentWindow/common/agentWindowService.js';
-import { SHOW_ASH_CHAT_COMMAND } from '../common/chatWorkspace.js';
+import { AGENT_WINDOW_MODE_STORAGE_KEY, IAgentWindowService, type AgentWindowMode } from '../../workbench/services/sessions/common/agentWindowService.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../workbench/services/sessions/common/chatWorkspace.js';
 import { isArtifactLink } from '../../platform/artifactIntegrations/common/artifactLink.js';
 import { ITerminalProcessService } from '../../platform/terminal/common/terminal.js';
 import { ISessionEditorWorkingSetService } from '../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
@@ -327,13 +327,13 @@ import { ITerminalProfileService } from '../../workbench/contrib/terminal/common
 import { AuxiliaryBarPart } from './parts/auxiliaryBarPart.js';
 import { disposableWindowTimeout } from '../../base/browser/scheduler.js';
 import { ActivityBar } from './parts/activitybar/activityBarPart.js';
-import { SessionActivityBar } from './parts/sessionActivityBar.js';
+import { SessionActivityBar } from '../../workbench/contrib/sessions/browser/parts/sessionActivityBar.js';
 import type { PaneCompositePart } from '../../workbench/browser/parts/paneCompositePart.js';
 import { PaneCompositePartService } from '../../workbench/browser/parts/paneCompositePartService.js';
 import { IPaneCompositePartService } from '../../workbench/services/panecomposite/browser/panecomposite.js';
 import { SessionsPart } from '../../workbench/browser/parts/sessions/sessionsPart.js';
 import type { ISessionsPartContentHost } from '../../workbench/browser/parts/sessions/sessionsPartContent.js';
-import { SessionsGridContent, type SessionsGridContentOptions } from './parts/sessionsGridContent.js';
+import { SessionsGridContent, type SessionsGridContentOptions } from '../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js';
 import { SidebarPart } from './parts/sidebarPart.js';
 import { ITitleService } from '../../workbench/services/title/browser/titleService.js';
 import { getSessionsTitlebarPart, type TitlebarPart } from './parts/titlebarPart.js';
@@ -716,7 +716,10 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(ISessionGroupsService, this._register(services.createInstance(SessionGroupsService)));
 		services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
 		services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
-		services.registerSingleton(IAgentSessionsService, () => services.createInstance(ChatHistoryModel, view));
+		services.registerSingleton(IAgentSessionsService, () => services.createInstance(ChatHistoryModel, {
+			savedDrafts: view.savedDrafts,
+			openUntitledSession: (id: string) => view.openUntitledSession(id, { reveal: 'code' }),
+		}));
 		services.registerInstance(ISessionsWorkspaceContextService, {
 			getHostWorkspace: options.workspace,
 			bindLocalWorkspaceFolder: options.bindLocalWorkspaceFolder,

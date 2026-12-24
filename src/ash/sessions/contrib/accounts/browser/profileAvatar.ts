@@ -5,7 +5,7 @@ import type { IConfigurationService } from '../../../../platform/configuration/c
 import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
 import { parseAvatar, renderAvatar } from '../../../browser/ui/avatar.js';
-import { ProfileConfiguration } from '../../../common/profile.js';
+import { ProfileConfiguration } from '../../../../workbench/contrib/sessions/common/profile.js';
 
 const avatarKey = 'sessions.profile.avatar';
 

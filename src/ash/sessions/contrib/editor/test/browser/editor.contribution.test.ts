@@ -39,8 +39,8 @@ import { registerHideEditorToolAction, showDocumentEditor } from '../../../../br
 import { registerFilesEditorActions } from '../../../files/browser/filesEditorActions.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
-import { Menus } from '../../../../browser/menus.js';
-import { ChatConversationPageContext, SessionsEditorToolContext } from '../../../../common/contextkeys.js';
+import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
+import { ChatConversationPageContext, SessionsEditorToolContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../../common/sessionCommands.js';
 import type { EditorParts } from '../../../../browser/parts/editorParts.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../../../workbench/contrib/sessions/common/sessionCommands.js';

@@ -9,7 +9,7 @@ import { IQuickInputService } from '../../../../../../platform/quickinput/common
 import { TestSessionsList } from '../../../../../test/browser/testSessionsList.js';
 import { ProjectsViewService } from '../../../../projects/browser/projectsViewService.js';
 import { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
-import { ISessionContext } from '../../../../../services/sessions/browser/sessionContext.js';
+import { ISessionContext } from '../../../../../../workbench/services/sessions/browser/sessionContext.js';
 import { SessionSectionOrderService } from '../../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { SessionsListModelService } from '../../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
@@ -17,11 +17,11 @@ import { AppServerAutomationService } from '../../../../../../platform/automatio
 import type { Automation } from '../../../../../../platform/automations/common/automation.js';
 import { ChecksOperationService } from '../../../browser/checksOperationService.js';
 import { setARIAContainer } from '../../../../../../base/browser/ui/aria/aria.js';
-import { IChecksOperationService } from '../../../common/checksOperationService.js';
+import { IChecksOperationService } from '../../../../../../workbench/contrib/sessions/common/github/checksOperationService.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { ArtifactIntegrationRegistry } from '../../../../../../platform/artifactIntegrations/common/artifactIntegrationRegistry.js';
 import { ArtifactIntegrationService } from '../../../../../../platform/artifactIntegrations/common/artifactIntegrationService.js';
-import { ChecksWidget } from '../../../browser/checksWidget.js';
+import { ChecksWidget } from '../../../../../../workbench/contrib/sessions/browser/github/checksWidget.js';
 import { IStorageService } from '../../../../../../platform/storage/common/storage.js';
 import { ILogService } from '../../../../../../platform/log/common/log.js';
 import { IChatService, type StartTurnOptions } from '../../../../../../workbench/services/chat/common/chatService.js';
@@ -62,9 +62,9 @@ import type { SessionsViewSelection } from '../../../../../../workbench/services
 import type { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISession } from '../../../../../../workbench/services/sessions/common/session.js';
 import { GitHubService } from '../../../../../../workbench/contrib/sessions/browser/github/githubService.js';
-import { attachSessionGitHubReference, SessionChatInputToolbar } from '../../../../chat/browser/sessionChatInputToolbar.js';
+import { attachSessionGitHubReference, SessionChatInputToolbar } from '../../../../../../workbench/contrib/sessions/browser/chat/sessionChatInputToolbar.js';
 import { IBrowserViewWorkbenchService } from '../../../../../../workbench/contrib/browserView/common/browserView.js';
-import { SessionsList } from '../../../../sessions/browser/views/sessionsList.js';
+import { SessionsList } from '../../../../../../workbench/contrib/sessions/browser/views/sessionsList.js';
 import { TestQuickInputService } from '../../../../../../platform/quickinput/test/browser/testQuickInputService.js';
 import { NullLoggerService } from '../../../../../../platform/log/common/log.js';
 import type { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';

@@ -6,7 +6,7 @@ import { darkColorTheme, highContrastDarkColorTheme, lightColorTheme } from '../
 import { TestThemeService } from '../../../../../../platform/theme/test/common/testThemeService.js';
 import '../../../../../../workbench/common/theme.js';
 import '../../../../../../workbench/browser/media/style.css';
-import '../../../../../common/theme.js';
+import '../../../../../../workbench/contrib/sessions/common/theme.js';
 import '../../../../../browser/media/style.css';
 import '../../../browser/symphony.css';
 import { SymphonyDialogs } from '../../../browser/symphonyDialogs.js';

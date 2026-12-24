@@ -6,10 +6,10 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
-import { Menus } from '../../../browser/menus.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
-import { projectMenuKeys, sidebarProjectActions } from '../../projects/browser/projectMenuActions.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { projectMenuKeys, sidebarProjectActions } from '../../../../workbench/contrib/sessions/browser/projects/projectMenuActions.js';
 import { symphonyIcon } from './symphonyDisplay.js';
 import { InSymphonyContext, SymphonyCanManageScopeContext, SymphonyProjectCommands, SymphonyProjectPinnedContext, SymphonyProjectSortContext } from './symphonyProjectCommands.js';
 import { ISymphonyService, SymphonyNavigationId, SymphonyMonitorResource, SymphonyProjectsViewId } from './symphonyService.js';

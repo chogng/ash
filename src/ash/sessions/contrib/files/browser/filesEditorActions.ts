@@ -8,11 +8,11 @@ import type { IConfigurationService } from '../../../../platform/configuration/c
 import { ContextKeyExpr, RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { ActiveEditorContext, EditorAreaVisibleContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { MULTI_DIFF_EDITOR_ID } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
-import { Menus } from '../../../browser/menus.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { SessionsConfiguration, type SessionsDetailsPosition } from '../../../common/configuration.js';
-import { SessionsEditorToolContext } from '../../../common/contextkeys.js';
+import { SessionsConfiguration, type SessionsDetailsPosition } from '../../../../workbench/services/sessions/common/configuration.js';
+import { SessionsEditorToolContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { SessionChangesEditor } from '../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
 import { filesVisibleContext, openFilesTab } from '../../editor/browser/addTabActions.js';
 

@@ -10,7 +10,7 @@ import type { Team, TeamMember } from '../../../../workbench/services/teams/comm
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 import { IProjectMaterialFileService } from './projectMaterialFileService.js';
 import { projectMaterialFile } from './projectMaterialFiles.js';
-import { maxProjectNameLength } from './projectName.js';
+import { maxProjectNameLength } from '../../../../workbench/contrib/sessions/browser/projects/projectName.js';
 
 function copyName(name: string, projects: readonly ProjectSummary[]): string {
 	const names = new Set(projects.map(project => project.name));

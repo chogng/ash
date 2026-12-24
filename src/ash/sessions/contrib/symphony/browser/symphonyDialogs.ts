@@ -15,7 +15,7 @@ import { defaultButtonStyles, defaultCheckboxStyles, defaultInputBoxStyles, defa
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 import { displayPropertyLabels } from './symphonyDisplay.js';
-import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
+import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { issueTextChanges } from './symphonyIssueActions.js';
 import { labelFetchError, SymphonyLabelPicker } from './symphonyLabelPicker.js';
 import { githubRepositories, githubRepository, ISymphonyService, projectIssues, type SymphonyRepositorySource, syncIntervals } from './symphonyService.js';

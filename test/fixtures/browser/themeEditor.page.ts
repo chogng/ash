@@ -3,7 +3,7 @@ import { InMemoryWorkingCopyBackupService } from '../../../src/ash/workbench/ser
 import { WorkingCopyBackupTracker } from '../../../src/ash/workbench/services/workingCopy/browser/workingCopyBackupTracker.js';
 import { AuxiliaryBrowserTitlebarPart } from '../../../src/ash/workbench/browser/parts/titlebar/titlebarPart.js';
 import { ILocalizationService } from '../../../src/ash/workbench/services/localization/common/localizationService.js';
-import '../../../src/ash/sessions/common/configuration.js';
+import '../../../src/ash/workbench/services/sessions/common/configuration.js';
 import '../../../src/ash/editor/editor.code.all.js';
 import '../../../src/ash/workbench/browser/media/style.css';
 import '../../../src/ash/workbench/contrib/codeEditor/browser/codeEditor.contribution.js';

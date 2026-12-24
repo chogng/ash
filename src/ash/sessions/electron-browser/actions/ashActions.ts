@@ -12,7 +12,7 @@ import { INativeHostService } from '../../../workbench/common/services.js';
 import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IAppServerRemoteAgentService } from '../../../workbench/services/remote/common/appServerRemoteAgentService.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
-import { AgentWindowModeContext } from '../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { buildAgentHostSessionWorkspace } from '../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID, sshAgentHostProviderId } from '../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { OPEN_ASH_WINDOW_COMMAND_ID } from '../../common/sessionCommands.js';

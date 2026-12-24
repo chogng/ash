@@ -14,7 +14,7 @@ import { isUuid } from '../../../../base/common/uuid.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { registerArtifactCatalogSource } from '../../artifact/browser/artifactWorkspaceRegistry.js';
 import { handoffArtifactToCodeCommand } from '../../artifact/common/artifactWorkspace.js';
 import { IArtifactProjectService, ArtifactProjectService } from './artifactProjectService.js';

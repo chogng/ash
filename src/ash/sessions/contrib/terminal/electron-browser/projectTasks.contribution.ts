@@ -15,7 +15,7 @@ import { TaskQuickPick } from '../../../../workbench/contrib/tasks/browser/taskQ
 import { ITaskService } from '../../../../workbench/contrib/tasks/common/taskService.js';
 import type { IWorkspaceTask } from '../../../../workbench/contrib/tasks/common/tasks.js';
 import { ITerminalService } from '../../../../workbench/contrib/terminal/browser/terminal.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 
 CommandsRegistry.register('sessions.artifacts.runProjectTask', async (accessor, id) => {
 	const context = accessor.get(IContextKeyService);

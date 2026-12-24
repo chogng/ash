@@ -128,10 +128,13 @@ test('Terminal and Tasks domain service identifiers have one owner', () => {
 	for (const [name, owner] of owners) assert.deepEqual(declarations.get(name), { identifiers: [owner], contracts: [owner], reexports: [] }, name);
 });
 
-test('Workbench production imports do not depend on Sessions', () => {
+test('Workbench and editor window entry points are independent of the Agent Window', () => {
 	const sessionsRoot = join(sourceRoot, 'sessions');
-	const violations = productionTypeScriptFiles(join(sourceRoot, 'workbench'))
-		.flatMap(file => localImports(file).filter(target => target.startsWith(`${sessionsRoot}${sep}`)).map(target => `${sourceName(file)} -> ${sourceName(target)}`));
+	const violations = [
+		...productionTypeScriptFiles(join(sourceRoot, 'workbench')),
+		join(sourceRoot, 'code/common/codeSessionsProfile.ts'),
+		...['browser', 'electron-browser'].map(host => join(sourceRoot, 'code', host, 'workbench/workbench.ts')),
+	].flatMap(file => localImports(file).filter(target => target.startsWith(`${sessionsRoot}${sep}`)).map(target => `${sourceName(file)} -> ${sourceName(target)}`));
 	assert.deepEqual(violations, []);
 });
 

@@ -9,10 +9,10 @@ import { IAutomationService } from '../../../../workbench/services/automation/co
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { getSessionWorkspaceDisplayInfo } from '../../../../workbench/services/sessions/common/sessionWorkspaceDisplay.js';
-import { isInlineFollowUp, type IChat, type ISession, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
+import { getMainChat, isInlineFollowUp, type IChat, type ISession, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
 import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
-import { IChatListCatalog } from '../../chat/browser/chatListModel.js';
-import { IProjectsViewService } from '../../projects/browser/projectsViewService.js';
+import { IChatListCatalog } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
+import { IProjectsViewService } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 
 export type SearchCategory = 'all' | 'chats' | 'sessions' | 'projects' | 'scheduled' | 'bots';
 export type SearchTarget =
@@ -190,7 +190,7 @@ export class SessionsSearchModel extends Disposable {
 					.filter(request => request.number === number)
 					.map(request => `${request.owner}/${request.repo} #${request.number}`).join(' · ');
 				if (session.status === 'archived') {
-					const root = session.chats.find(thread => thread.origin.type === 'root');
+					const root = getMainChat(session);
 					addResult({
 						id: root ? `session:${session.sessionId}:${root.threadId}` : `archived:${session.sessionId}`,
 						...conversationDetails(session, root), title: session.title.trim() || localize('chat.sessions.new', 'New Session'),
@@ -200,12 +200,12 @@ export class SessionsSearchModel extends Disposable {
 				}
 				const activeThreads = session.chats.filter(thread => thread.status === 'active' && !isInlineFollowUp(thread.origin));
 				// A PR links to the session. Open its primary conversation without repeating the match for every thread.
-				const primary = matchingPullRequests && (activeThreads.find(thread => thread.threadId === session.sessionId)
-					?? activeThreads.find(thread => thread.origin.type === 'root') ?? activeThreads[0]);
+				const main = getMainChat(session, activeThreads);
+				const primary = matchingPullRequests && (main ?? activeThreads[0]);
 				for (const thread of activeThreads) {
 					addResult({
 						id: `session:${session.sessionId}:${thread.threadId}`, ...conversationDetails(session, thread),
-						title: (thread.origin.type === 'root' ? session.title : thread.title || session.title).trim() || localize('chat.sessions.new', 'New Session'),
+						title: (thread === main ? session.title : thread.title || session.title).trim() || localize('chat.sessions.new', 'New Session'),
 						target: { kind: 'session', sessionId: session.sessionId, threadId: thread.threadId },
 					}, results, thread === primary ? matchingPullRequests : undefined);
 				}
@@ -219,8 +219,8 @@ export class SessionsSearchModel extends Disposable {
 				if (category !== 'all' && category !== 'sessions' && category !== 'chats') continue;
 				const isArchived = session.status === 'archived';
 				const active = session.chats.filter(thread => thread.status === 'active' && !isInlineFollowUp(thread.origin));
-				const thread = isArchived ? session.chats.find(chat => chat.origin.type === 'root') : active.find(thread => thread.title && words.every(word => thread.title!.toLocaleLowerCase().includes(word)))
-					?? active.find(thread => thread.origin.type === 'root') ?? active[0];
+				const thread = isArchived ? getMainChat(session) : active.find(thread => thread.title && words.every(word => thread.title!.toLocaleLowerCase().includes(word)))
+					?? getMainChat(session, active) ?? active[0];
 				if (!thread && !isArchived) continue;
 				matched.add(id);
 				(isArchived ? archived : results).push({

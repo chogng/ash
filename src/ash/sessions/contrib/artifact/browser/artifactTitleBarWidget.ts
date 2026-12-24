@@ -8,15 +8,15 @@ import { Disposable, DisposableStore, toDisposable } from '../../../../base/comm
 import { localize } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
-import { Menus } from '../../../browser/menus.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { renderInlineRenameInput, showInlineRenameInput } from '../../../browser/parts/titlebar/inlineRenameInput.js';
+import { renderInlineRenameInput, showInlineRenameInput } from '../../../../workbench/contrib/sessions/browser/parts/titlebar/inlineRenameInput.js';
 import { TitleMenuActionViewItem } from '../../../browser/parts/titlebar/titleMenuActionViewItem.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
-import { appendArtifactIcon } from './artifactKindPresentation.js';
+import { appendArtifactIcon } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
 
 type RenameArtifact = (name: string) => Promise<void>;

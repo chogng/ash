@@ -8,9 +8,9 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { CommandService } from '../../../../../workbench/services/commands/common/commandService.js';
-import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { IProjectDialogService } from '../../browser/projectDialogService.js';
-import { createProjectForSelection } from '../../browser/projectsActions.js';
+import { createProjectForSelection } from '../../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
 import '../../browser/projects.contribution.js';
 
 test('project selection follows the window unless the picker specifies its mode', async () => {

@@ -3,7 +3,7 @@ import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
 import type { ICommandService } from '../../../platform/commands/common/commands.js';
 import type { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
-import { registerSessionSwipeNavigation, SESSION_SWIPE_SETTING } from '../../browser/parts/sessionSwipeNavigation.js';
+import { registerSessionSwipeNavigation, SESSION_SWIPE_SETTING } from '../../../workbench/contrib/sessions/browser/parts/sessionSwipeNavigation.js';
 
 function createGrid() {
 	const { window } = new JSDOM('<section class="ash-chat-transcript-viewport"><p></p><div class="ash-chat-code-block-editor"></div><div class="table"></div></section><textarea></textarea>');

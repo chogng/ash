@@ -18,8 +18,8 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { IChatSessionsService } from '../../../../../workbench/contrib/chat/common/chatSessionsService.js';
 import { ChatSessionsService } from '../../../../../workbench/contrib/chat/browser/chatSessions/chatSessions.contribution.js';
 import { ChatSessionContentProvider, ChatSessionItemController } from '../../../../../workbench/contrib/chat/browser/chatSessions/chatSession.js';
-import { IAgentWindowService, type IAgentWindowEntry } from '../../../../services/agentWindow/common/agentWindowService.js';
-import { IChatViewFactory, type IChatViewSource } from '../../browser/chatViewFactory.js';
+import { IAgentWindowService, type IAgentWindowEntry } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
+import { IChatViewFactory, type IChatViewSource } from '../../../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
 import { ExtensionChatListSource } from '../../electron-browser/extensionChatListSource.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();

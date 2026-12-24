@@ -9,7 +9,7 @@ import { IAutomationDialogService } from '../../../../workbench/contrib/chat/com
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { SessionId } from '../../../../workbench/services/sessions/common/session.js';
-import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { SessionsSearchPicker } from './searchPicker.js';
 import type { SearchResult, SearchTarget } from './searchModel.js';
 

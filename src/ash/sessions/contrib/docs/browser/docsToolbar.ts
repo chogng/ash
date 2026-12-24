@@ -16,7 +16,7 @@ import { basename } from '../../../../base/common/resources.js';
 import { checkDocsImageSize, readArkdownImage } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownImages.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import type { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { ToolBarMenu, type IToolBarAction } from '../../../../platform/actions/browser/toolbar.js';
 import { checklistIcon, tableIcon } from './docsIcons.js';

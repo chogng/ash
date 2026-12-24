@@ -5,7 +5,7 @@ import { CancellationTokenSource } from '../../../../../base/common/cancellation
 import { Disposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
-import { Menus } from '../../../../browser/menus.js';
+import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 
 export interface ArtifactMenuOptions {
 	readonly menuClassName?: string;

@@ -5,7 +5,7 @@ import { registerExtensionManagementActions } from '../../../../workbench/contri
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import type { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -15,7 +15,7 @@ import { registerWorktreeStorageSuggestion } from '../../sessions/browser/worktr
 import { WorktreeCleanupAction } from '../../sessions/browser/worktreeCleanupAction.js';
 import { IProfileStorageService } from '../../../../platform/storage/common/profileStorageService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 
 export function registerPreferences(services: InstantiationService, lifetime: DisposableStore, container: HTMLElement, layout: IAgentWorkbenchLayoutService, adjustContentWidth: () => void, openIdeExtensions: IWorkbenchOptions['openIdeExtensions']): SessionsPreferences {
 	const commandService = services.get(ICommandService);

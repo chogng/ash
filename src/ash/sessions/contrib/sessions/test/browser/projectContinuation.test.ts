@@ -16,8 +16,8 @@ import { ISessionsManagementService } from '../../../../../workbench/contrib/ses
 import { IChatService } from '../../../../../workbench/services/chat/common/chatService.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
-import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
-import { ContinueInPrimaryFolderAction, projectContinuationTarget } from '../../browser/projectContinuation.js';
+import { AgentWindowModeContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { ContinueInPrimaryFolderAction, projectContinuationTarget } from '../../../../../workbench/contrib/sessions/browser/projectContinuation.js';
 
 test('project continuation seeds a separate Code draft and preserves the source workspace and reply', async () => {
 	const dom = new JSDOM('<body></body>', { url: 'https://ash.test', pretendToBeVisual: true });

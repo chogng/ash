@@ -11,7 +11,7 @@ import { IContextMenuService } from '../../../../platform/contextview/browser/co
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { startRowRename } from '../../../browser/parts/titlebar/inlineRenameInput.js';
+import { startRowRename } from '../../../../workbench/contrib/sessions/browser/parts/titlebar/inlineRenameInput.js';
 import type { WorkbookModel } from '../common/workbookModel.js';
 import type { Worksheet } from '../common/worksheet.js';
 import { pickSheetColor, sheetColorActions } from './sheetColorMenu.js';

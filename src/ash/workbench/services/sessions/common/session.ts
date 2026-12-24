@@ -171,7 +171,7 @@ export function chatExecutionWorkspace(session: ISession, chat: IChat | undefine
 
 /** Session-wide repository views follow the root Thread's checkout. */
 export function sessionExecutionWorkspace(session: ISession): ISessionWorkspace | null | undefined {
-	return chatExecutionWorkspace(session, session.chats.find(chat => chat.origin.type === 'root'));
+	return chatExecutionWorkspace(session, getMainChat(session));
 }
 
 export type SessionStatus = 'active' | 'archived';
@@ -252,9 +252,14 @@ export interface ISession {
 	readonly agentTree?: readonly AgentTreeNode[];
 }
 
+/** Independent root conversations can share a Session. Native providers use its ID for the main Thread. */
+export function getMainChat(session: ISession, chats: readonly IChat[] = session.chats): IChat | undefined {
+	return chats.find(chat => chat.threadId === session.sessionId) ?? chats.find(chat => chat.origin.type === 'root');
+}
+
 /** Both Chat and Code attribute unscoped outputs to the main thread. */
 export function getChatSessionArtifacts(session: ISession, threadId: ThreadId, scope: 'thread' | 'reply' = 'thread'): readonly ISessionArtifact[] {
-	const main = session.chats.find(chat => chat.origin.type === 'root')?.threadId;
+	const main = getMainChat(session)?.threadId;
 	const entries = new Map<string, ISessionArtifact>();
 	for (const artifact of session.artifacts?.get() ?? []) {
 		if ((artifact.chat ?? main) !== threadId) continue;

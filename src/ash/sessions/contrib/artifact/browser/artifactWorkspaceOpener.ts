@@ -6,7 +6,7 @@ import { EditorInputCapabilities } from '../../../../workbench/common/editor.js'
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { activeChatDraft } from '../../chat/browser/chatDraftContext.js';
 import { ArtifactsView } from './artifactsView.js';
-import { IAgentWindowService, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService, type IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { readArtifactState } from './artifactStorage.js';
 import { getArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 

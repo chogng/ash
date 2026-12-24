@@ -15,7 +15,7 @@ import type { IChangesPickerState } from '../../../../workbench/contrib/sessions
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
 import { CreatePullRequestContextView } from './createPullRequestContextView.js';
-import { PullRequestFollowUpWidget } from './pullRequestFollowUpWidget.js';
+import { PullRequestFollowUpWidget } from '../../../../workbench/contrib/sessions/browser/github/pullRequestFollowUpWidget.js';
 
 /** Each visible Changes editor owns its repository selection, forms and in-flight artifact picker. */
 export class ChangesPullRequestService implements IChangesPullRequestService {

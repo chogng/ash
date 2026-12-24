@@ -1,5 +1,5 @@
 import { isCancellationError } from '../../../../base/common/errors.js';
-import { Menus } from '../../../browser/menus.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import './media/sessionsTitleBarWidget.css';
@@ -31,12 +31,12 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IAgentSessionActionsService } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import { SHOW_SESSIONS_PICKER_COMMAND_ID } from './sessionsActions.js';
-import { sessionListProjectActions, sessionProjectOrganization } from './views/sessionsListActions.js';
-import { conversationMenuActions, sessionCopyOperations, type ConversationMenuOptions } from '../../../browser/agentSessionsModel.js';
-import { renderInlineRenameInput, setupRenameTitleHover, showInlineRenameInput } from '../../../browser/parts/titlebar/inlineRenameInput.js';
+import { SHOW_SESSIONS_PICKER_COMMAND_ID } from '../../../../workbench/contrib/sessions/browser/sessionsActions.js';
+import { sessionListProjectActions, sessionProjectOrganization } from '../../../../workbench/contrib/sessions/browser/views/sessionProjectActions.js';
+import { conversationMenuActions, sessionCopyOperations, type ConversationMenuOptions } from '../../../../workbench/contrib/sessions/browser/agentSessionsModel.js';
+import { renderInlineRenameInput, setupRenameTitleHover, showInlineRenameInput } from '../../../../workbench/contrib/sessions/browser/parts/titlebar/inlineRenameInput.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
 import { getSessionWorkspaceDisplayInfo } from '../../../../workbench/services/sessions/common/sessionWorkspaceDisplay.js';
 import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
@@ -44,12 +44,12 @@ import { ISessionsListModelService } from '../../../../workbench/contrib/session
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
-import { getSelectedChatListEntry, IChatListCatalog, type ChatListEntry } from '../../chat/browser/chatListModel.js';
-import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
+import { getSelectedChatListEntry, IChatListCatalog, type ChatListEntry } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
+import { ISessionsConversationService } from '../../../../workbench/services/sessions/common/sessionsConversation.js';
 import { IBlockedSessionsIndicatorService } from '../../../../workbench/contrib/sessions/browser/blockedSessions.js';
 import { BlockedSessionsCIFixModel } from './blockedSessionsCIFixModel.js';
 import { showBlockedSessionsList } from './blockedSessionsList.js';
-import { canContinueProjectConversation, createProjectContinuationAction, projectContinuationTarget } from './projectContinuation.js';
+import { canContinueProjectConversation, createProjectContinuationAction, projectContinuationTarget } from '../../../../workbench/contrib/sessions/browser/projectContinuation.js';
 
 function renameTarget(selection: SessionsViewSelection | undefined): string | { untitledSessionId: string; } | undefined {
 	if (selection?.kind === 'session') return selection.active.session.sessionId;

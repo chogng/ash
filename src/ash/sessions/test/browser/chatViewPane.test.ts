@@ -1,15 +1,15 @@
 import { SEND_IN_BACKGROUND_COMMAND_ID } from '../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
-import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../services/workspace/browser/sessionFolderTrustRetryService.js';
-import { ISessionContext } from '../../services/sessions/browser/sessionContext.js';
+import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../workbench/services/sessions/browser/sessionFolderTrustRetryService.js';
+import { ISessionContext } from '../../../workbench/services/sessions/browser/sessionContext.js';
 import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
 import { resolveChatContextAttachment, type ResolvedChatContext } from '../../../workbench/services/chat/common/chatContextService.js';
-import { AgentWindowModeContext } from '../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { unavailableOperation } from '../../../platform/agentHost/browser/disconnectedAppServer.js';
 import { createDisconnectedLocalGitService } from '../../../platform/git/browser/appServerLocalGitService.js';
-import { ISessionFolderAuthorizationService } from '../../services/workspace/common/sessionFolderAuthorizationService.js';
+import { ISessionFolderAuthorizationService } from '../../../workbench/services/sessions/common/sessionFolderAuthorizationService.js';
 import { IBrowserViewWorkbenchService } from '../../../workbench/contrib/browserView/common/browserView.js';
-import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, type CodeConversationDefaults } from '../../common/codeConversationDefaults.js';
+import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, type CodeConversationDefaults } from '../../../workbench/contrib/sessions/common/codeConversationDefaults.js';
 import { AccessibilitySupport, IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
 import { BrowserLayoutService, ILayoutService } from '../../../platform/layout/browser/layoutService.js';
 import { ILocalGitService } from '../../../platform/git/common/localGitService.js';
@@ -118,8 +118,8 @@ import { Emitter, Event } from '../../../base/common/event.js';
 import { isCancellationError } from '../../../base/common/errors.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { ISessionsService, type SessionsChatModelPreference, type StoredChatSelection } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
-import type { IChatViewFactory, IChatViewSource } from '../../contrib/chat/browser/chatViewFactory.js';
-import type { IAgentWindowService } from '../../services/agentWindow/common/agentWindowService.js';
+import type { IChatViewFactory, IChatViewSource } from '../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
+import type { IAgentWindowService } from '../../../workbench/services/sessions/common/agentWindowService.js';
 import { SessionsService } from '../../services/sessions/browser/sessionsService.js';
 import { CustomViewService } from '../../services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
@@ -144,13 +144,13 @@ import { IViewDescriptorService, ViewContainerLocation, ViewsRegistry, Workbench
 import { IPaneCompositePartService } from '../../../workbench/services/panecomposite/browser/panecomposite.js';
 import { chatTranscriptListItems, chatListItem, chatTurnErrorListItem, type ChatTurnErrorAction } from '../../../workbench/contrib/chat/common/model/chatViewModel.js';
 import { ISessionGitActionsService, SessionGitActionsService } from '../../../workbench/contrib/sessions/browser/sessionGitActionsService.js';
-import { ChatWidgetModel } from '../../browser/chatWidgetModel.js';
+import { ChatWidgetModel } from '../../../workbench/contrib/sessions/browser/chat/chatWidgetModel.js';
 import { AGENT_SESSIONS_PRESENTATION_SETTING, AgentSessionsPresentation, CHAT_VIEW_CONTAINER_ID, CHAT_VIEW_ID, MOVE_CHAT_TO_EDITOR_COMMAND_ID, MOVE_CHAT_TO_NEW_WINDOW_COMMAND_ID, NEW_CHAT_COMMAND_ID, OPEN_CHAT_BROWSER_COMMAND_ID, OPEN_CHAT_SETTINGS_COMMAND_ID, SHOW_CHAT_HISTORY_COMMAND_ID, TOGGLE_AGENT_SESSIONS_SIDEBAR_COMMAND_ID } from '../../../workbench/contrib/chat/common/chat.js';
 import { ChatConfiguration } from '../../../workbench/contrib/chat/common/constants.js';
 import { IChatLayoutService } from '../../../workbench/contrib/chat/common/widget/chatLayoutService.js';
 import { ChatLayoutService } from '../../../workbench/contrib/chat/browser/widget/chatLayoutService.js';
 import { AgentSessionsViewerOrientation } from '../../../workbench/contrib/chat/browser/agentSessions/agentSessions.js';
-import { Menus } from '../../browser/menus.js';
+import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 import { IPreferencesService, type IPreferencesService as PreferencesService } from '../../../workbench/services/preferences/common/preferences.js';
 import { PreferencesService as BrowserPreferencesService } from '../../../workbench/services/preferences/browser/preferencesService.js';
 import { emptyEditorServiceState } from '../../../workbench/test/common/testEditorService.js';
@@ -386,14 +386,14 @@ for (const [name, value] of Object.entries({
 	});
 }
 await import(
-	'../../contrib/chat/browser/workbenchChat.contribution.js'
+	'../../../workbench/contrib/sessions/browser/editorWindow/workbenchChat.contribution.js'
 );
 await import('../../../workbench/contrib/chat/browser/chat.contribution.js');
 const { BrowserContextViewService } = await import(
 	'../../../platform/contextview/browser/contextViewService.js'
 );
 const { SessionChatViewPane } = await import(
-	'../../browser/chatViewPane.js'
+	'../../../workbench/contrib/sessions/browser/chatView/sessionChatViewPane.js'
 );
 const { ChatViewPane } = await import('../../../workbench/contrib/chat/browser/widgetHosts/viewPane/chatViewPane.js');
 const { ChatListWidget } = await import(
@@ -405,12 +405,12 @@ const storageResources = new DisposableStore();
 const testStorages: InstanceType<typeof BrowserStorageService>[] = [];
 const { ChatWidget, openChatMarkdownLink } = await import('../../../workbench/contrib/chat/browser/widget/chatWidget.js');
 const { NativeChatWidget } = await import('../../contrib/chat/browser/widget/nativeChatWidget.js');
-const { SharedChatInputComposer } = await import('../../contrib/chat/browser/sharedChatInputComposer.js');
-const { NewChatWidget } = await import('../../contrib/chat/browser/newChatWidget.js');
-const { SharedChatInputComposerContribution } = await import('../../contrib/chat/browser/sharedChatInputComposer.contribution.js');
-const { NewChatView } = await import('../../contrib/chat/browser/chatView.js');
+const { SharedChatInputComposer } = await import('../../../workbench/contrib/sessions/browser/chat/sharedChatInputComposer.js');
+const { NewChatWidget } = await import('../../../workbench/contrib/sessions/browser/chat/newChatWidget.js');
+const { SharedChatInputComposerContribution } = await import('../../../workbench/contrib/sessions/browser/chat/sharedChatInputComposer.contribution.js');
+const { NewChatView } = await import('../../../workbench/contrib/sessions/browser/chat/newChatView.js');
 const { ISessionsChatViewStateService, SessionsChatViewStateService } = await import('../../../workbench/contrib/sessions/browser/chat/chatViewStateService.js');
-const { ReplyChatInputFactory } = await import('../../contrib/chat/browser/replyChatInput.js');
+const { ReplyChatInputFactory } = await import('../../../workbench/contrib/sessions/browser/chat/replyChatInput.js');
 
 function createSessionAshChatModel(services: InstantiationService, chat: IChatService, selection: ConstructorParameters<typeof AshChatModel>[0], sessions: ISessionsManagementService): AshChatModel {
 	if (!services.has(IChatService)) services.registerInstance(IChatService, chat);
@@ -471,7 +471,7 @@ test('Chat Markdown links route resource, command, and external targets through 
 		'ash-remote://ssh+host/src/ash.ts',
 		'file:///workspace/readme.md',
 		'ash-remote://ssh+host/workspace/image.png',
-		'vscode-notebook-cell:///workspace/notebook.ipynb#cell-4',
+		URI.from({ scheme: 'vscode-notebook-cell', path: '/workspace/notebook.ipynb', fragment: 'cell-4' }).toString(),
 	]);
 	assert.deepEqual(externalTargets.shift(), { target: 'command:ash.open?%5B%22readme.md%22%5D', options: { allowCommands: true, fromUserGesture: true } });
 	assert.deepEqual(externalTargets, ['mailto:help@example.com', 'https://example.com/docs'].map(target => ({ target, options: { openExternal: true, fromUserGesture: true, allowContributedOpeners: true } })));
@@ -3333,7 +3333,7 @@ const skillServices = new WeakMap<IChatService, IAppServerSkillApi>();
 function modelsFor(chat: IChatService): ILanguageModelsService {
 	return modelServices.get(chat)!;
 }
-function createWidgetModel(chat: IChatService, selection: import('../../browser/chatWidgetModel.js').ChatWidgetSelection, sessions: ISessionsManagementService, execution?: IAgentExecutionSettingsService, configuration?: WorkbenchConfigurationService): ChatWidgetModel {
+function createWidgetModel(chat: IChatService, selection: import('../../../workbench/contrib/sessions/browser/chat/chatWidgetModel.js').ChatWidgetSelection, sessions: ISessionsManagementService, execution?: IAgentExecutionSettingsService, configuration?: WorkbenchConfigurationService): ChatWidgetModel {
 	const services = inputResources.add(new InstantiationService());
 	services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 	if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());

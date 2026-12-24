@@ -1,7 +1,7 @@
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import type { ISessionsManagementService } from '../../common/sessionsManagement.js';
-import { sessionExecutionWorkspace, type ISession, sessionWorkspaceUri } from '../../../../services/sessions/common/session.js';
+import { getMainChat, sessionExecutionWorkspace, type ISession, sessionWorkspaceUri } from '../../../../services/sessions/common/session.js';
 import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { raceCancellationError } from '../../../../../base/common/async.js';
 import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
@@ -60,8 +60,11 @@ export class SessionRepositoryGroups extends Disposable {
 		if (!scopes || this.lookup.value) {
 			return;
 		}
-		const needsDirectory = (session: SessionGroupingContext): boolean => catalog.get(session.sessionId)?.chats.some(chat =>
-			chat.origin.type === 'root' && chat.status === 'active' && chat.workspace === undefined) ?? false;
+		const needsDirectory = (session: SessionGroupingContext): boolean => {
+			const entry = catalog.get(session.sessionId);
+			const main = entry && getMainChat(entry);
+			return main?.status === 'active' && main.workspace === undefined;
+		};
 		const missing = sessions.filter(session => {
 			const context = this.repositoryGroupingContext(session, catalog);
 			return (context.workspace || needsDirectory(session)) && !this.groups.has(this.repositoryKey(context));

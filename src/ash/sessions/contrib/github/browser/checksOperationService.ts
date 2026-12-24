@@ -1,6 +1,6 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { observableValue, type IReader } from '../../../../base/common/observable.js';
-import type { IChecksOperationService } from '../common/checksOperationService.js';
+import type { IChecksOperationService } from '../../../../workbench/contrib/sessions/common/github/checksOperationService.js';
 
 export class ChecksOperationService extends Disposable implements IChecksOperationService {
 	private readonly operations = observableValue<ReadonlyMap<string, 'writing' | 'uncertain'>>(this, new Map());

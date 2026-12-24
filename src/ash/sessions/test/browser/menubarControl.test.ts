@@ -23,7 +23,7 @@ import { ServiceCollection } from '../../../platform/instantiation/common/servic
 import { BrowserMenubarControl } from '../../../workbench/browser/parts/titlebar/menubarControl.js';
 import { NativeMenubarControl } from '../../../workbench/electron-browser/parts/titlebar/menubarControl.js';
 import type { INativeMenubarData, INativeMenubarSelection } from '../../../platform/menubar/common/nativeMenubar.js';
-import { Menus } from '../../browser/menus.js';
+import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 import { RETURN_TO_WORKBENCH_COMMAND_ID } from '../../common/windowNavigation.js';
 import { TestNotificationService } from '../../../workbench/services/notification/test/common/testNotificationService.js';
 

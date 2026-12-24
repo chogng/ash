@@ -7,7 +7,7 @@ import { SessionsSearchService } from '../../../../../workbench/contrib/sessions
 import { SessionFileSystemContribution } from './sessionFileSystemContribution.js';
 import { hasDevelopmentPermissions } from '../../../../../platform/workspace/common/workspaceTrust.js';
 import { sessionWorkspaceUri } from '../../../../../workbench/services/sessions/common/session.js';
-import { ISessionFolderAuthorizationService } from '../../../../services/workspace/common/sessionFolderAuthorizationService.js';
+import { ISessionFolderAuthorizationService } from '../../../../../workbench/services/sessions/common/sessionFolderAuthorizationService.js';
 import { ISessionProviderScopeService, ISessionPrimaryProviderServices, type ISessionProviderScope } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { SessionProviderScopeService, SessionProviderServices, captureInstructionImports } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { SessionsChatService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionsChatService.js';

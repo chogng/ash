@@ -20,7 +20,8 @@ import type { Team } from '../../../../../workbench/services/teams/common/team.j
 import { IMemoriesService, type Memory } from '../../../../../platform/memories/common/memoriesService.js';
 import { IProjectService, type Project, type ProjectMaterial } from '../../../../../platform/projects/common/projectService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
-import { type IProjectsViewService, ProjectsViewService } from '../../browser/projectsViewService.js';
+import { ProjectsViewService } from '../../browser/projectsViewService.js';
+import { type IProjectsViewService } from '../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 
 class ProjectsFixture extends Disposable {
 	public readonly services = this._register(new InstantiationService());

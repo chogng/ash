@@ -7,7 +7,7 @@ import type { ChatInputCompactControls, ChatInputControlHosts } from '../../../.
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ChatDraftProjectPicker, type ChatDraftProjectPickerSource, type ChatDraftProjectPickerState } from './chatDraftProjectPicker.js';
 import { SessionWorkspaceStatus } from './sessionWorkspaceStatus.js';
-import { canChangeChatContext } from './chatDraftContext.js';
+import { canChangeChatContext } from '../../../../workbench/contrib/sessions/browser/chat/chatInputState.js';
 
 /** Adapts the draft project picker and saved chat workspace status to the composer. */
 export class AshChatComposerFooter extends Disposable implements ChatInputCompactControls {

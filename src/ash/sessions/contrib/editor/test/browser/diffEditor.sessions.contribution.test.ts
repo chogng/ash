@@ -13,7 +13,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { SET_DIFF_VIEW_MODE_AUTOMATIC, SET_DIFF_VIEW_MODE_INLINE, SET_DIFF_VIEW_MODE_SIDE_BY_SIDE, TOGGLE_DIFF_SIDE_BY_SIDE } from '../../../../../workbench/browser/parts/editor/diffEditorCommands.js';
 import { IDiffEditorCommandsService } from '../../../../../workbench/browser/parts/editor/diffEditorCommandsService.js';
 import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
-import { Menus } from '../../../../browser/menus.js';
+import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import { registerChangesEditorTitleActions } from '../../../changes/browser/changesActions.js';
 import { ActiveEditorContext, SessionsCodeEditorContext } from '../../../../../workbench/common/contextkeys.js';
 import { DIFF_EDITOR_ID } from '../../../../../workbench/common/editor/diffEditorInput.js';
@@ -21,7 +21,7 @@ import { CommandService } from '../../../../../workbench/services/commands/commo
 import { testConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
 import { emptyEditorServiceState } from '../../../../../workbench/test/common/testEditorService.js';
-import { SESSIONS_DIFF_VIEW_MODE } from '../../../../services/configuration/common/editorConfiguration.js';
+import { SESSIONS_DIFF_VIEW_MODE } from '../../../../../workbench/services/sessions/common/editorConfiguration.js';
 import { ConfigurationService } from '../../../../services/configuration/browser/configurationService.js';
 import { SessionChangesEditor } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
 import '../../browser/diffEditor.sessions.contribution.js';

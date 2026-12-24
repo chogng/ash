@@ -1,3 +1,4 @@
+import { openChatDraftWith } from '../../../chat/browser/chatDraftContext.js';
 import '../media/sessionsViewPane.css';
 import { getWindow, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { autorun } from '../../../../../base/common/observable.js';
@@ -10,13 +11,13 @@ import { ViewPane, type IViewPaneOptions } from '../../../../../workbench/browse
 import { SessionsViewRegistry } from '../../../../common/views.js';
 import { localize } from '../../../../../nls.js';
 import { ViewContainerLocation } from '../../../../../workbench/common/views.js';
-import { SessionsList, type SessionsListPresentation } from './sessionsList.js';
-import { getSessionsListNavigationHelp } from './sessionsListActions.js';
-import type { SessionsCatalogAccessibility } from './sessionsCatalogList.js';
-import { IChatWorkspaceListModel } from '../../../chat/browser/chatListModel.js';
-import { CHAT_WORKSPACE_NAVIGATION_ID } from '../../../../common/chatWorkspace.js';
+import { SessionsList, type SessionsListPresentation } from '../../../../../workbench/contrib/sessions/browser/views/sessionsList.js';
+import { getSessionsListNavigationHelp } from '../../../../../workbench/contrib/sessions/browser/views/sessionProjectActions.js';
+import type { SessionsCatalogAccessibility } from '../../../../../workbench/contrib/sessions/browser/views/sessionsCatalogList.js';
+import { IChatWorkspaceListModel } from '../../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
+import { CHAT_WORKSPACE_NAVIGATION_ID } from '../../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { IProjectDialogService } from '../../../projects/browser/projectDialogService.js';
-import { CREATE_PROJECT_COMMAND, type ChatProjectEdit } from '../../../projects/browser/projectsActions.js';
+import { CREATE_PROJECT_COMMAND, type ChatProjectEdit } from '../../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
@@ -67,6 +68,7 @@ export class SessionsView extends ViewPane {
 		this.contentElement.classList.add('ash-sessions-navigation-view');
 		this.contentElement.classList.toggle('embedded', embedded);
 		this._register(toDisposable(() => this.projectDialogs.close(this.element)));
+		const openProjectChat = (projectId: string) => instantiation.invokeFunction(openChatDraftWith, { projectId });
 		const createChatProject = async () => {
 			if (!this.isBodyVisible()) return;
 			this.projectDialogs.showChatProjectDialog(this.element, () => this.list?.focusCreateProject());
@@ -77,7 +79,7 @@ export class SessionsView extends ViewPane {
 			presentation = {
 				catalog: chatCatalog,
 				accessibility: presentation.chatAccessibility,
-				createChatProject,
+				createChatProject, openProjectChat,
 				createProjectForConversation: (creator, restoreFocus) => {
 					if (!this.isBodyVisible()) return;
 					restoreFocus();
@@ -102,7 +104,7 @@ export class SessionsView extends ViewPane {
 			};
 		}
 		if (presentation === 'chat') {
-			presentation = { createChatProject };
+			presentation = { createChatProject, openProjectChat };
 		} else if (presentation === 'code') {
 			presentation = {
 				createProject: () => commands.executeCommand<void>(CREATE_PROJECT_COMMAND),

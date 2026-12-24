@@ -6,7 +6,7 @@ import { DesignWorkspace } from './designWorkspace.js';
 import { registerCanvasDocument } from '../../canvasEditor/browser/canvasCatalog.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { openCanvasDocument } from '../../canvasEditor/browser/canvasOpener.js';
-import { creationIcons } from '../../artifact/browser/artifactKindPresentation.js';
+import { creationIcons } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { ArtifactWorkspaceId, getArtifactWorkspaceTitle } from '../../artifact/common/artifactWorkspace.js';

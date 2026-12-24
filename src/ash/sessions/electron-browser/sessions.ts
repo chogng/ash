@@ -1,6 +1,6 @@
 import { showSessionsSplash } from '../browser/sessionsSplash.js';
 import { WINDOW_SPLASH_READ_CHANNEL, validatePartsSplash } from '../../platform/theme/common/themeService.js';
-import { createSessionsProfile, type SessionsProfile } from '../common/sessionsProfile.js';
+import { createSessionsProfile, type SessionsProfile } from '../../workbench/services/sessions/common/sessionsProfile.js';
 import { invoke } from '../../platform/ipc/electron-browser/rendererIpc.js';
 import { NLS_CONFIGURATION_CHANNEL, NLS_ACTIVATE_CHANNEL } from '../../platform/languagePacks/common/languagePackStore.js';
 import { resolveLanguagePackCatalog } from '../../platform/languagePacks/common/languagePackCatalog.js';

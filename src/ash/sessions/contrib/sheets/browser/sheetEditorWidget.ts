@@ -21,9 +21,9 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import { ArtifactKindContext } from '../../../common/contextkeys.js';
-import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
-import { Menus } from '../../../browser/menus.js';
+import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactContextMenu, artifactDropdownProvider } from '../../artifact/browser/widget/artifactContextMenu.js';
 import { ToolBarMenu, type IToolBarAction } from '../../../../platform/actions/browser/toolbar.js';
 import { cellFormatLabels } from './cellFormats.js';

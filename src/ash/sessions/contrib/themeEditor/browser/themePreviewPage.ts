@@ -1,4 +1,4 @@
-import { AGENT_WINDOW_CONTRIBUTION_ID } from '../../../services/agentWindow/common/agentWindowService.js';
+import { AGENT_WINDOW_CONTRIBUTION_ID } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ICodeEditorService } from '../../../../editor/browser/services/codeEditorService.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';

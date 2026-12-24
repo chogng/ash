@@ -4,7 +4,7 @@ import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfig
 import { Registry } from '../../../../../platform/registry/common/platform.js';
 import { TestConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
-import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../../services/workspace/browser/sessionFolderTrustRetryService.js';
+import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../../../workbench/services/sessions/browser/sessionFolderTrustRetryService.js';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { test } from 'mocha';
@@ -32,9 +32,9 @@ import { IWorkspacesService, type IRecent } from '../../../../../platform/worksp
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IProjectService, type Project } from '../../../../../platform/projects/common/projectService.js';
-import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { IChatWidgetModel } from '../../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
-import { ISessionFolderAuthorizationService } from '../../../../services/workspace/common/sessionFolderAuthorizationService.js';
+import { ISessionFolderAuthorizationService } from '../../../../../workbench/services/sessions/common/sessionFolderAuthorizationService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsRecentWorkspacesService, SessionsRecentWorkspacesService } from '../../../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
@@ -42,8 +42,8 @@ import { ISessionsManagementService } from '../../../../../workbench/contrib/ses
 import type { ISession, IUntitledChatSession } from '../../../../../workbench/services/sessions/common/session.js';
 import type { SessionExecutionTarget, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 import type { ISessionWorktreeQueryOptions } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
-import { getSessionsChatAccessibilityHelp } from '../../browser/sessionsChatAccessibilityHelp.js';
-import { SessionWorkspacePicker } from '../../browser/sessionWorkspacePicker.js';
+import { getSessionsChatAccessibilityHelp } from '../../../../../workbench/contrib/sessions/browser/chat/sessionsChatAccessibilityHelp.js';
+import { SessionWorkspacePicker } from '../../../../../workbench/contrib/sessions/browser/chat/sessionWorkspacePickerAction.js';
 
 function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.file('/project').fsPath }, catalog: readonly ISession[] = [], additionalRecents: readonly IRecent[] = [], worktrees?: readonly { readonly label: string; readonly target: SessionExecutionTarget; readonly repository: SessionExecutionTarget; }[], windowFolder?: { readonly name: string; readonly uri: URI; }, gates?: { readonly worktrees: Promise<void>; readonly sourceWorktrees?: Promise<void>; readonly container: Promise<boolean>; readonly history: Promise<void>; }, authorize: ISessionFolderAuthorizationService['authorize'] = async () => true, isTrusted: ISessionFolderAuthorizationService['isTrusted'] = async () => true, project?: Project, watcher?: Emitter<GitWorktreeWatchEvent>, initialWorkspace: SessionWorkspaceSelection = target) {
 	const lifetime = new DisposableStore();

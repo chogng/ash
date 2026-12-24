@@ -2,7 +2,7 @@ import { Disposable, toDisposable, type IDisposable } from '../../../../base/com
 import { derived, observableValue, type ITransaction } from '../../../../base/common/observable.js';
 import { registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
-import { agentWindowStateKey, type AgentWindowMode } from '../../agentWindow/common/agentWindowService.js';
+import { agentWindowStateKey, type AgentWindowMode } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { ICustomViewService, type ICustomViewDescriptor, type ICustomViewOpenRequest } from '../../../../workbench/contrib/sessions/browser/customView.js';

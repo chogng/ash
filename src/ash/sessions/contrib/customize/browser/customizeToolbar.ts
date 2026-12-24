@@ -1,4 +1,4 @@
-import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
+import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { SegmentedControl, type SegmentedControlItem } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import { Action, Separator, type IAction } from '../../../../base/common/actions.js';

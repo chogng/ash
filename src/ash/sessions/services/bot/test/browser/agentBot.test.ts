@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { agentDelegationContext, resolveAgentBotMention } from '../../browser/agentBotRequest.js';
+import { agentDelegationContext, resolveAgentBotMention } from '../../../../../workbench/contrib/sessions/browser/agentBotRequest.js';
 import { BotAgentRole, chatAgentForRole, getBotRoleMetadata, isReservedAgentBotHandle, qualifiedAgentBotHandle, type RoleBot } from '../../../../../workbench/contrib/sessions/common/agentBot.js';
 
 const reviewer: RoleBot = { kind: 'role', role: BotAgentRole.Reviewer, description: 'Review changes' };

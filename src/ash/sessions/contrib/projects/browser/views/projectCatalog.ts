@@ -1,5 +1,5 @@
 import { ToolbarSearchActionViewItem } from '../../../../browser/ui/toolbarSearchActionViewItem.js';
-import { SessionsSearchBox } from '../../../../browser/ui/sessionsSearchBox.js';
+import { SessionsSearchBox } from '../../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { createCatalogPage } from '../../../../browser/ui/catalogPage.js';
 import { textMenuProvider } from '../../../../../base/browser/contextmenu.js';
 import { addDisposableListener, getActiveElement, h, isHTMLElement } from '../../../../../base/browser/dom.js';
@@ -16,9 +16,9 @@ import { SubmenuItemAction } from '../../../../../platform/actions/common/action
 import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import type { IContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
 import type { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { Menus } from '../../../../browser/menus.js';
-import { bindProjectMenuContext, ProjectCatalogCanCreateContext, ProjectCatalogCommands, type ProjectCatalogTarget, ProjectSortContext, type SidebarProjectMenuTarget } from '../projectsActions.js';
-import type { ProjectSortOrder } from '../projectsViewService.js';
+import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
+import { bindProjectMenuContext, ProjectCatalogCanCreateContext, ProjectCatalogCommands, type ProjectCatalogTarget, ProjectSortContext, type SidebarProjectMenuTarget } from '../../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
+import type { ProjectSortOrder } from '../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import '../media/projectsList.css';
 
 const restoreButtonSelector = 'button[data-project-control^="restore:"]:not(:disabled)';

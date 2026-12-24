@@ -1,14 +1,14 @@
-import { rememberArtifact } from '../../../common/untitledArtifact.js';
+import { rememberArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { Event } from '../../../../base/common/event.js';
 import { derived, observableFromEvent } from '../../../../base/common/observable.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
-import { IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { registerArtifactEditorRestorer } from '../../../common/artifactEditors.js';
 import { artifactDetailEntry, artifactPropertiesContainerId, type ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
-import { creationIcons } from '../../artifact/browser/artifactKindPresentation.js';
+import { creationIcons } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { boundArtifactSessionEntry } from '../../artifact/browser/artifactSessionEntry.js';
 import { getArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
 import { ArtifactEditor } from '../../artifact/browser/artifactEditor.js';

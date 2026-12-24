@@ -1,6 +1,6 @@
 import { Disposable, type IDisposable } from '../../../base/common/lifecycle.js';
-import type { ISessionsConversationPane } from './sessionView.js';
-import type { ChatWidgetModel } from '../chatWidgetModel.js';
+import type { ISessionsConversationPane } from '../../../workbench/contrib/sessions/browser/parts/sessionView.js';
+import type { ChatWidgetModel } from '../../../workbench/contrib/sessions/browser/chat/chatWidgetModel.js';
 
 /** A retained pane releases its host-specific model bindings when the pane is closed. */
 export class ScopedSessionConversationPane extends Disposable implements ISessionsConversationPane {

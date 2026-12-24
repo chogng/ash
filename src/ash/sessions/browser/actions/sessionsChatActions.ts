@@ -10,7 +10,7 @@ import { approvalModeDefinitions } from '../../../platform/agentHost/common/appr
 import type { IChatWidgetModel } from '../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import { ForkConversationAction, registerCodeRequestForkMenu } from '../../../workbench/contrib/chat/browser/actions/chatForkActions.js';
 import { registerChatFocusActions } from '../../../workbench/contrib/chat/browser/actions/chatActions.js';
-import { ChatConversationPageContext, CodeConversationPageContext } from '../../common/contextkeys.js';
+import { ChatConversationPageContext, CodeConversationPageContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 
 import { IDialogService } from '../../../platform/dialogs/common/dialogs.js';
 import { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';

@@ -8,7 +8,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
 import { CREATE_ARTIFACT_SESSION_COMMAND_ID } from '../../../common/sessionCommands.js';
-import { creationIcons, getArtifactTitle } from './artifactKindPresentation.js';
+import { creationIcons, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import './newArtifactWidget.css';
 
 /** Artifact creation shortcuts that start a chat with the selected artifact context. */

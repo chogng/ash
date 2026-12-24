@@ -106,7 +106,7 @@ import { IFileService } from '../../../platform/files/common/files.js';
 import { desktopStorageChannelName, IProfileStorageService, type ProfileStorageOverview, type WorktreePreferences } from '../../../platform/storage/common/profileStorageService.js';
 import { Severity, type INotification, type INotificationService } from '../../../platform/notification/common/notification.js';
 import { TestConfigurationService as SuggestionConfiguration } from '../../../workbench/services/configuration/test/common/testServices.js';
-import { SessionsConfiguration } from '../../common/configuration.js';
+import { SessionsConfiguration } from '../../../workbench/services/sessions/common/configuration.js';
 import { SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { registerWorktreeStorageSuggestion } from '../../contrib/sessions/browser/worktreeStorageSuggestion.js';
 import { IWorkbenchEnvironmentService } from '../../../workbench/services/environment/common/environmentService.js';
@@ -115,7 +115,7 @@ import { ILocaleService, LocalizationConfiguration } from '../../../workbench/se
 import { createEmptyTestLanguagePacks, createTestLocaleService } from '../../../workbench/services/localization/test/common/localizationTestUtils.js';
 import { localize } from '../../../nls.js';
 import { ILocalizationService } from '../../../workbench/services/localization/common/localizationService.js';
-import { IChatListCatalog, type ArchivedCatalogConversation } from '../../contrib/chat/browser/chatListModel.js';
+import { IChatListCatalog, type ArchivedCatalogConversation } from '../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import type { IClipboardService } from '../../../platform/clipboard/common/clipboardService.js';
 import { AccessibleViewType, type IAccessibleViewService } from '../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../platform/accessibility/browser/accessibleViewRegistry.js';

@@ -6,7 +6,7 @@ import type { CanvasEditorContributionContext, CanvasEditorContributionFactory, 
 import { CanvasEditorView } from './view/canvasEditorView.js';
 import { CanvasDrawingController } from './controller/canvasDrawingController.js';
 import { CanvasPropertiesWidget } from './properties/canvasPropertiesWidget.js';
-import { Menus } from '../../../browser/menus.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 
 interface CanvasEditorContributionDescriptor {

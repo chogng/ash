@@ -7,15 +7,15 @@ import { createServiceIdentifier, IInstantiationService } from '../../../../plat
 import { IMemoriesService } from '../../../../platform/memories/common/memoriesService.js';
 import { basename } from '../../../../base/common/resources.js';
 import { ProjectDetailsDialog } from './projectDetailsDialog.js';
-import { IProjectsViewService } from './projectsViewService.js';
+import { IProjectsViewService } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { IProjectService, type ProjectMaterial, type Project } from '../../../../platform/projects/common/projectService.js';
 import { ProjectBotsDialog } from '../../projectRoster/browser/projectBotsDialog.js';
-import type { CatalogProjectCreator } from '../../sessions/browser/views/sessionsCatalogList.js';
+import type { CatalogProjectCreator } from '../../../../workbench/contrib/sessions/browser/views/sessionsCatalogList.js';
 import { ChatProjectDialog } from './chatProjectDialog.js';
 import { CodeProjectDialog, type CreatedCodeProject } from './codeProjectDialog.js';
 import { ProjectMaterialTextDialog } from './projectMaterialTextDialog.js';
 import { ProjectMemoryDialog, type ProjectMemoryTarget } from './projectMemoryDialog.js';
-import type { ChatProjectEdit, CreatedLocalProject } from './projectsActions.js';
+import type { ChatProjectEdit, CreatedLocalProject } from '../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
 
 interface CodeProjectEdit {
 	readonly id: string;

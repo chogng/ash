@@ -2,7 +2,7 @@ import { addDisposableListener } from '../../base/browser/dom.js';
 import { onUnexpectedError } from '../../base/common/errors.js';
 import { DisposableStore, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
 import { showStartupError } from '../../workbench/browser/startupError.js';
-import { createSessionsProfile, type SessionsProfile } from '../common/sessionsProfile.js';
+import { createSessionsProfile, type SessionsProfile } from '../../workbench/services/sessions/common/sessionsProfile.js';
 import { SessionsBrowserMain } from './web.main.js';
 
 /** Creates Sessions in the supplied container; disposal waits for startup before shutdown. */

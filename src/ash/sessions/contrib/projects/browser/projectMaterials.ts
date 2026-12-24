@@ -41,12 +41,12 @@ import { IQuickInputService } from '../../../../platform/quickinput/common/quick
 import { defaultButtonStyles, defaultCheckboxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { ChatInputAttachMenu } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputAttachMenu.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import type { CatalogProjectDetails, ProjectMaterialRow } from '../../chat/browser/chatListModel.js';
+import type { CatalogProjectDetails, ProjectMaterialRow } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { IProjectDialogService } from './projectDialogService.js';
 import { IProjectMaterialFileService } from './projectMaterialFileService.js';
 import { confirmProjectFileRemoval, projectFileMenuActions, ProjectFileActions, revealCommand } from './projectFileActions.js';
 import { isPreviewableProjectFile, openProjectFile, projectMaterialFile, projectMaterialId, ProjectMaterialFiles, resolveProjectFileReference } from './projectMaterialFiles.js';
-import { IProjectsViewService } from './projectsViewService.js';
+import { IProjectsViewService } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import './media/projectMaterials.css';
 
 interface ProjectMaterialPresentation extends ProjectMaterialRow {

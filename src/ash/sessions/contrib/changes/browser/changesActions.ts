@@ -5,13 +5,13 @@ import type { IActionViewItemService } from '../../../../platform/actions/browse
 import { ChangesPickerActionItem, VERSIONS_PICKER_ACTION_ID } from '../../../../workbench/contrib/sessionChanges/browser/changesPicker.js';
 import { CHANGES_REPOSITORY_PICKER_ID, ChangesRepositoryPickerActionItem } from '../../../../workbench/contrib/sessionChanges/browser/changesRepositoryPicker.js';
 import { ChangesHasRepositoriesContext } from '../../../../workbench/contrib/sessionChanges/browser/changesViewService.js';
-import { Menus } from '../../../browser/menus.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { MultiDiffEditorAllCollapsed } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditor.js';
 import { getMultiDiffEditorFileListViewMode, MultiDiffEditorFileListAvailableContext, MultiDiffEditorFileListEnabledContext, setMultiDiffEditorFileListViewMode, toggleMultiDiffEditorFileList } from '../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
 import { DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { SESSIONS_DIFF_WORD_WRAP, SESSIONS_DIFF_IGNORE_WHITESPACE, SESSIONS_DIFF_HIGHLIGHT_WORDS } from '../../../services/configuration/common/editorConfiguration.js';
+import { SESSIONS_DIFF_WORD_WRAP, SESSIONS_DIFF_IGNORE_WHITESPACE, SESSIONS_DIFF_HIGHLIGHT_WORDS } from '../../../../workbench/services/sessions/common/editorConfiguration.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { ChangesFileListPosition, ChangesGroupByFolder, ChangesSeparateFiles, ChangesShowFileList } from '../../../../workbench/contrib/sessionChanges/browser/changesFileList.js';

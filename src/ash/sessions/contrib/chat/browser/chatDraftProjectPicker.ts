@@ -14,13 +14,13 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
-import { newProjectLabel } from './sessionWorkspaceProjects.js';
+import { newProjectLabel } from '../../../../workbench/contrib/sessions/browser/chat/sessionWorkspaceProjects.js';
 import { type ProjectAppearance } from '../../../../platform/projects/common/projectService.js';
 import { ChatInputPickerActionViewItem } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPickerActionItem.js';
 import { ChatInputProjectPill } from '../../projects/browser/chatInputProjectPill.js';
-import { createProjectForSelection } from '../../projects/browser/projectsActions.js';
+import { createProjectForSelection } from '../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
 import { resolveProjectAppearance } from '../../projects/browser/projectAppearance.js';
-import { IProjectsViewService } from '../../projects/browser/projectsViewService.js';
+import { IProjectsViewService } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 
 export interface ChatDraftProjectRef {
 	readonly source: 'ash' | 'provider';

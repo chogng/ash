@@ -6,7 +6,7 @@ import type { IContextKeyService } from '../../../../platform/contextkey/common/
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { Menus } from '../../../browser/menus.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { SessionSideChatEditorInput } from './sessionSideChatEditorInput.js';
 

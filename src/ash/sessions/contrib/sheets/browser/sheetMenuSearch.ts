@@ -2,7 +2,7 @@ import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import type { MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
 import type { IAction } from '../../../../base/common/actions.js';
-import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
+import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 
 export class SheetMenuSearch implements IAction {
 	readonly tooltip = '';

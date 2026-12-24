@@ -11,7 +11,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { IAccessibleViewService, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { GitHubError, GitHubErrorCode } from '../../../../platform/github/common/githubService.js';
-import { agentMergeOptions } from './agentMerge.js';
+import { agentMergeOptions } from '../../../../workbench/contrib/sessions/browser/github/agentMerge.js';
 import { gitHubPullRequestDraft, gitHubPullRequestMergeMethod } from '../../../../workbench/services/github/common/githubConfiguration.js';
 import type { ISessionPullRequestChatOptions, ISessionPullRequestCreation, ISessionPullRequestDetails, ISessionPullRequestOptions } from '../../../../workbench/contrib/sessions/common/pullRequestCreation.js';
 import { CreatePullRequestFocusedContext } from '../../../../workbench/contrib/sessions/common/changes.js';

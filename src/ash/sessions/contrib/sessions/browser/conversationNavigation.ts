@@ -1,22 +1,22 @@
 import { openAutomationToolResult } from '../../automations/browser/openAutomationToolResult.js';
 import type { IConversationHost } from '../../../browser/windowContributions.js';
-import { SessionConversationLinks } from '../../../browser/agentHost/sessionConversationLinks.js';
+import { SessionConversationLinks } from '../../../../workbench/contrib/sessions/browser/agentHost/sessionConversationLinks.js';
 import { isInlineFollowUp, sessionIdentity, type IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import { SHOW_SESSIONS_PICKER_COMMAND_ID } from './sessionsActions.js';
+import { SHOW_SESSIONS_PICKER_COMMAND_ID } from '../../../../workbench/contrib/sessions/browser/sessionsActions.js';
 import { NEW_SESSION_ACTION_ID } from '../../../../workbench/contrib/sessions/common/chatConstants.js';
 import { canceled } from '../../../../base/common/errors.js';
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import type { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IChatWindowService } from '../../../../workbench/contrib/chatWindow/browser/chatWindow.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { SHOW_CHAT_WORKSPACE_COMMAND } from '../../../common/chatWorkspace.js';
+import { SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 
 export function registerConversationNavigation(services: InstantiationService, lifetime: DisposableStore, primaryProviderId: string, host: IConversationHost): void {

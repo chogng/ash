@@ -1,4 +1,4 @@
-import { registerUntitledArtifact, isUntitledArtifact } from '../../../src/ash/sessions/common/untitledArtifact.js';
+import { registerUntitledArtifact, isUntitledArtifact } from '../../../src/ash/workbench/contrib/sessions/common/untitledArtifact.js';
 import { IStorageService } from '../../../src/ash/platform/storage/common/storage.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
 import { FileService } from '../../../src/ash/platform/files/common/fileService.js';

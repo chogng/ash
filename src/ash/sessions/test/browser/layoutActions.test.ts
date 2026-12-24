@@ -1,4 +1,4 @@
-import { registerSessionSelectionActions } from '../../contrib/sessions/browser/sessionsActions.js';
+import { registerSessionSelectionActions } from '../../../workbench/contrib/sessions/browser/sessionsActions.js';
 import { registerSideChatAction } from '../../contrib/chat/browser/sideChatActions.js';
 import { BaseLayoutController } from '../../contrib/layout/browser/baseSessionLayoutController.js';
 import { TOGGLE_SIDE_PANEL_COMMAND_ID } from '../../../workbench/contrib/sessions/common/sessionCommands.js';
@@ -39,9 +39,9 @@ import { bindSessionsLayoutContextKeys, IAgentWorkbenchLayoutService } from '../
 import { IEditorPartsService } from '../../../workbench/browser/parts/editor/editorParts.js';
 import { registerSessionsTerminalContribution } from '../../contrib/terminal/browser/sessionsTerminalContribution.js';
 import { DesktopWorkbenchLayout } from '../../browser/desktopWorkbench.js';
-import { Menus } from '../../browser/menus.js';
+import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 import { CanGoBackContext, CanGoForwardContext, IsNewChatSessionContext } from '../../../workbench/contrib/sessions/common/contextkeys.js';
-import { SessionsEditorPageHasConversationContext, AgentWindowModeContext, CodeConversationPageContext, SessionsSettingsVisibleContext } from '../../common/contextkeys.js';
+import { SessionsEditorPageHasConversationContext, AgentWindowModeContext, CodeConversationPageContext, SessionsSettingsVisibleContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { AppServerAvailableContext, EditorAreaVisibleContext, IsSessionsWindowContext, PanelMaximizedContext, PanelPositionContext, SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
 import { Position } from '../../../workbench/services/layout/browser/layoutService.js';
 import type { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';

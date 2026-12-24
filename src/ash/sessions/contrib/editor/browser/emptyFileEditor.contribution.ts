@@ -12,8 +12,8 @@ import { IsSessionsWindowContext, SessionsCodeEditorContext } from '../../../../
 import { NEW_UNTITLED_FILE_COMMAND_ID, newUntitledFileTitle } from '../../../../workbench/contrib/files/browser/fileConstants.js';
 import { EmptyFileEditorInput, EmptyFileEditorSerializer } from '../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
 import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
-import { Menus } from '../../../browser/menus.js';
-import { ChatConversationPageContext, EmptyFileEditorFocusedContext } from '../../../common/contextkeys.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { ChatConversationPageContext, EmptyFileEditorFocusedContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { EmptyFileEditor } from './emptyFileEditor.js';
 import { ISessionFileSearchService, SessionFileSearchService, sessionFileSearchWhen } from './emptyFileEditorSearch.js';

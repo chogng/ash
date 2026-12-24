@@ -31,8 +31,8 @@ import { IAccessibilityService } from '../../../platform/accessibility/common/ac
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { IAuxiliaryWindowService } from '../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { DesktopMainEditorPart } from './desktopEditorPart.js';
-import { desktopEditorTools, SessionsEditorToolContext, type DesktopEditorTool } from '../../common/contextkeys.js';
-import { Menus } from '../menus.js';
+import { desktopEditorTools, SessionsEditorToolContext, type DesktopEditorTool } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 import { desktopEditorGroupOptions, EditorArea, type ToolSlot } from './editorPart.js';
 
 /** Documents are serialized once. Sessions adds only their Part membership and geometry. */

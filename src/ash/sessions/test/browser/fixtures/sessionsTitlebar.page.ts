@@ -22,7 +22,7 @@ import { CommandService } from '../../../../workbench/services/commands/common/c
 import { TestConfigurationService } from '../../../../workbench/services/configuration/test/common/testServices.js';
 import { BrowserStorageService } from '../../../../workbench/services/storage/browser/storageService.js';
 import { bindTestColorTheme } from '../../../../../../test/fixtures/browser/themeFixture.js';
-import { Menus } from '../../../browser/menus.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { TitlebarPart } from '../../../browser/parts/titlebarPart.js';
 import { registerTestComponentServices } from '../../../../workbench/test/common/testEditorServices.js';
 import { registerTestTitlebarServices } from '../../../../workbench/test/common/testTitlebarServices.js';

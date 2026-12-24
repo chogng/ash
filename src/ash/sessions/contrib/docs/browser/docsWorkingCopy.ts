@@ -1,4 +1,4 @@
-import { isUntitledArtifact, registerUntitledArtifact, resolveUntitledArtifact } from '../../../common/untitledArtifact.js';
+import { isUntitledArtifact, registerUntitledArtifact, resolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import type { IStorageService } from '../../../../platform/storage/common/storage.js';

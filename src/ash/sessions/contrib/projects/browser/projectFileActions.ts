@@ -7,7 +7,7 @@ import { CommandsRegistry } from '../../../../platform/commands/common/commands.
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { INativeHostService } from '../../../../workbench/common/services.js';
-import { menuDeleteKey, Menus } from '../../../browser/menus.js';
+import { menuDeleteKey, Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { getMediaOrTextMime } from '../../../../base/common/mime.js';
@@ -15,7 +15,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IProjectService, type ProjectMaterial, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { projectMaterialFilesScheme } from '../../../../platform/projects/common/projectMaterialFiles.js';
-import { IChatListCatalog, type CatalogProjectDetails, type ProjectMaterialRow } from '../../chat/browser/chatListModel.js';
+import { IChatListCatalog, type CatalogProjectDetails, type ProjectMaterialRow } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { IProjectMaterialFileService } from './projectMaterialFileService.js';
 import { projectMaterialFile, projectMaterialId } from './projectMaterialFiles.js';
 

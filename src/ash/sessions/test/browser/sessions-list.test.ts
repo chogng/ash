@@ -1,10 +1,10 @@
-import { registerUntitledArtifact, resolveUntitledArtifact } from '../../common/untitledArtifact.js';
-import { removeArtifactSessionBindings, saveArtifactSessionBinding } from '../../common/artifactSessionBinding.js';
+import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../workbench/contrib/sessions/common/untitledArtifact.js';
+import { removeArtifactSessionBindings, saveArtifactSessionBinding } from '../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import '../../contrib/projects/browser/projects.contribution.js';
 import { TestSessionsList } from './testSessionsList.js';
-import type { IProjectsViewService } from '../../contrib/projects/browser/projectsViewService.js';
-import { NEW_CODE_SESSION_IN_PROJECT_COMMAND, ProjectCatalogCanCreateContext, renameProject } from '../../contrib/projects/browser/projectsActions.js';
-import { validateProjectName } from '../../contrib/projects/browser/projectName.js';
+import type { IProjectsViewService } from '../../../workbench/contrib/sessions/browser/projects/projectsView.js';
+import { NEW_CODE_SESSION_IN_PROJECT_COMMAND, ProjectCatalogCanCreateContext, renameProject } from '../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
+import { validateProjectName } from '../../../workbench/contrib/sessions/browser/projects/projectName.js';
 import { sessionIdentity, type ISession, type SessionGitBranch } from '../../../workbench/services/sessions/common/session.js';
 import { SessionSectionOrderService } from '../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { KeybindingsRegistry, KeybindingRuleKind } from '../../../platform/keybinding/common/keybindingsRegistry.js';
@@ -22,7 +22,7 @@ import { IFileDialogService, IDialogService } from '../../../platform/dialogs/co
 import { ITerminalProcessService } from '../../../platform/terminal/common/terminal.js';
 import { IWorkingCopyService } from '../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { SessionArtifactType } from '../../../platform/agentHost/common/sessionArtifacts.js';
-import { conversationMenuActions, createSessionWorkspaceActions } from '../../browser/agentSessionsModel.js';
+import { conversationMenuActions, createSessionWorkspaceActions } from '../../../workbench/contrib/sessions/browser/agentSessionsModel.js';
 import { NullLoggerService, type LogEntry } from '../../../platform/log/common/log.js';
 import { LogService } from '../../../platform/log/common/logServiceImpl.js';
 import { INotificationService, Severity } from '../../../platform/notification/common/notification.js';
@@ -33,7 +33,7 @@ import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
 import { formatNlsMessage, setNlsMessages, setNlsResolver, resetNlsResolver } from '../../../nls.js';
-import { sessionManagementLabel } from '../../browser/sessionManagementLabels.js';
+import { sessionManagementLabel } from '../../../workbench/contrib/sessions/browser/sessionManagementLabels.js';
 import { toDisposable } from '../../../base/common/lifecycle.js';
 import { URI } from '../../../base/common/uri.js';
 import { setARIAContainer } from '../../../base/browser/ui/aria/aria.js';
@@ -51,13 +51,13 @@ import { ISessionsManagementService } from '../../../workbench/contrib/sessions/
 import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import { projectFileMenuActions } from '../../contrib/projects/browser/projectFileActions.js';
-import { getSessionsListGroupingHelp, sessionListProjectActions, sessionProjectOrganization } from '../../contrib/sessions/browser/views/sessionsListActions.js';
+import { getSessionsListGroupingHelp, sessionListProjectActions, sessionProjectOrganization } from '../../../workbench/contrib/sessions/browser/views/sessionProjectActions.js';
 import { InMemoryConfigurationService } from '../../../platform/configuration/common/inMemoryConfigurationService.js';
-import { menuDeleteKey, Menus } from '../../browser/menus.js';
-import { AgentWindowModeContext } from '../../common/contextkeys.js';
-import { SessionsList } from '../../contrib/sessions/browser/views/sessionsList.js';
+import { menuDeleteKey, Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
+import { AgentWindowModeContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { SessionsList } from '../../../workbench/contrib/sessions/browser/views/sessionsList.js';
 import { BlockedSessions } from '../../../workbench/contrib/sessions/browser/blockedSessions.js';
-import type { SessionsCatalogAccessibility, SessionsCatalogRow, SessionsCatalogSnapshot } from '../../contrib/sessions/browser/views/sessionsCatalogList.js';
+import type { SessionsCatalogAccessibility, SessionsCatalogRow, SessionsCatalogSnapshot } from '../../../workbench/contrib/sessions/browser/views/sessionsCatalogList.js';
 import type { IGitHubService } from '../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { AccessibilityVerbositySettingId } from '../../../platform/accessibility/browser/accessibleView.js';
 import { Lxicon } from '../../../base/common/lxicons.js';
@@ -67,8 +67,8 @@ import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition } from '../../../b
 import { CancellationToken } from '../../../base/common/cancellation.js';
 import { createSessionPreviewHover, getSessionSummaryHoverData, loadSessionSummaryHoverDetails } from '../../../workbench/contrib/sessions/browser/sessionHoverContent.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
-import '../../contrib/sessions/browser/views/sessionsViewActions.js';
-import '../../contrib/sessions/browser/sessionsActions.js';
+import '../../../workbench/contrib/sessions/browser/views/sessionsViewActions.js';
+import '../../../workbench/contrib/sessions/browser/sessionsActions.js';
 
 
 const projectStatus = (button: HTMLButtonElement) => button.ownerDocument.getElementById(button.getAttribute('aria-describedby')!)?.textContent;

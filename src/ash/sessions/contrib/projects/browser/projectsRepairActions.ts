@@ -7,10 +7,10 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { projectFolders, IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionGroupsService } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { projectForFolder, readLocalProjects, unassignedCodeFolder, workspaceFolderKey } from '../../chat/browser/sessionWorkspaceProjects.js';
+import { projectForFolder, readLocalProjects, unassignedCodeFolder, workspaceFolderKey } from '../../../../workbench/contrib/sessions/browser/chat/sessionWorkspaceProjects.js';
 
 registerAction2(class RepairArchivedProjects extends Action2 {
 	constructor() {

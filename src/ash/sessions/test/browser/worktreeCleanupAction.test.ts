@@ -12,7 +12,7 @@ import { quickInputServiceTestControls } from '../../../platform/quickinput/test
 import { IProfileStorageService, type ManagedWorktrees, type WorktreeCleanupTarget } from '../../../platform/storage/common/profileStorageService.js';
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
 import { TestNotificationService } from '../../../workbench/services/notification/test/common/testNotificationService.js';
-import { AgentWindowModeContext } from '../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { WorktreeCleanupAction } from '../../contrib/sessions/browser/worktreeCleanupAction.js';
 
 test('worktree cleanup reviews eligible checkouts in Code and preserves the selected revisions', async () => {

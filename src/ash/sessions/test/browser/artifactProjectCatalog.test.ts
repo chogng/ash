@@ -18,7 +18,7 @@ import { ITaskService } from '../../../workbench/contrib/tasks/common/taskServic
 import { INotificationService } from '../../../platform/notification/common/notification.js';
 import { IWorkspaceContextService } from '../../../platform/workspace/common/workspace.js';
 import { WorkspaceFolderCountContext } from '../../../workbench/common/contextkeys.js';
-import { AgentWindowModeContext } from '../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { toDisposable } from '../../../base/common/lifecycle.js';
 import { resetNlsResolver, setNlsMessages } from '../../../nls.js';

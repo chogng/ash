@@ -24,8 +24,8 @@ import { bindTestColorTheme } from '../../../../../../test/fixtures/browser/them
 import { Separator } from '../../../../base/common/actions.js';
 import { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { ArtifactContextMenu, artifactDropdownProvider } from '../../../contrib/artifact/browser/widget/artifactContextMenu.js';
-import { ArtifactKindContext } from '../../../common/contextkeys.js';
-import { Menus } from '../../../browser/menus.js';
+import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { CanvasEditorActions } from '../../../contrib/canvasEditor/browser/canvasEditorActions.js';
 import { CanvasEditorMode, CanvasTool } from '../../../contrib/canvasEditor/common/config/canvasEditorConfiguration.js';
 

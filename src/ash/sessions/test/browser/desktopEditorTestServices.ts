@@ -6,7 +6,7 @@ import { IContextKeyService } from '../../../platform/contextkey/browser/context
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import type { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { EditorPart, type IEditorPartOptions } from '../../../workbench/browser/parts/editor/editorPart.js';
-import { SessionsEditorToolContext, type DesktopEditorTool } from '../../common/contextkeys.js';
+import { SessionsEditorToolContext, type DesktopEditorTool } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { EditorParts } from '../../browser/parts/editorParts.js';
 import { IMenuService } from '../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../platform/actions/common/menuService.js';

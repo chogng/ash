@@ -5,7 +5,7 @@ import { IChangesViewService } from '../../../../../workbench/contrib/sessions/c
 import { ChangesViewService } from '../../../../../workbench/contrib/sessionChanges/browser/changesViewService.js';
 import { ChangesEmptyState } from '../../../../../workbench/contrib/sessionChanges/browser/changesEmptyState.js';
 import { getBaseBranchItems } from '../../../../../workbench/contrib/sessionChanges/browser/changesBaseBranchPicker.js';
-import { Menus } from '../../../../browser/menus.js';
+import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { CommandService } from '../../../../../workbench/services/commands/common/commandService.js';

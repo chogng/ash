@@ -1,12 +1,12 @@
 import { openAutomationToolResult } from '../../browser/openAutomationToolResult.js';
 import '../../../titlebarBreadcrumbs/browser/titlebarBreadcrumbs.contribution.js';
-import { IProjectsViewService } from '../../../projects/browser/projectsViewService.js';
+import { IProjectsViewService } from '../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IMenuService, isMenuItem, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { codeConversationWorkspaceKey } from '../../../../common/codeConversationDefaults.js';
+import { codeConversationWorkspaceKey } from '../../../../../workbench/contrib/sessions/common/codeConversationDefaults.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { readNewChatDraftState } from '../../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
@@ -47,7 +47,7 @@ import { ViewsRegistry } from '../../../../../workbench/common/views.js';
 import { SessionsViewRegistry } from '../../../../common/views.js';
 import { CommandService } from '../../../../../workbench/services/commands/common/commandService.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
-import { Menus } from '../../../../browser/menus.js';
+import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import { StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { SCHEDULED_CUSTOM_VIEW_ID } from '../../../../../workbench/contrib/sessions/browser/automationsConstants.js';
@@ -68,7 +68,7 @@ import { InMemoryConfigurationService } from '../../../../../platform/configurat
 import { IAutomationDialogService } from '../../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
 import { IAutomationRunner } from '../../../../../workbench/contrib/chat/common/automations/automationRunner.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import { IAgentWindowService } from '../../../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
 
 function fixture() {
 	const resources = new DisposableStore();

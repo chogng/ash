@@ -1,7 +1,7 @@
 import type { IChatToolGroup } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
 import { OPEN_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
-import { artifactBindingKey, getThreadArtifactBindings } from '../../../common/artifactSessionBinding.js';
-import { getArtifactIcon, getArtifactTitle } from '../../artifact/browser/artifactKindPresentation.js';
+import { artifactBindingKey, getThreadArtifactBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
+import { getArtifactIcon, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import type { ChatInputState } from '../../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
 import type { SkillReference } from '../../../../platform/agentHost/common/appServerApi.js';
 import { IAgentExecutionSettingsService } from '../../../../platform/agentHost/common/agentExecutionSettingsService.js';
@@ -15,7 +15,7 @@ import { ChatRequestQueueKind, IChatService, type ChatSubmissionOptions } from '
 import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
 import { IPromptsService } from '../../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import { modelRefIdentity } from '../../../../workbench/services/chat/common/modelCatalog.js';
-import { ChatWidgetModel, type ChatWidgetSelection } from '../../../browser/chatWidgetModel.js';
+import { ChatWidgetModel, type ChatWidgetSelection } from '../../../../workbench/contrib/sessions/browser/chat/chatWidgetModel.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
 import { INativeChatModelPreferencesService } from './nativeChatModelPreferencesService.js';

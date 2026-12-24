@@ -2,7 +2,7 @@ import type { CancellationToken } from '../../../../base/common/cancellation.js'
 import type { Icon } from '../../../../base/common/icon.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize2 } from '../../../../nls.js';
-import type { INewChatViewOptions, NewChatView } from '../../chat/browser/chatView.js';
+import type { INewChatViewOptions, NewChatView } from '../../../../workbench/contrib/sessions/browser/chat/newChatView.js';
 import type { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ChatAgent } from '../../../../workbench/services/chat/common/chatService.js';
 

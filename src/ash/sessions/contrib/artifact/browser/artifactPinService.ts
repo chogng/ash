@@ -7,11 +7,11 @@ import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { ActivityBarItemContext } from '../../../common/contextkeys.js';
-import { Menus } from '../../../browser/menus.js';
+import { ActivityBarItemContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { parseArtifactKey, type ArtifactIdentity } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { openArtifactCommands } from '../common/artifactWorkspace.js';
-import { getArtifactIcon } from './artifactKindPresentation.js';
+import { getArtifactIcon } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { createArtifactCatalogSources, type ArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
 
 export interface IArtifactPinService {

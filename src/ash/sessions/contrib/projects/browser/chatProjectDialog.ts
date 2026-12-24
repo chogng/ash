@@ -20,13 +20,13 @@ import { IProjectService, type Project, type ProjectAppearance, type ProjectMate
 import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { OPEN_MEMORIES_COMMAND_ID } from '../../../../workbench/contrib/memories/browser/memorySettings.js';
-import { IChatListCatalog, IChatWorkspaceListModel } from '../../chat/browser/chatListModel.js';
-import type { CatalogProjectCreator, CatalogProjectMemoryMode } from '../../sessions/browser/views/sessionsCatalogList.js';
+import { IChatListCatalog, IChatWorkspaceListModel } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
+import type { CatalogProjectCreator, CatalogProjectMemoryMode } from '../../../../workbench/contrib/sessions/browser/views/sessionsCatalogList.js';
 import { ProjectMemoryDialog } from './projectMemoryDialog.js';
 import { ProjectAppearancePicker } from './projectAppearancePicker.js';
-import type { ChatProjectEdit, CreatedLocalProject } from './projectsActions.js';
-import { IProjectsViewService } from './projectsViewService.js';
-import { projectNameLabel } from './projectName.js';
+import type { ChatProjectEdit, CreatedLocalProject } from '../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
+import { IProjectsViewService } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
+import { projectNameLabel } from '../../../../workbench/contrib/sessions/browser/projects/projectName.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { createProjectFormDialog, createProjectNameInput } from './projectFormDialog.js';
 

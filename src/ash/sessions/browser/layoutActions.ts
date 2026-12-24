@@ -1,4 +1,4 @@
-import { IAgentWindowService } from '../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService } from '../../workbench/services/sessions/common/agentWindowService.js';
 import type { ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
 import { localize2 } from '../../nls.js';
 import { KeyCode, KeyMod } from '../../base/common/keyCodes.js';
@@ -18,8 +18,8 @@ import {
 import { IAgentWorkbenchLayoutService } from './workbench.js';
 import { IEditorPartsService } from '../../workbench/browser/parts/editor/editorParts.js';
 import type { EditorParts } from './parts/editorParts.js';
-import { Menus } from './menus.js';
-import { ConversationCoveredContext, SessionsEditorPageHasConversationContext, SessionsPartHiddenContext, SessionsSettingsVisibleContext, SessionsSidePaneAvailable } from '../common/contextkeys.js';
+import { Menus } from '../../workbench/contrib/sessions/browser/menus.js';
+import { ConversationCoveredContext, SessionsEditorPageHasConversationContext, SessionsPartHiddenContext, SessionsSettingsVisibleContext, SessionsSidePaneAvailable } from '../../workbench/contrib/sessions/common/sessionContextKeys.js';
 
 const codeTools = SessionsCodeEditorContext.isEqualTo(true);
 const conversationToggle = ContextKeyExpr.and(SessionsSidePaneAvailable, EditorAreaVisibleContext.isEqualTo(true));

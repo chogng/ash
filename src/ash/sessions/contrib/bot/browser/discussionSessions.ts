@@ -8,7 +8,7 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { ISessionsListModelService, type ISessionsListRecentItem } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { chatDraftStorageKey, hasNewChatDraftState, hasPendingChatDraft } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { botDraftId, discussionsTitle } from './bot.js';
 import { conversationPrefix, roleConversation } from './botsViewState.js';
 import { discussionDraftPrefix, IDiscussions, type Discussions } from './discussions.js';

@@ -19,6 +19,7 @@ import { Disposable, DisposableMap, DisposableStore, toDisposable, type IDisposa
 import { createUuid } from '../../../../base/common/uuid.js';
 import { observableValue } from '../../../../base/common/observable.js';
 import {
+	getMainChat,
 	parseSessionIdentity,
 	sessionIdentity,
 	sessionWorkspaceUri,
@@ -1411,7 +1412,8 @@ function draftEnvironmentKey(providerId: string, environmentId: string | undefin
 function firstActiveThread(sessions: readonly ISession[]): IActiveSessionThread | undefined {
 	for (const session of sessions) {
 		if (session.status !== 'active') continue;
-		const thread = session.chats.find(candidate => candidate.status === 'active' && candidate.origin.type === 'root') ?? session.chats.find(candidate => candidate.status === 'active');
+		const activeChats = session.chats.filter(chat => chat.status === 'active');
+		const thread = getMainChat(session, activeChats) ?? activeChats[0];
 		if (thread) return { session, threadId: thread.threadId };
 	}
 	return undefined;

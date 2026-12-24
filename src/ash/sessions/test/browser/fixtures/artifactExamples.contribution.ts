@@ -13,7 +13,7 @@ import { canvasModes } from '../../../contrib/canvasEditor/common/canvasKinds.js
 import { getArtifactDraftHome } from '../../../contrib/artifact/browser/artifactStorage.js';
 import { documentFromShapes, serializeCanvasDocument, type CanvasShape } from '../../../contrib/canvasEditor/common/model/canvasDocument.js';
 import { createSlides, frame, geometry, text } from './artifactExampleShapes.js';
-import { getArtifactTitle } from '../../../contrib/artifact/browser/artifactKindPresentation.js';
+import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { exampleText } from './artifactExampleText.js';
 
 /** Development hosts already use an isolated profile; test hosts supply their own file provider. */

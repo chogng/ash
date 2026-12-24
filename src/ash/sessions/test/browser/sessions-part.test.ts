@@ -1,7 +1,7 @@
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
-import { ChatViewFactory, IChatViewFactory } from '../../contrib/chat/browser/chatViewFactory.js';
-import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../services/workspace/browser/sessionFolderTrustRetryService.js';
-import { SharedChatInputComposerContribution } from '../../contrib/chat/browser/sharedChatInputComposer.contribution.js';
+import { ChatViewFactory, IChatViewFactory } from '../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
+import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../workbench/services/sessions/browser/sessionFolderTrustRetryService.js';
+import { SharedChatInputComposerContribution } from '../../../workbench/contrib/sessions/browser/chat/sharedChatInputComposer.contribution.js';
 import { ISessionsChatViewStateService, SessionsChatViewStateService } from '../../../workbench/contrib/sessions/browser/chat/chatViewStateService.js';
 import { createDisconnectedAgentHostInputCompletionService } from '../../../platform/agentHost/browser/appServerAgentService.js';
 
@@ -85,7 +85,7 @@ import { registerTestChatWindowParts } from '../../../workbench/contrib/chatWind
 import { getSingletonServiceDescriptors } from '../../../platform/instantiation/common/extensions.js';
 import { ServiceCollection } from '../../../platform/instantiation/common/serviceCollection.js';
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
-import { ISessionsConversationService } from '../../services/sessions/common/sessionsConversation.js';
+import { ISessionsConversationService } from '../../../workbench/services/sessions/common/sessionsConversation.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
@@ -100,13 +100,13 @@ import { ILifecycleService } from '../../../workbench/services/lifecycle/common/
 import { BrowserLifecycleService } from '../../../workbench/services/lifecycle/browser/lifecycleService.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import type { ISessionsPartContentHost } from '../../../workbench/browser/parts/sessions/sessionsPartContent.js';
-import type { SessionsGridContentOptions } from '../../browser/parts/sessionsGridContent.js';
+import type { SessionsGridContentOptions } from '../../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js';
 import { IChatWidgetService } from '../../../workbench/contrib/chat/browser/chat.js';
 import { ChatConfiguration } from '../../../workbench/contrib/chat/common/constants.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { unavailableOperation } from '../../../platform/agentHost/browser/disconnectedAppServer.js';
 import { createDisconnectedLocalGitService } from '../../../platform/git/browser/appServerLocalGitService.js';
-import { ISessionFolderAuthorizationService } from '../../services/workspace/common/sessionFolderAuthorizationService.js';
+import { ISessionFolderAuthorizationService } from '../../../workbench/services/sessions/common/sessionFolderAuthorizationService.js';
 import { IBrowserViewWorkbenchService } from '../../../workbench/contrib/browserView/common/browserView.js';
 import { ILocalGitService } from '../../../platform/git/common/localGitService.js';
 import { BrowserLayoutService, ILayoutService } from '../../../platform/layout/browser/layoutService.js';
@@ -131,13 +131,13 @@ for (const [name, value] of Object.entries({
 }
 Object.defineProperty(browserEnvironment.window, 'ResizeObserver', { configurable: true, value: globalThis.ResizeObserver });
 const { SessionsPart } = await import('../../../workbench/browser/parts/sessions/sessionsPart.js');
-const { SessionsGridContent } = await import('../../browser/parts/sessionsGridContent.js');
+const { SessionsGridContent } = await import('../../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js');
 const { registerTitleService } = await import('../../browser/titleService.js');
 await import('../../contrib/canvasEditor/browser/canvasEditor.contribution.js');
 await import('../../../workbench/contrib/chat/browser/chat.shared.contribution.js');
 await import('../../../workbench/contrib/chatWindow/browser/chatWindow.contribution.js');
-await import('../../contrib/sessions/browser/views/sessionsViewActions.js');
-const { NewChatWidget } = await import('../../contrib/chat/browser/newChatWidget.js');
+await import('../../../workbench/contrib/sessions/browser/views/sessionsViewActions.js');
+const { NewChatWidget } = await import('../../../workbench/contrib/sessions/browser/chat/newChatWidget.js');
 const { NativeChatPaneFactory } = await import('../../contrib/chat/browser/nativeChatPaneFactory.js');
 const { INativeChatModelPreferencesService, NativeChatModelPreferencesService } = await import('../../contrib/chat/browser/nativeChatModelPreferencesService.js');
 const { createCodeEditorServices } = await import('../../../editor/test/browser/testCodeEditor.js');

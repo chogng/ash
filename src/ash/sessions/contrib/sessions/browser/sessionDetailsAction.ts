@@ -8,12 +8,12 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import { Menus } from '../../../browser/menus.js';
-import { sessionResource } from '../../../browser/chatHistoryModel.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { sessionResource } from '../../../../workbench/contrib/sessions/browser/chatView/chatHistoryModel.js';
 import { sessionWorkspaceUri, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { resolveSessionThreadSelection } from './sessionActionsService.js';
-import { SessionsMenuActiveConversationContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { resolveSessionThreadSelection } from '../../../../workbench/contrib/sessions/browser/sessionActionsService.js';
+import { SessionsMenuActiveConversationContext, AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 const canShowSessionDetails = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), ChatContextKeys.enabled.isEqualTo(true), AgentWindowModeContext.isEqualTo('code'));

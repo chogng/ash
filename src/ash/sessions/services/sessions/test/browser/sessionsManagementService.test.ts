@@ -1,4 +1,4 @@
-import '../../../../contrib/sessions/browser/views/sessionsViewActions.js';
+import '../../../../../workbench/contrib/sessions/browser/views/sessionsViewActions.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IWorkingCopyService } from '../../../../../workbench/services/workingCopy/common/workingCopyService.js';
@@ -27,7 +27,7 @@ import { IAgentSessionService, IAgentTurnService } from '../../../../../platform
 import { type AgentRoleDefinition, type ThreadSubscription } from '../../../../../platform/agentHost/common/agent.js';
 import { IAgentModelsService } from '../../../../../platform/models/common/agentModels.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
-import { isUntitledSession } from '../../browser/sessionGridState.js';
+import { isUntitledSession } from '../../../../../workbench/services/sessions/browser/sessionGridState.js';
 import { TestSessionsManagementService as SessionsManagementService } from './testSessionsManagementService.js';
 import { AppServerSessionsProvider } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/appServerSessionsProvider.js';
 import { chatExecutionWorkspace, type IUntitledChatSession, type ModelRef } from '../../../../../workbench/services/sessions/common/session.js';

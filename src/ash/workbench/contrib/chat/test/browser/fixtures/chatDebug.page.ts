@@ -63,7 +63,7 @@ const services = resources.add(editorServices.createChild());
 services.registerInstance(IConfigurationService, resources.add(new InMemoryConfigurationService()));
 services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
 if (new URLSearchParams(location.search).has('sessions')) {
-	await import('../../../../../../sessions/common/theme.js');
+	await import('../../../../sessions/common/theme.js');
 	await import('../../../../../../sessions/browser/media/style.css');
 	IsSessionsWindowContext.bindTo(services.get(IContextKeyService)).set(true);
 	root.classList.add('ash-sessions-window');

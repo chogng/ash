@@ -10,8 +10,8 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import type { ViewPane } from '../../../../workbench/browser/parts/views/viewPane.js';
 import { AuxiliaryBarVisibleContext, FocusedViewContext } from '../../../../workbench/common/contextkeys.js';
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
-import { Menus } from '../../../browser/menus.js';
-import { AgentWindowModeContext, SessionsEntryDetailsContext } from '../../../common/contextkeys.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { AgentWindowModeContext, SessionsEntryDetailsContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
 import { artifactDetailEntry, artifactPropertiesContainerId, type ArtifactPropertiesKind } from '../common/artifactWorkspace.js';
 

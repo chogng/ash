@@ -1,5 +1,5 @@
 import { mainWindow } from '../../base/browser/window.js';
-import { AGENT_WINDOW_CONTRIBUTION_ID } from '../services/agentWindow/common/agentWindowService.js';
+import { AGENT_WINDOW_CONTRIBUTION_ID } from '../../workbench/services/sessions/common/agentWindowService.js';
 import { isAgentWindowMode, NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL, type AgentWindowMode } from '../../platform/native/common/nativeHost.js';
 import { IBrowserDownloadService, BrowserDownloadsChannel } from '../../platform/browserView/common/browserDownloads.js';
 import '../../workbench/services/imageResize/electron-browser/imageResizeService.js';
@@ -40,11 +40,11 @@ import { throwIfCancelled, type CancellationToken } from '../../base/common/canc
 import { OPEN_IDE_EXTENSIONS_CHANNEL } from '../../platform/extensionManagement/common/extensionManagementService.js';
 import { createAppServerWorkspaceTrustApi } from '../../platform/workspace/browser/workspaceTrustApi.js';
 import { hasDevelopmentPermissions } from '../../platform/workspace/common/workspaceTrust.js';
-import { ISessionFolderAuthorizationService } from '../services/workspace/common/sessionFolderAuthorizationService.js';
+import { ISessionFolderAuthorizationService } from '../../workbench/services/sessions/common/sessionFolderAuthorizationService.js';
 import { WorkspaceTrustPrompt } from '../../workbench/contrib/workspace/browser/workspace.contribution.js';
 import { ElectronContextMenuService } from '../../workbench/services/contextmenu/electron-browser/contextMenuService.js';
 import * as nativeContextMenu from '../../base/parts/contextmenu/electron-browser/contextmenu.js';
-import type { SessionsProfile } from '../common/sessionsProfile.js';
+import type { SessionsProfile } from '../../workbench/services/sessions/common/sessionsProfile.js';
 import type { Workbench } from '../browser/workbench.js';
 import { createSessionsWorkbench } from '../browser/workbenchFactory.js';
 import { registerTitleService } from './titleService.js';

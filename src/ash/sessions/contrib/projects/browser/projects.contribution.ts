@@ -2,8 +2,8 @@ import { IProjectDialogService, ProjectDialogService } from './projectDialogServ
 import { getActiveElement } from '../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
-import { Menus } from '../../../browser/menus.js';
-import { ActivityBarItemContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { ActivityBarItemContext, AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { localize, localize2 } from '../../../../nls.js';
 import {
 	AccessibleContentProvider,
@@ -23,11 +23,12 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { projectFileActions } from './projectFileActions.js';
-import { projectMenuKeys, sidebarProjectActions, unpinProjectAction, type SidebarProjectAction } from './projectMenuActions.js';
+import { projectMenuKeys, sidebarProjectActions, unpinProjectAction, type SidebarProjectAction } from '../../../../workbench/contrib/sessions/browser/projects/projectMenuActions.js';
 import { openProjectsCommand, revealProjectsEditor } from './projectsViewActions.js';
-import { CREATE_PROJECT_COMMAND, ProjectCatalogCanCreateContext, ProjectCatalogCommands, ProjectSortContext, projectSortOrders, SidebarProjectPinStateContext } from './projectsActions.js';
+import { CREATE_PROJECT_COMMAND, ProjectCatalogCanCreateContext, ProjectCatalogCommands, ProjectSortContext, projectSortOrders, SidebarProjectPinStateContext } from '../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
 import { ProjectsEditor } from './projectsEditor.js';
-import { IProjectsViewService, ProjectsViewService } from './projectsViewService.js';
+import { ProjectsViewService } from './projectsViewService.js';
+import { IProjectsViewService } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { IProjectMaterialFileService, ProjectMaterialFileService } from './projectMaterialFileService.js';
 import { CodeProjectEditingFocused } from './codeProjectDialog.js';
 import { registerSingleton, InstantiationType } from '../../../../platform/instantiation/common/extensions.js';

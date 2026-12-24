@@ -16,7 +16,7 @@ import { ISessionsManagementService } from '../../../../workbench/contrib/sessio
 import { ManagementSnapshot } from '../../../../workbench/services/management/browser/managementSections.js';
 import type { ManagementFormField, ManagementFormListRow, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 import { IAppServerRemoteAgentService } from '../../../../workbench/services/remote/common/appServerRemoteAgentService.js';
-import { IChatListCatalog, type ArchivedCatalogConversation, type ChatListSource } from '../../chat/browser/chatListModel.js';
+import { IChatListCatalog, type ArchivedCatalogConversation, type ChatListSource } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 
 export const archivedChatsSettingsTitle = localize2({ bundle: 'ash.sessions', key: 'sessions.archive.title' }, 'Archived');
 

@@ -7,7 +7,7 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { IProfileStorageService, type WorktreeCleanupTarget } from '../../../../platform/storage/common/profileStorageService.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 
 interface WorktreeCleanupItem extends IQuickPickItem {
 	readonly target: WorktreeCleanupTarget;

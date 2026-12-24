@@ -7,7 +7,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import type { IActiveSessionThread, ISession } from '../../../../workbench/services/sessions/common/session.js';
+import { getMainChat, type IActiveSessionThread, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { agentRoleKey, chatAgentForRole, getBotRoleMetadata, type RoleBot, userBotConversationKey } from '../../../../workbench/contrib/sessions/common/agentBot.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { botDraftId, type BotSessionTarget, type IBotEntry } from './bot.js';
@@ -143,6 +143,6 @@ export function roleConversation(sessions: readonly ISession[], storage: IStorag
 	}
 	const session = id && sessions.find(candidate => candidate.sessionId === id && candidate.status === 'active'
 		&& (candidate.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === target.providerId);
-	const thread = session && session.chats.find(chat => chat.origin.type === 'root' && chat.status === 'active');
+	const thread = session && getMainChat(session, session.chats.filter(chat => chat.status === 'active'));
 	return session && thread ? { session, threadId: thread.threadId } : undefined;
 }

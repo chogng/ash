@@ -15,7 +15,7 @@ import type { AgentHostInputCompletionRequest, AgentSession } from '../../../pla
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { IAgentSessionActionsService } from '../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { SessionActionsService } from '../../contrib/sessions/browser/sessionActionsService.js';
+import { SessionActionsService } from '../../../workbench/contrib/sessions/browser/sessionActionsService.js';
 import { ISessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsRecentWorkspacesService } from '../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
@@ -71,7 +71,7 @@ for (const [name, value] of Object.entries({
 	Object.defineProperty(globalThis, name, { configurable: true, value });
 }
 await import('../../../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.js');
-await import('../../contrib/chat/browser/workbenchChat.contribution.js');
+await import('../../../workbench/contrib/sessions/browser/editorWindow/workbenchChat.contribution.js');
 registerChatChangesActions();
 await import('../../../workbench/contrib/sessionChanges/browser/changesMultiDiffSource.contribution.js');
 const { SESSIONS_FILES_CONTAINER_ID } = await import('../../contrib/files/browser/files.contribution.js');

@@ -56,7 +56,7 @@ import { BrowserStorageService } from '../../../workbench/services/storage/brows
 import { setARIAContainer } from '../../../base/browser/ui/aria/aria.js';
 import { INotificationService } from '../../../platform/notification/common/notification.js';
 import { TestNotificationService } from '../../../workbench/services/notification/test/common/testNotificationService.js';
-import { IAgentWindowService } from '../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService } from '../../../workbench/services/sessions/common/agentWindowService.js';
 import { AccessibilityService } from '../../../platform/accessibility/browser/accessibilityService.js';
 import { IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
 import { BrowserClipboardService } from '../../../platform/clipboard/browser/clipboardService.js';
@@ -3611,8 +3611,8 @@ test('Untitled artifacts stay in memory until edited and closing only discards p
 	using fixture = new AutoSaveFixture();
 	using store = fixture.child.createInstance(ArtifactDraftService);
 	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
-	const { discardUntitledArtifact, isUntitledArtifact } = await import('../../common/untitledArtifact.js');
-	const { artifactBindingKey, saveArtifactSessionBinding, readArtifactSessionBindings } = await import('../../common/artifactSessionBinding.js');
+	const { discardUntitledArtifact, isUntitledArtifact } = await import('../../../workbench/contrib/sessions/common/untitledArtifact.js');
+	const { artifactBindingKey, saveArtifactSessionBinding, readArtifactSessionBindings } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	const { storage, files } = fixture;
 	let writes = 0;
 	fixture.beforeWrite = async () => { writes++; };
@@ -3706,7 +3706,7 @@ test('Sheets and Data commands restore their own editor and reject each other’
 	await prepareArtifactFixtures(fixture.files, fixture.child.get(IUserDataProfileService).currentProfile.location);
 	using draftService = fixture.child.createInstance(ArtifactDraftService);
 	fixture.child.registerInstance(IArtifactDraftService, draftService);
-	const entries: import('../../services/agentWindow/common/agentWindowService.js').IAgentWindowEntry[] = [];
+	const entries: import('../../../workbench/services/sessions/common/agentWindowService.js').IAgentWindowEntry[] = [];
 	fixture.child.registerInstance(IAgentWindowService, {
 		...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected, runForCurrentEntry: unexpected,
 		conversationEditors: [], isConversationEditor: () => false, isConversationBrowserGroup: () => false, resolveConversationBrowserTarget: () => undefined, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
@@ -3745,8 +3745,8 @@ test('Sheets and Data commands restore their own editor and reject each other’
 
 test('Connected Word documents use the live editor for bound tools and revoke access on close', async () => {
 	using fixture = new AutoSaveFixture();
-	const { IArtifactAutoSaveService } = await import('../../services/artifactAutoSave/common/artifactAutoSaveService.js');
-	const { ArtifactAutoSaveService } = await import('../../services/artifactAutoSave/browser/artifactAutoSaveService.js');
+	const { IArtifactAutoSaveService } = await import('../../../workbench/services/sessions/common/artifactAutoSaveService.js');
+	const { ArtifactAutoSaveService } = await import('../../../workbench/services/sessions/browser/artifactAutoSaveService.js');
 	const { DocsDocument } = await import('../../contrib/docs/browser/docsDocument.js');
 	fixture.child.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 	using autoSave = fixture.child.createInstance(ArtifactAutoSaveService);
@@ -3755,7 +3755,7 @@ test('Connected Word documents use the live editor for bound tools and revoke ac
 	const { DocsWorkingCopy } = await import('../../contrib/docs/browser/docsWorkingCopy.js');
 	const { IWorkingCopyBackupService, InMemoryWorkingCopyBackupService } = await import('../../../workbench/services/workingCopy/common/workingCopyBackupService.js');
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
-	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
+	const { saveArtifactSessionBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
 	using accessibility = new AccessibilityService({ root: browser.window.document.body, configurationService: configuration, contextKeyService: contextKeys });
 	using hover = new HoverService(configuration, fixture.child.get(IContextViewService), fixture.child.get(IContextMenuService));
@@ -3810,7 +3810,7 @@ test('Artifact creation saves the first content and supports immediate versioned
 	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
 	const { ISessionsService } = await import('../../../workbench/contrib/sessions/browser/sessionsService.js');
 	const { writePendingCreationKind } = await import('../../../workbench/contrib/sessions/common/newChatDraftState.js');
-	const { getActiveArtifactBinding } = await import('../../common/artifactSessionBinding.js');
+	const { getActiveArtifactBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	using draftService = fixture.child.createInstance(ArtifactDraftService);
 	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
 	fixture.child.registerInstance(IArtifactDraftService, draftService);
@@ -3865,7 +3865,7 @@ test('Data chat edits preserve dashboard settings, reject stale changes and requ
 	using fixture = new AutoSaveFixture();
 	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
-	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
+	const { saveArtifactSessionBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
 	using draftService = fixture.child.createInstance(ArtifactDraftService);
 	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
@@ -3937,7 +3937,7 @@ test('Data chat edits preserve dashboard settings, reject stale changes and requ
 test('Data refresh asks before reading the linked file and preserves history, bindings and other sources', async () => {
 	using fixture = new AutoSaveFixture();
 	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
-	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
+	const { saveArtifactSessionBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
 	const { fileDataset } = await import('../../contrib/data/browser/dataRefresh.js');
 	const { dataVersions } = await import('../../contrib/data/browser/dataVersions.js');
@@ -4000,7 +4000,7 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	using fixture = new AutoSaveFixture();
 	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
-	const { removeArtifactSessionBindings, saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
+	const { removeArtifactSessionBindings, saveArtifactSessionBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
 	using draftService = fixture.child.createInstance(ArtifactDraftService);
 	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
@@ -4147,7 +4147,7 @@ test('Bound artifact tools preserve the canvas identity across all creation type
 	using fixture = new AutoSaveFixture();
 	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
-	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
+	const { saveArtifactSessionBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
 	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
 	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
@@ -4269,7 +4269,7 @@ async function artifactCleanupFixture() {
 	const { IWorkingCopyBackupService, InMemoryWorkingCopyBackupService } = await import('../../../workbench/services/workingCopy/common/workingCopyBackupService.js');
 	const { ISessionsManagementService } = await import('../../../workbench/contrib/sessions/common/sessionsManagement.js');
 	const { SessionArtifactLifecycle } = await import('../../contrib/sessions/browser/sessionArtifactLifecycle.js');
-	const { saveArtifactSessionBinding, readArtifactSessionBindings } = await import('../../common/artifactSessionBinding.js');
+	const { saveArtifactSessionBinding, readArtifactSessionBindings } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	const { child, storage } = fixture;
 	const draftService = child.createInstance(ArtifactDraftService);
 	const canvases = child.createInstance(CanvasWorkingCopyService);
@@ -4290,7 +4290,7 @@ async function artifactCleanupFixture() {
 	return {
 		fixture, storage, child, draftService, canvases, deleted, sessions, backups,
 		start: () => child.createInstance(SessionArtifactLifecycle),
-		bind: (binding: import('../../common/artifactSessionBinding.js').ArtifactSessionBinding) => saveArtifactSessionBinding(storage, binding),
+		bind: (binding: import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js').ArtifactSessionBinding) => saveArtifactSessionBinding(storage, binding),
 		bindings: () => readArtifactSessionBindings(storage),
 		[Symbol.dispose]() { deleted.dispose(); backups.dispose(); canvases.dispose(); draftService.dispose(); fixture.dispose(); },
 	};
@@ -4366,7 +4366,7 @@ test('Session artifact archive keeps bindings by default and only deletes confir
 test('Session artifact Code deletion follows original ownership and preserves shared files and project references', async () => {
 	using f = await artifactCleanupFixture();
 	using lifecycle = f.start();
-	const { recordCodeArtifactThread, isCodeArtifactThread } = await import('../../common/artifactSessionBinding.js');
+	const { recordCodeArtifactThread, isCodeArtifactThread } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	recordCodeArtifactThread(f.storage, 'code', 'main');
 	const owner = { sessionId: 'code', threadId: 'main', kind: 'data' as const };
 	const table = await f.draftService.create('data');
@@ -4387,7 +4387,7 @@ test('Session artifact Code deletion follows original ownership and preserves sh
 
 test('Session artifact deletion keeps Chat work inside a Code thread and does not infer ownership from storage access', async () => {
 	using f = await artifactCleanupFixture();
-	const { recordCodeArtifactThread } = await import('../../common/artifactSessionBinding.js');
+	const { recordCodeArtifactThread } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	recordCodeArtifactThread(f.storage, 'mixed', 'code');
 	f.sessions.getSession = () => ({ memoryNamespace: 'code' });
 	using lifecycle = f.start();
@@ -4407,7 +4407,7 @@ test('Session artifact deletion keeps Chat work inside a Code thread and does no
 
 test('Session artifact reconciliation verifies each legacy owner independently before clearing its draft', async () => {
 	using f = await artifactCleanupFixture();
-	const { artifactSessionBindingKeyPrefix } = await import('../../common/artifactSessionBinding.js');
+	const { artifactSessionBindingKeyPrefix } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	const ids = ['archived', 'offline', 'gone'];
 	for (const id of ids) {
 		const resource = f.draftService.resource(await f.draftService.create('sheet', [['Saved']]));
@@ -4454,7 +4454,7 @@ test('Session artifact cleanup keeps recoverable drafts and a table changed by a
 
 test('Session artifact removal waits for the catalog and limits a mixed selection to its native publications', async () => {
 	using f = await artifactCleanupFixture();
-	const { recordCodeArtifactThread } = await import('../../common/artifactSessionBinding.js');
+	const { recordCodeArtifactThread } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	recordCodeArtifactThread(f.storage, 'code', 'main');
 	const profile = f.child.get(IUserDataProfileService).currentProfile.location;
 	const catalog = f.child.get(IArtifactCatalogService);

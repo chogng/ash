@@ -61,7 +61,7 @@ services.registerInstance(IConfigurationService, configuration);
 const context = resources.add(new ContextKeyService());
 services.registerInstance(IContextKeyService, context);
 if (parameters.has('sessions')) {
-	await import('../../../../../../sessions/common/theme.js');
+	await import('../../../../sessions/common/theme.js');
 	await import('../../../../../../sessions/browser/media/style.css');
 	IsSessionsWindowContext.bindTo(context).set(true);
 	root.classList.add('ash-sessions-window');

@@ -16,8 +16,8 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { ISessionsListModelService } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
-import type { ISessionPane } from '../../../browser/parts/sessionView.js';
-import { NewChatView } from '../../chat/browser/chatView.js';
+import type { ISessionPane } from '../../../../workbench/contrib/sessions/browser/parts/sessionView.js';
+import { NewChatView } from '../../../../workbench/contrib/sessions/browser/chat/newChatView.js';
 import { botDraftId, discussionsTitle, type IBotEntry, type IBotHost } from './bot.js';
 import { BotActionRunner } from './botActionRunner.js';
 import { renderBotAvatar } from './botAvatar.js';

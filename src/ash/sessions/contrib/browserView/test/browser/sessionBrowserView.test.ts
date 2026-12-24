@@ -32,8 +32,8 @@ import { IAgentHostConnectionsService } from '../../../../../platform/agentHost/
 import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';
 import { promiseWithResolvers } from '../../../../../base/common/async.js';
 import { SessionBrowserViewController } from '../../browser/sessionBrowserView.js';
-import { IAgentWindowService, type IConversationWorkingSet } from '../../../../services/agentWindow/common/agentWindowService.js';
-import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
+import { IAgentWindowService, type IConversationWorkingSet } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
+import { AgentWindowModeContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 
 const first = session('session-one', 'thread-one');
 const second = session('session-two', 'thread-two');

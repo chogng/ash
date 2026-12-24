@@ -1,0 +1,743 @@
+import { Lxicon } from '../../../../../base/common/lxicons.js';
+import { raceCancellationError } from '../../../../../base/common/async.js';
+import { CancellationError, onUnexpectedError } from '../../../../../base/common/errors.js';
+import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { sessionCopyOperations, type ChatMenuEntry } from '../agentSessionsModel.js';
+import { ISessionGroupsService, type ISessionGroup } from '../sessionGroupsService.js';
+import { ISessionsService } from '../sessionsService.js';
+import { getMainChat, isInlineFollowUp, type IChat, type ISession } from '../../../../services/sessions/common/session.js';
+import { sessionKey, type SessionGroupingContext } from '../views/sessionsListCommon.js';
+import { getSessionListStatus } from '../views/sessionsListHelpers.js';
+import { sessionManagementLabel } from '../sessionManagementLabels.js';
+import { getSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
+import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND } from '../../../../services/sessions/common/chatWorkspace.js';
+import type { Event } from '../../../../../base/common/event.js';
+import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
+import { IAgentWindowService, type IAgentWindowEntry } from '../../../../services/sessions/common/agentWindowService.js';
+import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { IProjectService, type Project, type ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
+import { IStorageService } from '../../../../../platform/storage/common/storage.js';
+import { IProjectsViewService } from '../projects/projectsView.js';
+import type { CatalogProjectCreator, CatalogProjectMemoryMode, ConversationProjectEditor, SessionsCatalogListInput, SessionsCatalogProject, SessionsCatalogRow, SessionsCatalogSnapshot } from '../views/sessionsCatalogList.js';
+import { SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
+import type { Icon } from '../../../../../base/common/icon.js';
+import { Disposable, DisposableMap, DisposableStore, isDisposable, type IDisposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { derived, observableFromEvent, observableSignalFromEvent, observableValue, type IObservable, type IReader } from '../../../../../base/common/observable.js';
+import type { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
+import { createServiceIdentifier, IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { localize } from '../../../../../nls.js';
+import type { ISessionStatusIcon } from '../sessionStatusIcon.js';
+
+import { ISessionsListModelService } from '../sessionsListModelService.js';
+
+import { sessionProjectOrganization, type SessionListOrganization, type SessionListProjectOrganization } from '../views/sessionProjectActions.js';
+import { ChatListForks } from './chatListForks.js';
+import type { IChatWidgetModel } from '../../../chat/browser/widget/chatWidget.js';
+
+export interface ChatListForkReference {
+	readonly id: string;
+	readonly title?: string;
+	readonly preferenceKey?: string;
+}
+
+export interface ChatListForkEvidence {
+	readonly source?: ChatListForkReference;
+	readonly hasMarker: boolean;
+	readonly createdAt?: number;
+	readonly messages: ReadonlyMap<string, number>;
+}
+
+export interface ChatListEntry extends SessionListOrganization, ChatMenuEntry {
+	/** Opaque identity, unique across the entire list. */
+	readonly id: string;
+	readonly title: string;
+	/** Session catalog identity, when this row represents an Ash session. */
+	readonly sessionId?: string;
+	readonly externalConversationId?: string;
+	readonly groupingContext?: SessionGroupingContext;
+	/** Milliseconds since the Unix epoch, when supplied by the catalog. */
+	readonly createdAt?: number;
+	readonly updatedAt?: number;
+	readonly timestampSource?: SessionsCatalogRow['timestampSource'];
+	readonly projectId?: string;
+	readonly selected: boolean;
+	readonly selectedThreadId?: string;
+	readonly status?: ISessionStatusIcon;
+	readonly disabled?: boolean;
+	readonly actionsDisabled?: boolean;
+	readonly defaultIcon: Icon;
+	readonly sidebarIcon?: Icon;
+	readonly forkSource?: { readonly id: string; readonly title: string; readonly open?: (signal: AbortSignal, sidebarContainerId?: string) => Promise<void>; };
+	readonly loadForkEvidence?: (signal: AbortSignal) => Promise<ChatListForkEvidence>;
+	readonly openForkSource?: (source: ChatListForkReference, signal: AbortSignal, sidebarContainerId?: string) => Promise<void>;
+	readonly open: (signal: AbortSignal, threadId?: string, sidebarContainerId?: string) => Promise<void>;
+	readonly validateRename?: (title: string) => string | undefined;
+	readonly share?: { readonly enabled: boolean; readonly run: () => Promise<void>; };
+}
+
+export async function showChatListConversation(commands: ICommandService, agentWindow: IAgentWindowService, command: string,
+	signal: AbortSignal, sidebarContainerId?: string): Promise<boolean> {
+	if (signal.aborted) return false;
+	if (sidebarContainerId === undefined) return await commands.executeCommand(command) !== false && !signal.aborted;
+	const entry = await commands.executeCommand<IAgentWindowEntry>(command, CHAT_WORKSPACE_ENTRY_REQUEST);
+	return agentWindow.openSidebarConversation(entry, sidebarContainerId, signal);
+}
+
+export function getChatListEntryProject(
+	entry: ChatListEntry, destinations: readonly { readonly id: string; readonly name: string; }[],
+	projects: IProjectService, commands: ICommandService, localProjectId?: string,
+): SessionListProjectOrganization | undefined {
+	if (entry.sessionId) return sessionProjectOrganization(commands, entry.sessionId, localProjectId, destinations);
+	const externalId = entry.externalConversationId;
+	if (!externalId) return entry.project;
+	const ashDestinations = destinations.map(({ id, name }) => ({ id, title: name }));
+	if (localProjectId) {
+		return {
+			current: localProjectId,
+			destinations: ashDestinations,
+			move: destination => projects.moveExternalConversation(externalId, localProjectId, destination),
+		};
+	}
+	const remote = entry.project;
+	if (remote?.current || !ashDestinations.length) return remote;
+	return {
+		...remote,
+		destinations: [...ashDestinations, ...(remote?.destinations ?? [])],
+		move: destination => ashDestinations.some(item => item.id === destination)
+			? projects.moveExternalConversation(externalId, undefined, destination)
+			: remote?.move(destination) ?? Promise.resolve(),
+	};
+}
+
+type ProjectHistory =
+	| { readonly state: 'idle'; readonly load: () => void; }
+	| { readonly state: 'more'; readonly load: () => void; readonly manual?: boolean; }
+	| { readonly state: 'loading' | 'refreshing' | 'complete' | 'unavailable' | 'error'; };
+
+export interface ProjectMaterialRow {
+	readonly id: string;
+	readonly name: string;
+	readonly kind: 'file' | 'folder';
+	readonly tooltip?: string;
+	readonly sizeBytes?: number;
+	/** Reads the provider's source bytes. Ash owns the lifecycle of any local copy. */
+	readonly read?: (signal: AbortSignal) => Promise<Blob>;
+	readonly open?: () => Promise<void>;
+	readonly remove?: () => Promise<void>;
+}
+
+export interface CatalogProjectMemoryEditor {
+	/** Saved versions, with the current version first. */
+	readonly versions: readonly string[];
+	readonly storageDescription: string;
+	/** On conflict, returns the latest editor so the caller can review its versions and retry. */
+	readonly save?: (body: string) => Promise<CatalogProjectMemoryEditor | undefined>;
+}
+
+export interface CatalogProjectDetails {
+	readonly key: string;
+	readonly data: IObservable<{
+		readonly description: string;
+		readonly materials: readonly ProjectMaterialRow[] | undefined;
+		/** Undefined until the provider confirms access. */
+		readonly canEdit?: boolean;
+		readonly memoryMode?: CatalogProjectMemoryMode;
+	} | undefined>;
+	readonly load?: (signal: AbortSignal) => Promise<void>;
+	readonly editMemory?: (signal: AbortSignal) => Promise<CatalogProjectMemoryEditor>;
+	readonly upload?: {
+		readonly limits: { readonly count: number; readonly fileBytes: number; readonly totalBytes: number; };
+		readonly limitMessage: string;
+		/** Calls onFileAdded once the provider confirms the file, before publishing the updated catalog. */
+		readonly addFiles: (files: readonly File[], onFileAdded: (file: Pick<ProjectMaterialRow, 'id' | 'name'>) => void | Promise<void>) => Promise<void>;
+	};
+}
+
+export interface ChatListProject {
+	/** Stable identity for membership and persisted expansion. */
+	readonly id: string;
+	readonly title: string;
+	/** Milliseconds since the Unix epoch, when supplied by the project owner. */
+	readonly createdAt?: number;
+	readonly updatedAt?: number;
+	readonly history: ProjectHistory;
+	/** Revalidates the project's first page if its cached result is stale. */
+	readonly refreshHistory?: () => void;
+	readonly details?: CatalogProjectDetails;
+	readonly startChat?: (signal: AbortSignal) => Promise<void>;
+	readonly composer?: {
+		/** Opaque draft scope. The catalog owner includes the account and project identity. */
+		readonly key: string;
+		create(isVisible: () => boolean): IChatWidgetModel & { readonly submitted: boolean; };
+	};
+	readonly archived?: boolean;
+	readonly archive?: () => Promise<boolean>;
+	readonly restore?: () => void;
+	readonly remove?: { readonly removesContents: boolean; run(): Promise<void>; };
+	readonly editDetails?: (signal: AbortSignal) => Promise<ConversationProjectEditor>;
+	/** Profile preference identity, scoped to the owning account and project. */
+	readonly preferenceKey?: string;
+}
+
+export interface ChatListSnapshot {
+	readonly entries: readonly ChatListEntry[];
+	readonly projectCreator?: CatalogProjectCreator;
+	/** Threads within an existing session appear as shortcuts in its fork tree. */
+	readonly forkEntries?: readonly ChatListEntry[];
+	readonly projects?: readonly ChatListProject[];
+	readonly groups?: readonly ISessionGroup[];
+	readonly loading?: boolean;
+}
+
+export interface ArchivedCatalogConversation {
+	readonly id: string;
+	readonly title: string;
+	readonly project?: { readonly id: string; readonly title?: string; };
+	restore(): Promise<void>;
+	remove(): Promise<void>;
+}
+
+/** Catalog owners supply records and operations. The list owns their placement. */
+export interface ChatListSource {
+	readonly snapshot: IObservable<ChatListSnapshot>;
+	readonly archives?: {
+		readonly scope: IObservable<string | undefined>;
+		read(scope: string, offset: number, signal: AbortSignal): Promise<{
+			readonly entries: readonly ArchivedCatalogConversation[];
+			readonly nextOffset?: number;
+		}>;
+	};
+	readonly onDidCreateFork?: Event<{ readonly key: string; readonly parent: ChatListForkReference; }>;
+	readonly onDidRetirePreferenceIdentity?: Event<{ readonly key: string; readonly replacementKey?: string; }>;
+	/** Returns the project member references this source confirmed archived. */
+	archiveProjectMembers?(references: ReadonlySet<string>): Promise<ReadonlySet<string>>;
+	attach?(window: Window & typeof globalThis, isVisible: () => boolean): IDisposable;
+	loadMore?(): void;
+}
+
+export interface IChatListCatalog {
+	readonly sources: readonly ChatListSource[];
+	readonly forks?: Pick<ChatListForks, 'project'>;
+	attach(window: Window & typeof globalThis, isVisible: () => boolean): IDisposable;
+}
+
+export const IChatListCatalog = createServiceIdentifier<IChatListCatalog>('chatListCatalog');
+
+export function getSelectedChatListEntry(catalog: IChatListCatalog, reader: IReader): ChatListEntry | undefined {
+	for (const source of catalog.sources) {
+		const entry = source.snapshot.read(reader).entries.find(row => row.selected);
+		if (entry) return entry;
+	}
+	return undefined;
+}
+
+export class ChatListCatalog extends Disposable implements IChatListCatalog {
+	readonly sources: readonly ChatListSource[];
+	readonly forks: ChatListForks;
+	private readonly windows = this._register(new DisposableMap<Window, IDisposable & { readonly views: Set<() => boolean>; }>());
+
+	constructor(adapters: readonly SyncDescriptor<ChatListSource>[],
+		@IInstantiationService instantiation: IInstantiationService,
+		@ISessionsListModelService list: ISessionsListModelService,
+		@IStorageService storage: IStorageService,
+	) {
+		super();
+		this.sources = adapters.map(adapter => {
+			const source = instantiation.createInstance(adapter);
+			if (isDisposable(source)) this._register(source);
+			if (source.onDidRetirePreferenceIdentity) {
+				this._register(source.onDidRetirePreferenceIdentity(({ key, replacementKey }) => {
+					const icon = list.getRowIcon(key, 'catalog');
+					if (replacementKey === key || icon === undefined) return;
+					if (replacementKey && list.getRowIcon(replacementKey, 'catalog') === undefined) {
+						list.setRowIcon(replacementKey, icon, 'catalog');
+					}
+					list.setRowIcon(key, undefined, 'catalog');
+				}));
+			}
+			return source;
+		});
+		this.forks = this._register(new ChatListForks(this.sources, storage));
+	}
+
+	attach(window: Window & typeof globalThis, isVisible: () => boolean): IDisposable {
+		const view = () => isVisible();
+		const existing = this.windows.get(window);
+		const views = existing?.views ?? new Set<() => boolean>();
+		views.add(view);
+		if (!existing) {
+			const sources = new DisposableStore();
+			this.windows.set(window, Object.assign(sources, { views }));
+			// Projects and Chat can keep their views alive in the same window. The provider
+			// only needs one set of window listeners and refreshes while either surface is visible.
+			try {
+				for (const source of this.sources) {
+					if (source.attach) sources.add(source.attach(window, () => [...views].some(check => check())));
+				}
+			} catch (error) {
+				this.windows.deleteAndDispose(window);
+				throw error;
+			}
+		}
+		return toDisposable(() => {
+			views.delete(view);
+			if (!views.size && this.windows.get(window)?.views === views) this.windows.deleteAndDispose(window);
+		});
+	}
+}
+
+/** Projects native Sessions through the same list contract as contributed sources. */
+export class NativeChatCatalogSource extends Disposable implements ChatListSource {
+	readonly snapshot;
+
+	loadMore(): void {
+		if (this.management.hasMoreSessions?.(false)) void this.management.loadMoreSessions?.(false).catch(onUnexpectedError);
+	}
+
+	constructor(
+		@ISessionsListModelService list: ISessionsListModelService,
+		@ISessionGroupsService groups: ISessionGroupsService,
+		@ICommandService commands: ICommandService,
+		@IAgentWindowService agentWindow: IAgentWindowService,
+		@IContextKeyService contextKeys: IContextKeyService,
+		@ISessionsManagementService private readonly management: ISessionsManagementService,
+		@ISessionsService view: ISessionsService,
+	) {
+		super();
+		const context = new Set([ASH_CHAT_SELECTED_CONTEXT]);
+		const visible = observableFromEvent(this, listener => contextKeys.onDidChangeContext(event => {
+			if (event.affectsSome(context)) listener(event);
+		}), () => contextKeys.getValue(ASH_CHAT_SELECTED_CONTEXT) === true);
+		const catalog = observableFromEvent(this, management.onDidChange, () => management.sessions);
+		void management.initialize().catch(onUnexpectedError);
+		const listChanged = observableSignalFromEvent(this, list.onDidChange);
+		const groupsChanged = observableSignalFromEvent(this, groups.onDidChange);
+		this.snapshot = derived<ChatListSnapshot>(reader => {
+			listChanged.read(reader);
+			groupsChanged.read(reader);
+			const active = view.chatSelection.read(reader);
+			const selectedId = visible.read(reader) && active?.kind === 'thread' ? active.sessionId : undefined;
+			const selectedThread = selectedId && active?.kind === 'thread' ? active.threadId : undefined;
+			const sessions = catalog.read(reader).filter(session => session.backendSessionId === undefined && session.status === 'active');
+			const roots = new Map<string, IChat>();
+			const threads = new Map<string, { readonly session: ISession; readonly thread: IChat; readonly id: string; }>();
+			for (const session of sessions) {
+				const chats = session.chats.filter(chat => chat.status === 'active' && !isInlineFollowUp(chat.origin));
+				const root = getMainChat(session, chats) ?? chats[0];
+				if (!root) continue;
+				roots.set(session.sessionId, root);
+				for (const thread of chats) {
+					const id = thread === root ? `ash:${session.sessionId}` : `ash:thread:${JSON.stringify([session.sessionId, thread.threadId])}`;
+					threads.set(thread.threadId, { session, thread, id });
+				}
+			}
+			const openThread = async (signal: AbortSignal, sessionId: string, threadId: string, sidebarContainerId?: string) => {
+				if (await showChatListConversation(commands, agentWindow, SHOW_ASH_CHAT_COMMAND, signal, sidebarContainerId)) {
+					view.selectChatThread(sessionId, threadId);
+				}
+			};
+			const forkSource = (thread: IChat): ChatListEntry['forkSource'] => {
+				if (thread.origin.type !== 'fork') return undefined;
+				const parent = threads.get(thread.origin.parentThreadId);
+				if (!parent) return {
+					id: `ash:unlisted-thread:${thread.origin.parentThreadId}`,
+					title: localize('sessions.list.forkSourceUnavailable', 'Source chat unavailable'),
+				};
+				return {
+					id: parent.id, title: parent.thread.title || parent.session.title,
+					open: (signal, sidebarContainerId) => openThread(signal, parent.session.sessionId, parent.thread.threadId, sidebarContainerId),
+				};
+			};
+			const rows: ChatListEntry[] = [];
+			const forkEntries: ChatListEntry[] = [];
+			const pendingArchives = management.pendingArchives.read(reader);
+			for (const session of sessions) {
+				if (pendingArchives.has(session.sessionId) || session.sessionId !== selectedId && !list.isSessionListed(session)) continue;
+				const thread = roots.get(session.sessionId);
+				if (!thread) continue;
+				const id = session.sessionId;
+				const title = session.title || localize('sessions.list.untitledChat', 'Untitled Chat');
+				const selectedThreadId = selectedId === id ? selectedThread : undefined;
+				const isPinned = list.isSessionPinned(session);
+				const open: ChatListEntry['open'] = (signal, threadId = thread.threadId, sidebarContainerId) => openThread(signal, id, threadId, sidebarContainerId);
+				for (const child of session.chats) {
+					if (child === thread || child.status !== 'active' || child.origin.type !== 'fork') continue;
+					forkEntries.push({
+						id: threads.get(child.threadId)!.id,
+						title: child.title || localize('sessions.list.untitledChat', 'Untitled Chat'),
+						createdAt: child.createdAt?.getTime(),
+						updatedAt: (child.updatedAt ?? child.createdAt)?.getTime(),
+						selected: selectedThreadId === child.threadId,
+						status: getSessionListStatus(child.management, sessionManagementLabel(child.management)),
+						defaultIcon: Lxicon.chatSession,
+						sidebarIcon: Lxicon.chatSession,
+						forkSource: forkSource(child),
+						open: (signal, _threadId, sidebarContainerId) => openThread(signal, id, child.threadId, sidebarContainerId),
+					});
+				}
+				rows.push({
+					id: `ash:${id}`,
+					title,
+					sessionId: id, rootThreadId: thread.threadId,
+					groupingContext: { sessionId: id, workspace: session.workspace ?? undefined, management: session.management },
+					createdAt: thread.createdAt?.getTime(),
+					updatedAt: (thread.updatedAt ?? thread.createdAt)?.getTime(),
+					selected: selectedId === id,
+					selectedThreadId,
+					status: getSessionListStatus(thread.management ?? session.management, sessionManagementLabel(thread.management ?? session.management)),
+					defaultIcon: Lxicon.chatSession,
+					sidebarIcon: Lxicon.chatSession,
+					forkSource: forkSource(thread),
+					pinned: isPinned,
+					setPinned: pinned => pinned ? list.pinSession(session) : list.unpinSession(session),
+					moveToGroup: group => groups.move(id, group),
+					open,
+					rename: title => management.renameSession(id, title),
+					copy: sessionCopyOperations({ session, threadId: selectedThreadId ?? thread.threadId }, commands),
+					getActions: (signal, sidebarContainerId) => {
+						const saved = getSessionById(management, id);
+						const codeThreadId = selectedThreadId ?? thread.threadId;
+						const codeThread = saved?.chats.find(chat => chat.threadId === codeThreadId);
+						const navigation: IAction[] = [];
+						// The catalog projects both forks and rewrites as branches.
+						const branches = saved?.chats.filter(chat => chat.status === 'active' && (chat.origin.type === 'fork' || chat.origin.type === 'rewind')) ?? [];
+						if (thread.origin.type === 'root' && branches.length) {
+							navigation.push(new SubmenuAction('sessions.chat.versions', localize('sessions.chat.versions', 'Chat versions'),
+								[thread, ...branches].map((version, index) => ({
+									id: `sessions.chat.version.${version.threadId}`,
+									label: index ? localize('sessions.chat.versionNumber', 'Version {0}', index) : localize('sessions.chat.originalVersion', 'Original chat'),
+									tooltip: '', enabled: true, checked: version.threadId === selectedThreadId,
+									run: () => open(signal, version.threadId, sidebarContainerId),
+								}))));
+						}
+						if (saved?.status === 'active' && codeThread?.status === 'active') {
+							navigation.push({
+								id: 'sessions.workspace.continueInCode',
+								label: localize({ bundle: 'ash.sessions', key: 'sessions.workspace.continueInCode' }, 'Continue in Code'),
+								tooltip: '', enabled: true,
+								run: () => view.openSession(id, codeThreadId, { reveal: 'code' }),
+							});
+						}
+						return navigation;
+					},
+				});
+			}
+			return { entries: rows, forkEntries, groups: groups.getGroups().filter(group => group.kind !== 'comparison') };
+		});
+	}
+}
+
+export interface ChatListGroup {
+	readonly key: string;
+	readonly title: string;
+	readonly rows: ChatListEntry[];
+	readonly project?: ChatListProject;
+}
+
+type ChatProjectPreview = NonNullable<SessionsCatalogProject['preview']>;
+
+function getLocalProjectPreview(project: ProjectSummary, readDescription: () => Promise<string>, description?: string): ChatProjectPreview {
+	return {
+		conversationCount: project.sessionCount,
+		updatedAt: project.updatedAtMs,
+		createdAt: project.createdAtMs,
+		description,
+		descriptionSource: description === undefined ? {
+			key: JSON.stringify([project.id, project.revision]),
+			load: token => raceCancellationError(readDescription(), token),
+		} : undefined,
+	};
+}
+
+function getCatalogProjectPreview(group: ChatListGroup, reader: IReader): ChatProjectPreview {
+	const details = group.project?.details;
+	const description = details?.data.read(reader)?.description;
+	return {
+		conversationCount: new Set(group.rows.map(row => row.id)).size,
+		updatedAt: group.project?.updatedAt,
+		createdAt: group.project?.createdAt,
+		description,
+		descriptionSource: description === undefined && details ? {
+			key: details.key,
+			load: async token => {
+				// Read outside the Projects page's render so resolving hover content does not replace its anchor.
+				const cached = details.data.get()?.description;
+				if (cached !== undefined || !details.load || token.isCancellationRequested) return cached;
+				const controller = new AbortController();
+				using cancellation = token.onCancellationRequested(() => controller.abort());
+				await details.load(controller.signal);
+				return details.data.get()?.description;
+			},
+		} : undefined,
+	};
+}
+
+function activity(entry: ChatListEntry): number {
+	return entry.updatedAt ?? entry.createdAt ?? 0;
+}
+
+function uniqueConversations(snapshots: readonly ChatListSnapshot[]): ChatListEntry[] {
+	const conversations = new Map<string, ChatListEntry>();
+	for (const snapshot of snapshots) {
+		for (const entry of snapshot.entries) {
+			const previous = conversations.get(entry.id);
+			if (!previous || activity(entry) > activity(previous)) conversations.set(entry.id, entry);
+		}
+	}
+	return [...conversations.values()];
+}
+
+export function groupChatList(snapshots: readonly ChatListSnapshot[], mode: 'chat' | 'projects' | 'archived' = 'chat', hasPinnedProjects = false): readonly ChatListGroup[] {
+	return groupEntries(snapshots, uniqueConversations(snapshots), mode, hasPinnedProjects);
+}
+
+function groupEntries(snapshots: readonly ChatListSnapshot[], entries: readonly ChatListEntry[], mode: 'chat' | 'projects' | 'archived', hasPinnedProjects = false): readonly ChatListGroup[] {
+	const pinned: ChatListGroup = { key: 'pinned', title: localize('sessions.chatList.pinnedGroup', 'Pinned'), rows: [] };
+	const other: ChatListGroup = { key: 'other', title: localize('sessions.chatList.otherProjects', 'Other projects'), rows: [] };
+	const recent: ChatListGroup = { key: 'recent', title: localize('sessions.chatList.recentGroup', 'Recent'), rows: [] };
+	const projects = new Map<string, ChatListGroup>();
+	for (const snapshot of snapshots) {
+		for (const project of snapshot.projects ?? []) {
+			projects.set(project.id, { key: project.id, title: project.title, rows: [], project });
+		}
+	}
+	for (const entry of entries) {
+		const project = entry.projectId ? projects.get(entry.projectId) ?? other : undefined;
+		if (mode === 'chat') {
+			if (project?.project?.archived) continue;
+			if (entry.pinned) pinned.rows.push(entry);
+			recent.rows.push(entry);
+		} else {
+			project?.rows.push(entry);
+		}
+	}
+	recent.rows.sort((a, b) => activity(b) - activity(a));
+	if (mode === 'archived') return [...projects.values()].filter(group => group.project?.archived);
+	return (mode === 'projects' ? [...projects.values(), other] : [pinned, recent])
+		.filter(group => !group.project?.archived && (group.project || group.rows.length || group === pinned && hasPinnedProjects));
+}
+
+interface ProjectMembership {
+	readonly revision: number;
+	project: Project | undefined;
+	readonly read: Promise<Project>;
+	failed?: boolean;
+}
+
+export interface IChatWorkspaceListModel extends SessionsCatalogListInput {
+	attach(window: Window & typeof globalThis, isVisible: () => boolean): IDisposable;
+}
+
+export const IChatWorkspaceListModel = createServiceIdentifier<IChatWorkspaceListModel>('chatWorkspaceListModel');
+
+/** Projects the shared conversation catalog for both Chat and Projects navigation. */
+export class ChatWorkspaceListModel extends Disposable implements IChatWorkspaceListModel {
+	private readonly membership = new Map<string, ProjectMembership>();
+	private readonly membershipVersion = observableValue(this, 0);
+	private readonly opening = this._register(new MutableDisposable());
+	readonly snapshot;
+
+	constructor(
+		@IChatListCatalog private readonly catalog: IChatListCatalog,
+		@IProjectsViewService private readonly projects: IProjectsViewService,
+		@IProjectService private readonly projectService: IProjectService,
+		@INotificationService private readonly notifications: INotificationService,
+		@ISessionsListModelService private readonly list: ISessionsListModelService,
+		@ICommandService private readonly commands: ICommandService,
+	) {
+		super();
+		const listChanged = observableSignalFromEvent(this, list.onDidChange);
+		this.snapshot = derived(reader => {
+			listChanged.read(reader);
+			const { projects: summaries, selected } = this.projects.state.read(reader);
+			const projects = summaries.filter(project => !project.archived);
+			this.membershipVersion.read(reader);
+			const snapshots = this.catalog.sources.map(source => {
+				const snapshot = source.snapshot.read(reader);
+				return this.catalog.forks ? { ...snapshot, entries: this.catalog.forks.project(snapshot.entries, reader) } : snapshot;
+			});
+			const localProjects = new Map(projects.map(project => [project.id, project]));
+			for (const id of this.membership.keys()) {
+				if (!localProjects.has(id)) this.membership.delete(id);
+			}
+			const entries = uniqueConversations(snapshots);
+			const projectGroups = new Map(groupEntries(snapshots, [], 'projects').filter(group => group.project).map(group => [group.key, group]));
+			const sessionOwners = new Map<string, string>();
+			const externalOwners = new Map<string, string>();
+			for (const project of projects) {
+				if (selected?.id === project.id && selected.revision === project.revision && this.membership.get(project.id)?.project !== selected) {
+					// Reuse details already read by the Projects editor.
+					this.membership.set(project.id, { revision: selected.revision, project: selected, read: Promise.resolve(selected), failed: false });
+				}
+				const membership = project.sessionIds ? project : project.sessionCount ? this.readProject(project).project : undefined;
+				for (const id of membership?.sessionIds ?? []) if (!sessionOwners.has(id)) sessionOwners.set(id, project.id);
+				for (const id of membership?.externalConversationIds ?? []) if (!externalOwners.has(id)) externalOwners.set(id, project.id);
+				projectGroups.set(project.id, { key: project.id, title: project.name, rows: [], project: projectGroups.get(project.id)?.project });
+			}
+			// Local membership takes precedence over an older provider snapshot.
+			for (const entry of entries) {
+				const owner = (entry.sessionId ? sessionOwners.get(entry.sessionId) : undefined)
+					?? (entry.externalConversationId ? externalOwners.get(entry.externalConversationId) : undefined)
+					?? entry.projectId;
+				if (owner) projectGroups.get(owner)?.rows.push(entry);
+			}
+			for (const group of projectGroups.values()) {
+				group.rows.sort((a, b) => activity(b) - activity(a));
+			}
+
+			const pinnedProjects = [...projectGroups.values()].filter(project => this.projects.isPinned(project.key));
+			const otherProjects = [...projectGroups.values()].filter(project => !this.projects.isPinned(project.key));
+			const groups = [...groupEntries(snapshots, entries, 'chat', pinnedProjects.length > 0)];
+			const recent = groups.find(group => group.key === 'recent');
+			const sessionIds = new Set(entries.map(entry => entry.sessionId));
+			for (const group of snapshots.flatMap(snapshot => snapshot.groups ?? [])) {
+				if (group.sessionIds.length && !group.sessionIds.some(id => sessionIds.has(id))) continue;
+				const members = new Set(group.sessionIds);
+				const rows = (recent?.rows ?? []).filter(entry => entry.sessionId && members.has(entry.sessionId));
+				groups.splice(recent ? groups.indexOf(recent) : groups.length, 0, { key: `group:${group.sectionId}`, title: group.name, rows });
+			}
+			groups.splice(groups[0]?.key === 'pinned' ? 1 : 0, 0,
+				{ key: 'projects', title: localize('projects.title', 'Projects'), rows: [] });
+
+			return {
+				loading: snapshots.some(snapshot => snapshot.loading),
+				forkEntries: snapshots.flatMap(snapshot => (snapshot.forkEntries ?? []).map(entry => this.toRow(entry, projects))),
+				sections: groups.map(group => {
+					const { key } = group;
+					const rows = group.rows.map(entry => this.toRow(entry, projects));
+					const projectGroups = key === 'pinned' ? pinnedProjects : key === 'projects' ? otherProjects : [];
+					return { key, rows, projects: projectGroups.map(project => this.toProject(project, projects, localProjects.get(project.key), reader)) };
+				}),
+			} satisfies SessionsCatalogSnapshot;
+		});
+	}
+
+	attach(window: Window & typeof globalThis, isVisible: () => boolean): IDisposable {
+		void this.projects.reload();
+		return this.catalog.attach(window, isVisible);
+	}
+
+	loadMore(): void {
+		for (const source of this.catalog.sources) source.loadMore?.();
+	}
+
+	private readProject({ id, revision }: ProjectSummary): ProjectMembership {
+		const current = this.membership.get(id);
+		if (current?.revision === revision) return current;
+
+		// Keep the last known membership until the new project revision is read.
+		const request: ProjectMembership = { revision, project: current?.project, read: this.projectService.read(id) };
+		this.membership.set(id, request);
+		const finish = (project?: Project): void => {
+			if (this.isDisposed || this.membership.get(id) !== request) return;
+			request.failed = project === undefined;
+			if (project) request.project = project;
+			this.membershipVersion.set(this.membershipVersion.get() + 1);
+		};
+		void request.read.then(finish, () => finish());
+		return request;
+	}
+
+	private toProject(project: ChatListGroup, destinations: readonly ProjectSummary[], localProject: ProjectSummary | undefined, reader: IReader): SessionsCatalogProject {
+		const rows = project.rows.map(entry => this.toRow(entry, destinations, project.key));
+		const current = this.membership.get(project.key);
+		const history = project.project?.history;
+		const preview = localProject ? getLocalProjectPreview(localProject,
+			async () => (await this.readProject(localProject).read).description,
+			current?.revision === localProject.revision && !current.failed ? current.project?.description : undefined,
+		) : getCatalogProjectPreview(project, reader);
+		const needsMembership = !!localProject?.sessionCount && localProject.sessionIds === undefined;
+		const loading = history?.state === 'loading' || (needsMembership && current !== undefined && current.failed === undefined);
+		const retry = needsMembership && current?.failed ? () => {
+			this.membership.delete(project.key);
+			this.membershipVersion.set(this.membershipVersion.get() + 1);
+		} : undefined;
+		return {
+			key: project.key,
+			title: project.title,
+			rows,
+			loading,
+			historyComplete: (!needsMembership || current?.failed === false) && (!history || history.state === 'complete'),
+			preview,
+			localProject,
+			startChat: project.project?.startChat,
+			memory: project.project?.details,
+			appearance: project.project?.preferenceKey ? this.projects.getCatalogProjectAppearance(project.project.preferenceKey) : undefined,
+			operations: {
+				editDetails: project.project?.editDetails,
+				archive: project.project?.archive,
+				remove: project.project?.remove,
+			},
+			history: retry ? { label: localize('sessions.chatList.retryProjectChats', 'Could not load project chats. Retry'), action: retry }
+				: history?.state === 'more' && history.manual
+					? { label: localize({ bundle: 'ash.sessions', key: 'sessions.list.moreChats' }, 'Load more chats'), action: history.load }
+					: undefined,
+			onExpand: history?.state === 'idle' ? history.load : undefined,
+			loadMore: history?.state === 'more' && !history.manual ? history.load : undefined,
+		};
+	}
+
+	private openConversation(open: (signal: AbortSignal) => Promise<void>): void {
+		const controller = new AbortController();
+		this.opening.value = toDisposable(() => controller.abort());
+		void open(controller.signal).catch(error => {
+			if (!controller.signal.aborted) this.notifications.error(toErrorMessage(error));
+		});
+	}
+
+	private toRow(entry: ChatListEntry, destinations: readonly ProjectSummary[], parentProject?: string): SessionsCatalogRow {
+		const sessionId = entry.sessionId;
+		const forkSource = entry.forkSource;
+		const openSource = forkSource?.open;
+		const iconKey = sessionId ? sessionKey(sessionId) : entry.preferenceKey;
+		const iconScope = sessionId ? undefined : 'catalog';
+		const project = () => {
+			const membership = destinations.find(project => {
+				if (!project.sessionCount) return false;
+				const membership = project.sessionIds ? project : this.membership.get(project.id)?.project;
+				return sessionId ? membership?.sessionIds?.includes(sessionId)
+					: entry.externalConversationId && membership?.externalConversationIds?.includes(entry.externalConversationId);
+			});
+			const current = membership?.id ?? (sessionId ? parentProject : undefined);
+			return getChatListEntryProject(entry, destinations, this.projectService, this.commands, current);
+		};
+		return {
+			id: entry.id,
+			sessionId,
+			title: entry.title,
+			groupingContext: entry.groupingContext,
+			createdAt: entry.createdAt,
+			updatedAt: entry.updatedAt,
+			timestampSource: entry.timestampSource,
+			selected: entry.selected,
+			status: entry.status,
+			disabled: entry.disabled,
+			actionsDisabled: entry.actionsDisabled,
+			forkSource: forkSource && {
+				id: forkSource.id,
+				title: forkSource.title,
+				open: openSource && (options => options
+					? openSource(options.signal, options.sidebarContainerId) : this.openConversation(openSource)),
+			},
+			sidebarIcon: entry.sidebarIcon,
+			iconId: iconKey ? this.list.getRowIcon(iconKey, iconScope) : undefined,
+			setIcon: iconKey ? icon => this.list.setRowIcon(iconKey, icon?.id, iconScope) : undefined,
+			pinned: entry.pinned,
+			setPinned: entry.setPinned,
+			rename: entry.rename,
+			validateRename: entry.validateRename,
+			organization: () => entry.disabled || entry.actionsDisabled ? undefined : {
+				pinned: entry.pinned, setPinned: entry.setPinned, moveToGroup: entry.moveToGroup, project: project(),
+			},
+			open: (threadId, options) => options ? entry.open(options.signal, threadId, options.sidebarContainerId)
+				: this.openConversation(signal => entry.open(signal, threadId)),
+			rootThreadId: entry.rootThreadId,
+			getActions: entry.getActions,
+			copy: entry.copy,
+			preferenceKey: entry.preferenceKey,
+			archive: entry.archive,
+			remove: entry.remove,
+		};
+	}
+}

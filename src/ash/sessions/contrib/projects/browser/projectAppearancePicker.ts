@@ -10,7 +10,7 @@ import { localize } from '../../../../nls.js';
 import type { ProjectAppearance } from '../../../../platform/projects/common/projectService.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { colorCssVariable } from '../../../../platform/theme/common/colorUtils.js';
-import { getAppearanceColors } from '../../sessions/browser/views/sessionGroupAppearancePicker.js';
+import { getAppearanceColors } from '../../../../workbench/contrib/sessions/browser/views/sessionGroupAppearancePicker.js';
 
 /** Owns the appearance picker and previews the draft on its trigger. */
 export class ProjectAppearancePicker extends Disposable {

@@ -43,7 +43,7 @@ import { IModelEvaluationTools } from '../../../../../services/appTools/browser/
 import { AppServerAppToolsHost } from '../../../../../services/appTools/browser/appServerAppToolsHost.js';
 import { ISessionGroupsService, SessionGroupsService } from '../../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
-import { SessionsList } from '../../../../sessions/browser/views/sessionsList.js';
+import { SessionsList } from '../../../../../../workbench/contrib/sessions/browser/views/sessionsList.js';
 import { BrowserStorageService } from '../../../../../../workbench/services/storage/browser/storageService.js';
 import { IStorageService } from '../../../../../../platform/storage/common/storage.js';
 import { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';

@@ -1,5 +1,5 @@
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
-import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../../services/workspace/browser/sessionFolderTrustRetryService.js';
+import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../../../workbench/services/sessions/browser/sessionFolderTrustRetryService.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
@@ -25,7 +25,7 @@ import {
 	AppServerRecoveryAvailableContext,
 	ReconnectAppServerCommandId,
 } from '../../../../../workbench/contrib/remote/browser/remoteActions.js';
-import { Menus } from '../../../../browser/menus.js';
+import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import '../../browser/workspace.contribution.js';
 
 function actions(menu: IMenu): IAction[] {

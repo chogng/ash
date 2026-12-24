@@ -34,7 +34,7 @@ import { constObservable, derived, observableValue } from '../../../src/ash/base
 import { Lxicon } from '../../../src/ash/base/common/lxicons.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
 import type { Project } from '../../../src/ash/platform/projects/common/projectService.js';
-import type { ChatListSnapshot, ChatListSource } from '../../../src/ash/sessions/contrib/chat/browser/chatListModel.js';
+import type { ChatListSnapshot, ChatListSource } from '../../../src/ash/workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { IUpdateService, type UpdateCheckResult, type UpdateReadyResult, type UpdateState } from '../../../src/ash/platform/update/common/updateService.js';
 import { DeferredPromise } from '../../../src/ash/base/common/async.js';
 import { getSingletonServiceDescriptors } from '../../../src/ash/platform/instantiation/common/extensions.js';
@@ -79,8 +79,8 @@ if (new URL(location.href).searchParams.has('artifactExamples')) {
 }
 if (new URL(location.href).searchParams.has('sheetActions')) {
 	const { MenusRegistry } = await import('../../../src/ash/platform/actions/common/actions.js');
-	const { Menus } = await import('../../../src/ash/sessions/browser/menus.js');
-	const { ArtifactKindContext } = await import('../../../src/ash/sessions/common/contextkeys.js');
+	const { Menus } = await import('../../../src/ash/workbench/contrib/sessions/browser/menus.js');
+	const { ArtifactKindContext } = await import('../../../src/ash/workbench/contrib/sessions/common/sessionContextKeys.js');
 	const { SheetEditorWidget } = await import('../../../src/ash/sessions/contrib/sheets/browser/sheetEditorWidget.js');
 	const registrations = new DisposableStore();
 	const command = { id: 'fixture.sheet.inspect', title: 'Inspect selection' };
@@ -312,9 +312,9 @@ if (new URL(location.href).searchParams.has('environmentSetup')) {
 	} };
 }
 if (new URL(location.href).searchParams.has('remoteManagement')) {
-	const { SSHAgentHostContribution } = await import('../../../src/ash/sessions/contrib/providers/remoteAgentHost/browser/sshAgentHost.contribution.js');
-	const { WSLAgentHostContribution } = await import('../../../src/ash/sessions/contrib/providers/remoteAgentHost/browser/wslAgentHost.contribution.js');
-	const { TunnelAgentHostContribution } = await import('../../../src/ash/sessions/contrib/providers/remoteAgentHost/browser/tunnelAgentHost.contribution.js');
+	const { SSHAgentHostContribution } = await import('../../../src/ash/workbench/contrib/sessions/providers/remoteAgentHost/browser/sshAgentHost.contribution.js');
+	const { WSLAgentHostContribution } = await import('../../../src/ash/workbench/contrib/sessions/providers/remoteAgentHost/browser/wslAgentHost.contribution.js');
+	const { TunnelAgentHostContribution } = await import('../../../src/ash/workbench/contrib/sessions/providers/remoteAgentHost/browser/tunnelAgentHost.contribution.js');
 	registerWorkbenchServiceContribution({
 		service: createServiceIdentifier<object>('test.remoteManagement'),
 		dependencies: [IRemoteAgentHostService, IAgentHostConnectionsService, IRemoteConnectionService, ICommandService, ILayoutService, INotificationService],
@@ -440,7 +440,7 @@ if (new URL(location.href).searchParams.has('apiKeys')) {
 const projectChanges = new Emitter<void>();
 window.addEventListener('pagehide', () => projectChanges.dispose(), { once: true });
 if (new URL(location.href).searchParams.has('projectCreation')) {
-	const { ChatListCatalog, IChatListCatalog } = await import('../../../src/ash/sessions/contrib/chat/browser/chatListModel.js');
+	const { ChatListCatalog, IChatListCatalog } = await import('../../../src/ash/workbench/contrib/sessions/browser/chat/chatListModel.js');
 	const projectPdfPreview = new URL(location.href).searchParams.has('projectPdfPreview');
 	const missingProjectPdf = new URL(location.href).searchParams.has('missingProjectPdf');
 	const projectRecents = new URL(location.href).searchParams.get('projectRecents');
@@ -479,8 +479,8 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 	}
 	if (projectPdfPreview || projectSidebarTree) {
 		const { registerChatWorkspaceNavigation } = await import('../../../src/ash/sessions/contrib/chat/electron-browser/chatWorkspace.contribution.js');
-		const { CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_CHAT_WORKSPACE_COMMAND } = await import('../../../src/ash/sessions/common/chatWorkspace.js');
-		const { IAgentWindowService } = await import('../../../src/ash/sessions/services/agentWindow/common/agentWindowService.js');
+		const { CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_CHAT_WORKSPACE_COMMAND } = await import('../../../src/ash/workbench/services/sessions/common/chatWorkspace.js');
+		const { IAgentWindowService } = await import('../../../src/ash/workbench/services/sessions/common/agentWindowService.js');
 		const registrations = new DisposableStore();
 		registrations.add(registerChatWorkspaceNavigation());
 		const entry = {

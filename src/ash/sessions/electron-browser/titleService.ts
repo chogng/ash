@@ -12,10 +12,10 @@ import { titleBarBackground } from '../../workbench/common/theme.js';
 import { NativeMenubarControl } from '../../workbench/electron-browser/parts/titlebar/menubarControl.js';
 import { bindWindowControlTheme, ElectronTitleService } from '../../workbench/electron-browser/parts/titlebar/titlebarPart.js';
 import { ITitleService } from '../../workbench/services/title/browser/titleService.js';
-import { Menus } from '../browser/menus.js';
+import { Menus } from '../../workbench/contrib/sessions/browser/menus.js';
 import { TitlebarPart } from '../browser/parts/titlebarPart.js';
-import { sessionsConversationBackground } from '../common/theme.js';
-import { SessionsConfiguration } from '../common/configuration.js';
+import { sessionsConversationBackground } from '../../workbench/contrib/sessions/common/theme.js';
+import { SessionsConfiguration } from '../../workbench/services/sessions/common/configuration.js';
 import { AGENTS_WINDOW_MICA_CHANNEL } from '../common/windowNavigation.js';
 
 export function registerTitleService(container: HTMLElement, productName: string, services: InstantiationService, windowLifetime: DisposableStore): void {

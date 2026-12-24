@@ -43,7 +43,7 @@ import { IStorageService, StorageScope } from '../../../src/ash/platform/storage
 import { readNewChatDraftState } from '../../../src/ash/workbench/contrib/sessions/common/newChatDraftState.js';
 import type { ChatInputDelegate } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/chatInput.js';
 import { NativeChatWidget } from '../../../src/ash/sessions/contrib/chat/browser/widget/nativeChatWidget.js';
-import { ReplyChatInputFactory } from '../../../src/ash/sessions/contrib/chat/browser/replyChatInput.js';
+import { ReplyChatInputFactory } from '../../../src/ash/workbench/contrib/sessions/browser/chat/replyChatInput.js';
 import { ChatInputEditor } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/chatInputEditor.js';
 import { ChatInputEditors } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/chatInputEditorRegistry.js';
 import { ChatTipService, IChatTipService } from '../../../src/ash/workbench/contrib/chat/browser/chatTipService.js';
@@ -100,7 +100,7 @@ import '../../../src/ash/workbench/contrib/chat/browser/chat.contribution.js';
 import '../../../src/ash/base/browser/ui/styles.css';
 import '../../../src/ash/base/browser/markdownRenderer.css';
 import '../../../src/ash/sessions/browser/media/style.css';
-import '../../../src/ash/sessions/contrib/chat/browser/media/chatInput.css';
+import '../../../src/ash/workbench/contrib/sessions/browser/chat/media/chatInput.css';
 import '../../../src/ash/editor/browser/coreCommands.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
 import { Lexer } from '../../../src/ash/base/common/marked/marked.js';
@@ -129,7 +129,7 @@ import { IContextKeyService } from '../../../src/ash/platform/contextkey/browser
 import { TestHostService } from '../../../src/ash/workbench/services/host/test/browser/testHostService.js';
 import { IHostService } from '../../../src/ash/workbench/services/host/browser/host.js';
 import { IsSessionsWindowContext } from '../../../src/ash/workbench/common/contextkeys.js';
-import { AgentWindowModeContext } from '../../../src/ash/sessions/common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../src/ash/workbench/contrib/sessions/common/sessionContextKeys.js';
 import '../../../src/ash/sessions/contrib/chat/browser/chatRunAnotherVersionActions.js';
 import { BrowserContextViewService } from '../../../src/ash/platform/contextview/browser/contextViewService.js';
 import { ISpeechService, SpeechToTextStatus, type ISpeechToTextEvent } from '../../../src/ash/workbench/contrib/speech/common/speechService.js';
@@ -168,7 +168,7 @@ import { IConfigurationService } from '../../../src/ash/platform/configuration/c
 import { ChatAIDisabledSettingId } from '../../../src/ash/platform/chat/common/chatSettings.js';
 import { ViewDescriptorService } from '../../../src/ash/workbench/services/views/browser/viewDescriptorService.js';
 import { CHAT_VIEW_CONTAINER_ID, CHAT_VIEW_ID } from '../../../src/ash/workbench/contrib/chat/common/chat.js';
-import '../../../src/ash/sessions/contrib/chat/browser/workbenchChat.contribution.js';
+import '../../../src/ash/workbench/contrib/sessions/browser/editorWindow/workbenchChat.contribution.js';
 import { INotificationService } from '../../../src/ash/platform/notification/common/notification.js';
 import { IThemeService } from '../../../src/ash/platform/theme/common/themeService.js';
 import { bindTestColorTheme } from './themeFixture.js';
@@ -1635,7 +1635,7 @@ window.ashChatTranscriptIntegration = {
 		await chatWindows.open(chat);
 	},
 	prepareSessionLifecycle: async wording => {
-		await import('../../../src/ash/sessions/contrib/sessions/browser/views/sessionsViewActions.js');
+		await import('../../../src/ash/workbench/contrib/sessions/browser/views/sessionsViewActions.js');
 		await services.get(IConfigurationService).updateValue(ChatSessionArchiveActionWordingSettingId, wording);
 		const lifecycleServices = resources.add(services.createChild());
 		lifecycleServices.registerInstance(IUserDataProfileService, new UserDataProfileService());

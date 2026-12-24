@@ -18,7 +18,7 @@ import type { IResourceEditorInput } from '../../../../workbench/common/editor.j
 import { ArtifactTitleBarWidget } from './artifactTitleBarWidget.js';
 import { ArtifactTitleActions } from './artifactTitleActions.js';
 import { IArtifactPinService } from './artifactPinService.js';
-import { getArtifactTitle } from './artifactKindPresentation.js';
+import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { draftCodec, IArtifactDraftService, type ArtifactDraft } from '../common/artifactDraftService.js';
 import './widget/artifactSurface.css';
 

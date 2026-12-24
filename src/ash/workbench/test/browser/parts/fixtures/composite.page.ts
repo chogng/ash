@@ -108,7 +108,7 @@ import { BrowserTextModelService } from '../../../../services/textmodelResolver/
 import type { ITextResourceStore } from '../../../../services/textmodelResolver/common/textResourceStore.js';
 import { URI } from '../../../../../base/common/uri.js';
 import type { IEditorPane } from '../../../../common/editor.js';
-import '../../../../../sessions/browser/parts/media/sessionsPart.css';
+import '../../../../contrib/sessions/browser/parts/media/sessionsPart.css';
 import { SessionGridLayout } from '../../../../browser/parts/sessions/sessionGridLayout.js';
 import { bindSessionGridLayoutStorage, loadSessionGridLayout } from '../../../../browser/parts/sessions/sessionGridState.js';
 import type { IView } from '../../../../../base/browser/ui/grid/grid.js';

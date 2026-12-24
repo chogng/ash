@@ -19,8 +19,8 @@ import { IViewsService } from '../../../../../workbench/services/views/common/vi
 import { workbenchInstantiationService } from '../../../../../workbench/test/browser/workbenchTestServices.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../../../workbench/services/sessions/browser/visibleSessions.js';
-import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
-import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../../../workbench/services/sessions/common/chatWorkspace.js';
+import { AgentWindowModeContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ChatDebugOutput } from '../../browser/chatDebugOutput.js';
 
 function selection(sessionId: string): SessionsViewSelection {

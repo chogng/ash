@@ -38,17 +38,17 @@ import { CommandService } from '../../../../../workbench/services/commands/commo
 import { TestConfigurationService as WorkbenchConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import { initializeTestLocalization } from '../../../../../workbench/services/localization/test/common/localizationTestUtils.js';
 import '../../../../../workbench/contrib/chat/browser/chat.shared.contribution.js';
-import '../../browser/sessionsActions.js';
-import '../../browser/views/sessionsViewActions.js';
-import '../../../chat/browser/workbenchChat.contribution.js';
+import '../../../../../workbench/contrib/sessions/browser/sessionsActions.js';
+import '../../../../../workbench/contrib/sessions/browser/views/sessionsViewActions.js';
+import '../../../../../workbench/contrib/sessions/browser/editorWindow/workbenchChat.contribution.js';
 import '../../../../../workbench/contrib/chat/browser/chat.contribution.js';
 import { TestSessionsManagementService as SessionsManagementService } from '../../../../services/sessions/test/browser/testSessionsManagementService.js';
 import type { IActiveSessionThread, ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { ISessionsProvider } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
-import { SessionActionsService } from '../../browser/sessionActionsService.js';
-import type { ChatListSnapshot, IChatListCatalog } from '../../../chat/browser/chatListModel.js';
+import { SessionActionsService } from '../../../../../workbench/contrib/sessions/browser/sessionActionsService.js';
+import type { ChatListSnapshot, IChatListCatalog } from '../../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 
 class Provider extends Disposable implements ISessionsProvider {
 	readonly id = 'test-provider';

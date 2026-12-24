@@ -15,9 +15,9 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import type { ICanvasReference } from '../../../../workbench/common/canvasReference.js';
 import { CanvasInput } from '../../../../workbench/contrib/canvases/common/canvas.js';
-import { pointerNavigation } from '../../../services/agentWindow/common/agentWindowService.js';
-import { ActivityBarItemContext } from '../../../common/contextkeys.js';
-import { Menus } from '../../../browser/menus.js';
+import { pointerNavigation } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { ActivityBarItemContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { IPinnedCanvasService, type PinnedCanvasTarget } from '../../../../workbench/contrib/sessions/browser/pinnedCanvases.js';
 
 export const ADD_CANVAS_TO_SIDEBAR_COMMAND_ID = 'workbench.action.agentSessions.addCanvasToSidebar';

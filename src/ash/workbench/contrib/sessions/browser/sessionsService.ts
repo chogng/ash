@@ -1,21 +1,13 @@
 import type { Event } from '../../../../base/common/event.js';
 import type { IObservable, IReader } from '../../../../base/common/observable.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import type { ModelReasoningEffort } from '../../../../platform/models/common/agentModels.js';
+import type { SessionsChatModelPreference, StoredChatSelection } from '../../../services/sessions/browser/sessionGridState.js';
 import type { IUntitledChatSession, ModelRef, SessionId, ThreadId } from '../../../services/sessions/common/session.js';
 import type { SessionRecencyEntry } from '../../../services/sessions/browser/sessionsRecencyHistory.js';
 import type { SessionsSelection, SessionsViewSelection } from '../../../services/sessions/browser/visibleSessions.js';
 import type { SessionWorkspaceSelection } from '../../../services/sessions/common/workspaceSelection.js';
 
-export interface SessionsChatModelPreference {
-	readonly model?: ModelRef;
-	readonly effort?: ModelReasoningEffort;
-}
-
-export type StoredChatSelection = (
-	| { readonly kind: 'draft'; readonly id: string; }
-	| { readonly kind: 'thread'; readonly sessionId: string; readonly threadId: string; }
-) & SessionsChatModelPreference;
+export type { SessionsChatModelPreference, StoredChatSelection } from '../../../services/sessions/browser/sessionGridState.js';
 
 export interface IOpenSessionOptions {
 	readonly reveal?: 'code';

@@ -30,7 +30,7 @@ import { emptyCanvasResources, getCanvasResourceCatalog, getCanvasLibraryShapes,
 import { renderCanvasPng, videoPoster } from './rendering/canvasRaster.js';
 import { exportCanvasSvg } from './rendering/canvasSvgRenderer.js';
 import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
-import { updateCreatedArtifactTitle } from '../../../common/artifactSessionBinding.js';
+import { updateCreatedArtifactTitle } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 

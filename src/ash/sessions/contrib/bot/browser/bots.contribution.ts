@@ -27,11 +27,11 @@ import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workb
 import { CHANNELS_VIEW_ID } from '../../../../workbench/contrib/collab/common/collab.js';
 import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
-import { Menus } from '../../../browser/menus.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
-import { CodeConversationPageContext, DiscussionsPageContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { IAgentWindowService, type IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
-import { IChatViewFactory } from '../../chat/browser/chatViewFactory.js';
+import { CodeConversationPageContext, DiscussionsPageContext, AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { IAgentWindowService, type IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { IChatViewFactory } from '../../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
 import type { SearchResult } from '../../search/browser/searchModel.js';
 import { ISessionsSearchService } from '../../search/browser/searchService.js';
 import { contactsTitle, discussionsTitle } from './bot.js';

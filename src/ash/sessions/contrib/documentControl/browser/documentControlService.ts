@@ -18,9 +18,9 @@ import { getMarketplaceMcpServerId } from '../../../../workbench/contrib/extensi
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { saveArtifactSessionBinding, EXTERNAL_DOCUMENT_SCHEME } from '../../../common/artifactSessionBinding.js';
-import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { saveArtifactSessionBinding, EXTERNAL_DOCUMENT_SCHEME } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 
 export interface IDocumentControlService {
 	readonly onDidChange: Event<void>;

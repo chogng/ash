@@ -1,5 +1,5 @@
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
-import type { IChatWidgetRequest } from '../../../browser/chatWidgetModel.js';
+import type { IChatWidgetRequest } from '../../../../workbench/contrib/sessions/browser/chat/chatWidgetModel.js';
 import type { Thread } from '../../../../workbench/services/chat/common/chatService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -18,7 +18,7 @@ import { IsSessionsWindowContext } from '../../../../workbench/common/contextkey
 import { ChatResponseActionContext } from '../../../../workbench/contrib/chat/browser/chat.js';
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { codeReviewRequestPrefix, ICodeReviewService } from './codeReviewService.js';
 import { ReviewComparisonEditor, reviewComparisonFocusedContext } from './reviewComparisonEditor.js';

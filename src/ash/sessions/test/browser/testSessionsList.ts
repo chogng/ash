@@ -8,7 +8,7 @@ import { IWorkspaceContextService } from '../../../platform/workspace/common/wor
 import { TestWorkspaceService } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { LabelService } from '../../../workbench/services/label/common/labelService.js';
 import { createTestPathService, testAppServerApi } from '../../../workbench/test/common/workbenchHostTestServices.js';
-import { SessionsList } from '../../contrib/sessions/browser/views/sessionsList.js';
+import { SessionsList } from '../../../workbench/contrib/sessions/browser/views/sessionsList.js';
 
 export class TestSessionsList extends SessionsList {
 	constructor(...args: ConstructorParameters<typeof SessionsList>) {

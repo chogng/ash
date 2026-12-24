@@ -160,7 +160,7 @@ Activity Bar 承载顺序稳定的产品入口。页面工具靠近对应内容�
 - 标题栏的侧栏开关、后退和前进成组，间隔 2px。Chat 和 Code 的编辑器布局按钮静置时透明，最大化与恢复用图标和操作提示区分。
 - Chat／Code 切换复用 Base UI 的 `SegmentedControl`，采用 `icon` 变体。外圈、图标静止，单个高亮滑块横向移动。减少动态效果时直接定位，键盘焦点独立。业务层绑定模式与命令，通用行为见[分段切换规范](../../../docs/ui-styling-ownership.md#分段切换)。
 - 顶部导航选中时保留线框图标，用背景高亮表示选中状态。顶部导航的新建入口始终使用加号 `add`。Chat 标为 New Chat（新建聊天），Code 标为 New Session（新建会话）。标签和可访问名称随模式更新，激活后打开相应输入区。
-- 侧栏导航和分组标题遵循[提示与快捷键](../../../.agents/skills/design-system/patterns/inline-actions.design.md#提示与快捷键)。顶部文字导航和列表新建入口共用[行尾快捷键绑定](browser/parts/sidebar/sidebarShortcut.ts)，键帽外观见[键帽与快捷键提示](#键帽与快捷键提示)。
+- 侧栏导航和分组标题遵循[提示与快捷键](../../../.agents/skills/design-system/patterns/inline-actions.design.md#提示与快捷键)。顶部文字导航和列表新建入口共用[行尾快捷键绑定](../workbench/contrib/sessions/browser/parts/sidebar/sidebarShortcut.ts)，键帽外观见[键帽与快捷键提示](#键帽与快捷键提示)。
 
 ### Session 与 Chat
 
@@ -170,7 +170,7 @@ Session 是工作上下文，Chat 是其中的一段对话。侧栏选择 Sessio
 
 导航坞设为顶部时，侧栏列表省略重复的新建入口。其他位置下，列表顶部的「新聊天」和「新会话」是独立的 [WorkbenchList](../platform/list/browser/listService.ts) 导航行，使用默认尺寸的加号。下方列表滚动时，新建入口保持在原位。
 
-会话、「自定义」和 Symphony 使用 `WorkbenchObjectTree` 和 [SidebarGroup](browser/parts/sidebar/sidebarGroup.ts)。「自定义」和 Symphony 共用[分组导航渲染器](browser/parts/sidebar/sidebarRenderers.ts)。侧栏树负责节点展开、焦点和当前内容高亮，分组行负责标题、箭头和点击区。分组标题使用悬停底色和键盘焦点框。各页面提供节点、打开动作和需要保存的展开偏好，会话组的成员与顺序由会话组服务管理。点击分组行或按 Enter 切换展开状态，并执行该行的打开动作（如有）。可单独点击的箭头只切换展开状态。
+会话、「自定义」和 Symphony 使用 `WorkbenchObjectTree` 和 [SidebarGroup](../workbench/contrib/sessions/browser/parts/sidebar/sidebarGroup.ts)。「自定义」和 Symphony 共用[分组导航渲染器](../workbench/contrib/sessions/browser/parts/sidebar/sidebarRenderers.ts)。侧栏树负责节点展开、焦点和当前内容高亮，分组行负责标题、箭头和点击区。分组标题使用悬停底色和键盘焦点框。各页面提供节点、打开动作和需要保存的展开偏好，会话组的成员与顺序由会话组服务管理。点击分组行或按 Enter 切换展开状态，并执行该行的打开动作（如有）。可单独点击的箭头只切换展开状态。
 
 | 项目                           | 尺寸                                                |
 | ------------------------------ | --------------------------------------------------- |

@@ -11,13 +11,13 @@ import { chatDraftStorageKey, hasNewChatDraftState, hasPendingChatDraft, readNew
 import { type IUntitledChatSession, type ModelRef, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { WELCOME_COMPLETE_KEY } from '../../../common/welcome.js';
+import { WELCOME_COMPLETE_KEY } from '../../../../workbench/services/sessions/common/welcome.js';
 import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
-import type { AgentWindowMode } from '../../agentWindow/common/agentWindowService.js';
-import { sessionDraftInputId, SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
+import type { AgentWindowMode } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { sessionDraftInputId, SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { ClosedItemHistory } from '../../../../workbench/contrib/sessions/browser/closedItemHistory.js';
 import { SessionsRecencyHistory, type SessionRecencyEntry } from '../../../../workbench/services/sessions/browser/sessionsRecencyHistory.js';
-import { loadChatSelection, loadSessionGridState, saveChatSelection, saveSessionGridState, storedReference, type ISessionGridState } from './sessionGridState.js';
+import { loadChatSelection, loadSessionGridState, saveChatSelection, saveSessionGridState, storedReference, type ISessionGridState } from '../../../../workbench/services/sessions/browser/sessionGridState.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { VisibleSessions, referenceForSelection, referenceKey, type SessionSlotPlacement, type SessionsSelection, type SessionsViewReference, type SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 

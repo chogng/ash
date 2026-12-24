@@ -5,7 +5,7 @@ import { ConfigurationTarget, type IConfigurationService } from '../../../../pla
 import { Severity, type INotificationService } from '../../../../platform/notification/common/notification.js';
 import type { IProfileStorageService } from '../../../../platform/storage/common/profileStorageService.js';
 import type { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { SessionsConfiguration } from '../../../common/configuration.js';
+import { SessionsConfiguration } from '../../../../workbench/services/sessions/common/configuration.js';
 import type { ISessionsListModelService } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 
 export function registerWorktreeStorageSuggestion(

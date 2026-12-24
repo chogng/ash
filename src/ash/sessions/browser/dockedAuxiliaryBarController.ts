@@ -5,7 +5,7 @@ import type { DesktopAuxiliaryBarPart } from './parts/desktopAuxiliaryBarPart.js
 import { FloatingDetails } from '../../workbench/browser/floatingDetails.js';
 import { localize } from '../../nls.js';
 import { NO_GRID_EDGE_INSETS, type IGridEdgeInsets } from '../../workbench/browser/parts/partGrid/partGridGap.js';
-import type { SessionsDetailsPosition } from '../common/configuration.js';
+import type { SessionsDetailsPosition } from '../../workbench/services/sessions/common/configuration.js';
 
 interface IDockedAuxiliaryBarHost {
 	getTopInset(): number;

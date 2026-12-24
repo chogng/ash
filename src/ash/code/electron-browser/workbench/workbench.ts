@@ -27,12 +27,9 @@ try {
 	const loadContributions = async (): Promise<void> => {
 		performance.mark('ash.desktop.contributions-start');
 		await import('../../../workbench/workbench.desktop.main.js');
-		await import('../../../sessions/common/configuration.js');
-		await import('../../../sessions/services/configuration/common/editorConfiguration.js');
-		await import('../../../sessions/common/theme.js');
-		await import('../../../sessions/contrib/openAgentsWindow/electron-browser/openAgentsWindow.contribution.js');
-		await import('../../../sessions/contrib/chat/browser/workbenchChat.contribution.js');
-		await import('../../../sessions/contrib/providers/remoteAgentHost/browser/remoteAgentHost.contribution.js');
+		await import('../../../workbench/contrib/sessions/electron-browser/openAgentsWindow.contribution.js');
+		await import('../../../workbench/contrib/sessions/browser/editorWindow/workbenchChat.contribution.js');
+		await import('../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/remoteAgentHost.contribution.js');
 		await import('../../../workbench/contrib/sessionChanges/browser/changesMultiDiffSource.contribution.js');
 		performance.mark('ash.desktop.contributions-ready');
 	};

@@ -1,4 +1,4 @@
-import { registerSessionSelectionActions } from '../../contrib/sessions/browser/sessionsActions.js';
+import { registerSessionSelectionActions } from '../../../workbench/contrib/sessions/browser/sessionsActions.js';
 import { constObservable } from '../../../base/common/observable.js';
 import { DesktopMainEditorPart } from '../../browser/parts/desktopEditorPart.js';
 import { registerTestTitlebarServices } from '../../../workbench/test/common/testTitlebarServices.js';
@@ -35,9 +35,9 @@ import { formatNlsMessage, resetNlsResolver, setNlsResolver } from '../../../nls
 import { Part } from '../../../workbench/browser/part.js';
 import { bindSessionsLayoutContextKeys, IAgentWorkbenchLayoutService } from '../../browser/workbench.js';
 import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
-import { SessionsSettingsVisibleContext } from '../../common/contextkeys.js';
+import { SessionsSettingsVisibleContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { DesktopWorkbenchLayout } from '../../browser/desktopWorkbench.js';
-import { Menus } from '../../browser/menus.js';
+import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 import { TitlebarPart } from '../../browser/parts/titlebarPart.js';
 import type { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';

@@ -16,8 +16,8 @@ import { IEditorService } from '../../../../workbench/services/editor/common/edi
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { ReplyChatInputFactory } from '../../chat/browser/replyChatInput.js';
-import type { ChatListProject } from '../../chat/browser/chatListModel.js';
+import { ReplyChatInputFactory } from '../../../../workbench/contrib/sessions/browser/chat/replyChatInput.js';
+import type { ChatListProject } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { ProjectChatModel } from './projectChatModel.js';
 
 type CatalogProjectComposer = NonNullable<ChatListProject['composer']>;

@@ -1,5 +1,5 @@
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
-import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../common/untitledArtifact.js';
+import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { mainWindow } from '../../../../base/browser/window.js';

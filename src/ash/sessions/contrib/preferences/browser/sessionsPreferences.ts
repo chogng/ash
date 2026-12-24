@@ -1,4 +1,4 @@
-import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
+import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { Separator } from '../../../../base/common/actions.js';
 import { ScreenshotGlobalShortcutSetting } from '../../../../workbench/contrib/screenshotTool/common/constants.js';
 import { encodeHex, VSBuffer } from '../../../../base/common/buffer.js';
@@ -17,7 +17,7 @@ import { getAccountProviderLabel, getAccountProviderPresentations, IAccountServi
 import { accountLoginMethod, disconnectAccount, isSubscriptionConnection } from '../../accounts/browser/accountConnections.js';
 import { LanguageServerEnablementSettingsModel } from '../../../../workbench/contrib/language/browser/languageServerSettingsModel.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, type CodeConversationDefaults, type CodeConversationModel } from '../../../common/codeConversationDefaults.js';
+import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, type CodeConversationDefaults, type CodeConversationModel } from '../../../../workbench/contrib/sessions/common/codeConversationDefaults.js';
 import { agentHostSessionWorkspaceKey } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { glmProviderLabel, modelRefIdentity, type ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
 import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
@@ -106,10 +106,10 @@ import { groupSettingsRows, SettingsLayout, settingsLayoutItem } from '../../../
 import { registerSettingsSection, SettingsTreeModel, type SettingsSectionContribution, type SettingsSectionReference, type SettingsTreeNode, SettingsSearchQuery } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import type { SettingWidgetOptions } from '../../../../workbench/contrib/preferences/browser/settingsWidgets.js';
 import { IPreferencesService, validateSettingsEditorOptions, type IOpenSettingsOptions, type ISetting, type ISelectSetting, type ISettingsGroup } from '../../../../workbench/services/preferences/common/preferences.js';
-import { chatContentWidthHelp, chatContentWidthTitle } from '../../../browser/chatPresentation.js';
-import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, parseGitInstructions, sessionsPullRequestInstructions } from '../../../common/configuration.js';
+import { chatContentWidthHelp, chatContentWidthTitle } from '../../../../workbench/contrib/sessions/browser/chat/chatPresentation.js';
+import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, parseGitInstructions, sessionsPullRequestInstructions } from '../../../../workbench/services/sessions/common/configuration.js';
 import { WorkbenchConfiguration } from '../../../../workbench/common/configuration.js';
-import { AgentWindowModeContext, SessionsSettingsVisibleContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext, SessionsSettingsVisibleContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import '../../symphony/browser/symphonySettingsModel.js';

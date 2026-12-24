@@ -13,11 +13,11 @@ import { IEditorService, type EditorOpenOptions, type EditorOpenTarget } from '.
 import { EditorInputSerializers } from '../../../../../workbench/services/editor/common/editorInputSerializer.js';
 import type { IResourceEditorInput } from '../../../../../workbench/common/editor.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { SessionsChatResponseFileChangesProvider } from '../../../chat/browser/sessionTurnChanges.js';
+import { SessionsChatResponseFileChangesProvider } from '../../../../../workbench/contrib/sessions/browser/chat/sessionTurnChanges.js';
 import type { IChatResponseFileChangesProvider } from '../../../../../workbench/contrib/chat/browser/chatResponseFileChangesService.js';
 import { LocalChatSessionUri } from '../../../../../workbench/contrib/chat/common/model/chatUri.js';
 import type { IChatListItem } from '../../../../../workbench/contrib/chat/common/model/chatViewModel.js';
-import type { ChatWidgetModel } from '../../../../browser/chatWidgetModel.js';
+import type { ChatWidgetModel } from '../../../../../workbench/contrib/sessions/browser/chat/chatWidgetModel.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { SessionChangesService } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesService.js';
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';

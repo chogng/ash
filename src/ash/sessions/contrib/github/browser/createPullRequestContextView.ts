@@ -7,7 +7,7 @@ import { localize } from '../../../../nls.js';
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import type { AgentMergePolicy, AutomationDefinition } from '../../../../platform/automations/common/automation.js';
-import { agentMergePrompt } from './agentMerge.js';
+import { agentMergePrompt } from '../../../../workbench/contrib/sessions/browser/github/agentMerge.js';
 import { GitHubError, GitHubIssueState, GitHubMergeMethod, type GitHubRepository } from '../../../../platform/github/common/githubService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';

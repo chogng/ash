@@ -20,10 +20,10 @@ import { createDecorator } from '../../../../platform/instantiation/common/insta
 import { IAgentSessionsService } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { IInboxNotificationsService, InboxNotificationActionKind, InboxNotificationsSortMode, InboxTab, isPullRequestNotificationKind, type IInboxNotificationItem } from '../../../../workbench/contrib/sessions/common/inboxNotificationsService.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import type { AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import type { AgentWindowMode } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { IChatListCatalog } from '../../chat/browser/chatListModel.js';
+import { IChatListCatalog } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import './media/sessionInbox.css';
 
 const title = localize({ bundle: 'ash.sessions', key: 'sessions.inbox.title' }, 'Inbox');

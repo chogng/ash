@@ -167,7 +167,7 @@ const workbenchStyleSettings = [
 	...(isMacintosh ? [WorkbenchConfiguration.fontAliasing] : []),
 	...(!isWeb ? [WorkbenchConfiguration.modernUIFrostedGlass, WorkbenchConfiguration.modernUIFrostedGlassOpacity] : []),
 ];
-const { SessionsConfiguration } = await import('../../../../../sessions/common/configuration.js');
+const { SessionsConfiguration } = await import('../../../../services/sessions/common/configuration.js');
 const { WorkbenchThemesRegistry } = await import('../../../../common/theme.js');
 const { CodeEditorConfiguration } = await import('../../../codeEditor/common/editorConfiguration.js');
 const { EDITOR_FONT_DEFAULTS } = await import('../../../../../editor/common/config/fontInfo.js');
@@ -671,7 +671,7 @@ test('Explicit host settings resolve registry metadata without entering the auto
 });
 
 test('Sessions resolves its registered appearance metadata in the active language', async () => {
-	const { SessionsConfiguration } = await import('../../../../../sessions/common/configuration.js');
+	const { SessionsConfiguration } = await import('../../../../services/sessions/common/configuration.js');
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	using reset = toDisposable(resetNlsResolver);

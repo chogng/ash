@@ -24,10 +24,10 @@ import { IChatService, type DirectoryChatAgent, type ThreadRead, type Turn } fro
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { selectionFromResource } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
-import { Menus } from '../../../browser/menus.js';
-import { resolveSessionThreadSelection } from '../../sessions/browser/sessionActionsService.js';
-import { worktreeBranchPrefix } from '../../../common/configuration.js';
-import { AgentWindowModeContext, SessionsMenuActiveConversationContext } from '../../../common/contextkeys.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { resolveSessionThreadSelection } from '../../../../workbench/contrib/sessions/browser/sessionActionsService.js';
+import { worktreeBranchPrefix } from '../../../../workbench/services/sessions/common/configuration.js';
+import { AgentWindowModeContext, SessionsMenuActiveConversationContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { parseSessionIdentity, sessionWorkspaceUri, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { comparisonAttemptTurn, comparisonTurn, parseComparisonVerdict } from '../../../../workbench/contrib/sessions/browser/sessionComparisonService.js';
 import { ISessionComparisonService, type ComparisonAttempt, type ComparisonParticipantSettings, type ComparisonThread, type ISessionComparison } from '../../../../workbench/contrib/sessions/common/sessionComparison.js';

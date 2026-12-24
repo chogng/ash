@@ -6,7 +6,7 @@ import { addDisposableListener, h, isNode } from '../../../base/browser/dom.js';
 import { isAncestorOfActiveElement } from '../../../base/browser/focus.js';
 import { toDisposable } from '../../../base/common/lifecycle.js';
 import { localize } from '../../../nls.js';
-import { SessionsSidebarFocusContext } from '../../common/contextkeys.js';
+import { SessionsSidebarFocusContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { SidebarPart as WorkbenchSidebarPart } from '../../../workbench/browser/parts/sidebar/sidebarPart.js';
 import { IViewDescriptorService } from '../../../workbench/common/views.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
@@ -25,7 +25,7 @@ import { INotificationService } from '../../../platform/notification/common/noti
 import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
 import { MenuWorkbenchToolBar } from '../../../platform/actions/browser/toolbar.js';
 import { minimumSidebarWidth } from '../layoutPolicy.js';
-import { Menus } from '../menus.js';
+import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 
 /** Shared container host with Sessions Activity Bar placement and sizing. */
 export class SidebarPart extends WorkbenchSidebarPart {

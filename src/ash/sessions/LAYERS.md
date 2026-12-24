@@ -6,6 +6,17 @@ This document describes the import layering rules for `src/ash/sessions/`, with 
 
 The sessions layer sits above `ash/workbench` in the Ash source code hierarchy. For the broader Ash layer rules (base → platform → editor → workbench → sessions), see `.github/instructions/source-code-organization.instructions.md`.
 
+## Shared Sessions code
+
+The browser and desktop editor windows load Chat from
+[`workbenchChat.contribution.ts`](../workbench/contrib/sessions/browser/editorWindow/workbenchChat.contribution.ts).
+Both editor entry points and their profile stay independent of `ash/sessions`.
+
+Workbench Sessions owns the conversation model, composer, list, session views and grid content.
+Workbench Chat owns transcript rendering and hosts the editor sidebar through
+[`IChatViewSessionsListControl`](../workbench/contrib/chat/browser/widgetHosts/viewPane/chatViewSessionsList.ts).
+The Agent Window supplies its layout, project dialogs, draft navigation and view factories.
+
 ## Layer Hierarchy
 
 ```

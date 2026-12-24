@@ -48,7 +48,7 @@ import '../../../src/ash/platform/actionWidget/browser/actionWidget.css';
 import '../../../src/ash/sessions/browser/parts/media/titlebarpart.css';
 import '../../../src/ash/workbench/browser/parts/editor/media/modalEditorPart.css';
 import '../../../src/ash/workbench/contrib/scm/browser/media/scm.css';
-import '../../../src/ash/sessions/common/theme.js';
+import '../../../src/ash/workbench/contrib/sessions/common/theme.js';
 import { appendIcon } from '../../../src/ash/base/browser/ui/lxicons/lxicon.js';
 import { IconSelectBox } from '../../../src/ash/base/browser/ui/icons/iconSelectBox.js';
 import { Lxicon } from '../../../src/ash/base/common/lxicons.js';

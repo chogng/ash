@@ -20,7 +20,7 @@ import { AnchorAlignment } from '../../../../base/browser/ui/contextview/context
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
 import { SubmenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
-import { Menus } from '../../../browser/menus.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactCatalogToolbar } from './artifactCatalogToolbar.js';
 import { ArtifactCardActions } from './artifactCardActions.js';
 import { artifactFoldersKey, folderSearchViewItem } from './artifactFolders.js';
@@ -30,7 +30,7 @@ import { artifactDate, selectArtifactCards, type ArtifactSort, type ArtifactOwne
 import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { createArtifactCatalogSources, type ArtifactCard, type ArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
-import { appendArtifactIcon, getArtifactTitle } from './artifactKindPresentation.js';
+import { appendArtifactIcon, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
 import { NewArtifactWidget } from './newArtifactWidget.js';
 import type { ChatDraftTarget } from '../../chat/browser/chatDraftContext.js';

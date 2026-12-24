@@ -151,7 +151,7 @@ sessions/contrib/
 
 Sessions 窗口核心和共享服务不导入 contrib 实现。Artifacts 使用 Sessions 的窗口能力与 Workbench 以下的公共服务；Workbench 不反向导入 Artifacts。当前宿主与旧 Design 命名的相关调用点需在实现时一起整理，不扩散已有不符合分层的依赖。
 
-模式与命令通过适当的 `sessions.*.main.ts` 入口加载。Sessions 菜单 ID 统一登记在 [`browser/menus.ts`](browser/menus.ts)。普通网站编辑 contrib 不依赖会话 provider 实现。
+模式与命令通过适当的 `sessions.*.main.ts` 入口加载。Sessions 菜单 ID 统一登记在 [`../workbench/contrib/sessions/browser/menus.ts`](../workbench/contrib/sessions/browser/menus.ts)。普通网站编辑 contrib 不依赖会话 provider 实现。
 
 ## 当前基础与待完成部分
 
