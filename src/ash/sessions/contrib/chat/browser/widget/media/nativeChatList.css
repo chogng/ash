@@ -181,7 +181,7 @@
 	border-inline-start: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, var(--ash-border));
 	color: var(--ash-description-foreground);
-	font-size: 0.9375em;
+	font-size: var(--ash-fontSize-body2);
 	max-block-size: min(10lh, 32vh);
 	overflow: auto;
 	container-type: scroll-state;
@@ -411,13 +411,16 @@
 	max-width: 520px;
 	text-align: start;
 	margin-top: 12px;
-	padding: 12px 16px;
+	min-height: 64px;
+	padding: 12px calc(16px - var(--ash-strokeThickness));
 	border: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, transparent);
-	border-radius: var(--ash-cornerRadius-large);
+	border-radius: var(--ash-cornerRadius-xLarge);
 	background: color-mix(in srgb, var(--ash-foreground) 5%, transparent);
 	color: var(--ash-foreground);
 	font: inherit;
+	font-size: var(--ash-fontSize-body1);
+	line-height: 20px;
 	cursor: pointer;
 }
 
@@ -439,6 +442,7 @@
 	grid-column: 2;
 	color: var(--ash-description-foreground);
 	font-size: var(--ash-fontSize-body2);
+	line-height: 18px;
 }
 
 .ash-chat-tool-group :is(button, summary):focus-visible {

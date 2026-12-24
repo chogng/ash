@@ -386,7 +386,7 @@ services.registerInstance(ISessionProviderScopeService, {
 });
 services.registerSingleton(IWorkspaceFolderLabelService, () => services.createInstance(SessionsWorkspaceFolderLabelService));
 const container = document.querySelector<HTMLElement>('#changes')!;
-container.style.cssText = 'width: 360px; height: 480px; --ash-spacing-size80: 8px; --ash-fontSize-body1: 13px; --ash-fontSize-body2: 11px; --ash-description-foreground: #666;';
+container.style.cssText = 'width: 360px; height: 480px; --ash-spacing-size80: 8px; --ash-fontSize-body1: 14px; --ash-fontSize-body2: 12px; --ash-description-foreground: #666;';
 const viewServices = resources.add(createTestEditorServices(configuration, services));
 const viewOwner = resources.add(new MutableDisposable<ChangesViewPane>());
 let view = viewServices.createInstance(ChangesViewPane, container, { id: 'sessions.changes', title: 'Changes' });

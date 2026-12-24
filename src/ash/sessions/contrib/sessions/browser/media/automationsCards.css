@@ -227,7 +227,7 @@
 .ash-sessions-window .ash-automation-metadata,
 .ash-sessions-window .ash-automation-schedule {
 	color: var(--ash-description-foreground);
-	font-size: calc(var(--ash-fontSize-body1) - 1px);
+	font-size: var(--ash-fontSize-label2);
 	overflow-wrap: anywhere;
 }
 .ash-sessions-window .ash-automation-card-actions {

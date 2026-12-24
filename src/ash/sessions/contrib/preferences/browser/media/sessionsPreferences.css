@@ -285,7 +285,6 @@
 }
 
 .ash-sessions-settings-page {
-	--ash-fontSize-body2: 13px;
 	flex: 1;
 	min-width: 0;
 	min-height: 0;

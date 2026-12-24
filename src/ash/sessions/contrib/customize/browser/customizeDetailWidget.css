@@ -516,7 +516,7 @@
 .ash-customize-resource-details .plugin-tool-fields {
 	grid-column: 1 / -1;
 	grid-template-columns: subgrid;
-	font-size: 0.875em;
+	font-size: var(--ash-fontSize-body2);
 	gap: var(--ash-spacing-size120);
 	margin-block: var(--ash-spacing-size160) var(--ash-spacing-size80);
 	cursor: auto;

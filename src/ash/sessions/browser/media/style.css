@@ -8,9 +8,9 @@
 	--ash-fontSize-heading2: 18px;
 	--ash-fontSize-heading3: 14px;
 	--ash-fontSize-body1: 14px;
-	--ash-fontSize-body2: 11px;
+	--ash-fontSize-body2: 12px;
 	--ash-fontSize-label1: 14px;
-	--ash-fontSize-label2: 11px;
+	--ash-fontSize-label2: 12px;
 	--ash-fontSize-label3: 10px;
 	/* Preserve the stronger description color before the content surfaces remap it. */
 	--ash-sessions-page-highlight-description: var(

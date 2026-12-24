@@ -608,7 +608,7 @@ suite('changes browser component', () => {
 		const file = page.getByRole('treeitem');
 		await expect(file).toHaveCount(1);
 		await expect(page.locator('.ash-sessions-changes-summary')).toHaveText('1 file +3 −2');
-		await expect(page.locator('.ash-sessions-changes-summary')).toHaveCSS('font-size', '11px');
+		await expect(page.locator('.ash-sessions-changes-summary')).toHaveCSS('font-size', '12px');
 		await tree.focus();
 		await tree.press('ArrowDown');
 		await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.opened())).toBe(1);
