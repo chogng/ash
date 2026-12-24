@@ -883,13 +883,12 @@ dependencies = [
 name = "ash-arkdown"
 version = "0.1.0"
 dependencies = [
+ "ash-collab-text",
  "ash-utils-markdown-math",
  "pulldown-cmark 0.13.6",
  "serde",
  "serde_json",
- "unicode-segmentation",
  "wasm-bindgen",
- "yrs",
 ]
 
 [[package]]
@@ -1266,8 +1265,8 @@ dependencies = [
 name = "ash-collab"
 version = "0.1.0"
 dependencies = [
- "ash-arkdown",
  "ash-collab-contract",
+ "ash-collab-text",
  "ash-http-client",
  "ash-secrets",
  "ash-sqlite",
@@ -1303,6 +1302,15 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "ash-collab-text"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "unicode-segmentation",
+ "yrs",
 ]
 
 [[package]]

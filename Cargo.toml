@@ -99,6 +99,7 @@ members = [
     "crates/app-server-transport",
     "crates/collab",
     "crates/collab-server",
+    "crates/collab-text",
     "crates/codebase",
     "crates/codebase-store",
     "crates/cloud-codebase",
@@ -562,6 +563,7 @@ ash-app-server-protocol = { path = "crates/app-server-protocol" }
 ash-app-server-transport = { path = "crates/app-server-transport" }
 ash-collab = { path = "crates/collab" }
 ash-collab-server = { path = "crates/collab-server" }
+ash-collab-text = { path = "crates/collab-text" }
 ash-codebase = { path = "crates/codebase" }
 ash-codebase-store = { path = "crates/codebase-store" }
 ash-cloud-codebase = { path = "crates/cloud-codebase" }

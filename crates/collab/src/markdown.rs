@@ -1,4 +1,4 @@
-use ash_arkdown::Buffer;
+use ash_collab_text::Buffer;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
@@ -39,7 +39,7 @@ fn decode(value: &str, limit: usize) -> Result<Vec<u8>, String> {
 }
 
 pub(crate) fn validate_document(value: &str) -> Result<(), String> {
-    let mut document = Buffer::new(1, "").map_err(|error| error.to_string())?;
+    let mut document = Buffer::new("markdown", 1, "").map_err(|error| error.to_string())?;
     document
         .apply_update(&decode(value, crate::room::MAX_DOCUMENT_BYTES)?)
         .map_err(|error| error.to_string())?;
@@ -54,7 +54,7 @@ pub(crate) fn submit(previous: &str, update: &str, proposed: &str) -> Result<Str
 }
 
 pub(crate) fn merge(previous: &str, update: &str) -> Result<String, String> {
-    let mut document = Buffer::new(1, "").map_err(|error| error.to_string())?;
+    let mut document = Buffer::new("markdown", 1, "").map_err(|error| error.to_string())?;
     document
         .apply_update(&decode(previous, crate::room::MAX_DOCUMENT_BYTES)?)
         .map_err(|error| error.to_string())?;

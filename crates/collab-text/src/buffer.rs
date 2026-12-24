@@ -1,11 +1,11 @@
 use crate::Change;
 use crate::ChangeKind;
-use crate::Document;
 use crate::Error;
 use crate::TextEdit;
 use crate::Transaction;
 use crate::Utf16Range;
 use crate::check_source_size;
+use crate::prepare_edits;
 use yrs::Doc;
 use yrs::GetString;
 use yrs::OffsetKind;
@@ -23,12 +23,13 @@ use yrs::updates::encoder::Encode;
 const MAX_UPDATE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_HISTORY_OPERATIONS: usize = 256;
 const MAX_HISTORY_BYTES: usize = 16 * 1024 * 1024;
-const LOCAL_ORIGIN: &str = "arkdown.local";
+const LOCAL_ORIGIN: &str = "local";
 
 /// A collaborative session's source and selective history owner. Peers join by
 /// applying a seed update, never by independently inserting the same initial text.
 /// Persistence, peer identity allocation and transport belong to the host.
 pub struct Buffer {
+    root: &'static str,
     doc: Doc,
     text: TextRef,
     history: UndoManager,
@@ -38,7 +39,7 @@ pub struct Buffer {
 }
 
 impl Buffer {
-    pub fn new(client_id: u64, source: &str) -> Result<Self, Error> {
+    pub fn new(root: &'static str, client_id: u64, source: &str) -> Result<Self, Error> {
         if client_id == 0 || client_id > (1_u64 << 53) - 1 {
             return Err(invalid(
                 "Client ID must be a nonzero JavaScript-safe integer",
@@ -46,11 +47,12 @@ impl Buffer {
         }
         check_source_size(source.len())?;
         let doc = new_doc(client_id);
-        let text = doc.get_or_insert_text("markdown");
-        text.insert(&mut doc.transact_mut_with("arkdown.seed"), 0, source);
+        let text = doc.get_or_insert_text(root);
+        text.insert(&mut doc.transact_mut_with("seed"), 0, source);
         let mut history = UndoManager::with_scope_and_options(&doc, &text, history_options());
         history.include_origin(LOCAL_ORIGIN);
         Ok(Self {
+            root,
             doc,
             text,
             history,
@@ -75,24 +77,14 @@ impl Buffer {
 
     pub fn apply(&mut self, transaction: Transaction) -> Result<Change, Error> {
         self.check_revision(transaction.expected_revision)?;
-        let mut proposal = Document::new(self.source())?;
-        let mut change = proposal.apply(Transaction {
-            expected_revision: 0,
-            edits: transaction.edits,
-        })?;
-        if change.changed {
+        let prepared = prepare_edits(&self.source(), transaction.edits)?;
+        let bytes = prepared
+            .iter()
+            .map(|edit| edit.range.len() + edit.forward.text.len())
+            .sum::<usize>();
+        let edits: Vec<_> = prepared.into_iter().map(|edit| edit.forward).collect();
+        if !edits.is_empty() {
             let next = self.next_revision()?;
-            let old = self.source();
-            let index = crate::SourceIndex::new(&old).unwrap();
-            let bytes = change
-                .edits
-                .iter()
-                .map(|edit| {
-                    let start = index.utf16_to_byte(edit.range.start).unwrap();
-                    let end = index.utf16_to_byte(edit.range.end).unwrap();
-                    (end - start) as usize + edit.text.len()
-                })
-                .sum::<usize>();
             // Checkpoint whole capture segments. Clearing the manager releases its
             // retained deletion contents; CRDT clocks and operation identities survive GC.
             if self.history_operations >= MAX_HISTORY_OPERATIONS
@@ -106,21 +98,11 @@ impl Buffer {
             self.history_operations += 1;
             self.history_bytes = self.history_bytes.saturating_add(bytes);
             self.history.reset();
-            {
-                let mut txn = self.doc.transact_mut_with(LOCAL_ORIGIN);
-                for edit in change.edits.iter().rev() {
-                    if edit.range.end > edit.range.start {
-                        self.text.remove_range(
-                            &mut txn,
-                            edit.range.start,
-                            edit.range.end - edit.range.start,
-                        );
-                    }
-                    if !edit.text.is_empty() {
-                        self.text.insert(&mut txn, edit.range.start, &edit.text);
-                    }
-                }
-            }
+            apply_edits(
+                &self.text,
+                &mut self.doc.transact_mut_with(LOCAL_ORIGIN),
+                &edits,
+            );
             self.history.reset();
             if bytes > MAX_HISTORY_BYTES {
                 self.history.clear();
@@ -130,8 +112,12 @@ impl Buffer {
             self.revision = next;
             self.compact();
         }
-        change.revision = self.revision;
-        Ok(change)
+        Ok(Change {
+            revision: self.revision,
+            changed: !edits.is_empty(),
+            kind: ChangeKind::Edit,
+            edits,
+        })
     }
 
     /// Releases deleted content outside the retained undo window without replacing CRDT identities.
@@ -145,7 +131,7 @@ impl Buffer {
             return Err(invalid("State vector exceeds 32 MiB"));
         }
         let staged = new_doc(self.doc.client_id().get());
-        let text = staged.get_or_insert_text("markdown");
+        let text = staged.get_or_insert_text(self.root);
         let state = self.encode_update(&[])?;
         staged
             .transact_mut()
@@ -157,24 +143,12 @@ impl Buffer {
         let mut history = UndoManager::with_scope_and_options(&staged, &text, options);
         match action {
             BufferAction::Edit { edits } => {
-                let mut proposal = Document::new(self.source())?;
-                let change = proposal.apply(Transaction {
-                    expected_revision: 0,
-                    edits,
-                })?;
-                let mut txn = staged.transact_mut();
-                for edit in change.edits.iter().rev() {
-                    if edit.range.end > edit.range.start {
-                        text.remove_range(
-                            &mut txn,
-                            edit.range.start,
-                            edit.range.end - edit.range.start,
-                        );
-                    }
-                    if !edit.text.is_empty() {
-                        text.insert(&mut txn, edit.range.start, &edit.text);
-                    }
-                }
+                let prepared = prepare_edits(&self.source(), edits)?;
+                apply_edits(
+                    &text,
+                    &mut staged.transact_mut(),
+                    prepared.iter().map(|edit| &edit.forward),
+                );
             }
             BufferAction::Undo => {
                 history.undo_blocking();
@@ -206,7 +180,7 @@ impl Buffer {
         let update =
             Update::decode_v1(bytes).map_err(|_| invalid("Invalid collaboration update"))?;
         let staged = new_doc(1);
-        let text = staged.get_or_insert_text("markdown");
+        let text = staged.get_or_insert_text(self.root);
         {
             let state = self
                 .doc
@@ -230,7 +204,7 @@ impl Buffer {
             self.revision
         };
         self.doc
-            .transact_mut_with("arkdown.remote")
+            .transact_mut_with("remote")
             .apply_update(
                 Update::decode_v1(bytes).map_err(|_| invalid("Invalid collaboration update"))?,
             )
@@ -278,7 +252,7 @@ impl Buffer {
         // Preview selective history against the same CRDT IDs before mutation;
         // restoring a local deletion after remote insertions can exceed the limit.
         let staged = new_doc(self.doc.client_id().get());
-        let text = staged.get_or_insert_text("markdown");
+        let text = staged.get_or_insert_text(self.root);
         let state = self
             .doc
             .transact()
@@ -337,6 +311,21 @@ impl Buffer {
     }
     fn next_revision(&self) -> Result<u32, Error> {
         self.revision.checked_add(1).ok_or(Error::RevisionExhausted)
+    }
+}
+
+fn apply_edits<'a>(
+    text: &TextRef,
+    txn: &mut yrs::TransactionMut<'_>,
+    edits: impl IntoIterator<Item = &'a TextEdit, IntoIter: DoubleEndedIterator>,
+) {
+    for edit in edits.into_iter().rev() {
+        if edit.range.end > edit.range.start {
+            text.remove_range(txn, edit.range.start, edit.range.end - edit.range.start);
+        }
+        if !edit.text.is_empty() {
+            text.insert(txn, edit.range.start, &edit.text);
+        }
     }
 }
 

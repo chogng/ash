@@ -81,12 +81,12 @@ updates; opening reconstructs at most 63 deltas. Schema migration preserves old
 retry receipts before dropping per-update full-document copies.
 
 `arkdown-markdown-v1` is the only room profile. Its versioned `ash.arkdown.crdt`
-payload carries Base64 Yjs v1 updates. Arkdown validates updates on an isolated
+payload carries Base64 Yjs v1 updates. `ash-collab-text` validates updates on an isolated
 replica; the authority derives each snapshot from the previous state plus the
 submitted update, preserving accepted operation identities even when the
 optimistic client snapshot is stale. Existing replay, exact-retry, persistence,
 and membership rules apply. Room snapshots are bounded at 4 MiB and transactions
-at 1 MiB of serialized JSON. Arkdown reclaims deleted contents outside its bounded
+at 1 MiB of serialized JSON. `Buffer` reclaims deleted contents outside its bounded
 selective undo window while preserving operation identities.
 
 ## Tests
@@ -98,6 +98,7 @@ coverage is in `crates/app-server/src/server_tests.rs`.
 
 Rust room APIs use `MemoryRoomStore`, `SqliteRoomStore`, `RoomSnapshot`,
 `RoomUpdate` and `RoomRole`. Workbench transport is `ICollabService` under
-`services/collab`; Markdown text operations use Arkdown `Buffer` / `ArkdownBuffer`.
+`services/collab`. The server and the Arkdown WASM adapter both use
+`ash_collab_text::Buffer` with the Yrs root `markdown`.
 Existing JSON-RPC methods, HTTP paths and database names retain their published
 spellings; generated protocol type names use the shorter room vocabulary.

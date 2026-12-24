@@ -37,13 +37,13 @@ Agent Window 的 Chat 模式中，Docs 使用 Arkdown WASM，支持正文直接�
 
 常规构建准备与 Vite 启动通过 `build/browser_wasm.py` 编译 WASM 并生成浏览器绑定。生成器版本与 workspace 的 `wasm-bindgen` 一致，源码、Cargo 输入和生成产物哈希共同校验缓存；产物位于 `.build/arkdown/web`，不提交二进制。
 
-`Buffer` / `ArkdownBuffer` 持有协作操作日志与选择性历史；独立宿主可直接读取源码。Workbench 使用 `TextModel` 的编辑参与者先提交操作，再更新唯一可编辑缓冲区；远端更新和撤销也通过该缓冲区发布。语法投影不参与协作状态写入。旧的外部事务清空历史接口已移除。
+[`ash-collab-text`](../collab-text) 的 `Buffer` 持有协作操作日志与选择性历史。WASM 适配器 `ArkdownBuffer` 将 Markdown 命令转换为 UTF-16 文本编辑。Workbench 使用 `TextModel` 的编辑参与者先提交操作，再更新唯一可编辑缓冲区；远端更新和撤销也通过该缓冲区发布。语法投影不参与协作状态写入。旧的外部事务清空历史接口已移除。
 
 协作使用 Yrs 0.26 的 UTF-16 Y.Text，根键为 `markdown`。宿主分配非零、53 位安全且唯一的 client ID；创建者写入初始源码，加入者从空会话应用创建者更新，不能各自插入相同初始文本。`stateVector()` 返回 Yjs v1 状态向量；`encodeUpdate(vector)` 编码对方缺少的更新，空向量请求完整状态。`applyUpdate(bytes)` 返回 UTF-16 文本变化，重复或待依赖更新没有可见变化时不推进本地 revision。
 
 更新先在临时副本校验，失败不修改源码或历史；撤销也预先检查恢复后的源码大小。源码上限 16 MiB，单个更新和状态向量输入上限 32 MiB。协作历史按 256 次操作或 16 MiB 分段建立检查点，释放此前撤销内容；单次超过预算的操作不保留历史。每次更新回收窗口外的删除内容，保留 CRDT 时钟和操作身份以兼容离线更新。`previewJson(action, vector)` 在隔离副本上预检源码与编码大小，不改变当前历史。`applyTransactionJson`、`applyOperationJson`、`undo`、`redo` 校验本地 revision，远端更新保留本地历史。
 
-身份、授权、房间和持久化由 `ash-collab` 持有，Workbench 会话持有重连与文件绑定。`arkdown-markdown-v1` 使用独立的版本化 JSON／Base64 Yjs v1 载荷；原 Document Engine 房间保持原 Schema。服务端合并并持久化权威更新，继续执行版本、幂等、事务大小和成员权限校验。
+身份、授权、房间和持久化由 `ash-collab` 持有，Workbench 会话持有重连与文件绑定。`arkdown-markdown-v1` 使用独立的版本化 JSON／Base64 Yjs v1 载荷。服务端合并并持久化权威更新，继续执行版本、幂等、事务大小和成员权限校验。
 
 正文快捷键：Control／Command+Alt+0 至 6 设置段落或标题；Control／Command+Shift+7、8、9 设置有序、无序或任务列表。表格 Tab／Shift+Tab 切换单元格，末尾 Tab 加行。标题、段落和列表转换支持嵌套容器及 Setext 标题。清单复选框写回任务标记。列表正文中的 Tab／Shift+Tab 增加／减少缩进，保留子树、换行与选区；顶层列表不能继续减少缩进。
 

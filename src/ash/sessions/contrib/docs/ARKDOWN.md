@@ -38,7 +38,7 @@ Docs 评论由同一个 Markdown 工作副本持有。UUID 形式的 `<span data
 
 本地 App Server 房间在进程内共享，远端 SQLite 房间跨重启持久化并执行成员权限。房间 JSON 快照上限 4 MiB，单次事务上限 1 MiB；本地编辑与撤销先预检编码大小，超限拒绝且不改变正文或历史。历史每 256 次操作或 16 MiB 建立检查点，回收窗口外删除内容并保留 CRDT 身份。
 
-协作服务契约位于 `workbench/services/collab/common/collabService.ts`，通过 `ICollabService` 注入。Rust `Buffer` 和 WASM `ArkdownBuffer` 持有文本操作与选择性历史；`Document` 继续用于独立文档编辑接口。房间 DTO 使用 `RoomSnapshot`、`RoomUpdate` 等名称，网络方法和持久化表名保持兼容。
+协作服务契约位于 `workbench/services/collab/common/collabService.ts`，通过 `ICollabService` 注入。`ash_collab_text::Buffer` 持有文本操作与选择性历史，WASM `ArkdownBuffer` 负责适配 Markdown 命令。`Document` 继续用于独立文档编辑接口。房间 DTO 使用 `RoomSnapshot`、`RoomUpdate` 等名称，网络方法和持久化表名保持兼容。
 
 `IBufferCollabService` 按 `TextModel` 持有会话与工作副本，多个视图复用同一会话，切换或关闭标签页后继续同步，离开房间或关闭窗口时释放。`arkdownRuntime.ts` 将 WASM 缓冲区适配到共享 `CollabBuffer` 契约，`arkdownCollabProfile.ts` 持有编码和限额预检。快照上限为 4 MiB，事务上限为 1 MiB，编码与解码使用相同限额。空闲时每 15 秒只读取版本元数据，发现缺口或重连时交换完整状态。永久拒绝停止自动重试，离线按退避重连，新房间 epoch 用于区分重建后的确认状态。
 

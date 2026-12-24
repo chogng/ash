@@ -1,8 +1,8 @@
 use crate::*;
-use ash_arkdown::Buffer;
-use ash_arkdown::TextEdit;
-use ash_arkdown::Transaction;
-use ash_arkdown::Utf16Range;
+use ash_collab_text::Buffer;
+use ash_collab_text::TextEdit;
+use ash_collab_text::Transaction;
+use ash_collab_text::Utf16Range;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
@@ -11,7 +11,7 @@ fn payload(bytes: &[u8]) -> String {
         .to_string()
 }
 pub(super) fn document(value: &str) -> String {
-    state(&Buffer::new(11, value).unwrap())
+    state(&Buffer::new("markdown", 11, value).unwrap())
 }
 
 fn state(doc: &Buffer) -> String {
@@ -20,7 +20,7 @@ fn state(doc: &Buffer) -> String {
 pub(super) fn read(value: &str) -> Buffer {
     let parsed: serde_json::Value = serde_json::from_str(value).unwrap();
     let bytes = STANDARD.decode(parsed["update"].as_str().unwrap()).unwrap();
-    let mut doc = Buffer::new(77, "").unwrap();
+    let mut doc = Buffer::new("markdown", 77, "").unwrap();
     doc.apply_update(&bytes).unwrap();
     doc
 }
@@ -37,7 +37,7 @@ fn insert(doc: &mut Buffer, text: &str) {
 #[test]
 fn markdown_room_rebases_concurrent_crdt_updates_and_derives_canonical_snapshot() {
     let mut rooms = MemoryRoomStore::default();
-    let mut a = Buffer::new(11, "alpha🙂").unwrap();
+    let mut a = Buffer::new("markdown", 11, "alpha🙂").unwrap();
     let opened = rooms
         .open(RoomOpenParams {
             lease: None,
@@ -114,7 +114,7 @@ fn sqlite_markdown_rooms_persist_canonical_updates_and_enforce_viewer_role() {
         id: "owner".into(),
         display_name: "Owner".into(),
     };
-    let mut doc = Buffer::new(12, "alpha").unwrap();
+    let mut doc = Buffer::new("markdown", 12, "alpha").unwrap();
     let rooms = SqliteRoomStore::open_at(&path).unwrap();
     let opened = rooms
         .open_as(
@@ -167,7 +167,7 @@ fn sqlite_markdown_rooms_persist_canonical_updates_and_enforce_viewer_role() {
 #[test]
 fn malformed_markdown_payloads_do_not_create_or_mutate_rooms() {
     let mut rooms = MemoryRoomStore::default();
-    let doc = Buffer::new(15, "unchanged").unwrap();
+    let doc = Buffer::new("markdown", 15, "unchanged").unwrap();
     for document in [
         r#"{"format":"ash.arkdown.crdt","version":2,"update":"AAA="}"#,
         r#"{"format":"ash.arkdown.crdt","version":1,"update":"not-base64"}"#,
@@ -223,7 +223,7 @@ fn malformed_markdown_payloads_do_not_create_or_mutate_rooms() {
 
 #[test]
 fn room_epoch_rejects_a_packet_from_another_incarnation() {
-    let doc = Buffer::new(16, "seed").unwrap();
+    let doc = Buffer::new("markdown", 16, "seed").unwrap();
     let params = RoomOpenParams {
         lease: Some(true),
         room_id: Some("shared".into()),
@@ -255,7 +255,7 @@ fn sqlite_checkpoints_replay_deltas_and_bound_leased_receipts() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("checkpoint.sqlite");
     let rooms = SqliteRoomStore::open_at(&path).unwrap();
-    let mut doc = Buffer::new(17, "seed").unwrap();
+    let mut doc = Buffer::new("markdown", 17, "seed").unwrap();
     let opened = rooms
         .open(RoomOpenParams {
             lease: Some(true),

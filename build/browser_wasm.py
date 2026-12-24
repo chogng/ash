@@ -30,7 +30,7 @@ class BrowserModule:
         )
 
 
-ARKDOWN = BrowserModule("arkdown", "dev-small", ("utils/markdown-math",))
+ARKDOWN = BrowserModule("arkdown", "dev-small", ("collab-text", "utils/markdown-math"))
 DIFF = BrowserModule("diff", "release")
 
 

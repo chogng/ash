@@ -24,6 +24,8 @@ class ArkdownBuildTests(unittest.TestCase):
             "scripts/cargo.py",
             ".cargo/config.toml",
             f"crates/{self.module.name}/Cargo.toml",
+            "crates/collab-text/Cargo.toml",
+            "crates/collab-text/src/lib.rs",
             "crates/utils/markdown-math/Cargo.toml",
             f"crates/{self.module.name}/src/lib.rs",
         ):
@@ -46,6 +48,12 @@ class ArkdownBuildTests(unittest.TestCase):
                 }
             )
         )
+
+    def test_only_arkdown_depends_on_collab_text(self) -> None:
+        digest = wasm.input_digest(self.root, self.module)
+        (self.root / "crates/collab-text/src/lib.rs").write_text("changed")
+        changed = digest != wasm.input_digest(self.root, self.module)
+        self.assertEqual(changed, self.module == wasm.ARKDOWN)
 
     def test_valid_cache_needs_no_rust_toolchain(self) -> None:
         with (

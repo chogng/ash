@@ -1,0 +1,15 @@
+[package]
+name = "ash-collab-text"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+description = "Collaborative text buffers, selective history and UTF-16 transactions"
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+unicode-segmentation = { workspace = true }
+yrs = { workspace = true }
+
+[lints]
+workspace = true

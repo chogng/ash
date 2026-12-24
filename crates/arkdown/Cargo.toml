@@ -15,12 +15,11 @@ default = []
 wasm = ["dep:wasm-bindgen"]
 
 [dependencies]
+ash-collab-text.workspace = true
 ash-utils-markdown-math = { workspace = true, features = ["projection"] }
 pulldown-cmark = { workspace = true, features = ["html"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }
-unicode-segmentation = { workspace = true }
-yrs = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = { workspace = true, optional = true }

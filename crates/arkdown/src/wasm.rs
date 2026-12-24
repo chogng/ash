@@ -205,7 +205,7 @@ impl BrowserDocument {
 /// to a Workbench TextModel, never a second writable owner attached to that model.
 #[wasm_bindgen(js_name = ArkdownBuffer)]
 pub struct BrowserBuffer {
-    document: crate::Buffer,
+    document: ash_collab_text::Buffer,
 }
 
 #[wasm_bindgen(js_class = ArkdownBuffer)]
@@ -221,7 +221,8 @@ impl BrowserBuffer {
             }));
         }
         Ok(Self {
-            document: crate::Buffer::new(client_id as u64, source).map_err(js_error)?,
+            document: ash_collab_text::Buffer::new("markdown", client_id as u64, source)
+                .map_err(js_error)?,
         })
     }
     #[wasm_bindgen(getter)]

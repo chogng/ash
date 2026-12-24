@@ -1,50 +1,18 @@
+use crate::Change;
+use crate::ChangeKind;
 use crate::Error;
 use crate::Node;
-use crate::SourceIndex;
+use crate::TextEdit;
+use crate::Transaction;
 use crate::Utf16Range;
 use crate::check_source_size;
 use crate::parse;
-use serde::Deserialize;
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 
-const MAX_TRANSACTION_EDITS: usize = 4096;
 const MAX_HISTORY_ENTRIES: usize = 256;
 const MAX_HISTORY_BYTES: usize = 16 * 1024 * 1024;
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TextEdit {
-    pub range: Utf16Range,
-    pub text: String,
-}
-
-/// All edit ranges address the source at expected_revision, not intermediate text.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Transaction {
-    pub expected_revision: u32,
-    pub edits: Vec<TextEdit>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ChangeKind {
-    Edit,
-    Undo,
-    Redo,
-    External,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Change {
-    pub revision: u32,
-    pub changed: bool,
-    pub kind: ChangeKind,
-    /// Applied edits in ascending order, with ranges in the preceding revision.
-    pub edits: Vec<TextEdit>,
-}
 
 #[derive(Debug, Serialize)]
 pub struct Snapshot {
@@ -58,12 +26,6 @@ struct HistoryEntry {
     forward: Vec<TextEdit>,
     inverse: Vec<TextEdit>,
     bytes: usize,
-}
-
-struct PreparedEdit {
-    range: std::ops::Range<usize>,
-    forward: TextEdit,
-    removed: String,
 }
 
 /// One owner of source, revision and local transaction history. Rendering is a
@@ -225,43 +187,8 @@ impl Document {
         }
     }
 
-    fn prepare(&self, mut edits: Vec<TextEdit>) -> Result<(String, HistoryEntry), Error> {
-        if edits.len() > MAX_TRANSACTION_EDITS {
-            return Err(Error::TooManyEdits {
-                count: edits.len(),
-                limit: MAX_TRANSACTION_EDITS,
-            });
-        }
-        let index = SourceIndex::new(&self.source)?;
-        edits.sort_by_key(|edit| (edit.range.start, edit.range.end));
-        let mut prepared = Vec::new();
-        let mut previous: Option<Utf16Range> = None;
-        let mut next_len = self.source.len();
-        for forward in edits {
-            let range = index.byte_range(forward.range)?;
-            if previous.is_some_and(|prior| {
-                forward.range.start < prior.end || forward.range.start == prior.start
-            }) {
-                return Err(Error::OverlappingEdits);
-            }
-            previous = Some(forward.range);
-            if self.source[range.clone()] == forward.text {
-                continue;
-            }
-            next_len -= range.len();
-            next_len = next_len
-                .checked_add(forward.text.len())
-                .ok_or(Error::SourceTooLarge {
-                    bytes: usize::MAX,
-                    limit: crate::MAX_SOURCE_BYTES,
-                })?;
-            prepared.push(PreparedEdit {
-                removed: self.source[range.clone()].to_owned(),
-                range,
-                forward,
-            });
-        }
-        check_source_size(next_len)?;
+    fn prepare(&self, edits: Vec<TextEdit>) -> Result<(String, HistoryEntry), Error> {
+        let prepared = ash_collab_text::prepare_edits(&self.source, edits)?;
         let mut source = self.source.clone();
         for edit in prepared.iter().rev() {
             source.replace_range(edit.range.clone(), &edit.forward.text);
@@ -271,23 +198,24 @@ impl Document {
         let mut delta: i64 = 0;
         let mut bytes = 0;
         for edit in prepared {
+            let removed = &self.source[edit.range.clone()];
             let range = edit.forward.range;
             let start = (i64::from(range.start) + delta) as u32;
             let inserted_units = edit.forward.text.encode_utf16().count() as u32;
             delta += i64::from(inserted_units) - i64::from(range.end - range.start);
-            bytes += edit.removed.len() + edit.forward.text.len();
+            bytes += removed.len() + edit.forward.text.len();
             // Adjacent deletions collapse to the same insertion point in the new
             // source. Merge inverse ranges so undo has one unambiguous edit there.
             if let Some(prior) = inverse.last_mut().filter(|prior| prior.range.end == start) {
                 prior.range.end = start + inserted_units;
-                prior.text.push_str(&edit.removed);
+                prior.text.push_str(removed);
             } else {
                 inverse.push(TextEdit {
                     range: Utf16Range {
                         start,
                         end: start + inserted_units,
                     },
-                    text: edit.removed,
+                    text: removed.to_owned(),
                 });
             }
             forward.push(edit.forward);
