@@ -379,6 +379,7 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 					'workbench.contrib.defaultFormatter',
 					'workbench.contrib.sessions.editorTitleMenuBridge',
 					AGENT_WINDOW_CONTRIBUTION_ID,
+					'sessions.contrib.sidePaneLayout',
 					'sessions.contrib.filesView',
 					'workbench.contrib.call',
 					'workbench.contrib.memories',

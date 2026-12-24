@@ -1,6 +1,6 @@
 import { registerSessionSelectionActions } from '../../contrib/sessions/browser/sessionsActions.js';
 import { registerSideChatAction } from '../../contrib/chat/browser/sideChatActions.js';
-import { registerSidePaneToggleAction } from '../../contrib/agentWindow/browser/agentWindowActions.js';
+import { BaseLayoutController } from '../../contrib/layout/browser/baseSessionLayoutController.js';
 import { TOGGLE_SIDE_PANEL_COMMAND_ID } from '../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { Direction } from '../../../base/browser/ui/grid/grid.js';
 import { constObservable, observableValue } from '../../../base/common/observable.js';
@@ -267,7 +267,7 @@ test('Sessions layout commands resolve the current window and release its contex
 		const group = hosts.editor.activeGroup;
 		layout.showPart('editor');
 		layout.setPartAvailable('sessions', false);
-		using sidePane = registerSidePaneToggleAction(() => undefined);
+		using sidePane = BaseLayoutController.registerSidePaneToggleAction();
 		using partMenu = new MenuService(commands, contextKeys).createMenu(Menus.TitleBarSidePane);
 		const partActions = () => partMenu.getActions().flatMap(([, actions]) => actions);
 		SessionsCodeEditorContext.bindTo(contextKeys).set(false);

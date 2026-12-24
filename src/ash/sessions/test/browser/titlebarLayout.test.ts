@@ -542,6 +542,18 @@ suite('Sessions native titlebar layout', () => {
 		return { page, mode, toggle, trigger, editor, expectSplit, dragSplit, resetSplit };
 	}
 
+	test('Opening the empty Code side panel leaves Files unfocused and its tooltip hidden', async () => {
+		const { page, mode, toggle, editor } = await openSidePaneFixture();
+		await mode.getByRole('button', { name: 'Code', exact: true }).click();
+		await page.clock.install();
+		await toggle.click();
+		const files = editor.locator('.ash-empty-editor-group-add-tab:visible').getByRole('button', { name: 'Files', exact: true });
+		await expect(files).toBeVisible();
+		await page.clock.runFor(1000);
+		await expect(files).not.toBeFocused();
+		await expect(page.getByRole('tooltip').filter({ hasText: 'Files' })).toHaveCount(0);
+	});
+
 	test('Side panel layout clicks keep the menu closed until the pointer leaves and re-enters', async () => {
 		const { page, toggle, trigger } = await openSidePaneFixture();
 		const chat = page.locator('[data-part="sessions"]');
@@ -946,7 +958,7 @@ suite('Sessions native titlebar layout', () => {
 		await page.clock.install();
 		await filesCard.hover();
 		await page.clock.runFor(500);
-		await expect(page.getByRole('tooltip')).toHaveCount(0);
+		await expect(page.getByRole('tooltip')).toContainText('文件');
 		await expect(searchFilesCard).toHaveCount(0);
 		await expect(emptyActions.getByRole('button', { name: '新建文件', exact: true })).toHaveCount(0);
 		await expect(emptyActions.getByRole('button', { name: '通讯录', exact: true })).toBeEnabled();
@@ -1043,7 +1055,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(group.locator('.ash-editor-group-header')).toBeHidden();
 		const files = open.getByRole('button', { name: '文件', exact: true });
 		const changes = open.getByRole('button', { name: '变更', exact: true });
-		await expect(files.and(page.locator(':focus-visible'))).toBeFocused();
+		await expect(open.getByRole('button').and(page.locator(':focus'))).toHaveCount(0);
 		await expect(group).toHaveCSS('outline-style', 'none');
 		await files.press('ArrowRight');
 		await expect(changes).toBeFocused();
@@ -1079,7 +1091,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(sidePanel).toHaveAttribute('aria-pressed', 'false');
 		await sidePanel.press('Enter');
 		await expect(editor).toBeVisible();
-		await expect(open.getByRole('button').and(page.locator(':focus'))).toHaveCount(1);
+		await expect(open.getByRole('button').and(page.locator(':focus'))).toHaveCount(0);
 		const emptyBounds = await editor.boundingBox();
 		await changes.click();
 		await expect(editor.locator('.ash-sessions-changes-editor')).toBeVisible();

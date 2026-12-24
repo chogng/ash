@@ -1,3 +1,4 @@
+import { BaseLayoutController } from '../../../layout/browser/baseSessionLayoutController.js';
 import { TOGGLE_SIDE_PANEL_COMMAND_ID } from '../../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { ISessionEditorWorkingSetService } from '../../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { DesktopLayoutController } from '../../../layout/browser/desktopLayoutController.js';
@@ -51,7 +52,7 @@ import { SessionsEditorPageHasConversationContext } from '../../../../common/con
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { AgentWindowService, documentEntry } from '../../browser/agentWindowService.js';
 import { SessionChangesEditorInput } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
-import type { IAgentWindowEntry } from '../../../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService, type IAgentWindowEntry } from '../../../../services/agentWindow/common/agentWindowService.js';
 import { ASH_CHAT_SOURCE, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../common/chatWorkspace.js';
 
 suite('AgentWindowService lifecycle and focus', () => {
@@ -151,7 +152,18 @@ suite('AgentWindowService lifecycle and focus', () => {
 		await commands.executeCommand(id);
 		assert.equal(fixture.visible.get('editor'), true);
 		fixture.service.dispose();
+		assert.ok(CommandsRegistry.getCommand(id));
+		fixture.dispose();
 		assert.equal(CommandsRegistry.getCommand(id), undefined);
+	});
+
+	test('a side panel toggle queued in Code does not open the next Chat entry’s panel', async () => {
+		using fixture = new EntryFixture();
+		await fixture.service.openEntry(documentEntry);
+		const navigation = fixture.service.openEntry(chatEntry);
+		const toggle = fixture.commands.executeCommand(TOGGLE_SIDE_PANEL_COMMAND_ID);
+		await Promise.all([navigation, toggle]);
+		assert.equal(fixture.visible.get('editor'), false);
 	});
 
 	test('Chat toggles its container independently of Code and retains browser and file tabs', async () => {
@@ -1596,5 +1608,7 @@ class EntryFixture extends Disposable {
 		} as unknown as ILayoutService);
 		this.services.registerInstance(ISessionEditorWorkingSetService, this._register(this.services.createInstance(DesktopLayoutController)));
 		this.service = this._register(this.services.createInstance(AgentWindowService, undefined));
+		this.services.registerInstance(IAgentWindowService, this.service);
+		this._register(BaseLayoutController.registerSidePaneToggleAction());
 	}
 }

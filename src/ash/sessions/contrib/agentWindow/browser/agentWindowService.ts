@@ -3,7 +3,6 @@ import { OpenChatDebugCommandId } from '../../../../workbench/contrib/chat/commo
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
 import { restoreArtifactEntry } from '../../artifact/common/artifactWorkspace.js';
-import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IViewDescriptorService, ViewContainerLocation } from '../../../../workbench/common/views.js';
@@ -33,8 +32,7 @@ import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { AGENT_WINDOW_MODE_STORAGE_KEY, agentWindowStateKey, pointerNavigation, IAgentWindowService, type IConversationWorkingSet, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions, type IAgentWindowSidebarFile, type IAgentWindowSidebarFileOpenOptions, type AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
 import { CODE_NAVIGATION_CONTAINER_ID, SESSIONS_NAVIGATION_CONTAINER_ID } from '../../sessions/browser/views/sessionsView.js';
-import { ChatConversationPageContext, ChatNavigationSelectedContext, CodeConversationPageContext, SessionsEditorPageHasConversationContext, SessionsEntryDetailsContext, AgentWindowModeContext, SessionsSidePaneAvailable } from '../../../common/contextkeys.js';
-import { registerSidePaneToggleAction } from './agentWindowActions.js';
+import { ChatConversationPageContext, ChatNavigationSelectedContext, CodeConversationPageContext, SessionsEditorPageHasConversationContext, SessionsEntryDetailsContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ISessionEditorWorkingSetService, isConversationWorkingSet } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { refreshDockedEditors, registerHideEditorToolAction, showDocumentEditor } from '../../../browser/parts/editorPartActions.js';
 import type { IEditorGroupView } from '../../../../workbench/browser/parts/editor/editor.js';
@@ -165,10 +163,6 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 
 	private conversationTarget(tool: 'files' | 'browser') {
 		return this.getConversationGroup(tool) ?? (this.editor as EditorParts).getDocumentGroup(tool);
-	}
-
-	private showEmptyEditorGroup(): void {
-		if (this.isDocumentContent || this.chatConversation.get()) (this.editor as EditorParts).showEmptyGroup();
 	}
 
 	private async openChatFiles(): Promise<void> {
@@ -403,21 +397,6 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		this._register(registerSessionsModalEditorActions(editorParts, () => this.isDocumentContent));
 		this._register(registerHideEditorToolAction(editorParts, layout, contextKeys, this.documentContent, runOperation));
 		this._register(registerFilesEditorActions(editorParts, layout, contextKeys, configuration, this.documentContent, runCode, showEditor));
-		this._register(registerSidePaneToggleAction(() => {
-			const entry = this.activeEntry.get();
-			if (!contextKeys.contextMatchesRules(SessionsSidePaneAvailable)) return;
-			return this.runOperation(async () => {
-				if (this.activeEntry.get() !== entry || !contextKeys.contextMatchesRules(SessionsSidePaneAvailable)) return;
-				const visible = await layout.toggleSidePane();
-				if (visible && entry?.content !== 'editor' && !editorParts.area.hasContent) {
-					this.showEmptyEditorGroup();
-					editor.focus();
-				}
-				status(visible
-					? localize('sessions.layout.sidePaneShown', 'Side panel shown')
-					: localize('sessions.layout.sidePaneHidden', 'Side panel hidden'));
-			});
-		}));
 		this._register(layout.onDidChangePartVisibility(({ partId }) => {
 			if (partId !== 'auxiliarybar') return;
 			const entry = this.activeEntry.get();
@@ -649,6 +628,13 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		}));
 	}
 
+	public runForCurrentEntry(operation: () => Promise<void>): Promise<void> {
+		const entry = this.activeEntry.get();
+		return this.runOperation(async () => {
+			if (this.activeEntry.get() === entry) await operation();
+		});
+	}
+
 	public runOperation(operation: () => Promise<void>): Promise<void> {
 		const pending = this.navigationQueue.then(async () => {
 			if (this.isDisposed) { return; }
@@ -829,7 +815,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					if (productEditor) { this.layout.setPrimaryPart('editor'); }
 					this.setVisible('editor', productEditor || (showSidePane && (documents || chatConversation || this.hasConversationEditors)));
 					if (showSidePane && (documents || chatConversation) && !(this.editor as EditorParts).area.hasContent) {
-						this.showEmptyEditorGroup();
+						(this.editor as EditorParts).showEmptyGroup();
 					}
 					if (detailsContainerId) this.layout.showPart('auxiliarybar');
 					else if (!documents) this.layout.hidePart('auxiliarybar');

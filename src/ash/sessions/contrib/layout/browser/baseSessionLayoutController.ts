@@ -1,40 +1,86 @@
+import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
-import { extUri, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, observableFromEvent, observableSignalFromEvent, observableValue } from '../../../../base/common/observable.js';
+import { extUri, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
+import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
-import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import { FILE_EDITOR_INPUT_ID } from '../../../../workbench/contrib/files/common/files.js';
+import { EditorAreaVisibleContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
-import type { EditorParts } from '../../../browser/parts/editorParts.js';
-import { DOCS_EDITOR_ID } from '../../docs/common/docs.js';
+import { FILE_EDITOR_INPUT_ID } from '../../../../workbench/contrib/files/common/files.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { TOGGLE_SIDE_PANEL_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
+import { getSessionById, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { parseEditorWorkingSet, type EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
 import { ILifecycleService, LifecyclePhase } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
-import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import type { ISession } from '../../../../workbench/services/sessions/common/session.js';
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
-import { hasSessionWorkspaceProjection } from '../../../services/workspace/browser/workspaceContextService.js';
-import { getSessionById, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import type { ISession } from '../../../../workbench/services/sessions/common/session.js';
+import { Menus } from '../../../browser/menus.js';
+import type { EditorParts } from '../../../browser/parts/editorParts.js';
+import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
+import { ChatConversationPageContext, SessionsSidePaneAvailable } from '../../../common/contextkeys.js';
+import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { LEGACY_CODE_BROWSER_STATE_KEY, conversationWorkingSetKey, isConversationWorkingSet, type ISessionEditorWorkingSetHost, type ISessionEditorWorkingSetRestoreState, type ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
+import { hasSessionWorkspaceProjection } from '../../../services/workspace/browser/workspaceContextService.js';
+import { DOCS_EDITOR_ID } from '../../docs/common/docs.js';
 
 const conversationEditorsKey = 'sessions.layout.conversationEditors';
 const emptyWindowKey = 'window:documents';
 const layoutStateKey = 'sessions.singlePane.layoutState';
 const resourceEditorInputType = 'workbench.editorInput.resource';
 
-/** Editor working sets follow the selected session, independently of window geometry. */
+/** Coordinates side pane actions and editor working sets for the selected session. */
 export abstract class BaseLayoutController extends Disposable implements ISessionEditorWorkingSetService {
+	static registerSidePaneToggleAction(): IDisposable {
+		return registerAction2(class ToggleSidePaneAction extends Action2 {
+			constructor() {
+				super({
+					id: TOGGLE_SIDE_PANEL_COMMAND_ID,
+					title: localize2({ bundle: 'ash', key: 'sessions.layout.toggleSidePane' }, 'Toggle Side Panel'),
+					icon: Lxicon.layoutSidebarRightOff,
+					toggled: { condition: EditorAreaVisibleContext.isEqualTo(true), icon: Lxicon.layoutSidebarRight },
+					precondition: SessionsSidePaneAvailable,
+					f1: true,
+					menu: [
+						{ id: Menus.TitleBarSidePane, when: SessionsSidePaneAvailable, group: 'navigation', order: 2 },
+						{ id: MenuId.MenubarViewMenu, when: SessionsSidePaneAvailable, group: '2_code_layout', order: 0 },
+					],
+				});
+			}
+
+			override run(accessor: ServicesAccessor): Promise<void> | undefined {
+				const contextKeys = accessor.get(IContextKeyService);
+				if (!contextKeys.contextMatchesRules(SessionsSidePaneAvailable)) return;
+				const layout = accessor.get(IAgentWorkbenchLayoutService);
+				const editor = accessor.get(IEditorPart) as EditorParts;
+				return accessor.get(IAgentWindowService).runForCurrentEntry(async () => {
+					if (!contextKeys.contextMatchesRules(SessionsSidePaneAvailable)) return;
+					const visible = await layout.toggleSidePane();
+					if (visible && (contextKeys.getValue(SessionsCodeEditorContext.key) || contextKeys.getValue(ChatConversationPageContext.key)) && !editor.area.hasContent) {
+						editor.showEmptyGroup();
+					}
+					status(visible
+						? localize('sessions.layout.sidePaneShown', 'Side panel shown')
+						: localize('sessions.layout.sidePaneHidden', 'Side panel hidden'));
+				});
+			}
+		});
+	}
+
 	private readonly workingSets = new Map<string, EditorWorkingSet>();
 
 	private readonly partVisibility = new Map<string, { readonly editor: boolean; readonly auxiliarybar: boolean; }>();

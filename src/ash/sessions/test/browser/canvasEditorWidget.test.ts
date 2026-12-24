@@ -176,7 +176,7 @@ services.registerInstance(IFileDialogService, {
 services.registerInstance(IDialogService, { onWillShowDialog: AshEvent.None, onDidShowDialog: AshEvent.None, showMessage: unexpected, info: unexpected, warn: unexpected, error: async message => { errors.push(message); }, confirm: unexpected, prompt: unexpected, input: unexpected, about: unexpected });
 services.registerInstance(IAssetService, { getCatalog: unexpected, updateEntry: unexpected, createCollection: unexpected, deleteCollection: unexpected, importImage: unexpected, getVersion: unexpected, readVersion: unexpected });
 services.registerInstance(IAgentWindowService, {
-	...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected,
+	...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected, runForCurrentEntry: unexpected,
 	conversationEditors: [], isConversationEditor: () => false, isConversationBrowserGroup: () => false, resolveConversationBrowserTarget: () => undefined, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
 	open: unexpected, openEntry: unexpected, whenCustomViewReady: unexpected, replaceEditorResource: unexpected, restore: unexpected,
 });
@@ -1449,7 +1449,7 @@ class ArtifactFixture extends Disposable {
 			get activePane() { return { page: fixture.page }; },
 		} as unknown as import('../../../workbench/browser/parts/editor/editorPart.js').IEditorPart);
 		child.registerInstance(IAgentWindowService, {
-			...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected,
+			...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected, runForCurrentEntry: unexpected,
 			conversationEditors: [], isConversationEditor: () => false, isConversationBrowserGroup: () => false, resolveConversationBrowserTarget: () => undefined, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
 			open: unexpected,
 			openEntry: async (entry, initialize) => {
@@ -3558,7 +3558,7 @@ test('Sheets and Data commands restore their own editor and reject each other’
 	fixture.child.registerInstance(IArtifactDraftService, draftService);
 	const entries: import('../../services/agentWindow/common/agentWindowService.js').IAgentWindowEntry[] = [];
 	fixture.child.registerInstance(IAgentWindowService, {
-		...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected,
+		...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected, runForCurrentEntry: unexpected,
 		conversationEditors: [], isConversationEditor: () => false, isConversationBrowserGroup: () => false, resolveConversationBrowserTarget: () => undefined, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
 		open: unexpected, replaceEditorResource: unexpected, restore: unexpected,
 		openEntry: async (entry, initialize) => { entries.push(entry); initialize?.(); },

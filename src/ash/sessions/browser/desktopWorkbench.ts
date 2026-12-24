@@ -1099,12 +1099,11 @@ export class DesktopWorkbenchLayout
 			if (group && code && this.reopenFilesDetails) editors.filesPart.showDetails();
 			this.showPart('editor');
 		});
-		if (this.isSidePaneVisible()) {
-			if (!group) editors.area.focusCurrentTool();
-			else if (code && editors.filesDetailsVisible && !editors.filesPart.isEditorVisible) editors.filesPart.auxiliaryBar.focus();
+		if (!this.isSidePaneVisible()) {
+			if (code) this.focus();
+		} else if (group) {
+			if (code && editors.filesDetailsVisible && !editors.filesPart.isEditorVisible) editors.filesPart.auxiliaryBar.focus();
 			else editors.focus();
-		} else if (code) {
-			this.focus();
 		}
 		return this.isSidePaneVisible();
 	}

@@ -75,7 +75,7 @@ const workbench = resources.add(
 		},
 		returnToWorkbench: () => { },
 		openIdeExtensions: () => { },
-		contributionIds: ['sessions.contrib.filesView', 'workbench.contrib.sessions.editorTitleMenuBridge', AGENT_WINDOW_CONTRIBUTION_ID, 'sessions.contrib.sharedChatInputComposer', 'workbench.contrib.workspaceFolderManagement', 'sessions.contrib.inboxOne'],
+		contributionIds: ['sessions.contrib.sidePaneLayout', 'sessions.contrib.filesView', 'workbench.contrib.sessions.editorTitleMenuBridge', AGENT_WINDOW_CONTRIBUTION_ID, 'sessions.contrib.sharedChatInputComposer', 'workbench.contrib.workspaceFolderManagement', 'sessions.contrib.inboxOne'],
 	}),
 );
 await workbench.whenRestored;
