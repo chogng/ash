@@ -17,6 +17,11 @@
 	user-select: text;
 }
 
+/* The context view also owns the border and arrow above adjacent controls. */
+.ash-context-view-hover:has(> .ash-hover-passthrough) {
+	pointer-events: none;
+}
+
 .ash-hover.ash-hover-compact {
 	font-size: var(--ash-fontSize-tooltip);
 }

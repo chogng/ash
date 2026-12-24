@@ -968,6 +968,34 @@ suite('HoverService browser interaction', () => {
 		await expect(page.getByRole('tooltip')).toHaveText('Full caption');
 	});
 
+	test('a plain hint lets the pointer reach and click a covered action immediately', async () => {
+		const { page } = browser;
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await page.goto('/hover.html');
+		await page.clock.install();
+		await page.clock.pauseAt(new Date());
+		await page.getByRole('button', { name: 'First action' }).hover();
+		await page.clock.runFor(100);
+		const hint = page.getByRole('tooltip');
+		const bounds = await hint.boundingBox();
+		assert.ok(bounds);
+		const other = page.getByRole('button', { name: 'Other action' });
+		await other.evaluate((button, rect) => {
+			Object.assign(button.style, {
+				position: 'fixed', left: rect.x + 'px', top: rect.y + 'px',
+				width: rect.width + 'px', height: rect.height + 'px',
+			});
+			button.addEventListener('click', () => { document.querySelector('output')!.textContent = 'Clicked'; });
+		}, bounds);
+		const x = bounds.x + bounds.width / 2;
+		const y = bounds.y + bounds.height / 2;
+		assert.ok(await other.evaluate((button, point) => button.contains(document.elementFromPoint(point.x, point.y)), { x, y }));
+		await page.mouse.move(x, y);
+		assert.equal(await hint.count(), 0);
+		await page.mouse.click(x, y);
+		await expect(page.getByRole('status')).toHaveText('Clicked');
+	});
+
 	test('independent toolbars each wait before showing their first hint', async () => {
 		const { page } = browser;
 		await page.goto('/hover.html');

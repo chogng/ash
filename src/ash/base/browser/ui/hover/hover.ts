@@ -441,6 +441,7 @@ export class Hover extends Disposable {
 	}
 
 	private handlePointerMove(event: PointerEvent, tooltip: HTMLDivElement): void {
+		if (tooltip.classList.contains('ash-hover-passthrough')) return;
 		this.pointerInHover = this.isInsideHover(event.target) || (isNode(event.target) && this.element.contains(event.target)) ||
 			isPointInHoverRegion(event.clientX, event.clientY, this.element.getBoundingClientRect(), tooltip.getBoundingClientRect());
 		if (this.persistence === 'sticky' || this.hoverFocused || this.pointerLocked) { return; }
@@ -492,6 +493,10 @@ export class Hover extends Disposable {
 			!this.visible ||
 			this.hideTimer.value
 		) return;
+		if (this.tooltip?.classList.contains('ash-hover-passthrough')) {
+			this.hide();
+			return;
+		}
 		this.hideTimer.value = disposableWindowTimeout(
 			getWindow(this.element),
 			() => {
@@ -507,6 +512,7 @@ export class Hover extends Disposable {
 		const source = options?.content ?? this.content;
 		const content = typeof source === 'function' ? source(cancelOnDispose(this.contentLifetime)) : source;
 		const isText = typeof content === 'string';
+		container.classList.toggle('ash-hover-passthrough', isText && !this.dialogLabel && this.persistence === 'transient');
 		this.hideOnKeyDown = isText;
 		const isCompact = this.isCompact(content, options?.appearance?.compact);
 		container.classList.toggle('ash-hover-compact', isCompact);
