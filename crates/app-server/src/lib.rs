@@ -67,6 +67,7 @@ mod tests;
 use server::test_shell;
 
 mod product_discovery;
+mod shared_runtimes;
 mod startup;
 pub use product_discovery::load_discovered_product_services;
 pub use startup::run;

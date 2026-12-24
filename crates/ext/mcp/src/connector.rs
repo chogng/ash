@@ -62,6 +62,7 @@ pub struct BuiltInToolOwner<'a> {
 pub struct InstalledToolOwner {
     pub(crate) package_id: String,
     pub(crate) installation_id: String,
+    pub(crate) file_tools: Option<BTreeMap<String, ash_plugin::DirectoryAccess>>,
     pub(crate) policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
 }
 

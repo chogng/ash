@@ -674,6 +674,18 @@ HostCapability { capabilityKind }
 Secret materialization 在启动/请求的最后时刻由 credential adapter 完成。legacy Plugin authority 只看到
 slot → `CredentialRef` binding 和 revision。
 
+### MCP 文件工具
+
+产品信任的签名插件可以在 `plugin.json` 的 `extensions["io.github.chogng.ash"].metadata["ash/file-tools"]` 中按服务 ID 声明文件工具。每个服务声明 `version: 1`、共享运行库 ID `runtime` 和按原始工具名映射到 `read` 或 `write` 的 `tools`。服务必须使用本地托管 stdio，声明目录读取权限，写入工具还需目录写入权限。MCP 返回的工具提示不能授予文件权限。未声明的工具、缺少运行库或缺少宿主文件服务时，工具不会作为普通 MCP 调用开放。
+
+[宿主](../crates/app-server/src/tool_composition/file_tools.rs) 按会话和目录授权审查原始 `path`，读取最多 64 MiB 的已保存内容。读取可指定 `expected_sha256`，写入必须提供当前摘要并单次确认。宿主通过 `ASH_FILE_RUNTIME` 提供共享运行库入口。调用 `tools/call` 时，宿主将 `path` 替换为临时目录中的 `input`，并在 `_meta["ash/file"]` 中传递 `version: 1` 和 `output`。只读调用的 `output` 为 `null`，写入调用指向临时目录中的 `output` 文件。插件负责处理内容并返回标准 MCP 结果。宿主只在调用成功且授权、审批目标和文件版本仍有效时提交该输出，随后清理临时目录。
+
+### PDF Agent 插件
+
+`ash.pdf@ash` 提供技能和托管 Node.js stdio MCP 服务，不需要额外 npm 包。模型通常看到 `mcp_ash_pdf_read` 和 `mcp_ash_pdf_annotate`。插件定义参数，校验页码和批注，调用共享 PDFium worker，返回文本、结构化批注和可选 PNG。图片过大时，插件会降低渲染分辨率以适应 MCP 输出上限。
+
+预览扩展独立管理未保存的草稿。禁用或卸载 Agent 插件会撤销相应工具的调用权，预览和共享 PDFium 运行库仍可使用。
+
 ## 11. 贡献激活
 
 Resolver 输出 immutable snapshot：

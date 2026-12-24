@@ -995,7 +995,7 @@ fn installed_tools_bind_decisions_to_the_reviewed_release_and_check_again_at_dis
     let dir = tempfile::tempdir().unwrap();
     let policy = Arc::new(EditorExtensionPolicy::open(dir.path().join("policy.json")).unwrap());
     let package = "ash.docs@ash";
-    let compose = |installation: &str| {
+    let compose = |installation: &str, file_tools| {
         let server = McpServerId::new("marketplace:ash.docs@ash:mcp:word-files").unwrap();
         let definition = McpServerDefinition::new(
             server.clone(),
@@ -1010,6 +1010,7 @@ fn installed_tools_bind_decisions_to_the_reviewed_release_and_check_again_at_dis
             },
             connector_fence: None,
             runtime_fence: Some(Arc::new(Installed(InstalledToolOwner {
+                file_tools,
                 package_id: package.into(),
                 installation_id: installation.into(),
                 policy: policy.clone(),
@@ -1023,7 +1024,7 @@ fn installed_tools_bind_decisions_to_the_reviewed_release_and_check_again_at_dis
         )
         .unwrap()
     };
-    let original = compose("original");
+    let original = compose("original", None);
     let call = ToolCall {
         id: ToolCallId::new("call-1").unwrap(),
         name: original.tools.definitions().remove(0).name,
@@ -1053,7 +1054,50 @@ fn installed_tools_bind_decisions_to_the_reviewed_release_and_check_again_at_dis
     };
     let grant = ToolAuthorization::UnsandboxedGrant { grant_id };
     original.tools.execute(&call, &grant, &token).unwrap();
-    let upgrade = compose("upgrade");
+    // A package file server can only dispatch declared tools with staged access.
+    let hidden = compose("file", Some(BTreeMap::new()));
+    assert!(hidden.tools.definitions().is_empty());
+    assert!(hidden.tools.prepare(&call).is_err());
+    let file = compose(
+        "file",
+        Some(BTreeMap::from([(
+            "write".into(),
+            ash_plugin::DirectoryAccess::Read,
+        )])),
+    );
+    let reader = &file.plugin_tools[call.name.as_str()];
+    assert!(reader.read_only);
+    let key = BTreeMap::from([(call.name.to_string(), reader.binding.digest.clone())]);
+    policy
+        .set_tool_permission(
+            package,
+            &key,
+            BuiltInToolPermission::Allow,
+            policy.generation(),
+        )
+        .unwrap();
+    let request = file.tools.prepare(&call).unwrap();
+    let ExecutionDecision::RunUnsandboxed { grant_id } =
+        file.policy.decide(&request, &token).unwrap()
+    else {
+        panic!("expected file grant")
+    };
+    let saved = ToolAuthorization::UnsandboxedGrant { grant_id };
+    assert!(
+        matches!(file.tools.execute(&call, &saved, &token), Err(core_api::CoreError::Policy(message)) if message.contains("snapshot"))
+    );
+    let input = dir.path().join("input");
+    let output = dir.path().join("output");
+    assert!(
+        reader
+            .execute_file(&call, &saved, &token, &input, Some(&output))
+            .is_err()
+    );
+    reader
+        .execute_file(&call, &saved, &token, &input, None)
+        .unwrap();
+    set(BuiltInToolPermission::Allow);
+    let upgrade = compose("upgrade", None);
     let next = &upgrade.plugin_tools[call.name.as_str()];
     assert_eq!(next.permission(), BuiltInToolPermission::Ask);
     assert!(upgrade.tools.execute(&call, &grant, &token).is_err());

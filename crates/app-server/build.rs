@@ -87,11 +87,6 @@ fn main() {
                 bindings: &[("read_instruction", "read_instruction")],
             },
             Source {
-                path: "tools/pdf/tools.yaml",
-                tool_set: None,
-                bindings: &[("pdf_read", "pdf_read"), ("pdf_annotate", "pdf_annotate")],
-            },
-            Source {
                 path: "tools/permissions/tools.yaml",
                 tool_set: None,
                 bindings: &[("request_permissions", "request_permissions")],

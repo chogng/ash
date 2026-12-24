@@ -175,7 +175,7 @@ Academy 使用中立 `editor` 市场包，`editor/` 的标准扩展 manifest 和
 
 ### 可选文献管理与 PDF 资源编辑器
 
-aspdf 是 Agent Window 内置的 PDF 阅读与批注产品，代码与领域接口保留 `Pdf*`、`pdf/*` 命名。Files 与只读 Chat 附件使用同一资源 pane，不要求安装扩展。Rust PDF 领域通过独立 helper 使用原生 PDFium，提供文字、字符位置、页面图像和结构化批注；批注支持高亮、便签、更新、删除及标准 PDF 保存。TypeScript 工作副本拥有草稿、撤销历史、恢复数据和文件版本，native session 是可释放的派生快照。保存通过既有文件服务检查原文件版本。Agent 的 `pdf_read`、`pdf_annotate` 工具读取或修改已保存文件，不读取未保存草稿；修改须提供原文摘要，并通过既有文件授权、写入审批与版本检查。
+aspdf 是 Agent Window 内置的 PDF 阅读与批注产品，代码与领域接口保留 `Pdf*`、`pdf/*` 命名。Files 与只读 Chat 附件使用同一资源 pane，不要求安装扩展。Rust PDF 领域通过独立 helper 使用原生 PDFium，提供文字、字符位置、页面图像和结构化批注；批注支持高亮、便签、更新、删除及标准 PDF 保存。TypeScript 工作副本拥有草稿、撤销历史、恢复数据和文件版本，native session 是可释放的派生快照。保存通过既有文件服务检查原文件版本。Agent 的 [可选 PDF 插件](plugins.md#pdf-agent-插件)读取或修改已保存文件，未保存的草稿由编辑器管理。
 
 aspdf 工具栏单行时与窗口标题栏等高，预览较窄时工具组按需换行。左侧是页面导航、翻页和页码，中间是便签、高亮、绘制、擦除和文本框，右侧是页面适配、滚动模式和保存。只读 PDF 的批注与保存操作保持可见并显示为禁用。
 

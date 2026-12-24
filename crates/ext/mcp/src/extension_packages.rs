@@ -100,6 +100,7 @@ impl ExtensionsConnectorCatalog {
             None,
             || None,
             || None,
+            |_| None,
             include_package,
             has_provider,
         )
@@ -112,6 +113,7 @@ impl ExtensionsConnectorCatalog {
         policy: Option<Arc<EditorExtensionPolicy>>,
         node: fn() -> Option<(std::path::PathBuf, bool)>,
         python: impl Fn() -> Option<PythonRuntime> + Send + Sync + 'static,
+        shared_runtime: fn(&str) -> Option<std::path::PathBuf>,
         include_package: impl Fn(&str) -> bool,
         has_provider: impl Fn(&ConnectorId) -> bool,
     ) -> Result<Self, String> {
@@ -168,6 +170,7 @@ impl ExtensionsConnectorCatalog {
                 referenced_servers,
                 node,
                 python: Box::new(python),
+                shared_runtime,
             }),
         })
     }
@@ -205,7 +208,7 @@ impl PackageContributions {
         {
             let id =
                 mcp_server_id(source).map_err(|_| ConnectorPackageIssue::InvalidDeclaration)?;
-            let transport =
+            let (transport, file_tools) =
                 parse_transport(source).map_err(|_| ConnectorPackageIssue::InvalidDeclaration)?;
             if local_servers.insert(source.id(), id.clone()).is_some() {
                 return Err(ConnectorPackageIssue::InvalidDeclaration);
@@ -219,6 +222,7 @@ impl PackageContributions {
                         .tool_set(&source.package().id),
                     display_name: format!("{}: {}", source.package().id, source.id()),
                     transport,
+                    file_tools,
                     capability: source.capability().clone(),
                     session_digest: matches!(source.id(), "chat-session" | "chat-archive")
                         .then(|| source.package().digest.clone()),
@@ -308,6 +312,13 @@ impl PackageContributions {
                 .map_err(|_| ConnectorPackageIssue::InvalidDeclaration)?;
             package.definitions.insert(id, definition);
         }
+        if package.servers.iter().any(|(id, server)| {
+            server.file_tools.is_some()
+                && (server.session_digest.is_some()
+                    || package.connector_servers.values().any(|bound| bound == id))
+        }) {
+            return Err(ConnectorPackageIssue::UnsupportedConnection);
+        }
         if let Some(id) = local_servers.get("document-provider")
             && (package.servers[id].session_digest.is_none()
                 || package
@@ -369,6 +380,7 @@ struct ExtensionsConnectorMcpRuntimeProvider {
     referenced_servers: BTreeSet<McpServerId>,
     node: fn() -> Option<(std::path::PathBuf, bool)>,
     python: Box<dyn Fn() -> Option<PythonRuntime> + Send + Sync>,
+    shared_runtime: fn(&str) -> Option<std::path::PathBuf>,
 }
 
 impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
@@ -474,6 +486,14 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
                             args,
                             options,
                         );
+                        let command = if let Some(files) = &server.file_tools {
+                            // A file server cannot fall back to a bare MCP route or a PATH lookup.
+                            self.policy.as_ref()?;
+                            let path = (self.shared_runtime)(&files.runtime)?;
+                            command.map(|command| command.with_env("ASH_FILE_RUNTIME", path))
+                        } else {
+                            command
+                        };
                         runtime_lease = Some(Box::new(launch));
                         command.map(McpServerTransport::Stdio)
                     }
@@ -597,6 +617,7 @@ impl ExtensionsConnectorMcpRuntimeProvider {
                 package_id: server.package_id.clone(),
                 installation_id: server.installation_id.clone(),
                 policy: Arc::clone(policy),
+                file_tools: server.file_tools.as_ref().map(|files| files.tools.clone()),
             }),
         }
     }
@@ -608,6 +629,7 @@ struct ExtensionsMcpServer {
     tool_set: String,
     display_name: String,
     transport: ExtensionsMcpTransport,
+    file_tools: Option<contract::FileTools>,
     capability: CapabilityRef,
     session_digest: Option<String>,
 }

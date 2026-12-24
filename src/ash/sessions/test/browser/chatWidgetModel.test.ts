@@ -57,7 +57,7 @@ const unboundArtifactToolSelection = {
 };
 
 test('All creation kinds share source tools and expose only their own editor in local Chat', () => {
-	const sources = ['read_file', 'pdf_read', 'glob', 'grep', 'shell-command'];
+	const sources = ['read_file', 'glob', 'grep', 'shell-command'];
 	for (const kind of chatCreationKinds) {
 		const editor = kind === 'docs' ? 'edit_bound_document' : kind === 'data' ? 'edit_bound_data' : kind === 'sheet' ? 'edit_bound_sheet' : 'edit_bound_canvas';
 		const scoped = [kind === 'data' ? 'read_bound_data' : 'read_bound_artifact', editor];
@@ -66,6 +66,19 @@ test('All creation kinds share source tools and expose only their own editor in 
 		assert.deepEqual(artifactToolScope(kind, undefined, false), { allowed: scoped, disabled: ['tool_search'] });
 	}
 	assert.deepEqual(artifactToolScope(undefined, undefined, true), { disabled: unboundArtifactToolSelection.disabled });
+});
+
+test('Artifact source scope follows host-authorized plugin readers without trusting tool names', () => {
+	const reader = { id: 'installed_reader', source: 'mcp', authority: 'directoryRead', category: 'read', exposure: 'direct' } as const;
+	const base = artifactToolScope('docs', undefined, true);
+	const scoped = artifactToolScope('docs', undefined, true, [
+		reader,
+		{ ...reader, id: 'untrusted', authority: 'providerDefined' },
+		{ ...reader, id: 'writer', authority: 'directoryWrite', category: 'edit' },
+		{ ...reader, id: 'hidden', exposure: 'hidden' },
+	]);
+	assert.deepEqual(scoped.allowed, [...base.allowed!, reader.id]);
+	assert.deepEqual(artifactToolScope('docs', undefined, false, [reader]), artifactToolScope('docs', undefined, false));
 });
 
 function snapshot(threadId: string, sequence = 1, waiting = false): ThreadRead {
@@ -856,7 +869,7 @@ test('Data creation loads the enabled built-in dashboard skill and restricts acc
 	await f.model.initialize();
 	await f.model.send('分析每月收入');
 	assert.deepEqual(f.starts[0].input[0], { type: 'skill', skill: { id, version: { type: 'pinnedDigest', digest } } });
-	assert.deepEqual(f.starts[0].input[1], { type: 'toolSelection', allowed: ['create_artifact', 'read_bound_data', 'edit_bound_data', 'read_file', 'pdf_read', 'glob', 'grep', 'shell-command'], disabled: ['tool_search'] });
+	assert.deepEqual(f.starts[0].input[1], { type: 'toolSelection', allowed: ['create_artifact', 'read_bound_data', 'edit_bound_data', 'read_file', 'glob', 'grep', 'shell-command'], disabled: ['tool_search'] });
 });
 
 for (const background of [false, true]) {
@@ -867,7 +880,7 @@ for (const background of [false, true]) {
 		if (background) await f.model.sendInBackground('Write a guide', undefined, [context]);
 		else await f.model.send('Write a guide', undefined, [context]);
 		assert.deepEqual(f.starts[0].input, [
-			{ type: 'toolSelection', allowed: ['create_artifact', 'read_bound_artifact', 'edit_bound_document', 'read_file', 'pdf_read', 'glob', 'grep', 'shell-command'], disabled: ['tool_search'] },
+			{ type: 'toolSelection', allowed: ['create_artifact', 'read_bound_artifact', 'edit_bound_document', 'read_file', 'glob', 'grep', 'shell-command'], disabled: ['tool_search'] },
 			{ type: 'context', ...context }, { type: 'context', ...getArtifactRequestContext('docs') }, { type: 'text', text: 'Write a guide' },
 		]);
 		assert.equal(f.backgroundSends, background ? 1 : 0);

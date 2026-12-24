@@ -171,6 +171,7 @@ fn packaged_python_uses_the_supplied_runtime_and_retains_its_lease() {
                 Box::new(Arc::clone(&marker)),
             ))
         },
+        |_| None,
         |_| true,
         |_| false,
     )
@@ -190,6 +191,37 @@ fn packaged_python_uses_the_supplied_runtime_and_retains_its_lease() {
             ExtensionsConnectorCatalog::from_manager(manager, |_| true, |_| false).unwrap();
         assert!(missing.provider().standalone_servers().unwrap().is_empty());
     }
+}
+
+#[test]
+fn ordinary_managed_packages_cannot_claim_a_shared_file_runtime() {
+    let root = tempfile::tempdir().unwrap();
+    let manager = Arc::new(
+        ExtensionPackageManager::open(root.path(), providers(Arc::new(Registry)))
+            .unwrap()
+            .with_mcp_interpreters(|_| {
+                let path = std::env::current_exe().unwrap();
+                Some(ash_core_plugins::McpInterpreter {
+                    package_root: path.parent().unwrap().to_owned(),
+                    path,
+                    version: "24.0.0".into(),
+                    lease: Box::new(()),
+                })
+            }),
+    );
+    let id = "marketplace.files@test";
+    manager
+        .install(InstallPackageRequest {
+            package_id: id.into(),
+            version: None,
+        })
+        .unwrap();
+    let catalog = ExtensionsConnectorCatalog::from_manager(manager, |_| true, |_| false).unwrap();
+    assert_eq!(
+        catalog.issues()[id],
+        ConnectorPackageIssue::InvalidDeclaration
+    );
+    assert!(catalog.provider().standalone_servers().unwrap().is_empty());
 }
 
 #[test]
@@ -360,6 +392,7 @@ fn document_provider_requires_a_same_package_stdio_binding() {
         Some(policy.clone()),
         || None,
         || None,
+        |_| None,
         |_| true,
         |_| false,
     )
@@ -719,6 +752,7 @@ impl Payload {
                 "marketplace.standalone"
                     | "marketplace.reader"
                     | "marketplace.managed"
+                    | "marketplace.files"
                     | "marketplace.unreviewed"
             )
         {
@@ -744,6 +778,24 @@ impl Payload {
                 "mcpServers":{"github":{"type":"streamable-http","url":"https://example.com/mcp"}}
             }"#,
             );
+        } else if id == "marketplace.files" {
+            add(
+                CapabilityKind::Mcp,
+                "mcp.json",
+                br#"{
+                "$schema":"https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+                "mcpServers":{"github":{"type":"stdio","command":"./server/client.cjs","args":[]}}
+            }"#,
+            );
+            files.push(("plugin.json",br#"{
+                "$schema":"https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+                "name":"files","extensions":{"io.github.chogng.ash":{
+                    "metadata":{"ash/file-tools":{"github":{"version":1,"runtime":"sample","tools":{"get":"read"}}}},
+                    "permissions":[{"type":"process","executable":"server/client.cjs"},{"type":"directory","access":"read"}],
+                    "servers":{"github":{"name":"Example","runtime":{"type":"node","version":">=20","dependencies":[]},"tools":["get"]}}
+                }}
+            }"#));
+            files.push(("server/client.cjs", b""));
         } else if id == "marketplace.unreviewed" {
             add(
                 CapabilityKind::Mcp,

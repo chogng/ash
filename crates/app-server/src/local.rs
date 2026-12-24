@@ -822,6 +822,7 @@ impl LocalConnectorRuntime {
                             ash_package_store::tools::resolve(home.as_deref()?, "python").ok()?;
                         Some((python.path, python.package_root, Box::new(python.lease)))
                     },
+                    crate::shared_runtimes::resolve,
                     |package| {
                         self.apps.accepts_package(package)
                             && self

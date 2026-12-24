@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
@@ -79,19 +80,70 @@ impl ExtensionsMcpTransport {
     }
 }
 
+/// Only the immutable product package can opt a local server into file mediation.
+/// MCP tool annotations and model arguments are never a source of authority.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FileTools {
+    version: u32,
+    pub(super) runtime: String,
+    pub(super) tools: BTreeMap<String, ash_plugin::DirectoryAccess>,
+}
+
+fn file_tools(plugin: &[u8], id: &str) -> Result<Option<FileTools>, String> {
+    let manifest: serde_json::Value = serde_json::from_slice(plugin).map_err(|e| e.to_string())?;
+    let metadata = &manifest["extensions"]["io.github.chogng.ash"]["metadata"];
+    let Some(servers) = metadata.get("ash/file-tools") else {
+        return Ok(None);
+    };
+    let servers = servers.as_object().ok_or("Invalid file tool servers")?;
+    let Some(declaration) = servers.get(id) else {
+        return Ok(None);
+    };
+    let files: FileTools =
+        serde_json::from_value(declaration.clone()).map_err(|e| e.to_string())?;
+    if files.version != 1
+        || files.runtime.is_empty()
+        || files.tools.is_empty()
+        || files.tools.keys().any(|name| name.is_empty())
+    {
+        return Err("Invalid file tool contract".into());
+    }
+    Ok(Some(files))
+}
+
 pub(super) fn parse_transport(
     source: &LocalCapabilitySource,
-) -> Result<ExtensionsMcpTransport, String> {
+) -> Result<(ExtensionsMcpTransport, Option<FileTools>), String> {
+    let mut files = None;
     let bytes = read_definition(source.host_path(), MAX_DEFINITION_BYTES)?;
     let definition: McpDefinition = if source.relative_path() == "mcp.json" {
         let plugin = read_definition(&source.package_root().join("plugin.json"), 1024 * 1024)?;
+        files = file_tools(&plugin, source.id())?;
         McpDefinition::from_agent_plugin(&bytes, &plugin, source.id())
             .map_err(|_| "Invalid Agent Plugins MCP server".to_owned())?
     } else {
         serde_json::from_slice(&bytes)
             .map_err(|_| "Extensions capability definition is invalid".to_string())?
     };
-    match definition {
+    if let Some(declaration) = &files {
+        let McpDefinition::Stdio {
+            runtime: Some(_),
+            requests,
+            ..
+        } = &definition
+        else {
+            return Err("File tools require managed stdio".into());
+        };
+        let allowed = |access| requests.contains(&ash_plugin::Permission::Directory { access });
+        if !source.is_product_runtime()
+            || !allowed(ash_plugin::DirectoryAccess::Read)
+            || !declaration.tools.values().copied().all(allowed)
+        {
+            return Err("File tools require product trust and declared directory access".into());
+        }
+    }
+    let transport: Result<_, String> = match definition {
         McpDefinition::Stdio {
             schema_version: 1,
             command,
@@ -133,7 +185,8 @@ pub(super) fn parse_transport(
             Ok(ExtensionsMcpTransport::StreamableHttp { url })
         }
         _ => Err("Extensions MCP contract version is unsupported".into()),
-    }
+    };
+    Ok((transport?, files))
 }
 
 fn read_definition(path: &Path, limit: u64) -> Result<Vec<u8>, String> {

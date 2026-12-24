@@ -609,17 +609,7 @@ fn local_catalog_reports_file_grants_for_optional_tools() {
     use ash_app_server_protocol::protocol::agent::ToolAuthorityDto;
 
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("reference.pdf");
-    fs::write(&path, b"review only").unwrap();
-    let mut suite = text_edit_suite(root.path());
-    // Review needs the native definitions, but does not start the optional PDF helper.
-    if !suite
-        .definitions
-        .iter()
-        .any(|tool| tool.name.as_str() == "pdf_read")
-    {
-        suite.definitions.extend(pdf_tool_definitions());
-    }
+    let suite = text_edit_suite(root.path());
     let index = ash_codebase::Codebase::open_memory(
         suite.authorization.dir().clone(),
         ash_codebase::CodebaseLimits::default(),
@@ -644,13 +634,13 @@ fn local_catalog_reports_file_grants_for_optional_tools() {
     let catalog = ReloadableTools::new(generation).catalog();
     for (name, arguments, expected) in [
         (
-            "pdf_read",
-            json!({"path":path}),
+            "read_file",
+            json!({"path":"reference.txt"}),
             ToolAuthorityDto::DirectoryRead,
         ),
         (
-            "pdf_annotate",
-            json!({"path":path}),
+            "write_file",
+            json!({"path":"reference.txt"}),
             ToolAuthorityDto::DirectoryWrite,
         ),
         (

@@ -288,6 +288,14 @@ impl Drop for DocumentState {
 }
 
 impl PdfService {
+    /// Expose only the installed, compatible worker alongside its shared runtime.
+    pub fn shared_runtime() -> Option<(&'static str, PathBuf)> {
+        let service = Self::installed();
+        service
+            .is_available()
+            .then(|| ("pdfium", service.executable.clone()))
+    }
+
     pub fn is_available(&self) -> bool {
         let context = InstallContext::current();
         let resource = crate::worker_protocol::pdfium_resource();

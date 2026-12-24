@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::Weak;
 
 use ash_action_policy::ActionReviewRequest;
 use ash_action_policy::BlockReason;
@@ -17,6 +18,7 @@ use ash_protocol::ToolDefinition;
 use core_api::CoreError;
 
 use crate::composition::McpInvocationAuthority;
+use crate::composition::McpToolService;
 use crate::runtime::McpRuntimeOwner;
 
 pub struct PluginTool {
@@ -26,11 +28,14 @@ pub struct PluginTool {
     pub title: String,
     pub read_only: bool,
     pub(crate) server: McpServerId,
+    pub(crate) service: Weak<McpToolService>,
+    file_access: Option<ash_plugin::DirectoryAccess>,
     authority: McpInvocationAuthority,
 }
 
 impl PluginTool {
     pub(crate) fn collect(
+        service: &Weak<McpToolService>,
         owner: &McpRuntimeOwner,
         authorities: &BTreeMap<McpServerId, McpInvocationAuthority>,
     ) -> BTreeMap<String, Self> {
@@ -86,7 +91,23 @@ impl PluginTool {
                     _ => revision,
                 };
                 let title = binding.title().unwrap_or(binding.remote().remote_name());
-                let read_only = binding.read_only_hint();
+                let file_access = if let Some(files) = authority.file_tools() {
+                    // Never promote unexpected tools or forward a local snapshot to a remote executor.
+                    if !matches!(
+                        authority.transport,
+                        crate::composition::McpInvocationTransport::Stdio { .. }
+                    ) || authority.connector_fence.is_some()
+                    {
+                        return None;
+                    }
+                    Some(*files.get(binding.remote().remote_name())?)
+                } else {
+                    None
+                };
+                let read_only = file_access.map_or_else(
+                    || binding.read_only_hint(),
+                    |access| access == ash_plugin::DirectoryAccess::Read,
+                );
                 // Reconnecting an unchanged tool preserves its grant. A different endpoint,
                 // schema, description or presentation requires a new decision.
                 let digest = ActionDigest::from_canonical_bytes(
@@ -105,6 +126,8 @@ impl PluginTool {
                     Self {
                         binding: ToolPermissionBinding::new(app_id, digest, Arc::clone(policy)),
                         installation_id,
+                        service: service.clone(),
+                        file_access,
                         definition: definition.clone(),
                         title: title.to_owned(),
                         read_only,
@@ -114,6 +137,10 @@ impl PluginTool {
                 ))
             })
             .collect()
+    }
+
+    pub fn file_access(&self) -> Option<ash_plugin::DirectoryAccess> {
+        self.file_access
     }
 
     pub fn is_current(&self) -> bool {

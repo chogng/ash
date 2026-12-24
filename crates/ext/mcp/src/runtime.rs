@@ -66,6 +66,28 @@ pub(crate) struct McpPreparedCall {
 }
 
 impl McpPreparedCall {
+    pub(crate) fn stage_file(
+        &mut self,
+        input: &std::path::Path,
+        output: Option<&std::path::Path>,
+    ) -> Result<(), core_api::CoreError> {
+        let path = |value: &std::path::Path| {
+            serde_json::to_value(value)
+                .map_err(|error| core_api::CoreError::Execution(error.to_string()))
+        };
+        self.arguments["path"] = path(input)?;
+        let output = output.map(path).transpose()?;
+        self.meta = Some(
+            [(
+                "ash/file".into(),
+                serde_json::json!({"version":1, "output":output}),
+            )]
+            .into_iter()
+            .collect(),
+        );
+        Ok(())
+    }
+
     pub(crate) fn activity(&self) -> Option<ash_protocol::ToolActivity> {
         self.activity.clone()
     }

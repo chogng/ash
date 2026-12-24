@@ -59,6 +59,7 @@ import { readChatRequestVersions } from './chatRequestVersions.js';
 import { isNative } from '../../base/common/platform.js';
 import { artifactSourceInstructions, boundArtifactContextName, getArtifactRequestContext, getChatCreationContext, isChatArtifactInstruction } from '../common/chatCreation.js';
 import { getActiveArtifactBinding, EXTERNAL_DOCUMENT_SCHEME, recordCodeArtifactThread } from '../common/artifactSessionBinding.js';
+import { ILanguageModelToolsService, type ILanguageModelToolCatalog } from '../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
 import { artifactToolScope } from '../services/appTools/common/artifactTools.js';
 import { readPendingCreationKind, readPendingTaskCommand, writePendingCreationKind, writePendingTaskCommand } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { SessionArtifactType } from '../../platform/agentHost/common/sessionArtifacts.js';
@@ -131,6 +132,9 @@ export class ChatWidgetModel extends Disposable {
 	private get requestHandler(): IChatWidgetRequestHandler | undefined {
 		return this.selection.kind === 'untitled' ? this.requests : undefined;
 	}
+	private readonly artifactCatalog = this._register(new MutableDisposable<ILanguageModelToolCatalog>());
+	private artifactCatalogSession?: string;
+	private readonly toolsService?: ILanguageModelToolsService;
 	private readonly artifactListener = this._register(new MutableDisposable());
 	private _thread: Thread | undefined;
 	private localCheckout: { readonly source: string; readonly root: string; } | undefined;
@@ -224,6 +228,7 @@ export class ChatWidgetModel extends Disposable {
 	constructor(chatService: IChatService, { selection, requestHandler, discoverAgentChoices, recoverMissingThread }: IChatWidgetModelOptions, sessionService: ISessionsManagementService, @IPromptsService private readonly skills: IPromptsService, @ILanguageModelsService private readonly languageModels: ILanguageModelsService, @IAgentExecutionSettingsService private readonly execution: IAgentExecutionSettingsService, @IConfigurationService private readonly configuration: IConfigurationService, @IStorageService private readonly storage: IStorageService, @ICommandService private readonly reviewCommands: ICommandService, @IContextKeyService private readonly contextKeys?: IContextKeyService, @IInstantiationService services?: IInstantiationService) {
 		super();
 		this.chatService = chatService;
+		this.toolsService = services?.getOptional(ILanguageModelToolsService);
 		const agentSessions = services?.getOptional(IAgentSessionService);
 		if (agentSessions?.allowHighMemory) {
 			this.resourceProtection = this._register(new SessionResourceProtection(agentSessions, () => this.sessionId, () => this._onDidChange.fire()));
@@ -1118,7 +1123,12 @@ export class ChatWidgetModel extends Disposable {
 				skills = await this.awaitOperationPreparation(this.delegationSkills(active, addressed.requiredSkills, skills), operation);
 			}
 			const turn = activeTurn(thread);
-			const { boundArtifact, toolScope } = this.captureToolScope(active, creationKind);
+			let selection = this.captureToolScope(active, creationKind);
+			if (selection.catalog) {
+				const readers = await this.awaitOperationPreparation(selection.catalog.refresh().then(() => true, () => false), operation);
+				selection = this.captureToolScope(active, creationKind, readers);
+			}
+			const { boundArtifact, toolScope } = selection;
 			const local = (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID;
 			const pending = local && !boundArtifact ? creationKind : undefined;
 			if (!boundArtifact && !pending && local) {
@@ -2204,15 +2214,25 @@ export class ChatWidgetModel extends Disposable {
 
 	protected prepareLocalChat?: (sessionId: string, threadId: string) => Promise<void> | undefined;
 
-	private captureToolScope({ session, threadId }: IActiveSessionThread, pending = this.creationKind) {
+	private captureToolScope({ session, threadId }: IActiveSessionThread, pending = this.creationKind, useReaders = true) {
 		if ((session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) !== LOCAL_AGENT_HOST_PROVIDER_ID) {
 			return {};
 		}
 		const boundArtifact = getActiveArtifactBinding(this.storage, session.sessionId, threadId);
-		const toolScope = boundArtifact?.resource.scheme === EXTERNAL_DOCUMENT_SCHEME
+		const external = boundArtifact?.resource.scheme === EXTERNAL_DOCUMENT_SCHEME;
+		if (this.artifactCatalogSession !== session.sessionId || external || !(boundArtifact || pending)) {
+			this.artifactCatalog.clear();
+			this.artifactCatalogSession = session.sessionId;
+		}
+		if (useReaders && this.supportsChatCreation && !external && (boundArtifact || pending)
+			&& !this.artifactCatalog.value && this.toolsService?.isAvailable) {
+			this.artifactCatalog.value = this.toolsService.createSessionCatalog(session.sessionId);
+		}
+		const catalog = useReaders ? this.artifactCatalog.value : undefined;
+		const toolScope = external
 			? { allowed: boundArtifact.documentTools ?? [], disabled: ['tool_search'] }
-			: artifactToolScope(boundArtifact?.kind, pending, this.supportsChatCreation);
-		return { boundArtifact, toolScope };
+			: artifactToolScope(boundArtifact?.kind, pending, this.supportsChatCreation, catalog?.getAllToolsIncludingDisabled());
+		return { boundArtifact, toolScope, catalog };
 	}
 
 	private requireChangeOwner(): { readonly sessionId: SessionId; readonly threadId: ThreadId; } {

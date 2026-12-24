@@ -852,15 +852,12 @@ fn local_composition(
     let executor = Arc::clone(&shell.executor);
     let grep =
         Arc::new(search::Service::new(search::Backend::Tgrep, ripgrep.clone(), None).unwrap());
+    let suite = Arc::new(LocalToolSuite::new(shell, grep, dir_grants, dir.grant()));
     LocalToolComposition {
         command_terminals: None,
         services: Vec::new(),
-        suite: Arc::new(LocalToolSuite::new(
-            shell,
-            Arc::clone(&grep),
-            dir_grants,
-            dir.grant(),
-        )),
+        plugin_files: Some(suite.clone()),
+        suite,
         policy: Arc::new(LocalShellPolicy::default()),
         action_policy_revision: local_policy_revision(),
         executors: vec![
@@ -902,7 +899,7 @@ fn local_tool_source_exposes_one_canonical_coding_tool_surface() {
         .map(|definition| definition.name.to_string())
         .collect::<Vec<_>>();
 
-    let mut expected = vec![
+    let expected = vec![
         "apply_patch",
         "edit",
         "glob",
@@ -912,10 +909,6 @@ fn local_tool_source_exposes_one_canonical_coding_tool_surface() {
         "shell-session",
         "write_file",
     ];
-    if ash_pdf::PdfService::installed().is_available() {
-        expected.extend(["pdf_annotate", "pdf_read"]);
-        expected.sort_unstable();
-    }
     assert_eq!(visible, expected);
 }
 
@@ -1708,3 +1701,6 @@ fn execution_defaults_reach_shell_review_and_process_preparation() {
         assert_eq!(prepared.load(Ordering::SeqCst), 1);
     }
 }
+
+#[path = "tool_composition/pdf_integration_tests.rs"]
+mod pdf_integration;

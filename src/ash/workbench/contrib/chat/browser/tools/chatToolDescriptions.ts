@@ -5,12 +5,10 @@ import type { IToolData } from '../../common/tools/languageModelToolsService.js'
 export function chatToolDescription(tool: IToolData): string {
 	if (tool.source !== 'local' && tool.source !== 'host') return tool.modelDescription;
 	switch (tool.id) {
-		case 'pdf_read': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.pdf_read' }, 'Read text, positions and annotations on a PDF page.');
 		case 'read_file': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.read_file' }, 'Read a file with line numbers.');
 		case 'read_instruction': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.read_instruction' }, 'Read the full text of an available instruction file.');
 		case 'apply_patch': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.apply_patch' }, 'Apply a patch to one or more files.');
 		case 'edit': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.edit' }, 'Replace an exact stretch of text in a file.');
-		case 'pdf_annotate': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.pdf_annotate' }, 'Add, edit or remove a PDF annotation.');
 		case 'rename_symbol': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.rename_symbol' }, 'Rename a symbol and update its references.');
 		case 'write_file': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.write_file' }, 'Create a file or replace its contents.');
 		case 'find_symbol_references': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.find_symbol_references' }, 'Find references to a code symbol.');

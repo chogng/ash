@@ -30,6 +30,7 @@ use executor::ToolExecutorReviewer;
 use executor::ToolExecutorRuntime;
 
 pub(crate) mod executor;
+mod file_tools;
 mod mcp_exposure;
 mod policy;
 mod reloadable;
@@ -37,6 +38,7 @@ mod router;
 pub(crate) mod search;
 
 use crate::github_extension::agent_tools as github_tools;
+pub(crate) use file_tools::file_policy_rules as plugin_file_policy_rules;
 use mcp_exposure::McpMetaToolService;
 use mcp_exposure::should_defer_mcp_catalog;
 use policy::ToolPolicyRouter;
@@ -120,6 +122,7 @@ pub(crate) struct ToolSource {
     mcp_catalog: Option<Arc<McpMetaToolService>>,
     pub(crate) mcp_runtime: Option<Arc<McpToolComposition>>,
     policy: Arc<dyn ActionPolicyService>,
+    pub(crate) plugin_files: Option<Arc<dyn crate::local_tools::PluginFileAccess>>,
     pub(crate) command_terminals: Option<Arc<dyn crate::local_tools::CommandTerminalService>>,
 }
 
@@ -178,6 +181,7 @@ impl ToolSource {
             mcp_catalog: None,
             mcp_runtime: None,
             policy: composition.policy,
+            plugin_files: None,
             command_terminals: None,
         }
     }
@@ -194,6 +198,7 @@ impl ToolSource {
             mcp_catalog: None,
             mcp_runtime: None,
             policy,
+            plugin_files: None,
             command_terminals: None,
         };
         for executor in executors {
@@ -209,11 +214,28 @@ impl ToolSource {
         Self::from_service(ToolSourceKind::Local, ToolExposure::Direct, tools, policy)
     }
 
+    #[cfg(test)]
     pub(crate) fn mcp(
         tools: Arc<dyn ToolService>,
         policy: Arc<dyn ActionPolicyService>,
     ) -> Result<Self, ToolCompositionError> {
-        let definitions = tools.definitions();
+        Self::mcp_projection(tools, policy, None)
+    }
+
+    fn mcp_projection(
+        tools: Arc<dyn ToolService>,
+        policy: Arc<dyn ActionPolicyService>,
+        runtime: Option<&McpToolComposition>,
+    ) -> Result<Self, ToolCompositionError> {
+        // A hosted operation must never be invocable as an unmediated call_mcp_tool.
+        let hosted = |name: &ToolName| {
+            runtime.is_some_and(|mcp| file_tools::permission(mcp, name).is_some())
+        };
+        let definitions = tools
+            .definitions()
+            .into_iter()
+            .filter(|tool| !hosted(&tool.name))
+            .collect::<Vec<_>>();
         let mut source = if should_defer_mcp_catalog(&definitions) {
             let catalog = Arc::new(McpMetaToolService::new(Arc::clone(&tools), &definitions));
             let mut source = Self::from_service(
@@ -271,6 +293,9 @@ impl ToolSource {
                 search.clone(),
             )?);
         }
+        source
+            .contributions
+            .retain(|tool| !hosted(tool.definition.name()));
         for contribution in &mut source.contributions {
             if contribution.tool_set.is_some_and(|id| {
                 id == github_tools::ISSUE_TOOL_SET || crate::ash_apps::CATALOG.reserved_tool_set(id)
@@ -285,9 +310,10 @@ impl ToolSource {
         composition: impl Into<Arc<McpToolComposition>>,
     ) -> Result<Self, ToolCompositionError> {
         let composition = composition.into();
-        let mut source = Self::mcp(
+        let mut source = Self::mcp_projection(
             Arc::clone(&composition.tools),
             Arc::clone(&composition.policy),
+            Some(&composition),
         )?;
         for contribution in &mut source.contributions {
             if contribution.exposure != ToolExposure::Hidden
@@ -315,6 +341,7 @@ impl ToolSource {
             mcp_catalog: None,
             mcp_runtime: None,
             policy,
+            plugin_files: None,
             command_terminals: None,
         }
         .with_service(tools, exposure)
@@ -480,7 +507,20 @@ pub(crate) fn compose_tool_generation(
     let mut host_policies = BTreeMap::new();
     let mut application_policy = None;
     let mut environment_policy = None;
-    for (source_index, source) in sources.into_iter().enumerate() {
+    let file_host = sources.iter().find_map(|source| {
+        source
+            .plugin_files
+            .clone()
+            .map(|files| (files, source.policy.clone()))
+    });
+    for (source_index, mut source) in sources.into_iter().enumerate() {
+        if let Some((files, policy)) = &file_host
+            && let Some(runtime) = &source.mcp_runtime
+            && let Some(service) = file_tools::Service::bind(runtime, files.clone(), policy.clone())
+        {
+            source.policy = service.clone();
+            source = source.with_service(service, ToolExposure::Direct)?;
+        }
         for contribution in source.contributions {
             if !names.insert(contribution.definition.name().clone()) {
                 return Err(ToolCompositionError(format!(
@@ -579,7 +619,7 @@ pub(crate) fn compose_tool_generation(
                 ToolExposure::DirectModelOnly => ToolExposureDto::ModelOnly,
                 ToolExposure::Hidden => ToolExposureDto::Hidden,
             },
-            authority: tool_authority(collected),
+            authority: tool_authority(collected, mcp_runtime.as_deref()),
         })
         .collect::<Vec<_>>();
     let mut tool_sets = BTreeMap::<String, Vec<ToolName>>::new();
@@ -716,7 +756,23 @@ pub(crate) fn compose_tool_generation(
     }))
 }
 
-fn tool_authority(tool: &CollectedToolDefinition) -> ToolAuthorityDto {
+fn tool_authority(
+    tool: &CollectedToolDefinition,
+    runtime: Option<&McpToolComposition>,
+) -> ToolAuthorityDto {
+    let name = tool.contribution.definition.name();
+    let permission = match tool.kind {
+        ToolSourceKind::Mcp => runtime.and_then(|mcp| file_tools::permission(mcp, name)),
+        ToolSourceKind::Local => crate::local_tools::suite_file_permission(name.as_str()),
+        _ => None,
+    };
+    if let Some(permission) = permission {
+        return if permission == ash_file_access::Permission::WriteFiles {
+            ToolAuthorityDto::DirectoryWrite
+        } else {
+            ToolAuthorityDto::DirectoryRead
+        };
+    }
     if tool.kind != ToolSourceKind::Local {
         return match tool.kind {
             ToolSourceKind::Environment
@@ -727,15 +783,7 @@ fn tool_authority(tool: &CollectedToolDefinition) -> ToolAuthorityDto {
             ToolSourceKind::Local => unreachable!(),
         };
     }
-    let name = tool.contribution.definition.name().as_str();
-    if let Some(permission) = crate::local_tools::suite_file_permission(name) {
-        return if permission == ash_file_access::Permission::WriteFiles {
-            ToolAuthorityDto::DirectoryWrite
-        } else {
-            ToolAuthorityDto::DirectoryRead
-        };
-    }
-    match name {
+    match name.as_str() {
         crate::codebase_retrieval_tool::CODE_RETRIEVAL_TOOL_NAME => ToolAuthorityDto::DirectoryRead,
         "apply_patch" => ToolAuthorityDto::DirectoryWrite,
         "shell-command" | "shell-session" => ToolAuthorityDto::ProcessExecution,

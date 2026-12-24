@@ -256,7 +256,7 @@ test('Docs waits through clarification, opens saved content and preserves edits 
 		await verifyDocument(updated);
 		expect(observations.at(-1)).toContain('User edit');
 		expect(toolScopes.length).toBeGreaterThan(1);
-		const scoped = ['edit_bound_document', 'read_bound_artifact', 'glob', 'grep', 'read_file', 'pdf_read', 'shell-command'];
+		const scoped = ['edit_bound_document', 'read_bound_artifact', 'glob', 'grep', 'read_file', 'shell-command'];
 		expect(toolScopes[0]).toEqual(['create_artifact', ...scoped].sort());
 		expect(toolScopes.at(-1)).toEqual(scoped.sort());
 		await setActivityTitleMode('off');

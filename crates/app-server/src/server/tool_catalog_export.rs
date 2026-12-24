@@ -32,7 +32,6 @@ impl AppServer {
             .into_iter()
             .chain(super::computer_use::definitions())
             .chain(crate::tool_composition::discovery_tool_definitions())
-            .chain(crate::local_tools::pdf_tool_definitions())
             .chain(ash_core::code_mode_control_definitions())
             .chain(extension_definitions)
             .chain([environment])

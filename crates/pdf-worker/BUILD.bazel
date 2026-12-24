@@ -1,5 +1,7 @@
 load("//:defs.bzl", "ash_rust_binary")
 
+exports_files(["tests/support/mod.rs"], visibility = ["//crates/app-server:__pkg__"])
+
 ash_rust_binary(
     name = "ash-pdf-worker",
     crate_name = "ash_pdf_worker",

@@ -1,0 +1,349 @@
+//! Bind declared MCP file tools to the session's local file policy. The server sees
+//! a temporary snapshot and, for writes, one output slot. Only the host commits it.
+use std::path::Path;
+use std::sync::Arc;
+
+use ash_action_policy::ActionReviewRequest;
+use ash_action_policy::ApprovalRequest;
+use ash_action_policy::ExecutionDecision;
+use ash_async_utils::CancellationToken;
+use ash_core::ToolAuthorization;
+use ash_core::ToolExecutionFacts;
+use ash_core::ToolOutputSink;
+use ash_core::ToolService;
+use ash_execpolicy::ExecPolicyActionKind;
+use ash_execpolicy::ExecPolicyEffect;
+use ash_execpolicy::ExecPolicyRule;
+use ash_execpolicy::ExecPolicyRuleId;
+use ash_execpolicy::ExecPolicySelector;
+use ash_execpolicy::ScopeMatcher;
+use ash_file_access::Permission;
+use ash_file_system::FileSystem;
+use ash_file_system::FileWriteCondition;
+use ash_file_system::LocalFileSystem;
+use ash_mcp_extension::McpToolComposition;
+use ash_protocol::ToolCall;
+use ash_protocol::ToolCategory;
+use ash_protocol::ToolDefinition;
+use ash_protocol::ToolExecutionOutput;
+use ash_protocol::ToolName;
+use ash_protocol::ToolSourceProvenance;
+use core_api::ActionPolicyService;
+use core_api::CoreError;
+
+use crate::local_tools::PluginFileAccess;
+use crate::local_tools::PluginFileOperation;
+
+const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
+
+/// Admit only the hosted service's two action kinds to local file policy review.
+/// A normal MCP call has a different action kind and cannot match either rule.
+pub(crate) fn file_policy_rules() -> [ExecPolicyRule; 2] {
+    [
+        ("plugin-file-read", ExecPolicyActionKind::SystemOperation),
+        (
+            "plugin-file-write",
+            ExecPolicyActionKind::FileSystemMutation,
+        ),
+    ]
+    .map(|(id, action_kind)| {
+        ExecPolicyRule::new(
+            ExecPolicyRuleId::new(id),
+            ExecPolicySelector::all([
+                ExecPolicySelector::source(Some("mcp_server".into()), None),
+                ExecPolicySelector::ActionKind { action_kind },
+                ExecPolicySelector::Capability {
+                    capability_kind: "external_mutation".into(),
+                    scope: ScopeMatcher::prefix("marketplace:"),
+                },
+            ]),
+            ExecPolicyEffect::Continue,
+        )
+    })
+}
+
+pub(super) fn permission(runtime: &McpToolComposition, name: &ToolName) -> Option<Permission> {
+    match runtime.plugin_tools.get(name.as_str())?.file_access()? {
+        ash_plugin::DirectoryAccess::Read => Some(Permission::ReadFiles),
+        ash_plugin::DirectoryAccess::Write => Some(Permission::WriteFiles),
+    }
+}
+
+pub(super) struct Service {
+    runtime: Arc<McpToolComposition>,
+    files: Arc<dyn PluginFileAccess>,
+    local_policy: Arc<dyn ActionPolicyService>,
+    definitions: Vec<ToolDefinition>,
+}
+
+impl Service {
+    pub(super) fn bind(
+        runtime: &Arc<McpToolComposition>,
+        files: Arc<dyn PluginFileAccess>,
+        local_policy: Arc<dyn ActionPolicyService>,
+    ) -> Option<Arc<Self>> {
+        let definitions = runtime
+            .tools
+            .definitions()
+            .into_iter()
+            .filter(|tool| permission(runtime, &tool.name).is_some())
+            .collect::<Vec<_>>();
+        if definitions.is_empty() {
+            return None;
+        }
+        Some(Arc::new(Self {
+            runtime: runtime.clone(),
+            files,
+            local_policy,
+            definitions,
+        }))
+    }
+
+    fn operation(
+        &self,
+        call: &ToolCall,
+        facts: Option<&ToolExecutionFacts>,
+    ) -> Result<PluginFileOperation, CoreError> {
+        let permission = permission(&self.runtime, &call.name)
+            .ok_or_else(|| CoreError::Policy("unbound file operation".into()))?;
+        let provider = self.runtime.tools.prepare(call)?;
+        self.files.prepare_file(call, facts, permission, &provider)
+    }
+}
+
+impl ActionPolicyService for Service {
+    fn revision(&self) -> String {
+        self.runtime.policy.revision()
+    }
+
+    fn decide(
+        &self,
+        request: &ActionReviewRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<ExecutionDecision, CoreError> {
+        let name = request.provenance().source_id();
+        if !self
+            .definitions
+            .iter()
+            .any(|definition| definition.name.as_str() == name)
+        {
+            return self.runtime.policy.decide(request, cancellation);
+        }
+        let tool = &self.runtime.plugin_tools[name];
+        if !tool.is_current() {
+            return Err(CoreError::Policy("File plugin is no longer active".into()));
+        }
+        let local = self.local_policy.decide(request, cancellation)?;
+        if matches!(
+            local,
+            ExecutionDecision::Block(_) | ExecutionDecision::ReviseAction(_)
+        ) {
+            return Ok(local);
+        }
+        let plugin = tool.binding.decide(name, request);
+        if let ExecutionDecision::RunUnsandboxed { .. } = plugin {
+            // A stored plugin grant cannot authorize rewriting a document.
+            if let ExecutionDecision::AskUser(approval) = local {
+                return Ok(ExecutionDecision::AskUser(
+                    approval.require_explicit_confirmation(),
+                ));
+            }
+            if request.file_write().is_some() {
+                return Ok(ExecutionDecision::AskUser(
+                    ApprovalRequest::new(
+                        request.action().digest().clone(),
+                        request.action().required_capabilities().clone(),
+                        "Confirm the change to the saved file",
+                    )
+                    .require_explicit_confirmation(),
+                ));
+            }
+        }
+        Ok(plugin)
+    }
+}
+
+impl ToolService for Service {
+    fn definitions(&self) -> Vec<ToolDefinition> {
+        self.definitions.clone()
+    }
+
+    fn source_provenance(&self, name: &ToolName) -> Vec<ToolSourceProvenance> {
+        self.runtime.tools.source_provenance(name)
+    }
+
+    fn tool_category(&self, name: &ToolName) -> Option<ToolCategory> {
+        match permission(&self.runtime, name)? {
+            Permission::ReadFiles => Some(ToolCategory::Read),
+            Permission::WriteFiles => Some(ToolCategory::Edit),
+            _ => None,
+        }
+    }
+
+    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
+        Ok(self.operation(call, None)?.review)
+    }
+
+    fn prepare_with_facts(
+        &self,
+        call: &ToolCall,
+        facts: &ToolExecutionFacts,
+    ) -> Result<ActionReviewRequest, CoreError> {
+        Ok(self.operation(call, Some(facts))?.review)
+    }
+
+    fn execute(
+        &self,
+        _: &ToolCall,
+        _: &ToolAuthorization,
+        _: &CancellationToken,
+    ) -> Result<ToolExecutionOutput, CoreError> {
+        Err(CoreError::Policy(
+            "File operations require a reviewed file target".into(),
+        ))
+    }
+
+    fn execute_streaming_with_facts(
+        &self,
+        call: &ToolCall,
+        authorization: &ToolAuthorization,
+        cancellation: &CancellationToken,
+        facts: &ToolExecutionFacts,
+        _: &mut dyn ToolOutputSink,
+    ) -> Result<ToolExecutionOutput, CoreError> {
+        self.execute_with_facts(call, authorization, cancellation, facts)
+    }
+
+    fn execute_with_facts(
+        &self,
+        call: &ToolCall,
+        authorization: &ToolAuthorization,
+        cancellation: &CancellationToken,
+        facts: &ToolExecutionFacts,
+    ) -> Result<ToolExecutionOutput, CoreError> {
+        let reviewed_target = || {
+            let target = self.operation(call, Some(facts))?;
+            if facts.reviewed_action()
+                != Some((target.review.action().digest(), target.review.file_write()))
+                || target.write.is_some()
+                    && !matches!(authorization, ToolAuthorization::ApprovedOnce(_))
+            {
+                return Err(CoreError::Policy(
+                    "File target or authorization changed after review".into(),
+                ));
+            }
+            Ok(target)
+        };
+        let target = reviewed_target()?;
+        cancellation
+            .check()
+            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+        let read = target.read;
+        let files = LocalFileSystem::from_authorization(read.authorization.clone());
+        let snapshot = files
+            .read_file_snapshot(&read.relative, MAX_FILE_BYTES)
+            .map_err(execution_error)?;
+        check_revision(
+            &call.arguments["expected_sha256"],
+            &snapshot.content().revision,
+            target.write.is_some(),
+        )?;
+        let stage = staging_directory().map_err(execution_error)?;
+        let input = stage.path().join("input");
+        std::fs::write(&input, &snapshot.content().bytes).map_err(execution_error)?;
+        let output = target.write.as_ref().map(|_| stage.path().join("output"));
+        let result = self.runtime.plugin_tools[call.name.as_str()].execute_file(
+            call,
+            authorization,
+            cancellation,
+            &input,
+            output.as_deref(),
+        )?;
+        if !matches!(
+            result,
+            ToolExecutionOutput::SuccessContent(_) | ToolExecutionOutput::Success(_)
+        ) {
+            return Ok(result);
+        }
+        let modified = output
+            .as_ref()
+            .map(|_| staged_output(stage.path()))
+            .transpose()?;
+        files
+            .validate_file_snapshot(&read.relative, &snapshot)
+            .map_err(execution_error)?;
+        reviewed_target()?;
+        cancellation
+            .check()
+            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+        if let (Some(write), Some(output)) = (target.write, modified) {
+            LocalFileSystem::from_authorizations(read.authorization, [write.authorization])
+                .map_err(|error| CoreError::Policy(error.to_string()))?
+                .write_file_with_condition(
+                    &write.relative,
+                    &output.content().bytes,
+                    MAX_FILE_BYTES,
+                    &FileWriteCondition::ExpectedRevision(snapshot.content().revision.clone()),
+                )
+                .map_err(execution_error)?;
+        }
+        Ok(result)
+    }
+}
+
+fn execution_error(error: impl std::fmt::Display) -> CoreError {
+    CoreError::Execution(error.to_string())
+}
+
+fn check_revision(
+    expected: &serde_json::Value,
+    revision: &str,
+    write: bool,
+) -> Result<(), CoreError> {
+    if expected == revision || !write && expected.is_null() {
+        return Ok(());
+    }
+    Err(CoreError::InvalidInput(
+        "File version changed. Read the file again.".into(),
+    ))
+}
+
+fn staging_directory() -> std::io::Result<tempfile::TempDir> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("ash-file-tool-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    builder.tempdir()
+}
+
+fn staged_output(root: &Path) -> Result<ash_file_system::FileReadSnapshot, CoreError> {
+    let output = Path::new("output");
+    if !std::fs::symlink_metadata(root.join(output))
+        .map_err(execution_error)?
+        .is_file()
+    {
+        return Err(execution_error("Expected a regular file from the plugin"));
+    }
+    let dir = ash_file_access::Dir::open_local(root).map_err(execution_error)?;
+    let files = LocalFileSystem::new(ash_file_access::Grant::for_environment(
+        dir,
+        ash_file_access::GrantSource::HostConfiguration,
+        ash_file_access::Permissions::new([Permission::ReadFiles]),
+    ));
+    let snapshot = files
+        .read_file_snapshot(output, MAX_FILE_BYTES)
+        .map_err(execution_error)?;
+    if snapshot.has_multiple_links() || snapshot.content().bytes.is_empty() {
+        return Err(execution_error(
+            "Expected a non-empty plugin output with a single link",
+        ));
+    }
+    Ok(snapshot)
+}
+
+#[cfg(test)]
+#[path = "file_tools_tests.rs"]
+mod tests;

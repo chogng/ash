@@ -92,7 +92,8 @@ pub(crate) use suite::CommandTerminalAction;
 pub(crate) use suite::CommandTerminalService;
 pub(crate) use suite::CommandTerminalTarget;
 pub(crate) use suite::LocalToolSuite;
-pub(crate) use suite::pdf_tool_definitions;
+pub(crate) use suite::PluginFileAccess;
+pub(crate) use suite::PluginFileOperation;
 pub(crate) use suite::suite_file_permission;
 
 const LOCAL_GRANT_SNAPSHOT_REVISION: &str = "local-static-grants-v1";
@@ -102,6 +103,7 @@ const DEFAULT_OUTPUT_BYTES: usize = 256 * 1024;
 
 pub(crate) struct LocalToolComposition {
     suite: Arc<dyn ToolService>,
+    plugin_files: Option<Arc<dyn PluginFileAccess>>,
     services: Vec<Arc<dyn ToolService>>,
     policy: Arc<dyn ActionPolicyService>,
     action_policy_revision: ActionPolicyRevision,
@@ -389,6 +391,7 @@ pub(crate) fn compose_local_tools_with_config(
     let service = Arc::new(service);
     Ok(LocalToolComposition {
         suite: service.clone(),
+        plugin_files: Some(service.clone()),
         services: Vec::new(),
         command_terminals: Some(service),
         policy: Arc::new(policy),
@@ -416,6 +419,7 @@ impl LocalToolComposition {
     ) -> Self {
         Self {
             suite: tools,
+            plugin_files: None,
             services: Vec::new(),
             policy,
             action_policy_revision: local_policy_revision(),
@@ -436,6 +440,7 @@ impl LocalToolComposition {
     pub(crate) fn into_tool_source(self) -> Result<ToolSource, ToolCompositionError> {
         let mut source = ToolSource::local(self.suite, self.policy)?;
         source.command_terminals = self.command_terminals;
+        source.plugin_files = self.plugin_files;
         // Each route retains the service that owns its call and turn state.
         for service in self.services {
             source = source.with_service(service, ash_tools::ToolExposure::Direct)?;
@@ -1589,18 +1594,6 @@ static LOCAL_EXEC_POLICY_HOST_LAYER: LazyLock<ExecPolicyLayer> = LazyLock::new(|
             ExecPolicyEffect::Continue,
         ),
         local_rule(
-            "local-pdf-read",
-            "pdf_read",
-            ExecPolicyActionKind::SystemOperation,
-            ExecPolicyEffect::Continue,
-        ),
-        local_rule(
-            "local-pdf-annotate",
-            "pdf_annotate",
-            ExecPolicyActionKind::FileSystemMutation,
-            ExecPolicyEffect::Continue,
-        ),
-        local_rule(
             "local-grep",
             "grep",
             ExecPolicyActionKind::SystemOperation,
@@ -1702,6 +1695,7 @@ static LOCAL_EXEC_POLICY_HOST_LAYER: LazyLock<ExecPolicyLayer> = LazyLock::new(|
         ExecPolicyLayerKind::Host,
         rules
             .into_iter()
+            .chain(crate::tool_composition::plugin_file_policy_rules())
             .chain(ash_protocol::BuiltinHook::ALL.map(|hook| {
                 local_rule(
                     hook.hook_id(),

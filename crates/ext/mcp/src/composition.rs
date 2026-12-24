@@ -85,6 +85,14 @@ pub(crate) struct McpInvocationAuthority {
 }
 
 impl McpInvocationAuthority {
+    pub(crate) fn file_tools(&self) -> Option<&BTreeMap<String, ash_plugin::DirectoryAccess>> {
+        self.runtime_fence
+            .as_ref()?
+            .installed_tool_owner()?
+            .file_tools
+            .as_ref()
+    }
+
     fn with_connector_authorization<T>(
         &self,
         operation: impl FnOnce() -> T,
@@ -478,7 +486,6 @@ fn start_mcp_tools_with_updates(
             )
         })
         .collect();
-    let plugin_tools = Arc::new(PluginTool::collect(&owner, &authorities));
     let package_tool_sets = authorities
         .iter()
         .filter_map(|(server, authority)| {
@@ -487,26 +494,28 @@ fn start_mcp_tools_with_updates(
         })
         .collect();
     let chat_providers = crate::McpChatProviders::discover(&owner, &authorities);
+    let tools = Arc::new_cyclic(|service| McpToolService {
+        plugin_tools: Arc::new(PluginTool::collect(service, &owner, &authorities)),
+        chat_providers: chat_providers.clone(),
+        owner,
+        authorities,
+        _catalog_lifetime: updates.map(|updates| {
+            updates.lifecycle(extension_api::McpLifecycle::Started {
+                generation: catalog_generation,
+            });
+            CatalogLifetime {
+                updates,
+                generation: catalog_generation,
+            }
+        }),
+    });
+    let plugin_tools = Arc::clone(&tools.plugin_tools);
     Ok(McpToolComposition {
         package_tool_sets,
         plugin_tools: Arc::clone(&plugin_tools),
-        chat_providers: chat_providers.clone(),
-        status: owner.status().clone(),
-        tools: Arc::new(McpToolService {
-            chat_providers,
-            plugin_tools: Arc::clone(&plugin_tools),
-            owner,
-            authorities,
-            _catalog_lifetime: updates.map(|updates| {
-                updates.lifecycle(extension_api::McpLifecycle::Started {
-                    generation: catalog_generation,
-                });
-                CatalogLifetime {
-                    updates,
-                    generation: catalog_generation,
-                }
-            }),
-        }),
+        chat_providers,
+        status: tools.owner.status().clone(),
+        tools,
         policy: Arc::new(McpApprovalPolicy {
             capabilities,
             plugin_tools,
@@ -678,7 +687,7 @@ impl Drop for CatalogLifetime {
     }
 }
 
-struct McpToolService {
+pub(crate) struct McpToolService {
     chat_providers: crate::McpChatProviders,
     plugin_tools: Arc<BTreeMap<String, PluginTool>>,
     owner: Arc<McpRuntimeOwner>,
@@ -696,9 +705,14 @@ impl McpToolService {
     }
 
     fn tool_enabled(&self, name: &ToolName) -> bool {
-        self.plugin_tools
-            .get(name.as_str())
-            .is_none_or(|tool| tool.permission() != ash_core_plugins::BuiltInToolPermission::Deny)
+        if let Some(tool) = self.plugin_tools.get(name.as_str()) {
+            return tool.permission() != ash_core_plugins::BuiltInToolPermission::Deny;
+        }
+        // Undeclared tools from a file server must not fall back to ordinary MCP.
+        self.owner
+            .resolve(name)
+            .and_then(|binding| self.authorities.get(binding.remote().server()))
+            .is_none_or(|authority| authority.file_tools().is_none())
     }
 
     fn prepared_call(&self, call: &ToolCall) -> Result<McpPreparedCall, CoreError> {
@@ -972,7 +986,7 @@ impl ToolService for McpToolService {
         authorization: &ToolAuthorization,
         cancellation: &CancellationToken,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_with_optional_interactions(call, authorization, cancellation, None, None)
+        self.execute_with_optional_interactions(call, authorization, cancellation, None, None, None)
     }
 
     fn execute_streaming_with_facts_and_interactions(
@@ -996,7 +1010,41 @@ impl ToolService for McpToolService {
                     thread_id: identity.thread_id().clone(),
                     turn_id: identity.turn_id().clone(),
                 }),
+            None,
         )
+    }
+}
+
+impl PluginTool {
+    /// Dispatch against a host-created snapshot after the original target was reviewed.
+    pub fn execute_file(
+        &self,
+        call: &ToolCall,
+        authorization: &ToolAuthorization,
+        cancellation: &CancellationToken,
+        input: &std::path::Path,
+        output: Option<&std::path::Path>,
+    ) -> Result<ToolExecutionOutput, CoreError> {
+        if self.definition.name != call.name
+            || self.file_access().is_none_or(|access| {
+                (access == ash_plugin::DirectoryAccess::Write) != output.is_some()
+            })
+        {
+            return Err(CoreError::Policy(
+                "File tool does not match staged access".into(),
+            ));
+        }
+        self.service
+            .upgrade()
+            .ok_or_else(|| CoreError::Policy("File tool retired".into()))?
+            .execute_with_optional_interactions(
+                call,
+                authorization,
+                cancellation,
+                None,
+                None,
+                Some((input, output)),
+            )
     }
 }
 
@@ -1008,6 +1056,7 @@ impl McpToolService {
         cancellation: &CancellationToken,
         interactions: Option<Arc<dyn ash_core::ToolInteractionService>>,
         hook_scope: Option<core_api::HookEventScope>,
+        staged: Option<(&std::path::Path, Option<&std::path::Path>)>,
     ) -> Result<ToolExecutionOutput, CoreError> {
         cancellation
             .check()
@@ -1018,6 +1067,19 @@ impl McpToolService {
             validate_mcp_authorization(authorization)?;
         }
         let mut prepared = self.prepared_call(call)?;
+        let file_server = self
+            .plugin_tools
+            .get(call.name.as_str())
+            .and_then(PluginTool::file_access)
+            .is_some();
+        if file_server != staged.is_some() {
+            return Err(CoreError::Policy(
+                "File tools require a reviewed snapshot".into(),
+            ));
+        }
+        if let Some((input, output)) = staged {
+            prepared.stage_file(input, output)?;
+        }
         let mut document = None;
         if let Some(grants) = self.documents(&call.name) {
             let Some(core_api::HookEventScope::Turn {
