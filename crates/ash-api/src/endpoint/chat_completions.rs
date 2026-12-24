@@ -427,10 +427,21 @@ fn parse_response(
     };
     Ok(ModelResponse {
         output,
-        usage: parse_usage(endpoint, response.get("usage")),
+        usage: parse_usage(
+            endpoint,
+            completion_usage(&response).or_else(|| completion_usage(choice)),
+        ),
         billing: crate::requests::parse_response_billing(&response)?,
         stop_reason,
     })
+}
+
+// Some Kimi gateways place usage on the selected choice. Ignore empty placeholders
+// so they cannot hide a usable report from the other location.
+pub(crate) fn completion_usage(value: &Value) -> Option<&Value> {
+    value
+        .get("usage")
+        .filter(|usage| usage.as_object().is_some_and(|fields| !fields.is_empty()))
 }
 
 fn parse_usage(endpoint: ApiEndpoint, usage: Option<&Value>) -> Option<ModelUsage> {

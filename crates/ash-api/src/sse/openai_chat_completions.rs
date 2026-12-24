@@ -1,4 +1,5 @@
 use crate::ApiError;
+use crate::endpoint::chat_completions::completion_usage;
 use ash_client::SseFrame;
 use ash_protocol::ModelStreamEvent;
 use ash_protocol::ResponseCitation;
@@ -21,6 +22,7 @@ pub struct OpenAiChatCompletionsSseDecoder {
     tool_calls: BTreeMap<u64, ToolCallState>,
     finish_reason: Option<String>,
     usage: Option<Value>,
+    choice_usage: Option<Value>,
 }
 
 impl Default for OpenAiChatCompletionsSseDecoder {
@@ -41,6 +43,7 @@ impl OpenAiChatCompletionsSseDecoder {
             tool_calls: BTreeMap::new(),
             finish_reason: None,
             usage: None,
+            choice_usage: None,
         }
     }
 
@@ -67,19 +70,19 @@ impl OpenAiChatCompletionsSseDecoder {
             ApiError::InvalidResponse("Chat Completions stream event contains invalid JSON".into())
         })?;
         self.saw_chunk = true;
-        if let Some(usage) = payload.get("usage")
-            && !usage.is_null()
-        {
-            self.usage = Some(usage.clone());
-        }
-
-        let Some(choice) = payload
+        let choice = payload
             .get("choices")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .find(|choice| choice.get("index").and_then(Value::as_u64).unwrap_or(0) == 0)
-        else {
+            .find(|choice| choice.get("index").and_then(Value::as_u64).unwrap_or(0) == 0);
+        // Request totals can arrive in a separate chunk with an empty choices array.
+        if let Some(usage) = completion_usage(&payload) {
+            self.usage = Some(usage.clone());
+        } else if let Some(usage) = choice.and_then(completion_usage) {
+            self.choice_usage = Some(usage.clone());
+        }
+        let Some(choice) = choice else {
             return Ok(Vec::new());
         };
         if let Some(reason) = choice.get("finish_reason")
@@ -184,7 +187,7 @@ impl OpenAiChatCompletionsSseDecoder {
                 "finish_reason": self.finish_reason,
             }]
         });
-        if let Some(usage) = self.usage {
+        if let Some(usage) = self.usage.or(self.choice_usage) {
             response["usage"] = usage;
         }
         Ok(response)

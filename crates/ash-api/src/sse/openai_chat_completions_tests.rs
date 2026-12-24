@@ -166,3 +166,31 @@ fn decoder_ignores_usage_only_chunks_without_losing_usage() {
         1
     );
 }
+
+#[test]
+fn kimi_choice_usage_fills_missing_stream_totals_regardless_of_chunk_order() {
+    let totals = data(r#"{"choices":[],"usage":{"prompt_tokens":19,"completion_tokens":4}}"#);
+    let terminal = data(
+        &json!({"usage":null, "choices":[
+            {"index":1,"usage":{"prompt_tokens":99}},
+            {"index":0,"delta":{"content":"ok"},"finish_reason":"stop",
+             "usage":{"prompt_tokens":12,"completion_tokens":3,"cached_tokens":4}}
+        ]})
+        .to_string(),
+    );
+    let request_usage = json!({"prompt_tokens":19,"completion_tokens":4});
+    let choice_usage = json!({"prompt_tokens":12,"completion_tokens":3,"cached_tokens":4});
+    for (chunks, expected) in [
+        (vec![&terminal], &choice_usage),
+        (vec![&terminal, &totals], &request_usage),
+        (vec![&totals, &terminal], &request_usage),
+    ] {
+        let mut decoder = OpenAiChatCompletionsSseDecoder::new();
+        for chunk in chunks {
+            decoder.decode(chunk).unwrap();
+        }
+        decoder.decode(&data("[DONE]")).unwrap();
+        let response = decoder.finish_response().unwrap();
+        assert_eq!(&response["usage"], expected);
+    }
+}

@@ -42,3 +42,21 @@ fn deepseek_keeps_its_protocol_specific_cache_hit_counter() {
     assert_eq!(parsed.cached_input_tokens, Some(30));
     assert_eq!(parsed.reasoning_tokens, Some(20));
 }
+
+#[test]
+fn kimi_unary_usage_falls_back_to_the_choice_without_adding_both_reports() {
+    for (top, expected) in [
+        (Value::Null, 12),
+        (json!({}), 12),
+        (json!({"prompt_tokens": 19, "completion_tokens": 3}), 19),
+    ] {
+        let response = parse_response(ApiEndpoint::OpenAiChatCompletions, json!({
+            "choices": [{"message": {"role":"assistant", "content":"ok"}, "finish_reason":"stop",
+                "usage":{"prompt_tokens":12,"completion_tokens":3}}],
+            "usage":top
+        }), Vec::new()).unwrap();
+        let usage = response.usage.unwrap();
+        assert_eq!(usage.input_tokens, Some(expected));
+        assert_eq!(usage.output_tokens, Some(3));
+    }
+}
