@@ -37,7 +37,7 @@ Rename JSON fields together with callers, validation, serialization tests, gener
 
 ## Validation
 
-Validate the changed package with `just verify <crate>`. For targeted runs, use `just check`, `just test`, and `just rust-warnings` with a package name. Use these wrappers rather than direct Cargo checks or tests. Do not hide warnings with `allow`.
+Run `just verify <crate>` to check the package, run tests and deny warnings across all targets. For individual checks, use `just check <crate>` or `just rust-warnings <crate>`. Do not hide warnings with `allow`.
 
 Keep the same profile, features, and incremental settings. `--plan` does not count as validation.
 
@@ -46,11 +46,8 @@ Keep the same profile, features, and incremental settings. `--plan` does not cou
 | Module ownership or names | Check module declarations, re-exports, `#[path]` tests, feature gates, and build inputs. Test the affected consumers through their existing entry points. |
 | Dependencies, features, or lockfile | Run `just dependencies` and check features and affected build/runtime manifests. |
 | App Server protocol | Run `just generate-protocol`, protocol tests, `./node_modules/.bin/bun check -p tsconfig.protocol.json --all`, and affected client builds or typechecks. |
-| Tests | Run the warning check for production and test targets. |
 | Platform conditions | Compile affected test targets on every affected platform. |
 | Dependency or build-measurement tools | Run `just test-python scripts` and the changed command against the real workspace. |
-
-For TUI tests, use [test-tui](../test-tui/SKILL.md). For CLI processes and terminal boundaries, use [test-tui-pty](../test-tui-pty/SKILL.md).
 
 ## Learnings
 

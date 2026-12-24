@@ -1,46 +1,41 @@
 ---
 name: integration-tests
-description: Use when running browser integration tests in the Ash repo. Covers pnpm test:browser:integration / test:editor:browser and their supported arguments for filtering tests.
+description: Run and debug Ash Playwright browser integration tests, including editor, extension client and GPU specs.
 ---
 
-# Running Integration Tests
+# Browser integration tests
 
-Browser integration tests live in `test/integration/browser/`. They use Playwright to exercise real process/package, transport, Worker, iframe and host lifecycle boundaries. Source-owned component tests use Mocha `.test.ts`; scope and fixture ownership are defined in [Writing Tests](../../../.github/instructions/writing-tests.instructions.md).
+Use these tests for browser APIs, Workers, iframes, package loading and communication with real hosts. Specs live in `test/integration/browser/`.
 
-## Scripts
+## Choose a suite
 
-| Scope                                 | Command from the repository root |
-| ------------------------------------- | -------------------------------- |
-| All browser integration specs         | `pnpm test:browser:integration`  |
-| Editor browser specs                  | `pnpm test:editor:browser`       |
-| Editor units, browser integration and Stanza distribution | `pnpm test:editor`               |
-
-The browser commands typecheck and collect the selection before building pages or starting a server. Unknown options, empty grep patterns, misplaced separators, and zero matches fail before execution. With `--list`, they only typecheck and list tests.
-
-`test:editor` runs the complete editor unit, browser integration and Stanza distribution suites and accepts no filters. Use `test:editor:unit`, `test:editor:browser` or `test:stanza` for targeted validation; the combined command rejects arguments before any suite starts.
-
-## Common options
-
-The runner accepts one leading package-manager `--` separator, but rejects separators between Playwright arguments. Prefer passing arguments directly:
+Run from the repository root.
 
 ```bash
-pnpm test:browser:integration webview.integration.spec.ts --project=chromium
-pnpm test:editor:browser textModel.integration.spec.ts --project=chromium --list
-pnpm test:editor:browser --project=chromium --grep 'restores'
+pnpm test:browser:integration
+pnpm test:editor:browser
 ```
 
-`--grep`, `--list`, `--repeat-each=N`, and `--max-failures=1` use Playwright's meanings. Check the selected tests with `--list` when a filter is ambiguous. The `chrome-gpu` project selects GPU specs and requires the corresponding Chrome installation; other integration specs use `chromium`.
+The first command includes all browser specs. The editor command covers Stanza and its host adapters. For extension clients such as Academy and PDF Viewer, use the full browser command with a file filter. The combined `pnpm test:editor` accepts no filters.
 
-## Distinction from other test types
+## Run a specific test
 
-- Unit tests: [unit-tests](../unit-tests/SKILL.md).
-- Browser integration tests: the Playwright commands above.
-- Full application flows: [smoke-tests](../smoke-tests/SKILL.md).
+```bash
+pnpm test:browser:integration webview.integration.spec.ts --grep 'queues'
+pnpm test:editor:browser textModel.integration.spec.ts --grep 'syntax' --list
+pnpm test:editor:browser gpuText.integration.spec.ts --project=chrome-gpu
+```
 
-## Debugging failures
+- Pass the full spec filename when known. With only `--grep`, the runner also builds the Git extension and prepares the backend. A filename lets it skip unrelated preparation.
+- Use `--project=chromium` for non-GPU cases. The GPU project requires Google Chrome. Omitting the project includes both when their files match.
+- Pass options directly after the script name. Use `--list` to check the selected titles and projects. Zero matches fail.
 
-Repository scripts give each run its own assets, OS-assigned server port, and `.build/desktop/playwright/editor-browser-<id>/` directory. The runner prints its URL and results path; diagnostics and traces are in `results/` and the HTML report is in `report/`. Browser contexts created by a spec must inherit its `baseURL`; do not hardcode port 5185. Direct Playwright config launches retain the default `editor-results` and `editor-report` paths. Inspect state, DOM, logs, and traces when a test fails. Follow [Writing Tests](../../../.github/instructions/writing-tests.instructions.md) for fixture ownership and cleanup.
+The regular commands prepare generated inputs and typecheck even with `--list`. Listing stops before the runner builds test pages or starts the server. With current generated inputs, `pnpm test:browser:integration:prepared` skips the initial preparation and still typechecks.
 
-## Stopping and reusing validation
+## Debug failures
 
-Send Ctrl-C / SIGINT or SIGTERM to the runner. It stops scheduling, permits bounded teardown, then cleans the owned process tree; interrupt again to skip the wait. Wait for command exit before reporting cleanup. Reuse successful validation when its inputs cover the current changes; a commit or push does not require another run.
+Use `--debug` for interactive debugging. For an intermittent failure, add `--repeat-each=10 --max-failures=1` to the filtered command.
+
+The runner prints a unique results directory under `.build/desktop/playwright/`. Open `report/index.html` for the failed step and inspect the trace in `results/`. If a new browser context cannot reach the page, check that it inherits the fixture's `baseURL`. The server port changes between runs.
+
+To cancel, interrupt the runner and wait for it to exit. A second interrupt skips the teardown wait.
