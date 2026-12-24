@@ -83,7 +83,7 @@ test('Editor implementation files have an importer or an explicit entrypoint', (
 	const explicitEntrypoints = new Set([
 		resolve(editorRoot, 'editor.main.ts'),
 		resolve(editorRoot, 'common/services/editorWebWorkerMain.ts'),
-		resolve(editorRoot, 'common/diff/diffWorkerMain.ts'),
+		resolve(editorRoot, 'browser/services/diffWorkerMain.ts'),
 	].map(architecturePathKey));
 	const unreferenced = editorProductionFiles.filter(file => {
 		const key = architecturePathKey(file);

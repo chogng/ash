@@ -30,7 +30,7 @@ export class WorkerBasedDiffProviderFactoryService extends Disposable implements
 	private createClient(): IWebWorkerClient<object> {
 		return this.workers.createWorkerClient(new WebWorkerDescriptor({
 			label: 'ash-editor-diff', channel: diffWorkerChannel,
-			createWorker: () => new Worker(new URL('../../../common/diff/diffWorkerMain.ts', import.meta.url), { type: 'module', name: 'ash-editor-diff' }),
+			createWorker: () => new Worker(new URL('../../services/diffWorkerMain.ts', import.meta.url), { type: 'module', name: 'ash-editor-diff' }),
 		}));
 	}
 
